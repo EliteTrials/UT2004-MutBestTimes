@@ -115,6 +115,10 @@ sh /UT2004Root/MutBestTimes/Scripts/Install-dev.sh
 sh /UT2004Root/MutBestTimes/Make.sh
 ```
 
+To build and prepare distribution files, run `publish.bat` on Windows or `sh publish.sh` on Linux from the repository directory. Both scripts also work from other working directories. They run the combined build first and stop if it fails or required build outputs are missing.
+
+The resulting `out/` directory uses the UT2004 installation layout: `System/` contains the versioned client package, `ServerBTimes.u`, `ServerBTimes.ucl`, `BTAchievements.ini`, and `ServerBTimes.int` if generated; `Textures/` contains the store texture; `Web/` contains the web-admin files. Client textures and LibHTTP4 are embedded during compilation. TrialGroup remains a separate prerequisite. Generated distribution files are ignored by Git.
+
 ## Credits
 
 * [Marco](https://github.com/Marco888) a.k.a **.:..:** for developing the original `bTimesMute` circa 2005; single-top-time per RTR map, a message showdown leaderboard of players with the most accumulated points (5 points for top record), and the ghost prototype.
