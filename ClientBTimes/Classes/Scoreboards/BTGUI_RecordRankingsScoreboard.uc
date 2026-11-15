@@ -25,7 +25,8 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
 	super.InitComponent( myController, myOwner );
 	RankingsListBox.MyScrollBar.PositionChanged = InternalOnScroll;
     RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
-    RankingsListBox.List.OnDblClick = InternalOnSelected;
+    RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
+    RankingsListBox.List.OnDblClick = InternalOnRowAction;
 
     SourceCombo.OnChange = none;
     SourceCombo.AddItem( "Map" );
@@ -349,21 +350,41 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
     }
 }
 
-protected function bool InternalOnSelected( GUIComponent sender )
+protected function InternalOnRowSelectionChanged(GUIComponent sender)
 {
     local BTClient_ClientReplication CRI;
     local int itemIndex;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
     itemIndex = RankingsListBox.List.CurrentListId();
+
+    if( CRI.RecordsPRI.RecordsSource == "Levels" )
+    {
+        return;
+    }
+
+    ViewPlayerRecord( itemIndex );
+}
+
+protected function bool InternalOnRowAction( GUIComponent sender )
+{
+    local BTClient_ClientReplication CRI;
+    local int itemIndex;
+
+    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    itemIndex = RankingsListBox.List.CurrentListId();
+
     // Hacky... switch query to level instead of viewing the record owners data.
     if( CRI.RecordsPRI.RecordsSource == "Levels" )
     {
         RankingsCombo.SetText( string(CRI.RecordsPRI.RecordRanks[itemIndex].RankId) );
         RankingsCombo.OnChange( sender ); // this is strange!
+
         return false;
     }
-    ViewPlayerRecord( itemIndex );
+
+    ViewPlayer(itemIndex);
+
     return false;
 }
 

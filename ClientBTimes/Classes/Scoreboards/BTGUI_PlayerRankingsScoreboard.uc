@@ -13,7 +13,8 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
 	super.InitComponent( myController, myOwner );
 	RankingsListBox.MyScrollBar.PositionChanged = InternalOnScroll;
     RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
-    RankingsListBox.List.OnDblClick = InternalOnSelected;
+    RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
+    RankingsListBox.List.OnDblClick = InternalOnRowAction;
 	for( i = 0; i < RankingCategories.Length; ++ i )
 	{
 	    RankingsCombo.AddItem( RankingCategories[i], none, string(i) );
@@ -84,7 +85,7 @@ function RepReady( BTGUI_ScoreboardReplicationInfo source )
     bWaitingForReplication = false;
 }
 
-function InternalOnChangeRankingsCategory( GUIComponent sender )
+protected function InternalOnChangeRankingsCategory( GUIComponent sender )
 {
     local BTGUI_PlayerRankingsMultiColumnList list;
 	local BTClient_ClientReplication CRI;
@@ -109,7 +110,7 @@ function InternalOnChangeRankingsCategory( GUIComponent sender )
     // );
 }
 
-function InternalOnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo source )
+protected function InternalOnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo source )
 {
 	local BTGUI_PlayerRankingsMultiColumnList list;
 
@@ -130,7 +131,7 @@ function InternalOnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicatio
 	// );
 }
 
-function InternalOnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll )
+protected function InternalOnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll )
 {
 	// PlayerOwner().ClientMessage("Query completed");
 	bIsQuerying = bAll; // Don't ever query again if we have received all there is to be received!
@@ -147,7 +148,7 @@ function InternalOnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, 
     }
 }
 
-function InternalOnScroll( int newPos )
+protected function InternalOnScroll( int newPos )
 {
     if( newPos > RankingsListBox.MyScrollBar.ItemCount-15 )
     {
@@ -155,7 +156,7 @@ function InternalOnScroll( int newPos )
     }
 }
 
-function InternalOnContext( GUIContextMenu sender, int clickIndex )
+protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
 {
     switch( clickIndex )
     {
@@ -166,12 +167,20 @@ function InternalOnContext( GUIContextMenu sender, int clickIndex )
     }
 }
 
-function bool InternalOnSelected( GUIComponent sender )
+protected function InternalOnRowSelectionChanged(GUIComponent sender)
 {
     local int itemIndex;
 
     itemIndex = RankingsListBox.List.CurrentListId();
-    ViewPlayer( itemIndex );
+    ViewPlayer(itemIndex);
+}
+
+protected function bool InternalOnRowAction( GUIComponent sender )
+{
+    local int itemIndex;
+
+    itemIndex = RankingsListBox.List.CurrentListId();
+    ViewPlayerRecords(itemIndex);
     return false;
 }
 
@@ -183,6 +192,11 @@ private function ViewPlayer( int itemIndex )
     ranksId = GetCurrentRanksId();
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
     OnQueryPlayer( CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId );
+}
+
+private function ViewPlayerRecords(int itemIndex)
+{
+    // TODO
 }
 
 defaultproperties
