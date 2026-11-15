@@ -30,6 +30,7 @@
         {
             "label": "Play ServerBTimes",
             "type": "shell",
+            "options": {"cwd": "${workspaceFolder}/Scripts/"},
             "windows": {
                 "command": "${workspaceFolder}/Scripts/play.bat"
             },

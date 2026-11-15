@@ -4,7 +4,12 @@ cd /d "%~dp0" || exit /b 1
 
 for %%* in (.) do set packageName=%%~n*
 set project_dir=%~dp0
-set version=V7c
+set "version="
+for /f "usebackq delims=" %%V in ("%project_dir%PackageVersion.txt") do if not defined version set "version=%%V"
+if not defined version (
+    echo Client package version missing from "%project_dir%PackageVersion.txt" >&2
+    exit /b 1
+)
 :: DO NOT CHANGE VX
 set compiledPackageName=%packageName%VX
 

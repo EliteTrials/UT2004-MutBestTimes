@@ -1,8 +1,20 @@
 {
     "folders": [
         {
-            "name": "UT2004Root",
-            "path": "../"
+            "name": "Mod",
+            "path": "./"
+        },
+        {
+            "path": "../Stock Scripts"
+        },
+        {
+            "path": "../TrialGroup"
+        },
+        {
+            "path": "../UT04TrialGame"
+        },
+        {
+            "path": "../LibHTTP4"
         }
     ],
     "settings": {

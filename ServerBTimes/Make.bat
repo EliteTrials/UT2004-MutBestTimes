@@ -27,9 +27,15 @@ if not exist "..\..\%packageName%\Classes" (
 )
 
 cd Classes
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Bump-BTVersion.ps1" "%project_dir%Classes\MutBestTimes.uc"
+if errorlevel 1 exit /b %errorlevel%
+
 for /r %%i in (*.uc, *.uci) do (
     copy /y "%%~fi" "..\..\..\%packageName%\Classes\%%~nxi" >NUL
 )
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Resolve-ClientPackageVersion.ps1" "%project_dir%..\ClientBTimes\PackageVersion.txt" "%project_dir%..\..\%packageName%\Classes"
+if errorlevel 1 exit /b %errorlevel%
 
 cd ..\..\..\System
 

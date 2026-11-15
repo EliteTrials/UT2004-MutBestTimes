@@ -5,7 +5,7 @@ class BTServer_PlayersData extends Object
     dependson(BTStructs)
     hidedropdown;
 
-#exec obj load file="ClientBTimesV7c.u"
+#exec obj load file="ClientBTimes@CLIENT_PACKAGE_VERSION@.u"
 
 struct sBTPlayerInfo
 {

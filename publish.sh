@@ -6,9 +6,10 @@ ut2004_dir=$(CDPATH= cd -- "$project_dir/.." && pwd)
 
 sh "$project_dir/Make.sh"
 
-version=$(sed -n 's/^version=//p' "$project_dir/ClientBTimes/Make.sh")
-if [ -z "$version" ]; then
-    echo "Cannot determine client version from ClientBTimes/Make.sh" >&2
+version_file=$project_dir/ClientBTimes/PackageVersion.txt
+version=$(awk 'NR == 1 { sub(/\r$/, ""); print; exit }' "$version_file")
+if [ -z "$version" ] || ! printf '%s\n' "$version" | grep -Eq '^[[:alnum:]]+$'; then
+    echo "Cannot read a valid client package version from $version_file" >&2
     exit 1
 fi
 client_package=ClientBTimes$version

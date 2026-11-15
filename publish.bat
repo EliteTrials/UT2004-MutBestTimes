@@ -7,11 +7,9 @@ call "%bt_project_dir%Make.bat"
 if errorlevel 1 exit /b %errorlevel%
 
 set "bt_version="
-for /f "usebackq tokens=1,* delims==" %%K in ("%bt_project_dir%ClientBTimes\Make.bat") do (
-    if "%%K"=="set version" set "bt_version=%%L"
-)
+for /f "usebackq delims=" %%V in ("%bt_project_dir%ClientBTimes\PackageVersion.txt") do if not defined bt_version set "bt_version=%%V"
 if not defined bt_version (
-    echo Cannot determine client version from ClientBTimes\Make.bat >&2
+    echo Cannot read client package version from ClientBTimes\PackageVersion.txt >&2
     exit /b 1
 )
 set "bt_client_package=ClientBTimes%bt_version%"

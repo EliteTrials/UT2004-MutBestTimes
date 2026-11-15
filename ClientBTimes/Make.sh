@@ -4,7 +4,16 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ut2004_dir=$(CDPATH= cd -- "$project_dir/../.." && pwd)
 package_name=$(basename -- "$project_dir")
-version=V7c
+version_file=$project_dir/PackageVersion.txt
+if [ ! -f "$version_file" ]; then
+    echo "Client package version file missing: $version_file" >&2
+    exit 1
+fi
+version=$(awk 'NR == 1 { sub(/\r$/, ""); print; exit }' "$version_file")
+if [ -z "$version" ] || ! printf '%s\n' "$version" | grep -Eq '^[[:alnum:]]+$'; then
+    echo "Invalid client package version in $version_file" >&2
+    exit 1
+fi
 # DO NOT CHANGE VX: make.ini and source references use this package name.
 compiled_package_name=${package_name}VX
 build_dir=$ut2004_dir/$compiled_package_name
