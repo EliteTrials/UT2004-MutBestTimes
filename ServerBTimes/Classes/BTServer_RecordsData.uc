@@ -4,7 +4,7 @@
 class BTServer_RecordsData extends Object
     hidedropdown;
 
-const VERSION = 3;
+const VERSION = 4; // It was unnecessarily bumped to 4 by voltz, so here we are :/
 const POINTS_VERSION = 1;
 
 const RFLAG_CP = 0x01;
@@ -99,6 +99,9 @@ struct long sBTRecordInfo
 
     /** [Cached] Players rating of this map. Calculated from @Dislikers and @Likers. */
     var float Rating;
+
+    /** Configured map difficulty rating. Added by voltz */
+    var float MapTier;
 
     /** List of players (index) whom rated this map as "like". */
     var array<int> Dislikers;

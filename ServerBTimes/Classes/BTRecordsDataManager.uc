@@ -1,6 +1,4 @@
-class BTRecordsDataManager extends Info;
-
-var const noexport string RecordsDataFileName;
+class BTRecordsDataManager extends BTDataManagerBase;
 
 var private BTServer_RecordsData RDat;
 var private MutBestTimes BT;
@@ -8,21 +6,13 @@ var private MutBestTimes BT;
 final function BTServer_RecordsData Init()
 {
     BT = MutBestTimes(Owner);
-    RDat = Level.Game.LoadDataObject( class'BTServer_RecordsData', RecordsDataFileName, RecordsDataFileName );
+    RDat = Level.Game.LoadDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
     if( RDat == none )
     {
-        RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', RecordsDataFileName, RecordsDataFileName );
+        RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
     }
     RDat.Init( BT );
     return RDat;
-}
-
-final function Save()
-{
-    if( RDat != None )
-    {
-        Level.Game.SavePackage( RecordsDataFileName );
-    }
 }
 
 final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
@@ -40,5 +30,5 @@ final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
 
 defaultproperties
 {
-    RecordsDataFileName="BestTimes_RecordsData"
+    DataFileName="BestTimes_RecordsData"
 }

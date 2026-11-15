@@ -360,7 +360,7 @@ defaultproperties
     ColumnHeadings(2)="Records"
     ColumnHeadings(3)="Time"
     ColumnHeadings(4)="Set By"
-	ColumnHeadings(5)="Thumbs"
+	ColumnHeadings(5)="Tier"
     ColumnHeadings(6)="Seq"
 
 	ColumnHeadingHints(0)="Number of hours this map has been played for."
@@ -368,7 +368,7 @@ defaultproperties
     ColumnHeadingHints(2)="Number of records this map has."
     ColumnHeadingHints(3)="Best time record on this map."
     ColumnHeadingHints(4)="Best time set by."
-    ColumnHeadingHints(5)="Players rating of this map."
+    ColumnHeadingHints(5)="Difficulty rating of this map."
     ColumnHeadingHints(6)="Sequence, The number of games that have been played since this map was last played."
 
     OnFilterVotingList=InternalOnFilterVotingList

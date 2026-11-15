@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2018 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
 //=============================================================================
 class MutBestTimes extends Mutator
     config(MutBestTimes)
@@ -19,8 +19,8 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Build Number // compile/test count, resets??
 //  Revision // quick fix
-const BTVersion                         = "4.2.0.0";
-const CREDITS                           = "Copyright 2005-2016 Eliot van Uytfanghe and .:..:";
+const BTVersion                         = "4.3.0.4";
+const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
 const MaxHistoryLength                  = 25;
@@ -3445,7 +3445,10 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
     switch( command )
     {
         case "setmaprating":
-            sender.ClientMessage( Class'HUD'.default.RedColor $ "SetMapRating is deprecated, it has been replaced by an automatic system." );
+			RDat.Rec[UsedSlot].mapTier = float(params[0]);
+            RDatManager.MarkDirty();
+
+			sender.ClientMessage(Class'HUD'.default.GoldColor $ "Changed map rating to " $ float(params[0]));
             break;
 
         case "deleterecord": case "resetrecord":
@@ -5902,22 +5905,22 @@ function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
 
     Super.GetServerDetails(ServerState);
 
-    Level.Game.AddServerDetail( ServerState, "BTimes", "Version:"@BTVersion );
+    Level.Game.AddServerDetail( ServerState, RulesGroup, "Version:"@BTVersion );
     if( ModeIsTrials() )
     {
-        Level.Game.AddServerDetail( ServerState, "BTimes", "Most Recent Record:"@LastRecords[MaxRecentRecords-1] );
-        Level.Game.AddServerDetail( ServerState, "BTimes", "Ghost Enabled:"@bSpawnGhost );
-        Level.Game.AddServerDetail( ServerState, "BTimes", "Rankings Enabled:"@bShowRankings );
-        Level.Game.AddServerDetail( ServerState, "BTimes", lzClientSpawn $ " Allowed:"@CurMode.CanSetClientSpawn() );
+        Level.Game.AddServerDetail( ServerState, RulesGroup, "Most Recent Record:"@LastRecords[MaxRecentRecords-1] );
+        Level.Game.AddServerDetail( ServerState, RulesGroup, "Ghost Enabled:"@bSpawnGhost );
+        Level.Game.AddServerDetail( ServerState, RulesGroup, "Rankings Enabled:"@bShowRankings );
+        Level.Game.AddServerDetail( ServerState, RulesGroup, lzClientSpawn $ " Allowed:"@CurMode.CanSetClientSpawn() );
 
         if( RDat != none && MRI != none )
         {
-            Level.Game.AddServerDetail( ServerState, "BTimes", "Records:"@MRI.RecordsCount$"/"$RDat.Rec.Length );
+            Level.Game.AddServerDetail( ServerState, RulesGroup, "Records:"@MRI.RecordsCount$"/"$RDat.Rec.Length );
         }
 
         if( PDat != none )
         {
-            Level.Game.AddServerDetail( ServerState, "BTimes", "Players:"@PDat.Player.Length );
+            Level.Game.AddServerDetail( ServerState, RulesGroup, "Players:"@PDat.Player.Length );
         }
     }
 }
@@ -6691,13 +6694,13 @@ defaultproperties
     Commands(3)=(Cmd="GhostFollow",Params=("PartOfPlayerName"),Help="Makes the current ghost follow the specified player(The Player must have ResetGhost checked)")
     Commands(4)=(Cmd="GhostFollowID",Params=("IDOfPlayer"),Help="Makes the current ghost follow the player with the specified ID(The Player must have ResetGhost checked)")
     Commands(5)=(Cmd="UpdateWebBTimes",Params=("None"),Help="Forces the mutator to generate a new WebBTimes.html file")
-    Commands(6)=(Cmd="BT_BackupData",Params=("None"),Help="Creates a backup of the Saves\\*.uvx BTimes related files")
-    Commands(7)=(Cmd="BT_RestoreData",Params=("None"),Help="Restores the current used *.uvx BTimes related files to the backedup files if available")
+    Commands(6)=(Cmd="BT_BackupData",Params=("None"),Help="Creates a backup of the Saves\\*.uvx BestTimes related files")
+    Commands(7)=(Cmd="BT_RestoreData",Params=("None"),Help="Restores the current used *.uvx BestTimes related files to the backedup files if available")
     Commands(8)=(Cmd="BT_ExportRecord ",Params=("MapName"),Help="")
     Commands(9)=(Cmd="BT_ImportRecord ",Params=("MapName"),Help="")
     Commands(10)=(Cmd="QuickStart",Params=("None"),Help="Forces the start of a new round")
-    Commands(11)=(Cmd="ExitServer",Params=("None"),Help="Just like Admin Exit but this one also forces the mutator to save its *.uvx BTimes related files")
-    Commands(12)=(Cmd="ForceSave",Params=("None"),Help="Forces the mutator to save its *.uvx BTimes related files")
+    Commands(11)=(Cmd="ExitServer",Params=("None"),Help="Just like Admin Exit but this one also forces the mutator to save its *.uvx BestTimes related files")
+    Commands(12)=(Cmd="ForceSave",Params=("None"),Help="Forces the mutator to save its *.uvx BestTimes related files")
     Commands(13)=(Cmd="MoveRecord",Params=("MapName","MapName"),Help="Moves a map's records and all its data to a new name (The server may not be running either of the two maps)")
     Commands(14)=(Cmd="DebugMode",Params=("None"),Help="Makes the debug logs display to all connected clients")
     Commands(15)=(Cmd="SetMaxRankedPlayers",Params=("Amount"),Help="Changes the amount of shown ranked players to the specified value")
@@ -6717,16 +6720,17 @@ defaultproperties
     Commands(29)=(Cmd="BT_ResetObjectives",Params=("None"),Help="Resets everyone completed objectives count to 0")
     Commands(30)=(Cmd="BT_UpdateMapPrefixes",Params=("None"),Help="Converts AS-* existing records to their corresponding prefixes such as STR-*")
     Commands(31)=(Cmd="CompetitiveMode",Params=("None"),Help="Starts the competitive mode")
-    Commands(32)=(Cmd="SetEventDesc",Params=("Message(1024)"),Help="Sets the BTimes MOTD")
+    Commands(32)=(Cmd="SetEventDesc",Params=("Message(1024)"),Help="Sets the BestTimes MOTD")
+	Commands(33)=(Cmd="SetMapRating",Params=("Tier"),Help="Sets the map tier rating")
 
     InvalidAccessMessage="Sorry! This server is not permitted to use MutBestTimes!"
 
-    ConfigurableProperties(0)=(Property=BoolProperty'bGenerateBTWebsite',Description="Generate a WebBTimes.html File",AccessLevel=255,Weight=1,Hint="If Checked: BTimes will create a WebBTimes.html file under Saves folder when a new record is set.")
-    ConfigurableProperties(1)=(Property=BoolProperty'bSpawnGhost',Description="Record and Spawn Ghosts",AccessLevel=255,Weight=1,Hint="If Checked: BTimes will record all players movements and spawn a ghost using the best player movements (ONLY FOR FAST SERVERS).")
+    ConfigurableProperties(0)=(Property=BoolProperty'bGenerateBTWebsite',Description="Generate a WebBTimes.html File",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will create a WebBTimes.html file under Saves folder when a new record is set.")
+    ConfigurableProperties(1)=(Property=BoolProperty'bSpawnGhost',Description="Record and Spawn Ghosts",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will record all players movements and spawn a ghost using the best player movements (ONLY FOR FAST SERVERS).")
     ConfigurableProperties(2)=(Property=BoolProperty'bDontEndGameOnRecord',Description="Don't End the Game on Record",AccessLevel=255,Weight=1,Hint="If Checked: The game will not end when a player sets a new record. bSpawnGhost must be disabled!")
-    ConfigurableProperties(3)=(Property=BoolProperty'bEnhancedTime',Description="Dynamic RoundTime Limit",Weight=1,Hint="If Checked: BTimes will adjust the RoundTimeLimit of Assault based on the record time.")
-    ConfigurableProperties(4)=(Property=BoolProperty'bDisableForceRespawn',Description="Disable Instant Respawning",Weight=1,Hint="If Checked: BTimes will not respawn dying players instantly.")
-    ConfigurableProperties(5)=(Property=BoolProperty'bTriggersKillClientSpawnPlayers',Description="Triggers Should Kill ClientSpawn Players",AccessLevel=255,Weight=1,Hint="If Checked: BTimes will kill people coming near a trigger if using a 'Client Spawn'.")
+    ConfigurableProperties(3)=(Property=BoolProperty'bEnhancedTime',Description="Dynamic RoundTime Limit",Weight=1,Hint="If Checked: BestTimes will adjust the RoundTimeLimit of Assault based on the record time.")
+    ConfigurableProperties(4)=(Property=BoolProperty'bDisableForceRespawn',Description="Disable Instant Respawning",Weight=1,Hint="If Checked: BestTimes will not respawn dying players instantly.")
+    ConfigurableProperties(5)=(Property=BoolProperty'bTriggersKillClientSpawnPlayers',Description="Triggers Should Kill ClientSpawn Players",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will kill people coming near a trigger if using a 'Client Spawn'.")
     ConfigurableProperties(6)=(Property=BoolProperty'bClientSpawnPlayersCanCompleteMap',Description="Allow ClientSpawn to Complete Map",AccessLevel=255,Weight=1,Hint="If Checked: Players with a ClientSpawn will be able to complete solo maps.")
     ConfigurableProperties(7)=(Property=BoolProperty'bAddGhostTimerPaths',Description="Generate Ghost Time Paths",Weight=1,Hint="Whether to spawn ghost markers.")
     ConfigurableProperties(8)=(Property=IntProperty'GhostPlaybackFPS',Description="Ghost Recording Framerate",AccessLevel=255,Weight=1,Rules="2;1:25",Hint="Amount of frames recorded every second (DON'T SET THIS HIGH).")
@@ -6741,7 +6745,7 @@ defaultproperties
     ConfigurableProperties(17)=(Property=IntProperty'MinExchangeableTrophies',Description="Minimum Amount of Trophies Required",AccessLevel=0,Weight=1,Hint="")
     ConfigurableProperties(18)=(Property=IntProperty'MaxExchangeableTrophies',Description="Maximum Amount of Exchangeable Trophies",AccessLevel=0,Weight=1,Hint="")
     ConfigurableProperties(19)=(Property=IntProperty'DaysCountToConsiderPlayerInactive',Description="Amount of Days to Consider a Player Inactive",AccessLevel=0,Weight=1,Hint="If a player remains inactive for the specified amount of days then the player will be hidden from rankings.")
-    ConfigurableProperties(20)=(Property=BoolProperty'bNoRandomSpawnLocation',Description="Enable Fixed Player Spawns",Weight=1,Hint="If Checked: BTimes will force every player's spawn point to one fixed spawn point.")
+    ConfigurableProperties(20)=(Property=BoolProperty'bNoRandomSpawnLocation',Description="Enable Fixed Player Spawns",Weight=1,Hint="If Checked: BestTimes will force every player's spawn point to one fixed spawn point.")
     ConfigurableProperties(21)=(Property=StrProperty'EventDescription',Description="MOTD",AccessLevel=255,Weight=1,Rules="1024",Hint="Message of the day.")
     bEnableInstigatorEmpathy=true
     ConfigurableProperties(22)=(Property=BoolProperty'bEnableInstigatorEmpathy',Description="Reflect All Taken Damage from Players",AccessLevel=0,Weight=1,Hint="If checked: enemies cannot kill the enemy through means of weapons.")

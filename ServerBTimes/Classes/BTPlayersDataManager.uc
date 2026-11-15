@@ -1,7 +1,5 @@
-class BTPlayersDataManager extends Info
+class BTPlayersDataManager extends BTDataManagerBase
     dependson(BTServer_PlayersData);
-
-var const noexport string PlayersDataFileName;
 
 var private BTServer_PlayersData PDat;
 var private MutBestTimes BT;
@@ -9,21 +7,13 @@ var private MutBestTimes BT;
 final function BTServer_PlayersData Init()
 {
     BT = MutBestTimes(Owner);
-    PDat = Level.Game.LoadDataObject( class'BTServer_PlayersData', PlayersDataFileName, PlayersDataFileName );
+    PDat = Level.Game.LoadDataObject( class'BTServer_PlayersData', DataFileName, DataFileName );
     if( PDat == none )
     {
-        PDat = Level.Game.CreateDataObject( class'BTServer_PlayersData', PlayersDataFileName, PlayersDataFileName );
+        PDat = Level.Game.CreateDataObject( class'BTServer_PlayersData', DataFileName, DataFileName );
     }
     PDat.Init( BT );
     return PDat;
-}
-
-final function Save()
-{
-    if( PDat != None )
-    {
-        Level.Game.SavePackage( PlayersDataFileName );
-    }
 }
 
 final function GiveItem( BTClient_ClientReplication CRI, string itemId )
@@ -181,5 +171,5 @@ private function ProgressAchievementBySlot( int playerSlot, int achSlot, optiona
 
 defaultproperties
 {
-    PlayersDataFileName="BestTimes_PlayersData"
+    DataFileName="BestTimes_PlayersData"
 }
