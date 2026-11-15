@@ -101,7 +101,7 @@ function DrawItem( Canvas Canvas, int i, float X, float Y, float W, float H, boo
 
     if( bSelected )
     {
-        Canvas.DrawColor = #0x33333394;
+        Canvas.DrawColor = SelectedStyle.ImgColors[1];
     }
 
     Canvas.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
@@ -123,6 +123,8 @@ function bool InternalOnRightClick( GUIComponent sender )
 {
     return OnClick( sender );
 }
+
+#include classes/BTColorHashUtil.uci
 
 defaultproperties
 {
@@ -149,5 +151,3 @@ defaultproperties
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
 }
-
-#include classes/BTColorHashUtil.uci

@@ -25,6 +25,10 @@ if [ ! -d "$build_dir/Resources" ]; then
     cp -R "$project_dir/Textures" "$build_dir/Textures"
 fi
 
+cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga"
+cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
+cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
+
 mkdir -p "$build_dir/Classes"
 rm -f "$build_dir/Classes/"*.uc "$build_dir/Classes/"*.uci
 find "$project_dir/Classes" -type f \( -name '*.uc' -o -name '*.uci' \) \

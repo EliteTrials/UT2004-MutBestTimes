@@ -28,7 +28,7 @@ function float InternalGetItemHeight( Canvas C )
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
-    Style = Controller.GetStyle( "BTMultiColumnList", FontScale );
+    Style = Controller.GetStyle( "BTHUD", FontScale );
 }
 
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
@@ -83,14 +83,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     else if( bSelected )
     {
-        C.DrawColor = #0x33333394;
+        C.DrawColor = SelectedStyle.ImgColors[1];
     }
     else
     {
-        C.DrawColor = #0x22222282;
+        C.DrawColor = SelectedStyle.ImgColors[0];
     }
 
+    C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    C.Style = 1;
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
@@ -157,10 +159,12 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     {
         DrawStyle.TextSize( C, MenuState, "T", xl, yl, FontScale );
 
-        xl = 54f/76f*yl;
+        xl = yl;
         C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
-        C.DrawColor = #0xFB607FFF;
-        C.DrawTile( Texture'HudContent.Generic.Hud', xl, yl, 340, 130, 54, 76 );
+        C.DrawColor = Class'BTClient_Resources'.default.CheckpointDiscColor;
+        C.Style = 2;
+        C.DrawTile( Texture'CheckpointDiscIcon', xl, yl, 0f, 0f, 64f, 64f );
+        C.Style = 1;
 
         // Shifts the next icon.
         CellLeft -= H + 2;
@@ -172,7 +176,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
         xl = yl;
         C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
-        C.DrawColor = #0x00107FFF;
+        C.DrawColor = #0x00609FFF;
         C.DrawTile( Texture'AS_FX_TX.Icons.HoldObjective', xl, yl, 0, 0, 64, 64 );
     }
 
@@ -213,7 +217,7 @@ function Color GetColumnColor( int column )
         case 3:
             if( bItemIsClientSpawn )
             {
-                return #0xCB304FFF;
+                return Class'BTClient_Resources'.default.CheckpointDiscColor;
             }
             return #0xCCCCAAFF;
 
@@ -267,6 +271,8 @@ function string GetSortString( int i )
     return string(i);
 }
 
+#include classes/BTColorHashUtil.uci
+
 defaultproperties
 {
 	StyleName="BTMultiColumnList"
@@ -291,5 +297,3 @@ defaultproperties
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
 }
-
-#include classes/BTColorHashUtil.uci

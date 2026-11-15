@@ -15,7 +15,8 @@ var automated moCheckBox
     cb_DFT,
     cb_PM,
     cb_ABV,
-    cb_RenderPathTimers, cb_RenderPathTimerIndexes;
+    cb_RenderPathTimers, cb_RenderPathTimerIndexes,
+    cb_DisplaySpeed, cb_DisplaySpeedZUnit;
 
 var automated GUIEditBox
     eb_TickSound,
@@ -83,6 +84,8 @@ private function LoadBTConfig()
 
     cb_RenderPathTimers.Checked( btConfig.bRenderPathTimers );
     cb_RenderPathTimerIndexes.Checked( btConfig.bRenderPathTimerIndex );
+    cb_DisplaySpeed.Checked(btConfig.bDisplaySpeed);
+    cb_DisplaySpeedZUnit.Checked(btConfig.bDisplaySpeedZUnit);
 }
 
 private function SaveBTConfig()
@@ -107,6 +110,8 @@ private function SaveBTConfig()
     btConfig.RankingTableKey = btConfig.static.ConvertToKey( eb_ToggleKey.GetText() );
     btConfig.bRenderPathTimers = cb_RenderPathTimers.IsChecked();
     btConfig.bRenderPathTimerIndex = cb_RenderPathTimerIndexes.IsChecked();
+    btConfig.bDisplaySpeed = cb_DisplaySpeed.IsChecked();
+    btConfig.bDisplaySpeedZUnit = cb_DisplaySpeedZUnit.IsChecked();
     btConfig.SaveConfig();
 
     PlayerOwner().ConsoleCommand("UpdateToggleKey");
@@ -174,6 +179,30 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
+
+    Begin Object class=moCheckBox name=DisplaySpeed
+        WinTop=0.456000
+        WinLeft=0.050000
+        WinWidth=0.420000
+        WinHeight=0.048125
+        Caption="Show Speed"
+        Hint="Display your horizontal movement speed on the HUD"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplaySpeed=DisplaySpeed
+
+    Begin Object class=moCheckBox name=DisplaySpeedZUnit
+        WinTop=0.528000
+        WinLeft=0.050000
+        WinWidth=0.420000
+        WinHeight=0.048125
+        Caption="Show Vertical Speed"
+        Hint="Add vertical speed and the uu/s unit to the HUD speed display"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplaySpeedZUnit=DisplaySpeedZUnit
 
     Begin Object class=moCheckBox name=OIF
         WinTop=0.594000

@@ -9,7 +9,7 @@ static function string GetString( optional int switch,
     local string s;
 
 	s = Repl( default.MessageString, "%LEVEL%", BTClient_LevelReplication(unlockedLevel).GetLevelName() );
-    if( MessageReceiver.Level.GetLocalPlayerController().PlayerReplicationInfo == MessageReceiver )
+    if( MessageReceiver.Level.GetLocalPlayerController().PlayerReplicationInfo == MessageInstigator )
         return Repl( s, "%PLAYER%", "You have" );
     return Repl( s, "%PLAYER%", " has" @ class'BTClient_TrialScoreBoard'.static.GetCName(MessageInstigator) );
 }

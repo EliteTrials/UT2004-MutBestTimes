@@ -8,7 +8,6 @@ class BTClient_Interaction extends Interaction;
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
 #exec obj load file="Textures/CountryFlagsUT2K4.utx" package="ClientBTimesVX" group="CountryFlags"
-
 // Not localized so that changes will take affect for everyone, if a new version changes these...
 // Besides i'm not gonna write them for all languages anyway?
 var private const
@@ -34,10 +33,18 @@ var private BTClient_LevelReplication           ActiveLevel;
 var private array<Pickup> KeyPickupsList;
 
 var private Color
+    WidgetTileColor;
+
+var private Color
+    PositiveColor,
+    NegativeColor;
+
+var private Color
     TimePositiveColor,
     TimeNegativeColor,
     TimeCheckColor,
-    TimeTickColor;
+    TimeTickColor,
+    TimePrimaryColor;
 
 var private bool
     bTestRun,
@@ -683,7 +690,7 @@ private function Vector RenderDodgeReady( Canvas C, float drawY )
 
     if( bDodgeReady )
     {
-        C.DrawColor = class'HUD'.default.GreenColor;
+        C.DrawColor = TimePositiveColor;
     }
     else if( !bPreDodgeReady )
     {
@@ -691,7 +698,7 @@ private function Vector RenderDodgeReady( Canvas C, float drawY )
     }
     else
     {
-        C.DrawColor = class'HUD'.default.RedColor;
+        C.DrawColor = TimeNegativeColor;
     }
     C.StrLen( s, xl, yl );
     return DrawElement( C, C.ClipX*0.5, drawY, Mid(GetEnum( enum'EDoubleClickDir', ViewportOwner.Actor.DoubleClickDir ), 7), s, true, 200, 1.0, C.DrawColor );
@@ -722,7 +729,7 @@ private function Vector RenderFireReady( Canvas C, float drawY )
 
     if( bCanFire )
     {
-        C.DrawColor = class'HUD'.default.GreenColor;
+        C.DrawColor = TimePositiveColor;
     }
     else if ( bFireReady )
     {
@@ -730,7 +737,7 @@ private function Vector RenderFireReady( Canvas C, float drawY )
     }
     else
     {
-        C.DrawColor = class'HUD'.default.RedColor;
+        C.DrawColor = TimeNegativeColor;
     }
     s = (NextFireTime - ViewportOwner.Actor.Level.TimeSeconds)/ViewportOwner.Actor.Level.TimeDilation$"s";
     C.StrLen( s, xl, yl );
@@ -1219,7 +1226,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
         if (level != ActiveLevel) {
             C.DrawColor = Class'HUD'.default.BlueColor;
         } else {
-            C.DrawColor = Class'HUD'.default.GoldColor;
+            C.DrawColor = TimePrimaryColor;
         }
         class'HUD_Assault'.static.Draw_2DCollisionBox(
             C,
@@ -1506,21 +1513,28 @@ final static function DrawLayer( Canvas C, float x, float y, float width, float 
 
 final static function DrawHeaderTile( Canvas C, float x, float y, float width, float height )
 {
-    C.DrawColor = #0xEA200A78;
+    C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.ImgColors[0];
+    C.Style = 5;
     DrawLayer( C, x, y, width, height );
+    C.Style = 1;
 }
 
 final static function DrawHeaderText( Canvas C, float x, float y, string title )
 {
     C.SetPos( x + COLUMN_PADDING_X, y + COLUMN_PADDING_Y );
-    C.DrawColor = #0xD4D4D4FF;
+    C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.FontColors[0];
     C.DrawText( title, false );
     C.SetPos( x, y ); // Reset pushment from DrawText
 }
 
-final static function DrawColumnTile( Canvas C, float x, float y, float width, float height )
+final static function DrawColumnTile( Canvas C, float x, float y, float width, float height, optional byte style )
 {
+    if (style == 0) {
+        style = 3;
+    }
+    C.Style = style;
     DrawLayer( C, x, y, width, height );
+    C.Style = 1;
 }
 
 final static function DrawColumnText( Canvas C, float x, float y, string title )
@@ -1530,9 +1544,20 @@ final static function DrawColumnText( Canvas C, float x, float y, string title )
     C.SetPos( x, y ); // Reset pushment from DrawText
 }
 
-final function Vector DrawElement( Canvas C, float x, float y, string title, optional coerce string value, optional bool bCenter, optional float minWidth, optional float scaling, optional Color textColor, optional Color tileColor )
+final function Vector DrawElement(
+    Canvas C, float x, float y,
+    string title,
+    optional coerce string value,
+    optional bool bCenter,
+    optional float minWidth,
+    optional float scaling,
+    optional Color textColor,
+    optional Color tileColor,
+    optional Color iconColor,
+    optional Texture icon)
 {
     local float xl, yl, valueXL;
+    local float iconSize, rowHeight, textOffsetY;
     local Vector v;
     local string s;
 
@@ -1557,9 +1582,14 @@ final function Vector DrawElement( Canvas C, float x, float y, string title, opt
     }
     C.StrLen( %s, xl, yl );
     xl = Max( xl, minWidth );
+    if (icon != none) {
+        iconSize = Max(yl, 18.0);
+    }
+    rowHeight = Max(yl, iconSize);
+    textOffsetY = (rowHeight - yl)*0.5;
     if( tileColor.A == 0 )
     {
-        C.DrawColor = BTConfig.CTable;
+        C.DrawColor = WidgetTileColor;
     }
     else
     {
@@ -1569,31 +1599,39 @@ final function Vector DrawElement( Canvas C, float x, float y, string title, opt
     {
         x = x - xl*0.5;
     }
-    DrawLayer( C, x, y, xl + COLUMN_PADDING_X*2*scaling, yl + COLUMN_PADDING_Y*2*scaling );
+
+    C.Style = 3;
+    DrawLayer(C, x, y, xl + COLUMN_PADDING_X*2*scaling, rowHeight + COLUMN_PADDING_Y*2*scaling);
+    C.Style = 1;
 
     if( value != "" )
     {
-        C.SetPos( x + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN );
+        C.SetPos(x + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
     }
     else
     {
         C.StrLen( %title, valueXL, yl );
-        C.SetPos( x + xl*0.5 - valueXL*0.5 + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN );
+        C.SetPos(x + xl*0.5 - valueXL*0.5 + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
     }
 
-    if( value == "" && textColor.A != 0 )
-    {
-        C.DrawColor = textColor;
+    if (icon != none) {
+        C.DrawColor = iconColor;
+        C.Style = 2;
+        C.DrawTile(icon, iconSize, iconSize, 0, 0, icon.USize, icon.VSize);
+        C.Style = 1;
     }
-    else
-    {
-        C.DrawColor = #0xEEEEEEFF;
+    else {
+        if (value == "" && textColor.A != 0) {
+            C.DrawColor = textColor;
+        } else {
+            C.DrawColor = #0xEEEEEEFF;
+        }
+        C.DrawTextClipped(title, false);
     }
-    C.DrawTextClipped( title, false );
 
     if( value != "" )
     {
-        C.SetPos( x + xl - valueXL + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN );
+        C.SetPos(x + xl - valueXL + COLUMN_PADDING_X*scaling, y + textOffsetY + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
         if( textColor.A == 0 )
         {
             C.DrawColor = #0xCCCCCCEFF;
@@ -1611,14 +1649,114 @@ final function Vector DrawElement( Canvas C, float x, float y, string title, opt
     C.SetPos( x, y ); // Reset pushment from DrawText
 
     v.x = xl + COLUMN_PADDING_X*2*scaling;
-    v.y = yl + COLUMN_PADDING_Y*2*scaling;
+    v.y = rowHeight + COLUMN_PADDING_Y*2*scaling;
+    return v;
+}
+
+final function Vector DrawElementEx(
+    Canvas C, float x, float y,
+    string title,
+    optional bool bCenter,
+    optional float minWidth,
+    optional Color textColor,
+    optional Color tileColor,
+    optional Color iconColor,
+    optional Material icon,
+    optional float iconU, optional float iconV,
+    optional float iconUL, optional float iconVL)
+{
+    local float xl, yl, textWidth;
+    local float iconWidth, iconHeight, iconGap;
+    local float rowHeight, contentWidth, contentLeft, textOffsetY, iconOffsetY;
+    local Vector v;
+    local string s;
+
+    if( minWidth == 0 )
+    {
+        minWidth = 120f;
+    }
+
+    s = title;
+    C.StrLen(%s, textWidth, yl);
+    if (icon != none) {
+        iconHeight = Max(yl, 18.0);
+        if (iconUL > 0.0 && iconVL > 0.0) {
+            iconWidth = iconHeight*iconUL/iconVL;
+        } else {
+            iconWidth = iconHeight;
+        }
+        if (title != "") {
+            iconGap = 4.0;
+        }
+        contentWidth = iconWidth + iconGap + textWidth;
+    } else {
+        contentWidth = textWidth;
+    }
+    xl = Max(contentWidth, minWidth);
+    rowHeight = Max(yl, iconHeight);
+    textOffsetY = (rowHeight - yl)*0.5;
+    iconOffsetY = (rowHeight - iconHeight)*0.5;
+    if( tileColor.A == 0 )
+    {
+        C.DrawColor = WidgetTileColor;
+    }
+    else
+    {
+        C.DrawColor = tileColor;
+    }
+    if( bCenter )
+    {
+        x = x - xl*0.5;
+    }
+
+    C.Style = 3;
+    DrawLayer(C, x, y, xl + COLUMN_PADDING_X*2f, rowHeight + COLUMN_PADDING_Y*2f);
+    C.Style = 1;
+
+    contentLeft = x + xl*0.5 - contentWidth*0.5 + COLUMN_PADDING_X;
+
+    if (icon != none) {
+        C.SetPos(contentLeft, y + iconOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN);
+        C.DrawColor = iconColor;
+        C.Style = 2;
+        C.DrawTile(icon, iconWidth, iconHeight, iconU, iconV, iconUL, iconVL);
+        C.Style = 1;
+        contentLeft += iconWidth + iconGap;
+    }
+    if (title != "") {
+        C.SetPos(contentLeft + 1f, y + textOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN + 1f);
+        C.DrawColor = #0xeeeeeeff;
+        C.DrawTextClipped(title, false);
+        C.CurX -= 1f;
+        C.CurY -= 1f;
+        if( textColor.A == 0 )
+        {
+            C.DrawColor = #0xCCCCCCEFF;
+        }
+        else
+        {
+            C.DrawColor = textColor;
+        }
+        C.DrawTextClipped(title, false);
+    }
+
+    if( bCenter )
+    {
+        x = x + xl*0.5;
+    }
+    C.SetPos( x, y ); // Reset pushment from DrawText
+
+    v.x = xl + COLUMN_PADDING_X*2f;
+    v.y = rowHeight + COLUMN_PADDING_Y*2f;
     return v;
 }
 
 final function DrawElementTile( Canvas C, float x, float y, float width, float height )
 {
-    C.DrawColor = BTConfig.CTable;
+    C.DrawColor = WidgetTileColor;
+    C.Style = 3;
     DrawLayer( C, x, y, width + COLUMN_PADDING_X*2, height + COLUMN_PADDING_Y*2 );
+    C.Style = 1;
 }
 
 final static function DrawElementPart( Canvas C, float x, float y, string title, optional Color textColor )
@@ -1691,15 +1829,15 @@ private function RenderFooter( Canvas C )
     height = (tableHeight - TABLE_PADDING)*0.5;
     drawX = tableWidth - TABLE_PADDING - xl;
     drawY = tableY + tableHeight - height - TABLE_PADDING;
-    C.DrawColor = #0x0072C688;
-    DrawColumnTile( C, drawX, drawY, width, height );
+    C.DrawColor = #0x0072C680;
+    DrawColumnTile( C, drawX, drawY, width, height, 5 );
     DrawHeaderText( C, drawX, drawY + COLUMN_PADDING_Y, s );
 }
 
 function PreRender( Canvas C )
 {
-    TimePositiveColor = GetFadingColor(class'HUD'.default.GreenColor);
-    TimeNegativeColor = GetFadingColor(class'HUD'.default.RedColor);
+    TimePositiveColor = GetFadingColor(PositiveColor);
+    TimeNegativeColor = GetFadingColor(NegativeColor);
     TimeCheckColor = GetFadingColor(class'HUD'.default.TurqColor);
 }
 
@@ -1779,8 +1917,8 @@ function PostRender( Canvas C )
             if( i == 0 )
             {
                 C.StrLen( %MRI.CR.Text[i], xl, yl );
-                C.DrawColor = #0x00529668;
-                DrawColumnTile( C, C.CurX, C.CurY, xl+4, yl+2 );
+                C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.ImgColors[0];
+                DrawColumnTile( C, C.CurX, C.CurY, xl+4, yl+2, 5 );
                 DrawHeaderText( C, C.CurX, C.CurY, MRI.CR.Text[i] );
             }
             else
@@ -1836,8 +1974,8 @@ function PostRender( Canvas C )
             }
 
             if( DrawnTimer <= 0 )
-                C.DrawColor = class'HUD'.default.RedColor;
-            else C.DrawColor = class'HUD'.default.WhiteColor;
+                C.DrawColor = TimeNegativeColor;
+            else C.DrawColor = TimePrimaryColor;
 
             C.Font = myHUD.GetMediumFont( C.ClipX * (myHUD.HUDScale*0.75) );
             DrawTextWithBackground( C, FormatTime( DrawnTimer ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
@@ -1858,7 +1996,7 @@ function PostRender( Canvas C )
         {
             case RS_Succeed:
                 S = MRI.EndMsg;
-                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, C.ClipX*0.65, 4.5, class'HUD'.default.GoldColor );
+                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, C.ClipX*0.65, 4.5, TimePrimaryColor );
 
                 S = MRI.PlayersBestTimes;
                 DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, C.ClipX*0.65, 4.5 );
@@ -1869,7 +2007,7 @@ function PostRender( Canvas C )
 
             case RS_Failure:
                 S = MRI.EndMsg;
-                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, C.ClipX*0.65, 4.5, class'HUD'.default.RedColor );
+                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, C.ClipX*0.65, 4.5, TimeNegativeColor );
                 break;
 
             case RS_QuickStart:
@@ -1886,70 +2024,35 @@ private function RenderHUDElements( Canvas C )
     local float drawX, drawY;
 
     // Temporary string measures.
-    local float vXL, xl, yl;
+    local float xl, yl;
     local Vector v;
     local string s;
-    local Color backupColor;
     local int i;
 
     drawX = COLUMN_PADDING_X;
     drawY = (C.ClipY * 0.5);
     C.Style = 1;
     C.StrLen( "9", xl, yl );
-    if( SpectatedClient.ClientSpawnPawn != none )
-    {
-        backupColor = BTConfig.CTable;
-        BTConfig.CTable = #0xFB607FFF;
-        BTConfig.CTable.A = 100;
-        v = DrawElement( C, drawX, drawY, "   Checkpoint" );
-        BTConfig.CTable = backupColor;
-
-        vXL = 54f/76f*yl;
-        C.SetPos( drawX + COLUMN_PADDING_X, drawY );
-        C.DrawColor = #0xFB607FFF;
-        C.DrawTile( Texture'HudContent.Generic.Hud', vXL, yl, 340, 130, 54, 76 );
-
-        drawY += v.Y*1.2;
-    }
 
     if( SpectatedClient.ProhibitedCappingPawn != none )
     {
         // Draw Level and percent
         S = "Boost";
-        backupColor = BTConfig.CTable;
-        BTConfig.CTable = class'HUD'.default.GreenColor;
-        BTConfig.CTable.A = 100;
-        BTConfig.CTable.G = 150;
-        drawY += DrawElement( C, drawX, drawY, s ).y*1.2;
-        BTConfig.CTable = backupColor;
+        drawY += DrawElement( C, drawX, drawY, s,,,,,, PositiveColor ).Y*1.2;
     }
 
     if( SpectatedClient.BTWage > 0 )
     {
         // Draw Level and percent
         S = "Waging";
-        backupColor = BTConfig.CTable;
-        BTConfig.CTable = #0xFF00FFFF;
-        BTConfig.CTable.A = 100;
-        drawY += DrawElement( C, drawX, drawY, s, string(SpectatedClient.BTWage) ).y*1.2;
-        BTConfig.CTable = backupColor;
-    }
-
-    if( ActiveLevel != none && ActiveLevel.NumRecords > 0 )
-    {
-        // Draw Level and percent
-        S = "Rank";
-        drawY += DrawElement( C, drawX, drawY, s, Eval(
-                SpectatedClient.SoloRank == 0,
-                "?",
-                SpectatedClient.SoloRank
-            ) $ "/" $ ActiveLevel.NumRecords
-        ).y*1.2;
+        drawY += DrawElement( C, drawX, drawY, s, string(SpectatedClient.BTWage),,,,, #0xFF00FFFF ).Y*1.2;
     }
 
     // Draw Level and percent
-    S = "Level";
-    v = DrawElement( C, drawX, drawY, s, SpectatedClient.BTLevel );
+    if (BTConfig.bDisplayPlayerExperience)
+    {
+        S = "Level";
+        v = DrawElement( C, drawX, drawY, s, SpectatedClient.BTLevel );
         if( SpectatedClient.BTExperience > SpectatedClient.LastRenderedBTExperience )
         {
             SpectatedClient.BTExperienceChangeTime = SpectatedClient.Level.TimeSeconds;
@@ -1979,23 +2082,17 @@ private function RenderHUDElements( Canvas C )
             C.SetPos( drawX + v.x, drawY + v.y*0.5 - YL*0.5);
             if( SpectatedClient.BTExperienceDiff > 0 )
             {
-                C.DrawColor = Class'HUD'.default.GreenColor;
+                C.DrawColor = PositiveColor;
                 C.DrawText( "+ " $ SpectatedClient.BTExperienceDiff $ "%" );
             }
             else if( SpectatedClient.BTExperienceDiff < 0 )
             {
-                C.DrawColor = Class'HUD'.default.RedColor;
+                C.DrawColor = NegativeColor;
                 C.DrawText( "- " $ -SpectatedClient.BTExperienceDiff $ "%" );
             }
         }
-    drawY += v.y*1.2;
-
-    s = "$";
-    DrawElement( C, drawX, drawY, s, Decimal(SpectatedClient.BTPoints),,,, class'HUD'.default.GreenColor );
-    drawY += v.y*1.2;
-
-    s = "AP";
-    DrawElement( C, drawX, drawY, s, Decimal(SpectatedClient.APoints),,,, class'HUD'.default.WhiteColor, #0x91A79D88 );
+        drawY += v.y*1.2;
+    }
 
     // render team status on right side of hud centered vertically.
     if( MRI.Teams[0].Name != "" )
@@ -2023,27 +2120,72 @@ private function RenderHUDElements( Canvas C )
             {
                 s = ">" @ s;
             }
-            drawY += DrawElement( C, drawX, drawY, s, MRI.Teams[i].Points,, 200,, class'HUD'.default.WhiteColor, #0xFF224488 ).Y*1.2;
+            drawY += DrawElement( C, drawX, drawY, s, MRI.Teams[i].Points,, 200f,, class'HUD'.default.WhiteColor, #0xFF224488 ).Y*1.2;
         }
     }
 
-    if( Pawn(ViewportOwner.Actor.ViewTarget) != none )
+    if (Pawn(ViewportOwner.Actor.ViewTarget) != none)
     {
         drawY = C.ClipY*0.825f;
-        v = ViewportOwner.Actor.ViewTarget.Velocity;
-        v.Z = 0;
-        s = Decimal(VSize(v))@":"@Decimal(VSize(ViewportOwner.Actor.ViewTarget.Velocity*vect(0,0,1)))@"uu/s";
-        drawY += DrawElement( C, C.ClipX*0.5, drawY, "Speed", s, true, 200, 1.0, class'HUD'.default.GoldColor ).Y*1.2;
-        if( MRI.CR.bAllowDodgePerk && (ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn || bTimeViewTarget) )
+
+        if( SpectatedClient.ClientSpawnPawn != none )
         {
-            drawY += RenderDodgeReady( C, drawY ).Y;
+            drawY += RenderCheckpointWidget(C, drawY).Y*1.2;
         }
 
-        if( true /* FIXME: placeholder */ )
+        if (BTConfig.bDisplaySpeed)
         {
-            drawY += RenderFireReady( C, drawY ).Y;
+            drawY += RenderSpeedWidget(C, drawY).Y*1.2;
+        }
+
+        if (ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn && MRI.CR.bAllowDodgePerk)
+        {
+            drawY += RenderDodgeReady(C, drawY).Y*1.2;
+        }
+
+        if (BTConfig.bDisplayFireRate)
+        {
+            drawY += RenderFireReady(C, drawY).Y*1.2;
         }
     }
+}
+
+private function Vector RenderCheckpointWidget(Canvas C, float drawY)
+{
+    return DrawElementEx(
+        C,
+        C.ClipX*0.5, drawY,
+        "Checkpoint",
+        true, 200f,
+        Class'HUD'.default.WhiteColor,
+        WidgetTileColor,
+        Class'BTClient_Resources'.default.CheckpointDiscColor,
+        Texture'CheckpointDiscIcon',
+        0f, 0f, 64f, 64f
+    );
+}
+
+private function Vector RenderSpeedWidget(Canvas C, float drawY)
+{
+    local Vector v;
+    local string s;
+
+    v = ViewportOwner.Actor.ViewTarget.Velocity;
+    v.Z = 0f;
+    s = Decimal(VSize(v));
+    if (BTConfig.bDisplaySpeedZUnit)
+    {
+        s @= ":"@Decimal(VSize(ViewportOwner.Actor.ViewTarget.Velocity*vect(0,0,1)))@"uu/s";
+    }
+
+    return DrawElement(C,
+        C.ClipX*0.5, drawY,
+        "", s,
+        true, 200f, 1.0,
+        TimePrimaryColor,,
+        class'HUD'.default.WhiteColor,
+        Texture'SpeedRunnerIcon'
+    );
 }
 
 private function DrawRecordWidget( Canvas C )
@@ -2174,7 +2316,7 @@ private function DrawRecordWidget( Canvas C )
         {
             // Draws > 00.00 / [00.00]
             C.StrLen( bestTimeF, xl, yl );
-            DrawElementPart( C, drawX - xl + COLUMN_PADDING_X, drawY, bestTimeF, class'HUD'.default.GoldColor );
+            DrawElementPart( C, drawX - xl + COLUMN_PADDING_X, drawY, bestTimeF, TimePrimaryColor );
 
             // Draws > 00.00[ / ]00.00
             s = " / ";
@@ -2224,9 +2366,8 @@ private function DrawRecordWidget( Canvas C )
     // Press F12 or Escape to hide this.
     s = "Leaderboards " $ BTConfig.CGoldText $ "[" $ Class'Interactions'.Static.GetFriendlyName( BTConfig.RankingTableKey ) $ "]";
     C.StrLen( s, width, height );
-    C.DrawColor = #0x0088BBFF;
-    C.DrawColor.A = BTConfig.CTable.A;
-    DrawColumnTile( C, drawX - width + COLUMN_PADDING_X, drawY, width+4, height+2 );
+    C.DrawColor = #0x0088BB20;
+    DrawColumnTile( C, drawX - width + COLUMN_PADDING_X, drawY, width+4, height+2, 5 );
     DrawHeaderText( C, drawX - width + COLUMN_PADDING_X, drawY, s );
 }
 
@@ -2436,8 +2577,14 @@ defaultproperties
     end object
     MarkerArrow=oMarkerArrow
 
-    YOffsetScale=0.6
+    WidgetTileColor=(B=18,G=12,R=12,A=255)
+
+    PositiveColor=(R=25,G=204,B=25,A=255)
+    NegativeColor=(R=204,G=25,B=25,A=255)
     TimeTickColor=(R=255,G=255,B=0,A=255)
+    TimePrimaryColor=(R=204,G=204,B=25,A=255)
+
+    YOffsetScale=0.6
     BackgroundTexture=Texture'BTScoreBoardBG'
 
     bVisible=True
@@ -2451,5 +2598,4 @@ defaultproperties
     RecordTimeElapsed="Time"
     RankingKeyMsg="Escape/%KEY%"
     RankingHideMsg="to show/hide this"
-
 }

@@ -28,7 +28,11 @@ var() globalconfig
     bAutoBehindView,
     bNoTrailers,
     bRenderPathTimers,
-    bRenderPathTimerIndex;
+    bRenderPathTimerIndex,
+    bDisplaySpeed,
+    bDisplaySpeedZUnit,
+    bDisplayFireRate,
+    bDisplayPlayerExperience;
 
 #exec obj load file="MenuSounds.uax"
 
@@ -136,7 +140,9 @@ final function ResetSavedData()
     CTable                          = default.CTable;
     CGoldText                       = default.CGoldText;
     bRenderPathTimers               = default.bRenderPathTimers;
-    bRenderPathTimerIndex         = default.bRenderPathTimerIndex;
+    bRenderPathTimerIndex           = default.bRenderPathTimerIndex;
+    bDisplaySpeed                   = default.bDisplaySpeed;
+    bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
     SaveConfig();
 }
 
@@ -158,6 +164,9 @@ defaultproperties
     bDisplayFullTime=false
     bRenderPathTimers=true
     bRenderPathTimerIndex=false
+    bDisplaySpeed=true
+    bDisplaySpeedZUnit=false
+    bDisplayPlayerExperience=true
 
     bDisplayFail=true
     FailSound=Sound'GameSounds.LadderClosed'
@@ -169,6 +178,6 @@ defaultproperties
     TrophySound=Sound'GameSounds.UT2K3Fanfare08'
 
     CTable=(B=18,G=12,R=12,A=200)
-    CGoldText=(R=255,G=255,B=0,A=255)
+    CGoldText=(R=241,G=241,B=21,A=255)
     PreferedColor=(R=255,G=255,B=255,A=255)
 }

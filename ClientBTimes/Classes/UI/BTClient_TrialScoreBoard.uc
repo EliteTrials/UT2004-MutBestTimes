@@ -201,8 +201,8 @@ simulated function UpdateScoreBoard(Canvas C)
     C.DrawColor = BTConfig.CTable;
     C.DrawTile( BackgroundTexture, XL+8+8, YL+8+4, 0, 0, 256, 256 );
 
-    C.DrawColor = #0x0072C688;
-    BTInterClass.static.DrawColumnTile( C, XClipOffset+4, YClipOffset - YL-4-4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/ );
+    C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.ImgColors[2]; // 2 = Selected
+    BTInterClass.static.DrawColumnTile( C, XClipOffset+4, YClipOffset - YL-4-4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/, 5 );
     BTInterClass.static.DrawHeaderText( C, XClipOffset+4, YClipOffset - YL-4-4, s );
 
     // Draw Level Author
@@ -212,8 +212,8 @@ simulated function UpdateScoreBoard(Canvas C)
     C.DrawColor = BTConfig.CTable;
     C.DrawTile( BackgroundTexture, XL+8+8, YL+8+4, 0, 0, 256, 256 );
 
-    C.DrawColor = #0x00529688;
-    BTInterClass.static.DrawColumnTile( C, XClipOffset+X-XL-12, YClipOffset + Y+4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/ );
+    C.DrawColor = Class'BTClient_STY_ListSelection'.default.ImgColors[0];
+    BTInterClass.static.DrawColumnTile( C, XClipOffset+X-XL-12, YClipOffset + Y+4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/, 5 );
     BTInterClass.static.DrawHeaderText( C, XClipOffset+X-XL-12, YClipOffset + Y+4, s );
 
     TY = YClipOffset+8;

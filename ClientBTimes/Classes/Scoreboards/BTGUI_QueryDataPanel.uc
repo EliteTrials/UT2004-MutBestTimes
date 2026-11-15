@@ -35,6 +35,8 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     RowsListBox.List.OnDrawItem = InternalOnDrawRow;
     RowsListBox.List.GetItemHeight = InternalGetRowHeight;
     CreateDataRows();
+
+    Style = Controller.GetStyle( "BTHUD", FontScale );
 }
 
 private function CreateDataRows()
@@ -47,13 +49,13 @@ private function CreateDataRows()
     }
 }
 
-function bool InternalOnDraw( Canvas C )
-{
-    C.SetPos( ActualLeft(), ActualTop() );
-    C.DrawColor = class'BTClient_Config'.static.FindSavedData().CTable;
-    C.DrawTile( Texture'BTScoreBoardBG', ActualWidth(), ActualHeight(), 0, 0, 256, 256 );
-    return false;
-}
+// function bool InternalOnDraw( Canvas C )
+// {
+//     C.SetPos( ActualLeft(), ActualTop() );
+//     C.DrawColor = class'BTClient_Config'.static.FindSavedData().CTable;
+//     C.DrawTile( Texture'BTScoreBoardBG', ActualWidth(), ActualHeight(), 0, 0, 256, 256 );
+//     return false;
+// }
 
 function float InternalGetRowHeight( Canvas C )
 {
@@ -71,17 +73,23 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     Y += 2;
     H -= 2;
 
-    C.Style = 1;
-    DrawStyle = RowsListBox.List.Style;
-
     RowsListBox.List.GetCellLeftWidth( 0, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = class'HUD'.default.WhiteColor;
-    C.DrawColor.R = 255;
-    C.DrawColor.G = 32;
-    C.DrawColor.B = 10;
-    C.DrawColor.A = 84;
+    C.Style = 1;
     C.SetPos( CellLeft, Y );
+    if( bSelected )
+    {
+        C.DrawColor = RowsListBox.List.SelectedStyle.ImgColors[1];
+    }
+    else
+    {
+        C.DrawColor = RowsListBox.List.SelectedStyle.ImgColors[0];
+    }
+    C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', CellWidth, H, 0, 0, 256, 256 );
+    C.Style = 1;
+
+    MenuState = MSAT_Blurry;
+    DrawStyle = RowsListBox.List.Style;
     DrawStyle.DrawText(
         C, MSAT_Blurry, CellLeft+2, Y, CellWidth-4, H, TXTA_Left,
         DataRows[i].Caption,
@@ -89,13 +97,11 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     );
 
     RowsListBox.List.GetCellLeftWidth( 1, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = class'HUD'.default.GoldColor;
-    C.DrawColor.R = 32;
-    C.DrawColor.G = 32;
-    C.DrawColor.B = 32;
-    C.DrawColor.A = 84;
     C.SetPos( CellLeft, Y );
+    C.Style = 5;
+    C.DrawColor = DrawStyle.ImgColors[0];
     C.DrawTile( Texture'BTScoreBoardBG', CellWidth, H, 0, 0, 256, 256 );
+    C.Style = 1;
     DrawStyle.DrawText(
         C, MSAT_Blurry, CellLeft+2, Y, CellWidth-4, H, TXTA_Right,
         DataRows[i].Value,
@@ -160,14 +166,14 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
 
 defaultproperties
 {
-	OnDraw=InternalOnDraw
+	// OnDraw=InternalOnDraw
 
     Begin Object Class=GUIMultiColumnListBox Name=oRowsListBox
         WinTop=0.01
         WinHeight=0.78
         WinWidth=0.98
         WinLeft=0.01
-        StyleName="NoBackground"
+        StyleName="BTMultiColumnList"
         SelectedStyleName="BTListSelection"
         bDisplayHeader=false
         ColumnHeadings(0)="Key"

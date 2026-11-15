@@ -14,7 +14,7 @@ var private array<struct sMapKey
 function InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
 	super.Initcomponent(MyController, MyOwner);
-	MapData.List.Style = Controller.GetStyle( "BTMultiColumnList", MapData.List.FontScale );
+	MapData.List.Style = Controller.GetStyle( "BTHUD", MapData.List.FontScale );
 	MapData.List.GetItemHeight = InternalGetItemHeight;
 	MapData.List.OnDrawItem = InternalOnDrawMapValue;
 	MapData.List.OnDblClick = InternalOnViewMapValue;
@@ -78,14 +78,16 @@ function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, flo
     C.SetPos( X, Y );
     if( bSelected )
     {
-        C.DrawColor = #0x33333394;
+        C.DrawColor = MapData.List.SelectedStyle.ImgColors[1];
     }
     else
     {
-        C.DrawColor = #0x22222282;
+        C.DrawColor = MapData.List.SelectedStyle.ImgColors[0];
     }
 
+    C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    C.Style = 1;
 
 	drawStyle = MapData.List.Style;
 	MenuState = MSAT_Blurry;
@@ -137,6 +139,8 @@ final function AddValue( coerce string key, coerce string value )
 	MapData.List.AddedItem();
 }
 
+#include classes/BTColorHashUtil.uci
+
 defaultproperties
 {
 	StyleName="BTHUD"
@@ -173,6 +177,9 @@ defaultproperties
         BarStyleName=""
     end object
     begin object class=GUIMultiColumnListBox Name=oGUIMultiColumnListBox
+    	StyleName="BTMultiColumnList"
+        SelectedStyleName="BTListSelection"
+
         WinWidth=0.48
         WinHeight=0.99
         WinLeft=0.52
@@ -189,5 +196,3 @@ defaultproperties
     end object
     MapData=oGUIMultiColumnListBox
 }
-
-#include classes/BTColorHashUtil.uci

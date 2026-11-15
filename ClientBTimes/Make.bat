@@ -27,6 +27,13 @@ if not exist "..\..\%compiledPackageName%\Resources" (
     xcopy Textures "..\..\%compiledPackageName%\Textures" /i /y /s /e /q /b >NUL
 )
 
+copy /Y "Resources\SpeedIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\SpeedRunnerIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedRunnerIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+
 if not exist "..\..\%compiledPackageName%\Classes" (
     mkdir "..\..\%compiledPackageName%\Classes"
 ) else (

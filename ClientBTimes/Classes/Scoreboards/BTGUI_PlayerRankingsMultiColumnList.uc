@@ -29,7 +29,7 @@ function float InternalGetItemHeight( Canvas C )
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
-    Style = Controller.GetStyle( "BTMultiColumnList", FontScale );
+    Style = Controller.GetStyle( "BTHUD", FontScale );
 }
 
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
@@ -60,13 +60,15 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     else if( bSelected )
     {
-        C.DrawColor = #0x33333394;
+        C.DrawColor = SelectedStyle.ImgColors[1];
     }
     else
     {
-        C.DrawColor = #0x22222282;
+        C.DrawColor = SelectedStyle.ImgColors[0];
     }
+    C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    C.Style = 1;
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
@@ -216,6 +218,8 @@ function string GetSortString( int i )
     return string(i);
 }
 
+#include classes/BTColorHashUtil.uci
+
 defaultproperties
 {
 	StyleName="BTMultiColumnList"
@@ -245,5 +249,3 @@ defaultproperties
     UpTex=Texture'Icons.ArrowUp'
     DownTex=TexRotator'Icons.ArrowDown'
 }
-
-#include classes/BTColorHashUtil.uci
