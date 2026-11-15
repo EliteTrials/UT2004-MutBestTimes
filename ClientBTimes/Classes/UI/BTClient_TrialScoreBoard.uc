@@ -41,25 +41,6 @@ var protected float YOffset,
 
 var protected array<PlayerReplicationInfo> SortedPlayers, SortedSpectators;
 
-static function string GetCName( PlayerReplicationInfo PRI )
-{
-    local LinkedReplicationInfo LRI;
-    local string N;
-
-    for( LRI = PRI.CustomReplicationInfo; LRI != None; LRI = LRI.NextReplicationInfo )
-    {
-        if( LRI.IsA('UTComp_PRI') )
-        {
-            N = LRI.GetPropertyText( "ColoredName" );
-            if( Len( N ) == 0 )
-                return PRI.PlayerName;
-
-            return N;
-        }
-    }
-    return PRI.PlayerName;
-}
-
 private static function LinkedReplicationInfo GetGRI( PlayerReplicationInfo PRI )
 {
     local LinkedReplicationInfo LRI;
@@ -398,7 +379,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     // Draw Player Name
     C.SetPos( NX, rowTextY );
     C.DrawColor = PrimaryColor;
-    C.DrawText( GetCName( player ) );
+    C.DrawText( Class'UTComp_PRIMock'.static.GetColoredName(player) );
 
     // Draw Player Region
     C.SetPos( NX, rowTextY+rowSegmentHeight );
@@ -546,6 +527,9 @@ protected static function Color GetPlayerTeamColor(PlayerReplicationInfo player)
     }
     return c;
 }
+
+#include classes/BTColorHashUtil.uci
+#include classes/BTStringColorUtils.uci
 
 defaultproperties
 {

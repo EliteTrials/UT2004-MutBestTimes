@@ -35,7 +35,7 @@ static function string GetString( optional int switch,
     return Repl(
         super.GetString(0, MessageReceiver, MessageInstigator, ReceiverClientReplication),
         "%PLAYER%",
-        $class'HUD'.default.WhiteColor $ class'BTClient_TrialScoreBoard'.static.GetCName(MessageInstigator) $ $GetColor(0, MessageReceiver, MessageInstigator)
+        $class'HUD'.default.WhiteColor $ class'UTComp_PRIMock'.static.GetColoredName(MessageInstigator) $ $GetColor(0, MessageReceiver, MessageInstigator)
     );
 }
 

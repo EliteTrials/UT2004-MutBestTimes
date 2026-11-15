@@ -49,7 +49,7 @@ static function string GetString( optional int RecordState,
     return
         Repl( s, "%PLAYER%",
             $class'HUD'.default.WhiteColor
-            $ class'BTClient_TrialScoreBoard'.static.GetCName(MessageInstigator)
+            $ class'UTComp_PRIMock'.static.GetColoredName(MessageInstigator)
             $ $GetColor(RecordState, MessageReceiver, MessageInstigator)
         );
 }

@@ -5563,26 +5563,20 @@ final function UpdatePlayerStand( PlayerController PC, int playerIndex, Optional
 
     PDat.Player[playerIndex].PLCHAR = PC.PlayerReplicationInfo.CharacterName;
     // Try find the colored name
-    for( LRI = PC.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-    {
-        if( LRI.IsA('UTComp_PRI') )
-        {
-            s = LRI.GetPropertyText( "ColoredName" );
+    s = Class'UTComp_PRIMock'.static.GetColoredName(PC.PlayerReplicationInfo);
             if( s != "" && InStr( s, Chr( 0x1B ) ) != -1 )
             {
-                PDat.Player[playerIndex].PLNAME = /*Class'HUD'.Default.GoldColor$*/s$Class'HUD'.Default.WhiteColor;
+        PDat.Player[playerIndex].PLNAME = s$Class'HUD'.Default.WhiteColor;
                 if( bUpdateScoreboard )
                     UpdateScoreboard( PC );
 
                 return;
-            }
-        }
     }
 
     // Prevents the colored name from being overwritten
     if( %PDat.Player[playerIndex].PLNAME != %PC.PlayerReplicationInfo.PlayerName )
     {
-        PDat.Player[playerIndex].PLNAME = /*Class'HUD'.Default.GoldColor $*/PC.PlayerReplicationInfo.PlayerName$Class'HUD'.Default.WhiteColor;
+        PDat.Player[playerIndex].PLNAME = PC.PlayerReplicationInfo.PlayerName$Class'HUD'.Default.WhiteColor;
         if( bUpdateScoreboard )
             UpdateScoreboard( PC );
     }

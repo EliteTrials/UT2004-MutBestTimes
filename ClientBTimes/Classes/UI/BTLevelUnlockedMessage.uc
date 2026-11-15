@@ -11,7 +11,7 @@ static function string GetString( optional int switch,
 	s = Repl( default.MessageString, "%LEVEL%", BTClient_LevelReplication(unlockedLevel).GetLevelName() );
     if( MessageReceiver.Level.GetLocalPlayerController().PlayerReplicationInfo == MessageInstigator )
         return Repl( s, "%PLAYER%", "You have" );
-    return Repl( s, "%PLAYER%", " has" @ class'BTClient_TrialScoreBoard'.static.GetCName(MessageInstigator) );
+    return Repl( s, "%PLAYER%", " has" @ class'UTComp_PRIMock'.static.GetColoredName(MessageInstigator) );
 }
 
 static simulated function ClientReceive(
