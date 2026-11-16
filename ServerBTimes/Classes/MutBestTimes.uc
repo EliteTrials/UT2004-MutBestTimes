@@ -1343,51 +1343,6 @@ function ModifyPlayer( Pawn other )
     }
 }
 
-private final function ValidateAccess()
-{
-    local HttpSock sock;
-    local string request;
-
-    // Only one test a day.
-    if( PDat.DayTest == Level.Day )
-        return;
-
-    sock = Spawn( class'HttpSock', self );
-    sock.OnComplete = OnValidateSuccess;
-    sock.OnError = OnValidateError;
-    request = Repl( class'BTActivateKey'.default.VerifyIP, "%ACTION%", class'BTActivateKey'.default.VerifyIPAction );
-    sock.Get( request );
-}
-
-function OnValidateError( HttpSock sender, string errorMessage, optional string param1, optional string param2 )
-{
-    FullLog( "Error:" @ errorMessage );
-    sender.Destroy();
-    InvalidAccess();
-}
-
-function OnValidateSuccess( HttpSock sender )
-{
-    if( !bool(class'BTActivateKey'.static.FixReturnData( sender )) )
-    {
-        sender.Destroy();
-        InvalidAccess();
-        return;
-    }
-
-    // Only one test a day.
-    PDat.DayTest = Level.Day;
-}
-
-final function InvalidAccess()
-{
-    local int intNumber;
-
-    FullLog( InvalidAccessMessage );
-    Destroy();
-    assert( bool(int(bool(string(intNumber)))) );
-}
-
 event PreBeginPlay()
 {
     local int i;
@@ -1566,7 +1521,6 @@ event PostBeginPlay()
     Level.Game.BroadcastHandler = Bch;
 
     PrepareMapAchievements();
-    ValidateAccess();
     BuildEventDescription( EventMessages );
 }
 
