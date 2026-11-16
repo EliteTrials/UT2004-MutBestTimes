@@ -39,7 +39,7 @@ function InternalOnComplete( HttpSock sender )
 	{
 		Log( "Result:" @ result );
 	}
-	if( result == "Please provide a valid IP address" || result == "undefined" )
+	if( sender.LastStatus == 400 || result == "Please provide a valid IP address" || result == "undefined" )
 	{
 		InternalOnError( sender, result );
 		return;

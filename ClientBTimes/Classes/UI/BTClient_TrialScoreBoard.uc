@@ -16,6 +16,7 @@ var() const string
 var protected const Texture BackgroundTexture;
 var protected const color GrayColor;
 var protected const color PrimaryColor, SecondaryColor;
+var protected const Color SpectatorColor;
 
 var() protected const float XClipOffset;
 var() protected const float YClipOffset;
@@ -345,13 +346,18 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
 {
     local float rowTileX, rowTileY, rowTextY, xl, yl;
     local float rowSegmentHeight;
-    local string s;
+    local float countryFlagWidth, countryFlagHeight, playerNameX;
+    local string s, countryCode;
     local bool isSpectator;
     local int i;
 
     local BTClient_ClientReplication CRI;
     local LinkedReplicationInfo GLRI;
     local ReplicationInfo other;
+
+    local Color textColor;
+
+    TextColor = PrimaryColor;
 
     rowTileX = x;
     rowTileY = y;
@@ -361,9 +367,12 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
 
     CRI = class'BTClient_ClientReplication'.static.GetCRI( player );
     // <BACKGROUND>
-    if( player != Controller(Owner).PlayerReplicationInfo )
-        C.DrawColor = #0x22222282;
-    else C.DrawColor = #0x4E4E3382;
+    if( player != Controller(Owner).PlayerReplicationInfo ) {
+        C.DrawColor = Class'BTClient_STY_ListSelection'.default.ImgColors[0];
+    } else {
+        C.DrawColor = #0x4E4E3382;
+        TextColor = #0xFFFF00FF;
+    }
 
     if( player.bOutOfLives )
     {
@@ -377,8 +386,40 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     // </BACKGROUND>
 
     // Draw Player Name
-    C.SetPos( NX, rowTextY );
-    C.DrawColor = PrimaryColor;
+    playerNameX = NX;
+    if( CRI != none && CRI.CountryCode != "" )
+    {
+        if( CRI.CountryFlag == none || CRI.CountryFlagCode != CRI.CountryCode )
+        {
+            CRI.CountryFlagCode = CRI.CountryCode;
+            CRI.CountryFlag = Texture(DynamicLoadObject(
+                Class.Outer.Name$"."$CRI.CountryCode,
+                class'Texture',
+                true
+            ));
+        }
+
+        C.StrLen( "M", countryFlagWidth, countryFlagHeight );
+        countryFlagHeight = countryFlagHeight*0.8 - 2.0;
+        countryFlagWidth = 10f/8f*countryFlagHeight;
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        if( CRI.CountryFlag != none )
+        {
+            C.SetPos( NX, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5 );
+            C.DrawTile( CRI.CountryFlag, countryFlagWidth, countryFlagHeight, 1, 0, 15, 10 );
+        }
+        else
+        {
+            countryCode = Left( CRI.CountryCode, 3 );
+            C.SetPos( NX, rowTextY );
+            C.DrawText( countryCode );
+            C.StrLen( countryCode, countryFlagWidth, countryFlagHeight );
+        }
+        playerNameX += countryFlagWidth + 8;
+    }
+
+    C.SetPos( playerNameX, rowTextY );
+    C.DrawColor = TextColor;
     C.DrawText( Class'UTComp_PRIMock'.static.GetColoredName(player) );
 
     // Draw Player Region
@@ -399,7 +440,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
 
     if( isSpectator )
     {
-        s $= #0xFFFF00FF$"";
+        s $= SpectatorColor$"";
     }
     else
     {
@@ -412,7 +453,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     if( CRI != none )
     {
         C.SetPos( LX+4, rowTextY );
-        C.DrawColor = PrimaryColor;
+        C.DrawColor = TextColor;
         C.DrawText( Eval(CRI.Rank != 0, CRI.Rank, "N/A"), true );
     }
 
@@ -420,7 +461,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     if( !isSpectator )
     {
         C.SetPos( OX, rowTextY );
-        C.DrawColor = PrimaryColor;
+        C.DrawColor = TextColor;
         C.DrawText( string(Min( int(player.Score), 9999 )), true );
 
         if( ASPlayerReplicationInfo(player) != none && ASPlayerReplicationInfo(player).DisabledObjectivesCount+ASPlayerReplicationInfo(player).DisabledFinalObjective > 0 )
@@ -443,7 +484,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     {
         // Draw Deaths
         C.SetPos( DX, rowTextY );
-        C.DrawColor = PrimaryColor;
+        C.DrawColor = TextColor;
         C.DrawText( string(int(player.Deaths)) );
     }
 
@@ -459,7 +500,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
         SavedElapsedTime = GRI.ElapsedTime;
 
     C.SetPos( TX, rowTextY+2 );
-    C.DrawColor = PrimaryColor;
+    C.DrawColor = TextColor;
     C.DrawText( class'BTClient_Interaction'.static.StrlNoMS( Max( 0, SavedElapsedTime-player.StartTime ) ) );
 
     if( OTHERX != 0 )
@@ -491,7 +532,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
         s = string(Min( 999, 4*player.Ping ));
         C.StrLen( s, XL, YL );
         C.SetPos( rowTileX + rowWidth - XL - 4, rowTextY );
-        C.DrawColor = PrimaryColor;
+        C.DrawColor = TextColor;
         C.DrawText( s );
 
         if( player.PacketLoss > 0 )
@@ -552,7 +593,6 @@ defaultproperties
     GrayColor=(R=100,G=100,B=100,A=255)
     PrimaryColor=(R=255,G=255,B=255,A=255)
     SecondaryColor=(R=182,G=182,B=182,A=255)
-}
 
-#include classes/BTColorHashUtil.uci
-#include classes/BTStringColorUtils.uci
+    SpectatorColor=(R=255,G=255,B=0,A=255)
+}

@@ -6115,6 +6115,7 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
     }
 
     CRI.Title = PDat.Player[playerIndex].Title;
+    CRI.CountryCode = PDat.Player[playerIndex].IpCountry;
     CRI.BTLevel = PDat.GetLevel( playerIndex, CRI.BTExperience );
     // Currency
     CRI.BTPoints = PDat.Player[playerIndex].LevelData.BTPoints;
