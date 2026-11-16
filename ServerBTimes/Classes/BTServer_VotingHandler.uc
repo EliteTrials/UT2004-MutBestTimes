@@ -376,7 +376,7 @@ function string InjectMapNameData( VotingReplicationInfo VRI, int mapIndex )
         return "";
     }
 
-    data $= "R:" $ BT.RDat.GetMapRating( recordIndex );
+    data $= "R:" $ BT.RDat.Rec[recordIndex].MapTier;
     data $= " N:" $ BT.RDat.Rec[recordIndex].PSRL.Length;
     if( BT.RDat.Rec[recordIndex].PSRL.Length > 0 )
     {

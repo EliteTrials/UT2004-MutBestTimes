@@ -410,7 +410,7 @@ final function int GetLevel( int playerSlot, optional out float levelPercent )
     {
         lastExperienceTest = experienceTest;
 
-        experienceTest += (100 * ((1.0f + 0.01f * (levelNum-1)) * levelNum));
+        experienceTest += (100f * ((1.0f + 0.01f * (levelNum-1)) * levelNum));
         if( Player[playerSlot].LevelData.Experience < experienceTest )
         {
             break;

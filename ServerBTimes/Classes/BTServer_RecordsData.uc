@@ -97,7 +97,7 @@ struct long sBTRecordInfo
     /** [Cached] The average record time of this map. Calculated from @PSRL. */
     var float AverageRecordTime;
 
-    /** [Cached] Players rating of this map. Calculated from @Dislikers and @Likers. */
+    /** [Cached] The rating based on the average record time of this map. */
     var float Rating;
 
     /** Configured map difficulty rating. Added by voltz */
@@ -108,6 +108,8 @@ struct long sBTRecordInfo
 
     /** List of players (index) whom rated this map as "dislike". */
     var array<int> Likers;
+
+    var transient float ReviewRating;
 
     /** List of map indexes to levels that belong to this map. Used to track whether if those levels are active.  */
     var array<int> SubLevels;
@@ -371,7 +373,7 @@ final function int OpenRecordSlot( out array<sSoloRecord> times, float recordTim
     j = times.Length - 1;
     while( i <= j )
     {
-        k = (i + j)/2;
+        k = (i + j)/2.0;
         p = times[k].SRT;
         if( recordTime < p )
         {
@@ -461,12 +463,12 @@ final function bool PlayerDislikeMap( int recordSlot, int playerSlot )
 
 private function UpdateMapRating( int recordSlot )
 {
-    Rec[recordSlot].Rating = float(Rec[recordSlot].Likers.Length)/float(Rec[recordSlot].Dislikers.Length + Rec[recordSlot].Likers.Length);
+    Rec[recordSlot].ReviewRating = float(Rec[recordSlot].Likers.Length)/float(Rec[recordSlot].Dislikers.Length + Rec[recordSlot].Likers.Length);
 }
 
 final function string GetMapRating( int recordSlot )
 {
-    return string(Rec[recordSlot].Rating*10.00);
+    return string(Rec[recordSlot].ReviewRating*10.00);
 }
 
 defaultproperties
