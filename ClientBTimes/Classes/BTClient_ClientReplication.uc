@@ -55,6 +55,7 @@ struct sStoreItemClient
 
     var transient bool bSync;
     var transient bool bHasMeta;
+    var transient bool bMetaRequested;
 };
 
 struct sCategoryClient
@@ -113,7 +114,7 @@ var sTrophyClient LastTrophyEvent;
 var(DEBUG) array<sStoreItemClient> Items;
 
 // --NOT REPLICATED
-var(DEBUG) transient bool bItemsTransferComplete;
+var(DEBUG) transient bool bItemsTransferComplete, bPlayerItemsRequestStarted;
 
 // TextBox used by console commands
 // Cleared when F12 is pressed
@@ -220,7 +221,8 @@ replication
         ClientSendAchievementState, ClientAchievementAccomplished, ClientAchievementProgressed, ClientCleanAchievements,
         ClientSendTrophy, ClientTrophyEarned, ClientCleanTrophies,
         ClientSendItem, ClientSendStoreCategory, ClientSendAchievementCategory,
-        ClientSendItemsCompleted, ClientSendItemMeta,
+        ClientSendItemsCompleted, ClientSendStoreItemsCompleted, ClientSendItemMeta,
+        ClientShowKeyActivationFeedback,
         ClientSendPlayerItem, ClientNotifyItemUpdated, ClientNotifyItemRemoved;
 
     // unreliable
@@ -233,7 +235,8 @@ replication
     reliable if( Role < ROLE_Authority )
         ServerSetPreferedColor,
         ServerRequestAchievementCategories, ServerRequestAchievementsByCategory,
-        ServerRequestPlayerItems,
+        ServerRequestPlayerCurrency,
+        ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
         ServerPerformQuery;
 }
@@ -256,7 +259,10 @@ static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 delegate OnRequestAchievementCategories( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID );
 
+delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
+
+delegate OnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
 
 // UI hooks
 delegate OnClientNotify( string message, byte ranksId );
@@ -267,6 +273,9 @@ delegate OnAchievementCategoryReceived( int index );
 delegate OnPlayerItemReceived( int index );
 delegate OnPlayerItemRemoved( int index );
 delegate OnPlayerItemUpdated( int index );
+
+delegate OnStoreItemReceived( int index );
+delegate OnStoreItemsCompleted();
 
 simulated event PostBeginPlay()
 {
@@ -445,6 +454,35 @@ simulated function ClientSendConsoleMessage( coerce string Msg )
     PlayerController(Owner).Player.Console.Message( Msg, 1.0 );
 }
 
+simulated function ClientShowKeyActivationFeedback( coerce string message )
+{
+    local PlayerController PC;
+    local GUIController GUI;
+    local BTGUI_KeyActivationFeedback feedbackPage;
+
+    PC = PlayerController(Owner);
+    if( PC.Player != none )
+    {
+        GUI = GUIController(PC.Player.GUIController);
+    }
+
+    if( GUI == none )
+    {
+        PC.ClientMessage( message );
+        return;
+    }
+
+    GUI.OpenMenu( string(class'BTGUI_KeyActivationFeedback') );
+    feedbackPage = BTGUI_KeyActivationFeedback(GUI.TopPage());
+    if( feedbackPage == none )
+    {
+        PC.ClientMessage( message );
+        return;
+    }
+
+    feedbackPage.SetMessage( message );
+}
+
 simulated function ClientSendText( string Packet )
 {
     Text[Text.Length] = Packet;
@@ -520,9 +558,29 @@ final function ServerRequestPlayerItems( optional string filter )
     OnRequestPlayerItems( PlayerController(Owner), self, filter );
 }
 
+final function ServerRequestPlayerCurrency()
+{
+    OnRequestPlayerCurrency( PlayerController(Owner), self );
+}
+
+final function ServerRequestStoreItems( string filter )
+{
+    OnRequestStoreItems( PlayerController(Owner), self, filter );
+}
+
 simulated final function ClientSendPlayerItem( sPlayerItemClient item )
 {
     local int i;
+
+    for( i = 0; i < PlayerItems.Length; ++ i )
+    {
+        if( PlayerItems[i].ID ~= item.ID )
+        {
+            PlayerItems[i] = item;
+            OnPlayerItemUpdated( i );
+            return;
+        }
+    }
 
     i = PlayerItems.Length;
     PlayerItems.Length = i + 1;
@@ -645,14 +703,17 @@ simulated final function ClientSendItem( string itemName, string id, int data )
 {
     local byte access;
     local int cost;
+    local int itemIndex;
 
-    Items.Insert( 0, 1 );
+    itemIndex = Items.Length;
+    Items.Length = itemIndex + 1;
     DecompressStoreData( data, cost, access );
 
-    Items[0].Name = itemName;
-    Items[0].ID = id;
-    Items[0].Cost = cost;
-    Items[0].Access = access;
+    Items[itemIndex].Name = itemName;
+    Items[itemIndex].ID = id;
+    Items[itemIndex].Cost = cost;
+    Items[itemIndex].Access = access;
+    OnStoreItemReceived( itemIndex );
 }
 
 simulated final function ClientSendItemMeta( string id, string desc, Material iconMat )
@@ -681,6 +742,11 @@ simulated final function ClientSendStoreCategory( string categoryName )
 simulated final function ClientSendItemsCompleted()
 {
     bItemsTransferComplete = true;
+}
+
+simulated final function ClientSendStoreItemsCompleted()
+{
+    OnStoreItemsCompleted();
 }
 
 simulated function ServerToggleItem( string id )

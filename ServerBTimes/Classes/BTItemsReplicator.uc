@@ -55,7 +55,7 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
 
     if( IndexedItems.Length == 0 )
     {
-        CR.ClientSendItemsCompleted();
+        CR.ClientSendStoreItemsCompleted();
         Destroy();
         return;
     }
@@ -91,7 +91,7 @@ event Tick( float deltaTime )
         ++ CurrentItemIndex;
         if( CurrentItemIndex == IndexedItems.Length )
         {
-            CR.ClientSendItemsCompleted();
+            CR.ClientSendStoreItemsCompleted();
             Destroy();
             return;
         }

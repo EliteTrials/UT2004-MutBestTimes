@@ -8,6 +8,8 @@ class BTGUI_PlayerInventory extends BTGUI_StatsTab
 #exec texture import name=itemBar file="Resources/itemBar.tga" mips=off DXT=1 LODSet=5
 #exec texture import name=itemUnChecked file="Resources/itemUnChecked.tga" mips=off DXT=1 LODSet=5
 #exec texture import name=itemChecked file="Resources/itemChecked.tga" mips=off DXT=1 LODSet=5
+#exec texture import name=InventoryCheckedIcon file="Resources/InventoryCheckedIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=InventoryInactiveIcon file="Resources/InventoryInactiveIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 
 var() const Texture TileMat;
 var() const Texture FooterTexture;
@@ -25,7 +27,7 @@ var() const Color RarityColor[7];
 var() const name RarityTitle[7];
 
 var automated GUIButton b_ActivateKey, b_ColorDialog;
-var automated GUIEditBox eb_Key;
+var automated BTGUI_CurrencyDisplay CurrencyDisplay;
 
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
@@ -44,13 +46,20 @@ function ShowPanel( bool bShow )
 
     if (bShow) {
         PawnPreview.InitPawn3D();
-        if (CRI != none && CRI.PlayerItems.Length == 0)
+        if (CRI != none)
         {
-            CRI.OnPlayerItemReceived = InternalOnPlayerItemReceived;
-            CRI.ServerRequestPlayerItems();
+            CurrencyDisplay.CRI = CRI;
+            CRI.ServerRequestPlayerCurrency();
 
+            CRI.OnPlayerItemReceived = InternalOnPlayerItemReceived;
             CRI.OnPlayerItemRemoved = InternalOnPlayerItemRemoved;
             CRI.OnPlayerItemUpdated = InternalOnPlayerItemUpdated;
+            RebuildPlayerItemsList();
+
+            if (!CRI.bItemsTransferComplete && !CRI.bPlayerItemsRequestStarted) {
+                CRI.bPlayerItemsRequestStarted = true;
+                CRI.ServerRequestPlayerItems();
+            }
         }
     }
     else {
@@ -80,6 +89,22 @@ function InternalOnPlayerItemUpdated( int index )
 {
 }
 
+private function RebuildPlayerItemsList()
+{
+    local int i;
+
+    ItemsListBox.List.Clear();
+    for( i = 0; i < CRI.PlayerItems.Length; ++ i )
+    {
+        ItemsListBox.List.Add( Texture'itemChecked', i, 0 );
+    }
+
+    if( CRI.PlayerItems.Length > 0 )
+    {
+        ItemsListBox.List.SetIndex( 0 );
+    }
+}
+
 function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, float H, bool bSelected, bool bPending )
 {
     local BTClient_ClientReplication.sPlayerItemClient playerItem;
@@ -88,6 +113,9 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     local float iconSize;
     local float oldClipX, oldClipY;
     local float footerHeight;
+    local float statusTextWidth, statusTextHeight, rarityWidth, rarityHeight;
+    local float statusBadgeWidth, statusBadgeHeight;
+    local string statusText;
     local Texture stateTex;
 
     list = ItemsListBox.List;
@@ -121,31 +149,52 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     // RENDER: Icon
     if( playerItem.IconTexture != none )
     {
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        iconSize = h - 16 - footerHeight;
-        C.OrgX = X;
-        C.OrgY = Y;
-        C.SetPos( w*0.5 - iconSize*0.5 + 2, 12 );
-        C.DrawTileClipped( playerItem.IconTexture, iconSize - 8, iconSize - 8, 0.0, 0.0, playerItem.IconTexture.MaterialUSize(), playerItem.IconTexture.MaterialVSize() );
-        C.OrgX = X;
-        C.OrgY = Y;
-        C.ClipX = W;
+        iconSize = Max(0, h - 32 - footerHeight);
+        if (iconSize > 8) {
+            C.DrawColor = class'HUD'.default.WhiteColor;
+            C.OrgX = X;
+            C.OrgY = Y;
+            C.SetPos(w * 0.5 - iconSize * 0.5 + 2, 28);
+            C.DrawTileClipped(playerItem.IconTexture, iconSize - 8, iconSize - 8, 0.0, 0.0, playerItem.IconTexture.MaterialUSize(), playerItem.IconTexture.MaterialVSize());
+            C.OrgX = X;
+            C.OrgY = Y;
+            C.ClipX = W;
+        }
     }
 
     if( playerItem.bEnabled )
     {
-        stateTex = CheckedTexture;
+        statusText = "ACTIVE";
     }
     else
     {
-        stateTex = UnCheckedTexture;
+        statusText = "INACTIVE";
     }
 
-    C.SetPos( w - 16 - 8, 8 );
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.Style = 5;
-    C.DrawTileClipped( stateTex, 16, 16, 0, 0, stateTex.MaterialUSize(), stateTex.MaterialVSize() );
-    C.Style = 1;
+    C.StrLen(statusText, statusTextWidth, statusTextHeight);
+    C.StrLen(RarityTitle[playerItem.Rarity], rarityWidth, rarityHeight);
+    statusBadgeWidth = statusTextWidth + 34;
+    if (w < rarityWidth + statusBadgeWidth + 16) {
+        if( playerItem.bEnabled )
+        {
+            stateTex = CheckedTexture;
+        }
+        else
+        {
+            stateTex = UnCheckedTexture;
+        }
+    }
+
+    if (stateTex != none) {
+        C.OrgX = int(X);
+        C.OrgY = int(Y);
+        C.ClipX = W;
+        C.SetPos(w - 20 - 8, 6);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.Style = 5;
+        C.DrawTileClipped(stateTex, 20, 20, 0, 0, stateTex.MaterialUSize(), stateTex.MaterialVSize());
+        C.Style = 1;
+    }
 
     // RENDER: Name
     // Footer
@@ -169,6 +218,50 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     C.DrawColor = RarityColor[playerItem.Rarity];
     C.DrawTextClipped( RarityTitle[playerItem.Rarity] );
 
+    if (stateTex == none) {
+        statusBadgeHeight = statusTextHeight + 10;
+
+        C.OrgX = int(X);
+        C.OrgY = int(Y);
+        C.ClipX = W;
+        C.ClipY = H;
+        C.SetPos(w - statusBadgeWidth - 4, 4);
+        if( playerItem.bEnabled )
+        {
+            C.DrawColor = #0x0A5C42C0;
+        }
+        else
+        {
+            C.DrawColor = #0x263746D8;
+        }
+        C.Style = 3;
+        C.DrawTileClipped(FooterTexture, statusBadgeWidth, statusBadgeHeight, 0, 0, 256, 64);
+
+        C.SetPos(w - statusBadgeWidth + 5, 4 + (statusBadgeHeight - 20) * 0.5);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.Style = 5;
+        if( playerItem.bEnabled )
+        {
+            C.DrawTileClipped(CheckedTexture, 20, 20, 0, 0, CheckedTexture.MaterialUSize(), CheckedTexture.MaterialVSize());
+        }
+        else
+        {
+            C.DrawTileClipped(UnCheckedTexture, 20, 20, 0, 0, UnCheckedTexture.MaterialUSize(), UnCheckedTexture.MaterialVSize());
+        }
+
+        C.Style = 1;
+        C.SetPos(w - statusBadgeWidth + 29, 4 + (statusBadgeHeight - statusTextHeight) * 0.5);
+        if( playerItem.bEnabled )
+        {
+            C.DrawColor = #0xC8FFE4FF;
+        }
+        else
+        {
+            C.DrawColor = #0xE1E8EFFF;
+        }
+        C.DrawTextClipped(statusText);
+    }
+
     C.OrgX = X-2;
     C.OrgY = Y-2;
     C.ClipX = W;
@@ -178,9 +271,13 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     {
         C.DrawColor = #0x8E8EFEFF;
     }
+    else if (playerItem.bEnabled)
+    {
+        C.DrawColor = #0x2D8D6BFF;
+    }
     else
     {
-        C.DrawColor = #0x222222FF;
+        C.DrawColor = #0x52606CFF;
     }
     C.DrawBox( C, w, h );
     C.ClipX = oldClipX;
@@ -288,15 +385,16 @@ final function bool DestroySelectedItem()
 
 function bool InternalOnClick( GUIComponent sender )
 {
+    local BTGUI_ActivateKeyDialog keyDialog;
+
     if( sender == b_ActivateKey )
     {
-        if( eb_Key.GetText() == "" )
+        Controller.OpenMenu( string(class'BTGUI_ActivateKeyDialog') );
+        keyDialog = BTGUI_ActivateKeyDialog(Controller.TopPage());
+        if( keyDialog != none )
         {
-            PlayerOwner().ClientMessage( "Please input a valid key." );
-            return false;
+            keyDialog.SetCompactPosition();
         }
-
-        PlayerOwner().ConsoleCommand( "ActivateKey" @ eb_Key.GetText() );
         return true;
     }
     else if( Sender == b_ColorDialog )
@@ -306,6 +404,8 @@ function bool InternalOnClick( GUIComponent sender )
     }
     return false;
 }
+
+#include classes/BTColorHashUtil.uci
 
 defaultproperties
 {
@@ -328,8 +428,8 @@ defaultproperties
     OnKeyEvent=OnKeyEvent
     TileMat=itemBackground
     FooterTexture=itemBar
-    CheckedTexture=ItemChecked
-    UnCheckedTexture=ItemUnChecked
+    CheckedTexture=InventoryCheckedIcon
+    UnCheckedTexture=InventoryInactiveIcon
 
     begin object class=AltSectionBackground name=oPreviewBackground
         WinWidth=0.300000
@@ -384,26 +484,23 @@ defaultproperties
     ItemsListBox=oItemsListBox
 
     begin object class=GUIButton name=oActivateKey
-        Caption="Activate Key"
+        Caption="Redeem a Key"
         WinTop=0.9
         WinLeft=0.0
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Activate a BestTimes key"
+        Hint="Redeem a BestTimes key"
     end object
     b_ActivateKey=oActivateKey
 
-    begin object class=GUIEditBox name=oKey
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.9
-        WinLeft=0.26
-        WinWidth=0.74
-        WinHeight=0.05
-        Hint="A BestTimes key"
-    end object
-    eb_Key=oKey
+    Begin Object class=BTGUI_CurrencyDisplay name=oCurrencyDisplay
+        WinWidth=0.27
+        WinHeight=0.045
+        WinLeft=0.015
+        WinTop=0.845
+    End Object
+    CurrencyDisplay=oCurrencyDisplay
 
     begin object Class=GUIButton Name=oColorDialog
         Caption="Preferred Color"
@@ -417,5 +514,3 @@ defaultproperties
     end object
     b_ColorDialog=oColorDialog
 }
-
-#include classes/BTColorHashUtil.uci

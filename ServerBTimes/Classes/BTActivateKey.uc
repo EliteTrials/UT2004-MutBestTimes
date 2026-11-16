@@ -37,6 +37,7 @@ function SendRequest( string location )
     }
 
     Sock.OnComplete = OnGetComplete;
+    Sock.OnError = OnGetError;
     //Level.Game.Broadcast( self, "Get:"@location );
     Sock.Get( location );
 }
@@ -84,6 +85,12 @@ function OnGetComplete( HttpSock sender )
             MutBestTimes(Owner).KeyConsumed( self, result );
             break;
     }
+}
+
+function OnGetError( HttpSock sender, string errorMessage, optional string param1, optional string param2 )
+{
+    MutBestTimes(Owner).KeyActivationFailed( Requester );
+    Destroy();
 }
 
 final static function string FixReturnData( HttpSock socket )

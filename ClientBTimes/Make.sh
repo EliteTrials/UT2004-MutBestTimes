@@ -37,6 +37,11 @@ fi
 cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga"
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
+cp -f "$project_dir/Resources/InventoryCheckedIcon.tga" "$build_dir/Resources/InventoryCheckedIcon.tga"
+cp -f "$project_dir/Resources/InventoryInactiveIcon.tga" "$build_dir/Resources/InventoryInactiveIcon.tga"
+for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev TopRecordIcon; do
+    cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
+done
 
 mkdir -p "$build_dir/Classes"
 rm -f "$build_dir/Classes/"*.uc "$build_dir/Classes/"*.uci

@@ -11,6 +11,7 @@ class MutBestTimes extends Mutator
     dependson(BTActivateKey)
     dependson(BTServer_CheckPoint);
 
+// We need this in order to retrieve the members of a group and their completed set of tasks.
 #exec obj load file="TrialGroup.u"
 
 //==============================================================================
@@ -948,13 +949,38 @@ final function SendStoreItems( PlayerController requester, string filter )
 
 final function InternalOnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter )
 {
+    if (CRI == none)
+    {
+        Warn("Invalid CRI; Query denied.");
+        return;
+    }
+
     Spawn( class'BTPlayerItemsReplicator', self ).Initialize( CRI, filter );
+}
+
+final function InternalOnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI )
+{
+    if(requester == none || CRI == none || requester != PlayerController(CRI.Owner))
+        return;
+
+    CRI.BTPoints = PDat.Player[CRI.myPlayerSlot].LevelData.BTPoints;
+}
+
+final function InternalOnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter )
+{
+    SendStoreItems( requester, filter );
 }
 
 final function InternalOnRequestPlayerRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, byte ranksId )
 {
     local BTStatsReplicator replicator;
     local class<BTGUI_PlayerRankingsReplicationInfo> repClass;
+
+    if (CRI == none)
+    {
+        Warn("Invalid CRI; Query denied.");
+        return;
+    }
 
     if( !bShowRankings )
         return;
@@ -991,6 +1017,12 @@ final function InternalOnRequestRecordRanks( PlayerController requester, BTClien
 {
     local BTRecordsReplicator replicator;
 
+    if (CRI == none)
+    {
+        Warn("Invalid CRI; Query denied.");
+        return;
+    }
+
     if( !bShowRankings )
         return;
 
@@ -1022,6 +1054,12 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     local BTClient_LevelReplication myLevel;
     local bool isRestricted;
     local array<string> inGhostIds;
+
+    if (CRI == none)
+    {
+        Warn("Invalid CRI; Query denied.");
+        return false;
+    }
 
     if( newLevel != none && newLevel.bRestrictAccess )
     {
@@ -1081,6 +1119,12 @@ final function InternalOnServerQuery( PlayerController requester, BTClient_Clien
     local array<string> params;
     local array<string> variable;
     local string playerId, mapId;
+
+    if (CRI == none)
+    {
+        Warn("Invalid CRI; Query denied.");
+        return;
+    }
 
     Log( "server received a query with" @ query );
     Split(query, " ", params);
@@ -2670,7 +2714,14 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             break;
 
         case "activatekey":
+            if( params.Length == 0 || params[0] == "" )
+            {
+                SendKeyActivationFeedback( sender, "Enter a valid key to continue." );
+            }
+            else
+            {
             ActivateKey( sender, params[0] );
+            }
             break;
 
         default:
@@ -2691,6 +2742,31 @@ final function ActivateKey( PlayerController sender, string serial )
     SendSucceedMessage( keyHandler.Requester, "Verifying key" @ serial );
 }
 
+final function KeyActivationFailed( PlayerController requester )
+{
+    SendKeyActivationFeedback( requester, "Could not reach the key service. Please try again later." );
+}
+
+private final function SendKeyActivationFeedback( PlayerController requester, string message )
+{
+    local BTClient_ClientReplication Rep;
+
+    if( requester == none )
+    {
+        return;
+    }
+
+    Rep = GetRep( requester );
+    if( Rep != none )
+    {
+        Rep.ClientShowKeyActivationFeedback( message );
+    }
+    else
+    {
+        requester.ClientMessage( message );
+    }
+}
+
 final function KeyVerified( BTActivateKey handler )
 {
     local BTClient_ClientReplication Rep;
@@ -2698,24 +2774,22 @@ final function KeyVerified( BTActivateKey handler )
 
     if( !handler.Serial.Valid )
     {
-        SendErrorMessage( handler.Requester, "Invalid key!" );
+        SendKeyActivationFeedback( handler.Requester, "Invalid key." );
         handler.Destroy();
         return;
     }
 
     if( handler.Serial.bConsumed )
     {
-        SendErrorMessage( handler.Requester, "Key was already consumed!" );
+        SendKeyActivationFeedback( handler.Requester, "This key has already been used." );
         handler.Destroy();
         return;
     }
 
-    SendSucceedMessage( handler.Requester, "Key was successfully verified!" );
-
     Rep = GetRep( handler.Requester );
     if( Rep == none )
     {
-        SendErrorMessage( handler.Requester, "Couldn't find the replication instance! Consumption aborted!" );
+        SendKeyActivationFeedback( handler.Requester, "Could not load your player data. Key activation was cancelled." );
         handler.Destroy();
         return;
     }
@@ -2728,14 +2802,14 @@ final function KeyVerified( BTActivateKey handler )
             itemStoreSlot = Store.FindItemByID( handler.Serial.Code );
             if( itemStoreSlot == -1 )
             {
-                SendErrorMessage( handler.Requester, "The reward of this key does not exist on this server! Consumption aborted!" );
+                SendKeyActivationFeedback( handler.Requester, "This key's reward is not available on this server." );
                 handler.Destroy();
                 break;
             }
 
             if( PDat.HasItem( Rep.myPlayerSlot, handler.Serial.Code ) )
             {
-                SendErrorMessage( handler.Requester, "Cannot use this key because you already own the reward! Consumption aborted!" );
+                SendKeyActivationFeedback( handler.Requester, "You already own this key's reward." );
                 handler.Destroy();
                 break;
             }
@@ -2746,14 +2820,14 @@ final function KeyVerified( BTActivateKey handler )
         case "prem":
             if( !(handler.Serial.Code ~= "BTStore") )
             {
-                SendErrorMessage( handler.Requester, "This isn't a premium key! Consumption aborted!" );
+                SendKeyActivationFeedback( handler.Requester, "This is not a valid premium key." );
                 handler.Destroy();
                 break;
             }
 
             if( PDat.Player[Rep.myPlayerSlot].bHasPremium )
             {
-                SendErrorMessage( handler.Requester, "You are already own premium! Consumption aborted!" );
+                SendKeyActivationFeedback( handler.Requester, "Your account already has premium access." );
                 handler.Destroy();
                 break;
             }
@@ -2766,7 +2840,7 @@ final function KeyVerified( BTActivateKey handler )
             break;
 
         default:
-            SendErrorMessage( handler.Requester, "Unknown key type! Consumption aborted!" );
+            SendKeyActivationFeedback( handler.Requester, "This key type is not supported." );
             handler.Destroy();
             break;
     }
@@ -2774,33 +2848,45 @@ final function KeyVerified( BTActivateKey handler )
 
 final function KeyConsumed( BTActivateKey handler, string message )
 {
+    local string failureMessage;
+
     switch( message )
     {
         // No authentication given
         case "invalid":
-            SendErrorMessage( handler.Requester, "Failed to authenticate the key" );
+            SendKeyActivationFeedback( handler.Requester, "The key could not be authenticated." );
             break;
 
         // First consumption
         case "success":
-            SendSucceedMessage( handler.Requester, "Key successfully authenticated and consumed!" );
-            ConsumeKey( handler );
+            if( ConsumeKey( handler, failureMessage ) )
+            {
+                SendKeyActivationFeedback( handler.Requester, "Key activated successfully. Your reward has been applied." );
+            }
+            else
+            {
+                SendKeyActivationFeedback( handler.Requester, "The key was consumed, but its reward could not be applied:" @ failureMessage );
+            }
             break;
 
         // Already consumed
         case "true":
-            SendErrorMessage( handler.Requester, "Key was already consumed!" );
+            SendKeyActivationFeedback( handler.Requester, "This key has already been used." );
             break;
 
         // Doesn't exist
         case "false":
-            SendErrorMessage( handler.Requester, "Key could'nt be consumed!" );
+            SendKeyActivationFeedback( handler.Requester, "The key could not be activated." );
+            break;
+
+        default:
+            SendKeyActivationFeedback( handler.Requester, "The key service returned an unexpected response." );
             break;
     }
     handler.Destroy();
 }
 
-private final function ConsumeKey( BTActivateKey handler )
+private final function bool ConsumeKey( BTActivateKey handler, out string failureMessage )
 {
     local BTClient_ClientReplication Rep;
     local int itemStoreSlot;
@@ -2808,8 +2894,8 @@ private final function ConsumeKey( BTActivateKey handler )
     Rep = GetRep( handler.Requester );
     if( Rep == none )
     {
-        SendErrorMessage( handler.Requester, "Couldn't find the replication instance! Consumption aborted!" );
-        return;
+        failureMessage = "Player data could not be loaded.";
+        return false;
     }
 
     switch( handler.Serial.Type )
@@ -2819,36 +2905,38 @@ private final function ConsumeKey( BTActivateKey handler )
             itemStoreSlot = Store.FindItemByID( handler.Serial.Code );
             if( itemStoreSlot == -1 )
             {
-                SendErrorMessage( handler.Requester, "The reward of this key does not exist on this server!" );
-                break;
+                failureMessage = "The reward is not available on this server.";
+                return false;
             }
 
             if( PDat.HasItem( Rep.myPlayerSlot, handler.Serial.Code ) )
             {
-                SendErrorMessage( handler.Requester, "Cannot use this key because you already own the reward!" );
-                break;
+                failureMessage = "You already own this reward.";
+                return false;
             }
             PDatManager.GiveItem( Rep, handler.Serial.Code );
-            SendSucceedMessage( handler.Requester, "You were given the following item" @ Store.items[itemStoreSlot].Name );
             break;
 
         case "curr":
             PDat.GiveCurrencyPoints( self, Rep.myPlayerSlot, int(handler.Serial.Code), true );
-            SendSucceedMessage( handler.Requester, "You were given money!" );
             break;
 
         case "exp":
             PDat.AddExperience( self, Rep.myPlayerSlot, int(handler.Serial.Code) );
-            SendSucceedMessage( handler.Requester, "You were given Experience!" );
             break;
 
         case "prem":
             PDat.Player[Rep.myPlayerSlot].bHasPremium = true;
             Rep.bIsPremiumMember = true;
-            SendSucceedMessage( handler.Requester, $0x00FF00 $ "You now have premium! You have been granted access to all premium items!" );
             SaveAll();
             break;
+
+        default:
+            failureMessage = "This key type is not supported.";
+            return false;
     }
+
+    return true;
 }
 
 final private function bool AdminExecuted( PlayerController sender, string command, optional array<string> params )
@@ -5257,7 +5345,9 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
 
             CR.OnRequestAchievementCategories = InternalOnRequestAchievementCategories;
             CR.OnRequestAchievementsByCategory = InternalOnRequestAchievementsByCategory;
+            CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
+            CR.OnRequestStoreItems = InternalOnRequestStoreItems;
             CR.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
             PlayerReplicationInfo(Other).CustomReplicationInfo = CR;
         }

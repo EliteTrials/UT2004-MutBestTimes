@@ -1,0 +1,12 @@
+//=============================================================================
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
+//=============================================================================
+class BTStore_ItemsImageListBox extends GUIVertImageListBox;
+
+defaultproperties
+{
+    Begin Object Class=GUIContextMenu Name=oContextMenu
+        ContextItems(0)="Buy this item"
+    End Object
+    ContextMenu=oContextMenu
+}

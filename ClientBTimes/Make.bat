@@ -38,6 +38,10 @@ copy /Y "Resources\SpeedRunnerIcon.tga" "..\..\%compiledPackageName%\Resources\S
 if errorlevel 1 exit /b 1
 copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\InventoryCheckedIcon.tga" "..\..\%compiledPackageName%\Resources\InventoryCheckedIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\InventoryInactiveIcon.tga" "..\..\%compiledPackageName%\Resources\InventoryInactiveIcon.tga" >NUL
+if errorlevel 1 exit /b 1
 
 if not exist "..\..\%compiledPackageName%\Classes" (
     mkdir "..\..\%compiledPackageName%\Classes"
