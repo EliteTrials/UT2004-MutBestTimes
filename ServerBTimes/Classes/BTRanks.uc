@@ -93,7 +93,7 @@ private function InsertRankedRecord( out array<int> rankedRecords, int recordRef
     j = rankedRecords.Length - 1;
     while( i <= j )
     {
-    	k = (i + j)/2;
+    	k = (i + j)/2.0;
     	p = RDat.Rec[rankedRecords[k] >> 16].PSRL[rankedRecords[k] & 0x0000FFFF].Points;
     	if( recordPoints < p )
     	{
@@ -182,7 +182,7 @@ final function CachePlayer( int playerSlot, out array<int> records, out array<in
         if( (i == 0 && PDat.Player[playerSlot].PLRankedRecords[i] < MIN_PLAYER_RECORDS)
             || (i > 0 && PDat.Player[playerSlot].PLRankedRecords[i] < 1) )
         {
-            PDat.Player[playerSlot].PLPoints[i] = 0;
+            PDat.Player[playerSlot].PLPoints[i] = 0.0;
             continue;
         }
 
@@ -223,7 +223,7 @@ final function ResetRecordCache( int mapIndex )
 
 	for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
 	{
-		RDat.Rec[mapIndex].PSRL[i].Points = 0;
+		RDat.Rec[mapIndex].PSRL[i].Points = 0.0;
 	}
 }
 
@@ -378,10 +378,10 @@ final function CalcRecordPoints( int mapIndex )
     timeMedian = (times[int(timeMedian)] + times[int(timeMedian + 0.5)])/2.0;
     for( i = 0; i < times.Length; ++ i )
     {
-        RDat.Rec[mapIndex].PSRL[i].Points = 1000.00 + FMax( times[i] + timeMedian, -1000.0);
+        RDat.Rec[mapIndex].PSRL[i].Points = 1000.00 + FMax( times[i] - timeMedian, -1000.0);
     }
     RDat.Rec[mapIndex].AverageRecordTime = Exp( Exp( timeMean ) );
-    RDat.Rec[mapIndex].Rating = 1000.00 + FMax( timeMean + timeMedian, -1000.0);
+    RDat.Rec[mapIndex].Rating = 1000.00 + FMax( timeMean - timeMedian, -1000.0);
 }
 
 final function bool IsRankedMap( int mapIndex )

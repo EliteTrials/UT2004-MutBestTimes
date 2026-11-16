@@ -5,7 +5,7 @@ class BTServer_RecordsData extends Object
     hidedropdown;
 
 const VERSION = 4; // It was unnecessarily bumped to 4 by voltz, so here we are :/
-const POINTS_VERSION = 1;
+const POINTS_VERSION = 2;
 
 const RFLAG_CP = 0x01;
 // ONLY USED DURING REPLICATION
