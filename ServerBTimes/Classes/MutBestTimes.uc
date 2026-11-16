@@ -111,6 +111,7 @@ var private UTServerAdminSpectator                  WebAdminActor;              
 
 var BTGhostManager                                  GhostManager;               // Currently used ghost data loader.
 var() globalconfig bool                             bSpawnGhost;
+var() globalconfig bool                             bUseCompactGhostFormat;
 var() globalconfig int                              GhostPlaybackFPS;
 
 var BTServer_RecordsData                            RDat;
@@ -6605,6 +6606,7 @@ defaultproperties
     bAllowCompetitiveMode=true
     MaxRankedPlayers=15
     bSpawnGhost=true
+    bUseCompactGhostFormat=false
     GhostPlaybackFPS=10
     MinExchangeableTrophies=25
     MaxExchangeableTrophies=45
@@ -6698,4 +6700,5 @@ defaultproperties
     bEnableInstigatorEmpathy=true
     ConfigurableProperties(22)=(Property=BoolProperty'bEnableInstigatorEmpathy',Description="Reflect All Taken Damage from Players",AccessLevel=0,Weight=1,Hint="If checked: enemies cannot kill the enemy through means of weapons.")
     ConfigurableProperties(23)=(Property=BoolProperty'bCountSpectatorsAsPlayers',Description="Count Spectators",AccessLevel=0,Weight=1,Hint="If checked: Spectators will be counted as players for the total players.")
+    ConfigurableProperties(24)=(Property=BoolProperty'bUseCompactGhostFormat',Description="Use Compact Ghost Format",AccessLevel=255,Weight=1,Hint="If checked: Use BT_ ghost packages with six-character player IDs and G- ghost labels. Existing BTGhost_ ghost packages are migrated when loaded.")
 }

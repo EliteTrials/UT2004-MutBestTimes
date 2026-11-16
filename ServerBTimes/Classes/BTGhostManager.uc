@@ -22,6 +22,8 @@ var private MutBestTimes BT;
 
 event PreBeginPlay()
 {
+    assert Owner != none;
+
     BT = MutBestTimes(Owner);
     Saver = Spawn( class'BTGhostSaver', Owner );
     Saver.Manager = self;
@@ -29,7 +31,67 @@ event PreBeginPlay()
 
 private function string GetPackageNameFor( string mapName, optional string ghostId )
 {
-    return Eval(ghostId != "", GhostDataPackagePrefix $ mapName $ "_" $ ghostId, GhostDataPackagePrefix $ mapName);
+    local string packagePrefix;
+
+    packagePrefix = GhostDataPackagePrefix;
+    if (BT.bUseCompactGhostFormat) {
+        packagePrefix = "BT_";
+        ghostId = Left(ghostId, 6);
+    }
+
+    return Eval(ghostId != "", packagePrefix $ mapName $ "_" $ ghostId, packagePrefix $ mapName);
+}
+
+private function string FormatGhostName(string playerName)
+{
+    if (BT.bUseCompactGhostFormat) {
+        return "G-" $ playerName;
+    }
+
+    return playerName $ GhostTag;
+}
+
+private function BTGhostData LoadOrMigrateGhostData(string mapName, string ghostId)
+{
+    local string packageName, legacyPackageName;
+    local BTGhostData ghostData, legacyGhostData;
+
+    packageName = GetPackageNameFor(mapName, ghostId);
+    ghostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, packageName);
+    if (ghostData != none) {
+        if (ghostData.PLID == "" || ghostData.PLID ~= ghostId) {
+            return ghostData;
+        }
+
+        Warn("Compact ghost package ID collision in" @ packageName @ "for" @ ghostId);
+        return none;
+    }
+
+    if (!BT.bUseCompactGhostFormat) {
+        return none;
+    }
+
+    legacyPackageName = GhostDataPackagePrefix $ mapName $ "_" $ ghostId;
+    legacyGhostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, legacyPackageName);
+    if (legacyGhostData == none || (legacyGhostData.PLID != "" && !(legacyGhostData.PLID ~= ghostId))) {
+        return none;
+    }
+
+    ghostData = Level.Game.CreateDataObject(GhostDataClass, GHOST_OBJECT_NAME, packageName);
+    if (ghostData == none || (ghostData.PLID != "" && !(ghostData.PLID ~= ghostId))) {
+        Warn("Unable to migrate ghost data because compact package ID is already in use:" @ packageName);
+        return none;
+    }
+
+    ghostData.MO = legacyGhostData.MO;
+    ghostData.UsedGhostFPS = legacyGhostData.UsedGhostFPS;
+    ghostData.DataVersion = legacyGhostData.DataVersion;
+    ghostData.PLID = ghostId;
+    ghostData.RelativeStartTime = legacyGhostData.RelativeStartTime;
+    Level.Game.SavePackage(packageName);
+
+    BT.FullLog("Migrated ghost package" @ legacyPackageName @ "to" @ packageName);
+    return ghostData;
 }
 
 // Remove obsolete ghosts from the loaded ghost packages.
@@ -122,7 +184,8 @@ final function SpawnGhosts( BTClient_LevelReplication myLevel, array<string> gho
     local int i;
     local BTGhostData ghostData;
     local string mapName;
-    local string ghostPackageName;
+    local string ghostPackageName, legacyPackageName;
+    local bool bFoundGhostPackage;
     local Manifest manifest;
 
     mapName = BT.RDat.Rec[myLevel.MapIndex].TMN;
@@ -138,14 +201,34 @@ final function SpawnGhosts( BTClient_LevelReplication myLevel, array<string> gho
         for (i = 0; i < manifest.ManifestEntries.Length; ++ i) {
             if (manifest.ManifestEntries[i] ~= ghostPackageName) {
                 ConvertGhosts(myLevel, ghostPackageName);
+                bFoundGhostPackage = true;
+                break;
+            }
+        }
+
+        if (!bFoundGhostPackage && BT != none && BT.bUseCompactGhostFormat) {
+            legacyPackageName = GhostDataPackagePrefix $ mapName;
+            for (i = 0; i < manifest.ManifestEntries.Length; ++ i) {
+                if (manifest.ManifestEntries[i] ~= legacyPackageName) {
+                    ConvertGhosts(myLevel, legacyPackageName);
+                    break;
+                }
             }
         }
     }
 
+    if (MapHasGhosts(mapName)) {
+        return;
+    }
+
     for (i = 0; i < ghostNames.Length; ++ i) {
-        ghostPackageName = GetPackageNameFor( mapName, ghostNames[i] );
-        ghostData = Level.Game.LoadDataObject( GhostDataClass, GHOST_OBJECT_NAME, ghostPackageName );
-        AddGhost( CreateGhostPlayback( ghostData, mapName, true ) );
+        ghostData = LoadOrMigrateGhostData(mapName, ghostNames[i]);
+        if (ghostData == none) {
+            BT.FullLog("Unable to load ghost data for" @ mapName @ ghostNames[i]);
+            continue;
+        }
+
+        AddGhost(CreateGhostPlayback(ghostData, mapName, true));
     }
 }
 
@@ -181,12 +264,12 @@ private function BTGhostPlayback CreateGhostPlayback( BTGhostData data, string m
     playback.GhostSlot = playerSlot;
     if( playback.GhostSlot != -1 )
     {
-        playback.GhostName = BT.PDat.Player[playerSlot-1].PLName $ GhostTag @ "in" @ mapName;
+        playback.GhostName = FormatGhostName(BT.PDat.Player[playerSlot-1].PLName) @ "in" @ mapName;
         playback.GhostChar = BT.PDat.Player[playerSlot-1].PLChar;
     }
     else
     {
-        playback.GhostName = "Unknown" $ GhostTag;
+        playback.GhostName = FormatGhostName("Unknown");
     }
 
     if( isCustom )
@@ -238,7 +321,7 @@ final function BTGhostData GetGhostData( string mapName, string ghostId, optiona
         }
     }
 
-    ghostData = Level.Game.LoadDataObject( GhostDataClass, GHOST_OBJECT_NAME, ghostPackageName );
+    ghostData = LoadOrMigrateGhostData(mapName, ghostId);
     if (bNew) {
         if (ghostData == none) {
             return CreateGhostData(mapName, ghostId);
@@ -258,7 +341,13 @@ private function BTGhostData CreateGhostData( string mapName, string ghostId )
     data = Level.Game.CreateDataObject( GhostDataClass, GHOST_OBJECT_NAME, ghostPackageName );
     if( data != none )
     {
+        if (data.PLID != "" && !(data.PLID ~= ghostId)) {
+            Warn("Unable to create ghost data because compact package ID is already in use:" @ ghostPackageName);
+            return none;
+        }
+
         data.Init();
+        data.PLID = ghostId;
         data.bIsDirty = true;
         AddDirtyPackage( ghostPackageName );
     }
@@ -287,7 +376,7 @@ final function UpdateGhostsName( int playerSlot, string newName )
             continue;
         }
 
-        Ghosts[i].GhostName = newName $ GhostTag @ "in" @ Ghosts[i].GhostMapName;
+        Ghosts[i].GhostName = FormatGhostName(newName) @ "in" @ Ghosts[i].GhostMapName;
         if( Ghosts[i].Controller != none )
         {
             Ghosts[i].Controller.PlayerReplicationInfo.PlayerName = Ghosts[i].GhostName;
