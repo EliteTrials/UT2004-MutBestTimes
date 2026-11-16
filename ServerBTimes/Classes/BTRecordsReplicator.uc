@@ -1,5 +1,7 @@
 class BTRecordsReplicator extends Info;
 
+const RFLAG_HAS_PERSONAL_TIME = 0x10;
+
 var private BTGUI_RecordRankingsReplicationInfo Client;
 
 var private BTServer_RecordsData RecordsSource;
@@ -36,16 +38,34 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
         sourceQuery = "map";
     }
 
+    // Continuation pages belong to the source resolved for page zero.
+    if (queriedPageIndex > 0) {
+        // Map queries may resolve to a listing of the map's levels.
+        if ((sourceQuery ~= "map" || sourceQuery ~= "levels")
+            && (Client.RecordsSource ~= "Map" || Client.RecordsSource ~= "Levels")) {
+            sourceQuery = Locs(Client.RecordsSource);
+        }
+        if (!(sourceQuery ~= Client.RecordsSource) || Client.RecordsSourceId <= 0) {
+            Warn("Cannot continue a records query without its resolved source");
+            Done(true);
+            return;
+        }
+        SourceIndex = Client.RecordsSourceId - 1;
+    }
+
     switch( sourceQuery )
     {
         case "levels":
         case "map":
-            myLevel = BT.GetObjectiveLevelByName( query, true );
-            if( myLevel != none )
-            {
-                query = myLevel.GetFullName( BT.CurrentMapName );
+            if (queriedPageIndex == 0) {
+                myLevel = BT.GetObjectiveLevelByName(query, true);
+                if (myLevel != none) {
+                    query = myLevel.GetFullName(BT.CurrentMapName);
+                }
+                SourceIndex = BT.QueryMapIndex(query);
+            } else if (SourceIndex >= RecordsSource.Rec.Length) {
+                SourceIndex = -1;
             }
-            SourceIndex = BT.QueryMapIndex( query );
             if( SourceIndex != -1 && RecordsSource.Rec[SourceIndex].SubLevels.Length == 0 )
             {
                 GotoState( 'SendMapRecords');
@@ -57,7 +77,11 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
             break;
 
         case "player":
-            SourceIndex = BT.QueryPlayerIndex( query );
+            if (queriedPageIndex == 0) {
+                SourceIndex = BT.QueryPlayerIndex(query);
+            } else if (SourceIndex >= PlayersSource.Player.Length) {
+                SourceIndex = -1;
+            }
             GotoState( 'SendPlayerRecords');
             break;
 
@@ -73,6 +97,7 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
     {
         Warn("Bad query" @ query);
         Done( true );
+        return;
     }
     Client.NetUpdateTime = Level.TimeSeconds - 1;
 }
@@ -155,6 +180,10 @@ state SendMapRecords extends SendRecords
             RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[0]
         );
         recordRank.Flags        = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags;
+        if( Client.CRI != none && recordRank.PlayerId == Client.CRI.PlayerId )
+        {
+            recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
+        }
         if( recordRank.Time == RecordsSource.Rec[SourceIndex].PSRL[0].SRT )
         {
             recordRank.Flags = recordRank.Flags | 0x04/**RFLAG_STAR*/;
@@ -210,6 +239,10 @@ state SendPlayerRecords extends SendRecords
             RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[0]
         );
         recordRank.Flags        = RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags;
+        if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
+        {
+            recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
+        }
         if( RecordsSource.Rec[mapIndex].bIgnoreStats )
         {
             recordRank.Flags = recordRank.Flags | 0x02/**RFLAG_UNRANKED*/;
@@ -250,6 +283,7 @@ state SendMapLevels extends SendRecords
     {
         local int mapIndex;
         local BTGUI_RecordRankingsReplicationInfo.sRecordRank recordRank;
+        local int numRecords;
 
         mapIndex = RecordsSource.Rec[SourceIndex].SubLevels[index];
 
@@ -257,9 +291,18 @@ state SendMapLevels extends SendRecords
         recordRank.PlayerId     = 0;
         recordRank.RankId       = mapIndex + 1;
         recordRank.Name         = RecordsSource.Rec[mapIndex].TMN;
-        if( RecordsSource.Rec[mapIndex].PSRL.Length > 0 )
+
+        numRecords = RecordsSource.Rec[mapIndex].PSRL.Length;
+        RecordRank.Other1 = numRecords;
+
+        if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
         {
-            // Points is realized as map difficulty (rating)
+            recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
+        }
+
+        if( numRecords > 0 )
+        {
+            // Points is realized as ELO-map rating
             recordRank.Points   = RecordsSource.Rec[mapIndex].Rating;
             // Time is realized as the average time it takes for the top players to complete this level.
             recordRank.Time     = RecordsSource.Rec[mapIndex].AverageRecordTime;

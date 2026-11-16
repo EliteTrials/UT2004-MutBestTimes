@@ -75,6 +75,34 @@ function InternalOnQueryPlayer( coerce string playerId )
     QueryPanel.SetQuery( query );
 }
 
+function InternalOnQueryPlayerRecords(string playerId)
+{
+    if (playerId == "")
+    {
+        Warn("Received request for player records without a player ID");
+        return;
+    }
+
+    if (RecordsScoreboard == none || !Tabs.ActivateTabByPanel(RecordsScoreboard, true))
+        return;
+
+    RecordsScoreboard.QueryPlayerRecords(playerId);
+}
+
+function InternalOnQueryMap( coerce string mapId )
+{
+    local string query;
+
+    if( mapId == "" )
+    {
+        Warn("Received request with invalid data!");
+        return;
+    }
+
+    query = "map:" $ mapId;
+    QueryPanel.SetQuery( query );
+}
+
 final static function BTGUI_RankingsMenu GetMenu( PlayerController localPC )
 {
     local GUIController myController;
@@ -85,7 +113,7 @@ final static function BTGUI_RankingsMenu GetMenu( PlayerController localPC )
 
 defaultproperties
 {
-	WindowName="BTimes Leaderboards"
+	WindowName="BestTimes Leaderboards"
 	bPersistent=true
 	bAllowedAsLast=true
 
@@ -110,12 +138,14 @@ defaultproperties
 
     Begin Object class=BTGUI_PlayerRankingsScoreboard name=oPlayersPanel
         OnQueryPlayer=InternalOnQueryPlayer
+        OnQueryPlayerRecords=InternalOnQueryPlayerRecords
     End Object
     PlayersScoreboard=oPlayersPanel
 
     Begin Object class=BTGUI_RecordRankingsScoreboard name=oRecordsPanel
         OnQueryPlayer=InternalOnQueryPlayer
         OnQueryPlayerRecord=InternalOnQueryPlayerRecord
+        OnQueryMap=InternalOnQueryMap
     End Object
     RecordsScoreboard=oRecordsPanel
 

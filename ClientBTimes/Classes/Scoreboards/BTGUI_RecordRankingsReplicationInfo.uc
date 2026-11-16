@@ -11,6 +11,7 @@ struct sRecordRank
 
     var int RankId; // Rank starting at 1, 0 if not set
     var float Time;
+    var int Other1;
     var int Date;
     var int Flags;
 };

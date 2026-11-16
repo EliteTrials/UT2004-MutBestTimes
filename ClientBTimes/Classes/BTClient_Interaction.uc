@@ -846,6 +846,7 @@ private function ModifyMenu()
 {
     local UT2K4PlayerLoginMenu Menu;
     local BTClient_Menu myMenu;
+    local BTClient_RankingsPanel rankingsPanel;
     local BTGUI_Store storeMenu;
 
     Menu = UT2K4PlayerLoginMenu(GUIController(ViewportOwner.Actor.Player.GUIController).FindPersistentMenuByName( UnrealPlayer(ViewportOwner.Actor).LoginMenuClass ));
@@ -856,7 +857,7 @@ private function ModifyMenu()
         Menu.c_Main.Controller.RegisterStyle( Class'BTClient_STY_AdvancedButton', True );
         Menu.c_Main.Controller.RegisterStyle( Class'BTClient_STY_StoreButton', True );
 
-        storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Item Shop", string(Class'BTGUI_Store'),, "Buy Items" ));
+        storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Liandri Exchange", string(Class'BTGUI_Store'),, "Browse and purchase items from the Liandri Exchange" ));
         if( storeMenu != none )
         {
             storeMenu.MyButton.StyleName = "StoreButton";
@@ -864,12 +865,19 @@ private function ModifyMenu()
             storeMenu.PostInitPanel();
         }
 
-        myMenu = BTClient_Menu(Menu.c_Main.AddTab( "My Profile", string(Class'BTClient_Menu'),, "Your BTimes Profile" ));
+        myMenu = BTClient_Menu(Menu.c_Main.AddTab( "Competitor", string(Class'BTClient_Menu'),, "Competitor Dossier" ));
         if( myMenu != none )
         {
             myMenu.MyButton.StyleName = "AdvancedButton";
             myMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", myMenu.FontScale );
             myMenu.PostInitPanel();
+        }
+
+        rankingsPanel = BTClient_RankingsPanel(Menu.c_Main.AddTab( "Leaderboards", string(Class'BTClient_RankingsPanel'),, "View player rankings and map records" ));
+        if( rankingsPanel != none )
+        {
+            rankingsPanel.MyButton.StyleName = "AdvancedButton";
+            rankingsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", rankingsPanel.FontScale );
         }
 
         bMenuModified = true;
@@ -2368,13 +2376,6 @@ private function DrawRecordWidget( Canvas C )
         DrawElementValue( C, drawX - xl + COLUMN_PADDING_X*2, drawY, s, TimePositiveColor );
         drawY += height + COLUMN_PADDING_Y*3;
     }
-
-    // Press F12 or Escape to hide this.
-    s = "Leaderboards " $ BTConfig.CGoldText $ "[" $ Class'Interactions'.Static.GetFriendlyName( BTConfig.RankingTableKey ) $ "]";
-    C.StrLen( s, width, height );
-    C.DrawColor = #0x0088BB20;
-    DrawColumnTile( C, drawX - width + COLUMN_PADDING_X, drawY, width+4, height+2, 5 );
-    DrawHeaderText( C, drawX - width + COLUMN_PADDING_X, drawY, s );
 }
 
 private function BTClient_LevelReplication GetCurrentLevel()

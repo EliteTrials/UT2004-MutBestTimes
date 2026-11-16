@@ -35,7 +35,7 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local int sortItem;
-    local float xl, yl;
+    local float xl, yl, arrowSize;
     local float CellLeft, CellWidth;
     local float value;
     local GUIStyles DrawStyle;
@@ -81,6 +81,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.FontColors[0] = GetColumnColor( 1 );
 
     DrawStyle.TextSize( C, MenuState, "M", xl, yl, FontScale );
+    arrowSize = yl;
     if( Rankings.PlayerRanks[sortItem].CountryCode != "" )
     {
         yl = yl*0.8 - 2.0;
@@ -118,15 +119,15 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     value = Rankings.PlayerRanks[sortItem].PointsChange;
     if (value > 0) {
-        C.SetPos( CellLeft + CellWidth - YL - 8, Y + H*0.5 - yl*0.5 );
+        C.SetPos( CellLeft + CellWidth - arrowSize - 8, Y + H*0.5 - arrowSize*0.5 );
         C.DrawColor = class'HUD'.default.GreenColor;
         C.DrawColor.A = 180;
-        C.DrawTile( UpTex, yl, yl, 0, 0, 32, 32 );
+        C.DrawTile( UpTex, arrowSize, arrowSize, 0, 0, 32, 32 );
     } else if (value < 0) {
-        C.SetPos( CellLeft + CellWidth - YL - 8, Y + H*0.5 - yl*0.5 );
+        C.SetPos( CellLeft + CellWidth - arrowSize - 8, Y + H*0.5 - arrowSize*0.5 );
         C.DrawColor = class'HUD'.default.RedColor;
         C.DrawColor.A = 180;
-        C.DrawTile( DownTex, yl, yl, 0, 0, 32, 32 );
+        C.DrawTile( DownTex, arrowSize, arrowSize, 0, 0, 32, 32 );
     }
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );

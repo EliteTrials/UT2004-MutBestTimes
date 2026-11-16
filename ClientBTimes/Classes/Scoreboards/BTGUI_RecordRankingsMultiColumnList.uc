@@ -9,7 +9,8 @@ var protected transient bool
     bItemIsClientSpawn,
     bItemIsUnRanked,
     bItemHasStar,
-    bItemhasGhost;
+    bItemhasGhost,
+    bItemHasPersonalTime;
 
 function Free()
 {
@@ -53,12 +54,18 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     recordsPRI = CRI.RecordsPRI;
     sortItem = SortData[i].SortItem;
     bItemIsSelected = bSelected;
-    bItemIsOwner = recordsPRI.RecordRanks[sortItem].RankId == 0
-        && recordsPRI.RecordRanks[sortItem].PlayerId == CRI.PlayerId;
+    bItemIsOwner = (recordsPRI.RecordRanks[sortItem].RankId == 0
+        && recordsPRI.RecordRanks[sortItem].PlayerId == CRI.PlayerId)
+        // Active level?
+        || (CRI.PlayingLevel != none
+        && recordsPRI.RecordRanks[sortItem].RankId != 0
+        && recordsPRI.RecordRanks[sortItem].RankId - 1 == CRI.PlayingLevel.MapIndex
+    );
     bItemIsClientSpawn = (recordsPRI.RecordRanks[sortItem].Flags & 0x01/**RFLAG_CP*/) != 0;
     bItemIsUnRanked = (recordsPRI.RecordRanks[sortItem].Flags & 0x02/**RFLAG_UNRANKED*/) != 0;
     bItemHasStar = (recordsPRI.RecordRanks[sortItem].Flags & 0x04/**RFLAG_STAR*/) != 0;
     bItemhasGhost = (recordsPRI.RecordRanks[sortItem].Flags & 0x08/**RFLAG_GHOST*/) != 0;
+    bItemHasPersonalTime = (recordsPRI.RecordRanks[sortItem].Flags & 0x10/**RFLAG_HAS_PERSONAL_TIME*/) != 0;
 
     Y += 2;
     H -= 2;
@@ -145,11 +152,28 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         class'BTClient_Interaction'.static.FormatTimeCompact( recordsPRI.RecordRanks[sortItem].Time ), FontScale );
 
+    if( bItemHasPersonalTime )
+    {
+        DrawStyle.TextSize( C, MenuState, "T", xl, yl, FontScale );
+
+        xl = yl;
+        C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.Style = 5;
+        C.DrawTile( Texture'PersonalRecordIcon', xl, yl, 0, 0, 64, 64 );
+        C.Style = 1;
+
+        // Shifts the next icon.
+        CellLeft -= H + 2;
+    }
+
     if( bItemHasStar )
     {
         C.SetPos( CellLeft + (CellWidth - H) - 2/**cellspacing*/, Y );
         C.DrawColor = class'HUD'.default.WhiteColor;
-        C.DrawTile( ColorModifier'Star', H, H, 0, 0, 128, 128 );
+        C.Style = 5;
+        C.DrawTile( Texture'TopRecordIcon', H, H, 0, 0, 128, 128 );
+        C.Style = 1;
 
         // Shifts the next icon.
         CellLeft -= H + 2;

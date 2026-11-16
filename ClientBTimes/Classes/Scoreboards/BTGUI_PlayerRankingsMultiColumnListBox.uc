@@ -53,7 +53,7 @@ defaultproperties
         HeadingIcons(1)=none
         HeadingIcons(2)=none
         HeadingIcons(3)=none
-        HeadingIcons(4)=ColorModifier'Star'
+        HeadingIcons(4)=Texture'TopRecordIcon'
         HeadingIcons(5)=none
     End Object
     Header=MyHeader

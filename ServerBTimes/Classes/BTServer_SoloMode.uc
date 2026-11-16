@@ -141,6 +141,13 @@ function bool ClientExecuted( PlayerController sender, string command, array<str
             return CmdLevel( sender, params[0] );
             break;
 
+        case "recordghost":
+            if (params.Length != 2) {
+                SendErrorMessage(sender, "Please specify a map ID and player ID for the ghost.");
+                return true;
+            }
+            return CmdRecordGhost(sender, int(params[0]), int(params[1]));
+
         default:
             bmissed = true;
             break;
@@ -201,12 +208,49 @@ private function bool CmdLevel( PlayerController sender, string value )
     return true;
 }
 
+private function bool CmdRecordGhost(PlayerController sender, int mapId, int playerId)
+{
+    local BTClient_ClientReplication CRI;
+    local BTClient_LevelReplication activeLevel;
+    local int mapIndex, recordIndex;
+
+    if (mapId <= 0 || mapId > RDat.Rec.Length || playerId <= 0 || playerId > PDat.Player.Length) {
+        SendErrorMessage(sender, "The selected record is no longer available.");
+        return true;
+    }
+
+    CRI = GetRep(sender);
+    if (CRI == none) {
+        return true;
+    }
+
+    activeLevel = CRI.PlayingLevel;
+    if (activeLevel == none) {
+        activeLevel = MRI.MapLevel;
+    }
+
+    mapIndex = mapId - 1;
+    if (activeLevel == none || activeLevel.MapIndex != mapIndex) {
+        SendErrorMessage(sender, "Select this record's level before spawning its ghost.");
+        return true;
+    }
+
+    recordIndex = RDat.FindRecordSlot(mapIndex, playerId);
+    if (recordIndex == -1) {
+        SendErrorMessage(sender, "The selected record is no longer available.");
+        return true;
+    }
+
+    // Resolve the rank on the server immediately before using the existing ghost command.
+    return CmdGhost(sender, string(recordIndex + 1));
+}
+
 private function bool CmdGhost( PlayerController sender, string value )
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
     local string ghostId;
-    local int recordIndex;
+    local int mapIndex, recordIndex;
     local bool isSpectating;
     local BTGhostPlayback playback;
 
@@ -240,6 +284,8 @@ private function bool CmdGhost( PlayerController sender, string value )
         return true;
     }
 
+    mapIndex = myLevel.MapIndex;
+
     if( int(value) <= 0 )
     {
         SendErrorMessage( sender, "Please specify a rank starting at 1, e.g. !ghost 1" );
@@ -248,26 +294,26 @@ private function bool CmdGhost( PlayerController sender, string value )
 
     recordIndex = int(value) - 1;
 
-    if (recordIndex >= RDat.Rec[myLevel.MapIndex].PSRL.Length
-        || (RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].Flags & 0x08/*RFLAG_GHOST*/) == 0)
+    if (recordIndex >= RDat.Rec[mapIndex].PSRL.Length
+        || (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/*RFLAG_GHOST*/) == 0)
     {
         SendErrorMessage( sender, "Couldn't find a ghost with the rank that you are looking for! Try another rank!" );
         return true;
     }
 
-    ghostId = PDat.Player[RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].PLs-1].PLID;
+    ghostId = PDat.Player[RDat.Rec[mapIndex].PSRL[recordIndex].PLs-1].PLID;
     GhostManager.KillGhostFor( sender ); // kill any previously owned ghosts.
 
-    playback = GhostManager.SpawnCustomGhostFor( RDat.Rec[myLevel.MapIndex].TMN, ghostId, sender );
+    playback = GhostManager.SpawnCustomGhostFor( RDat.Rec[mapIndex].TMN, ghostId, sender );
     if (playback != none) {
         isSpectating = sender.PlayerReplicationInfo.bIsSpectator || sender.PlayerReplicationInfo.bOnlySpectator;
         if (isSpectating) {
             sender.SetViewTarget(playback.Controller.Pawn);
             sender.ClientSetViewTarget(playback.Controller.Pawn);
-            SendSucceedMessage( sender, "You'r now watching" @ playback.GhostName$"!");
+            SendSucceedMessage( sender, "You're now watching" @ playback.GhostName$"!");
         }
         else {
-            SendSucceedMessage( sender, "Your ghost is now ready and will activate when you respawn! You can use !ghost at any time to deactivate your ghost." );
+            SendSucceedMessage( sender, "Your ghost is ready and will start playing when you respawn. Type !ghost at any time to stop it.");
         }
     } else {
         SendErrorMessage( sender, "Your ghost couldn't be spawned!" );

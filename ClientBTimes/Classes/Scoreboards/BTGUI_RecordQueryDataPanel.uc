@@ -3,24 +3,38 @@ class BTGUI_RecordQueryDataPanel extends BTGUI_QueryDataPanel;
 var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton;
 
 var private string PlayerId, MapId;
-var private int GhostId;
 
 function ApplyData( BTQueryDataReplicationInfo queryRI )
 {
 	local BTRecordReplicationInfo myQueryRI;
 
 	myQueryRI = BTRecordReplicationInfo(queryRI);
+
+    if (myQueryRI == none)
+        return;
+
     // Completed Objectives
     DataRows[0].Value = Format(myQueryRI.Completed);
     DataRows[1].Value = Format(myQueryRI.AverageDodgeTiming);
     DataRows[2].Value = Format(myQueryRI.BestDodgeTiming);
     DataRows[3].Value = Format(myQueryRI.WorstDodgeTiming);
+    DataRows[4].Value = Eval(myQueryRI.GhostId > 0, "Yes", "No");
+
+    if (myQueryRI.bRequesterHasRecord)
+    {
+        DataRows[5].Value = class'BTClient_Interaction'.static.FormatTimeCompact(myQueryRI.RequesterRecordTime);
+        DataRows[6].Value = Eval(myQueryRI.bRequesterRecordUsedCheckpoint, "Yes", "No");
+    }
+    else
+    {
+        DataRows[5].Value = "N/A";
+        DataRows[6].Value = "N/A";
+    }
 
     if( myQueryRI.GhostId > 0 && myQueryRI.bIsCurrentMap )
         ViewGhostButton.EnableMe();
     else ViewGhostButton.DisableMe();
 
-    GhostId = myQueryRI.GhostId;
     PlayerId = myQueryRI.PlayerId;
     MapId = myQueryRI.MapId;
     if( PlayerId == "" || PlayerId == "0" )
@@ -42,7 +56,7 @@ function bool InternalOnClick( GUIComponent sender )
             return true;
 
         case ViewGhostButton:
-            PlayerOwner().ConsoleCommand("say" @ "!"$"ghost" @ GhostId);
+            PlayerOwner().ConsoleCommand("mutate recordghost" @ MapId @ PlayerId);
             return true;
     }
     return false;
@@ -54,6 +68,9 @@ defaultproperties
     DataRows(1)=(Caption="Average Dodge")
     DataRows(2)=(Caption="Best Dodge")
     DataRows(3)=(Caption="Worst Dodge")
+    DataRows(4)=(Caption="Ghost Available")
+    DataRows(5)=(Caption="Your Record")
+    DataRows(6)=(Caption="Checkpoint")
 
     begin object class=GUIButton name=oViewMapButton
         WinTop=0.80

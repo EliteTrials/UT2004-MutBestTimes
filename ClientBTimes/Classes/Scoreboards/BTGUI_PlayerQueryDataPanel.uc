@@ -1,6 +1,6 @@
 class BTGUI_PlayerQueryDataPanel extends BTGUI_QueryDataPanel;
 
-var automated GUIButton ViewRankedRecordsButton;
+// var automated GUIButton ViewRankedRecordsButton;
 var private string PlayerId;
 
 function ApplyData( BTQueryDataReplicationInfo queryRI )
@@ -10,17 +10,17 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
     super.ApplyData( queryRI );
 	myRI = BTPlayerProfileReplicationInfo(queryRI);
     PlayerId = myRI.PlayerId;
-    ViewRankedRecordsButton.DisableMe();
+    // ViewRankedRecordsButton.DisableMe();
 }
 
 function bool InternalOnClick( GUIComponent sender )
 {
-    switch( sender )
-    {
-        case ViewRankedRecordsButton:
-            // OnQueryRequest( "player:"$PlayerId );
-            return true;
-    }
+    // switch( sender )
+    // {
+    //     case ViewRankedRecordsButton:
+    //         // OnQueryRequest( "player:"$PlayerId );
+    //         return true;
+    // }
     return false;
 }
 
@@ -41,15 +41,15 @@ defaultproperties
     DataRows(12)=(Caption="Map Completions",Bind=NumFinishes,Format=F_Numeric)
     DataRows(13)=(Caption="Achievement Points",Bind=AchievementPoints)
 
-    begin object class=GUIButton name=oViewRankedRecordsButton
-        WinTop=0.9
-        WinHeight=0.09
-        WinWidth=0.48
-        WinLeft=0.01
-        FontScale=FNS_Small
-        StyleName="BTButton"
-        Caption="View Ranked Records"
-        OnClick=InternalOnClick
-    end object
-    ViewRankedRecordsButton=oViewRankedRecordsButton
+    // begin object class=GUIButton name=oViewRankedRecordsButton
+    //     WinTop=0.9
+    //     WinHeight=0.09
+    //     WinWidth=0.48
+    //     WinLeft=0.01
+    //     FontScale=FNS_Small
+    //     StyleName="BTButton"
+    //     Caption="View Ranked Records"
+    //     OnClick=InternalOnClick
+    // end object
+    // ViewRankedRecordsButton=oViewRankedRecordsButton
 }

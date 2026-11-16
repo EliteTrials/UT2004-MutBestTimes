@@ -6,6 +6,8 @@ var automated BTGUI_ComboBox RankingsCombo;
 var automated BTGUI_PlayerRankingsMultiColumnListBox RankingsListBox;
 var private bool bWaitingForReplication;
 
+delegate OnQueryPlayerRecords(coerce string playerId);
+
 event InitComponent( GUIController myController, GUIComponent myOwner )
 {
 	local int i;
@@ -196,7 +198,18 @@ private function ViewPlayer( int itemIndex )
 
 private function ViewPlayerRecords(int itemIndex)
 {
-    // TODO
+    local BTClient_ClientReplication CRI;
+    local byte ranksId;
+
+    ranksId = GetCurrentRanksId();
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (CRI == none || CRI.Rankings[ranksId] == none)
+        return;
+
+    if (itemIndex < 0 || itemIndex >= CRI.Rankings[ranksId].PlayerRanks.Length)
+        return;
+
+    OnQueryPlayerRecords(string(CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId));
 }
 
 defaultproperties

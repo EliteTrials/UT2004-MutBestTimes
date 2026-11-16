@@ -37,6 +37,7 @@ fi
 cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga"
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
+cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
 cp -f "$project_dir/Resources/InventoryCheckedIcon.tga" "$build_dir/Resources/InventoryCheckedIcon.tga"
 cp -f "$project_dir/Resources/InventoryInactiveIcon.tga" "$build_dir/Resources/InventoryInactiveIcon.tga"
 for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev TopRecordIcon; do

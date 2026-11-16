@@ -35,7 +35,7 @@ function bool InternalOnDraw( Canvas C )
 	        C.SetPos( x + xl - iconXL - 2/**cellspacing*/, y + yl*0.5 - textYL*0.5 );
 	        C.DrawColor = class'HUD'.default.WhiteColor;
 	        lastStyle = C.Style;
-            C.Style = 1;
+            C.Style = 5;
 	        C.DrawTile( HeadingIcons[i], iconXL, textYL, 0, 0, HeadingIcons[i].MaterialUSize(), HeadingIcons[i].MaterialVSize() );
 	        C.Style = lastStyle;
 		}

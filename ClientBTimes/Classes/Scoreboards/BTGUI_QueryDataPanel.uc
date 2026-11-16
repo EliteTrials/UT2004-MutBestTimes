@@ -36,7 +36,7 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     RowsListBox.List.GetItemHeight = InternalGetRowHeight;
     CreateDataRows();
 
-    Style = Controller.GetStyle( "BTHUD", FontScale );
+    RowsListBox.Style = Controller.GetStyle( "BTHUD", FontScale );
 }
 
 private function CreateDataRows()

@@ -24,13 +24,12 @@ var float TopTime;
 var int NumRecords;
 var float PrimaryGhostNumMoves;
 
-// Serverside only
-var int MapIndex; // Index to RecordsData.Rec array.
+var int MapIndex; // Index into RecordsData.Rec.
 
 replication
 {
 	reliable if( bNetInitial )
-		NextLevel, MyTeleporter, MyObjective;
+		NextLevel, MyTeleporter, MyObjective, MapIndex;
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,

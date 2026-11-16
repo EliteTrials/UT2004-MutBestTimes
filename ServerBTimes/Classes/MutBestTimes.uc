@@ -1210,7 +1210,8 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
 // Expects params to consist of: "record:mapIndex:playerIndex"
 final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplication CRI, BTRecordReplicationInfo recordData, string mapId, string playerId )
 {
-    local int mapIndex, playerIndex, recordIndex;
+    local int mapIndex, playerIndex, recordIndex, requesterRecordIndex;
+    local BTClient_LevelReplication activeLevel;
 
     mapIndex = QueryMapIndex( mapId );
     playerIndex = QueryPlayerIndex( playerId );
@@ -1221,16 +1222,30 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
     if( recordIndex == -1 )
         return none;
 
-    recordData.PlayerId = playerId;
-    recordData.MapId = mapId;
+    recordData.PlayerId = string(playerIndex + 1);
+    recordData.MapId = string(mapIndex + 1);
     if ((RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0/*RFLAG_GHOST*/) {
         recordData.GhostId = recordIndex + 1;
-        recordData.bIsCurrentMap = mapIndex == UsedSlot || (CRI.PlayingLevel != none && mapIndex == CRI.PlayingLevel.MapIndex);
+
+        activeLevel = CRI.PlayingLevel;
+        if (activeLevel == none) {
+            activeLevel = MRI.MapLevel;
+        }
+        recordData.bIsCurrentMap = activeLevel != none && mapIndex == activeLevel.MapIndex;
     }
     recordData.Completed = RDat.Rec[mapIndex].PSRL[recordIndex].ObjectivesCount;
     recordData.AverageDodgeTiming = 0.00;
     recordData.BestDodgeTiming = 0.00;
     recordData.WorstDodgeTiming = 0.00;
+
+    requesterRecordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
+    if (requesterRecordIndex != -1)
+    {
+        recordData.bRequesterHasRecord = true;
+        recordData.RequesterRecordTime = RDat.Rec[mapIndex].PSRL[requesterRecordIndex].SRT;
+        recordData.bRequesterRecordUsedCheckpoint = (RDat.Rec[mapIndex].PSRL[requesterRecordIndex].Flags & 0x01/**RFLAG_CP*/) != 0;
+    }
+
     return recordData;
 }
 
