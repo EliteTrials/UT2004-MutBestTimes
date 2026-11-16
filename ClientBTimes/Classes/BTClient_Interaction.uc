@@ -2133,7 +2133,7 @@ private function RenderHUDElements( Canvas C )
             drawY += RenderCheckpointWidget(C, drawY).Y*1.2;
         }
 
-        if (BTConfig.bDisplaySpeed)
+        if (BTConfig.bDisplaySpeed || BTConfig.bDisplaySpeedZUnit)
         {
             drawY += RenderSpeedWidget(C, drawY).Y*1.2;
         }
@@ -2172,10 +2172,16 @@ private function Vector RenderSpeedWidget(Canvas C, float drawY)
 
     v = ViewportOwner.Actor.ViewTarget.Velocity;
     v.Z = 0f;
-    s = Decimal(VSize(v));
+
+    if (BTConfig.bDisplaySpeed)
+        s = Decimal(VSize(v));
+
     if (BTConfig.bDisplaySpeedZUnit)
     {
-        s @= ":"@Decimal(VSize(ViewportOwner.Actor.ViewTarget.Velocity*vect(0,0,1)))@"uu/s";
+        if (BTConfig.bDisplaySpeed)
+            s @= ":";
+
+        s $= Decimal(VSize(ViewportOwner.Actor.ViewTarget.Velocity*vect(0,0,1)))@"uu/s";
     }
 
     return DrawElement(C,

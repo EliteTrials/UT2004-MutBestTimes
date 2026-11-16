@@ -16,7 +16,8 @@ var automated moCheckBox
     cb_PM,
     cb_ABV,
     cb_RenderPathTimers, cb_RenderPathTimerIndexes,
-    cb_DisplaySpeed, cb_DisplaySpeedZUnit;
+    cb_DisplaySpeed, cb_DisplaySpeedZUnit,
+    cb_DisplayFireRate, cb_DisplayPlayerExperience;
 
 var automated GUIEditBox
     eb_TickSound,
@@ -86,6 +87,8 @@ private function LoadBTConfig()
     cb_RenderPathTimerIndexes.Checked( btConfig.bRenderPathTimerIndex );
     cb_DisplaySpeed.Checked(btConfig.bDisplaySpeed);
     cb_DisplaySpeedZUnit.Checked(btConfig.bDisplaySpeedZUnit);
+    cb_DisplayFireRate.Checked(btConfig.bDisplayFireRate);
+    cb_DisplayPlayerExperience.Checked(btConfig.bDisplayPlayerExperience);
 }
 
 private function SaveBTConfig()
@@ -112,6 +115,8 @@ private function SaveBTConfig()
     btConfig.bRenderPathTimerIndex = cb_RenderPathTimerIndexes.IsChecked();
     btConfig.bDisplaySpeed = cb_DisplaySpeed.IsChecked();
     btConfig.bDisplaySpeedZUnit = cb_DisplaySpeedZUnit.IsChecked();
+    btConfig.bDisplayFireRate = cb_DisplayFireRate.IsChecked();
+    btConfig.bDisplayPlayerExperience = cb_DisplayPlayerExperience.IsChecked();
     btConfig.SaveConfig();
 
     PlayerOwner().ConsoleCommand("UpdateToggleKey");
@@ -348,6 +353,30 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     eb_LastTickSound=LastTickSound
+
+    Begin Object class=moCheckBox name=DisplayFireRate
+        WinTop=0.730000
+        WinLeft=0.050000
+        WinWidth=0.420000
+        WinHeight=0.048125
+        Caption="Show Weapon Fire Timer"
+        Hint="Display how long until your weapon is ready to fire again"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayFireRate=DisplayFireRate
+
+    Begin Object class=moCheckBox name=DisplayPlayerExperience
+        WinTop=0.730000
+        WinLeft=0.530000
+        WinWidth=0.425000
+        WinHeight=0.048125
+        Caption="Show Level and Experience"
+        Hint="Display the player's level, experience progress, and recent experience changes"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayPlayerExperience=DisplayPlayerExperience
 
     Begin Object class=GUIButton name=ResetButton
         Caption="Reset"

@@ -143,6 +143,8 @@ final function ResetSavedData()
     bRenderPathTimerIndex           = default.bRenderPathTimerIndex;
     bDisplaySpeed                   = default.bDisplaySpeed;
     bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
+    bDisplayFireRate                = default.bDisplayFireRate;
+    bDisplayPlayerExperience        = default.bDisplayPlayerExperience;
     SaveConfig();
 }
 
@@ -166,6 +168,7 @@ defaultproperties
     bRenderPathTimerIndex=false
     bDisplaySpeed=true
     bDisplaySpeedZUnit=false
+    bDisplayFireRate=false
     bDisplayPlayerExperience=true
 
     bDisplayFail=true
