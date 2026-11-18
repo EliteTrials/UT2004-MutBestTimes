@@ -177,8 +177,8 @@ function PerformItemDrop( PlayerController player, float bonus )
         {
             resalcePrice = Store.GetResalePrice( itemIndex );
             PDat.GiveCurrencyPoints( Outer, LRI.myPlayerSlot, resalcePrice );
-            SendSucceedMessage( player, "You found" @ resalcePrice$"$" );
-            s = "%PLAYER% found" @ resalcePrice$"$";
+            SendSucceedMessage( player, "You found" @ resalcePrice @ "LC" );
+            s = "%PLAYER% found" @ resalcePrice @ "LC";
         }
         else
         {

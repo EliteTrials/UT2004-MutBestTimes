@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerRankingsMultiColumnListBox extends GUIMultiColumnListBox;
 
 var BTGUI_PlayerRankingsMultiColumnList RankingLists[3];
@@ -21,20 +22,41 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 
 final function SwitchRankings( byte newRanksId, BTGUI_PlayerRankingsReplicationInfo source )
 {
-    List.Hide();
-    if( RankingLists[newRanksId] == none )
-    {
-        RankingLists[newRanksId] = BTGUI_PlayerRankingsMultiColumnList(AddComponent(DefaultListClass));
-    }
-    else
-    {
-        AppendComponent( RankingLists[newRanksId] );
-    }
-    RankingLists[newRanksId].RanksId = newRanksId;
-    RankingLists[newRanksId].Rankings = source;
+    local BTGUI_PlayerRankingsMultiColumnList newList;
+    local int i;
+    local bool bNotify;
 
-    RemoveComponent( List );
-    InitBaseList( RankingLists[newRanksId] );
+    if (newRanksId >= ArrayCount(RankingLists) || source == none) {
+        return;
+    }
+
+    if (RankingLists[newRanksId] == none) {
+        RankingLists[newRanksId] = BTGUI_PlayerRankingsMultiColumnList(AddComponent(DefaultListClass));
+    } else if (List != RankingLists[newRanksId]) {
+        AppendComponent(RankingLists[newRanksId]);
+    }
+    newList = RankingLists[newRanksId];
+    if (newList == none) {
+        return;
+    }
+    newList.RanksId = newRanksId;
+    newList.Rankings = source;
+
+    if (newList.ItemCount != source.PlayerRanks.Length) {
+        bNotify = newList.bNotify;
+        newList.bNotify = false;
+        newList.Clear();
+        for (i = 0; i < source.PlayerRanks.Length; ++i) {
+            newList.AddedItem(i);
+        }
+        newList.bNotify = bNotify;
+    }
+
+    if (List != newList) {
+        List.Hide();
+        RemoveComponent(List);
+    }
+    InitBaseList(newList);
 }
 
 defaultproperties
@@ -43,8 +65,8 @@ defaultproperties
     ColumnHeadings(0)="#"
     ColumnHeadings(1)="Player"
     ColumnHeadings(2)="ELO"
-    ColumnHeadings(3)="Recs"
-    ColumnHeadings(4)="Stars"
+    ColumnHeadings(3)="Stars"
+    ColumnHeadings(4)="Recs"
     ColumnHeadings(5)="AP"
     bDisplayHeader=true
 
@@ -52,8 +74,8 @@ defaultproperties
         HeadingIcons(0)=none
         HeadingIcons(1)=none
         HeadingIcons(2)=none
-        HeadingIcons(3)=none
-        HeadingIcons(4)=Texture'TopRecordIcon'
+        HeadingIcons(3)=Texture'TopRecordIcon'
+        HeadingIcons(4)=none
         HeadingIcons(5)=none
     End Object
     Header=MyHeader

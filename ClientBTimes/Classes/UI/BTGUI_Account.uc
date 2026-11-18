@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_Account extends BTGUI_TabBase;
 
 var automated GUIButton b_TradeCurrency;
@@ -16,13 +17,13 @@ function bool InternalOnClick( GUIComponent sender )
 
         if( eb_TradeAmount.GetText() == "" )
         {
-            PlayerOwner().ClientMessage( "Please enter amount of money that you want to give!" );
+            PlayerOwner().ClientMessage( "Enter how many Liandri Credits you want to transfer." );
             return false;
         }
 
         if( int(eb_TradeAmount.GetText()) <= 0 )
         {
-            PlayerOwner().ClientMessage( "Please send more than 0$!" );
+            PlayerOwner().ClientMessage( "Enter at least 1 Liandri Credit." );
             return false;
         }
 
@@ -35,13 +36,13 @@ function bool InternalOnClick( GUIComponent sender )
 defaultproperties
 {
     Begin Object class=GUIButton name=oTradeCurrency
-        Caption="Trade Money"
+        Caption="Transfer Credits"
         WinTop=0.01
         WinLeft=0.0
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Trade currency with the specified player."
+        Hint="Send Liandri Credits to another player. A 20% fee applies."
     End Object
     b_TradeCurrency=oTradeCurrency
 
@@ -63,7 +64,7 @@ defaultproperties
         WinLeft=0.52
         WinWidth=0.25
         WinHeight=0.05
-        Hint="Money (20% of this will be used as fee!)"
+        Hint="Amount in Liandri Credits (20% fee applies)"
     End Object
     eb_TradeAmount=oTradeAmount
 }

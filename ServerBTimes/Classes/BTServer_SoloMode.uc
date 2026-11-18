@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_SoloMode extends BTServer_ASMode;
 
@@ -387,7 +387,7 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
             if( CRI.bWantsToWage )
             {
                 CRI.BTWage = CRI.AmountToWage;
-                SendSucceedMessage( PlayerController(c), "You are now waging " $ CRI.BTWage $ " currency! Everytime you die you will lose the amount you're waging!, or if you beat your personal/top record you will gain triple the amount you waged!" );
+                SendSucceedMessage( PlayerController(c), "You are now wagering " $ CRI.BTWage $ " Liandri Credits. You will lose this amount if you die, or earn triple your wager if you beat your personal best or the top time!" );
 
                 CRI.bWantsToWage = false;
             }

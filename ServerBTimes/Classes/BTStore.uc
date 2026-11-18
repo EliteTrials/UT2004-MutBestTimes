@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2019 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
 //=============================================================================
 class BTStore extends Object within MutBestTimes
     config(BTStore);
@@ -385,6 +385,37 @@ final function int FindCategory( string categoryName )
     return -1;
 }
 
+final function Material GetCategoryIcon(string categoryName)
+{
+    local int i;
+    local string matchedCategory;
+
+    for (i = 0; i < Items.Length; ++i) {
+        if (Items[i].CachedIMG == none) {
+            continue;
+        }
+
+        if (categoryName ~= "Admin") {
+            if (Items[i].Access < Admin || Items[i].Access == Premium) {
+                continue;
+            }
+        } else if (categoryName ~= "Premium") {
+            if (Items[i].Access != Premium) {
+                continue;
+            }
+        } else {
+            matchedCategory = categoryName;
+            if (!ItemIsInCategory(Items[i].Type, matchedCategory)) {
+                continue;
+            }
+        }
+
+        return Items[i].CachedIMG;
+    }
+
+    return none;
+}
+
 final function bool ItemIsInCategory( string itemType, out string categoryName )
 {
     local int categoryIndex, i;
@@ -749,7 +780,7 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
         case Buy:
             if( !PDat.HasCurrencyPoints( playerSlot, Items[index].Cost ) )
             {
-                msg = "You do not have enough currency points to buy" @ Items[index].Name;
+                msg = "You do not have enough Liandri Credits to buy" @ Items[index].Name;
                 return false;
             }
             break;
@@ -818,7 +849,7 @@ defaultproperties
     // Upgrades - Bonuses
     Items(2)=(Name="+100% EXP Bonus",ID="exp_bonus_1",Type="UP_EXPBonus",Rarity=Uncommon,Cost=1000,Desc="Get +100% EXP bonus for the next 4 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.EXPBOOST_IMAGE",DropChance=0.3,ApplyOn=T_Player)
     Items(3)=(Name="+200% EXP Bonus",ID="exp_bonus_2",Type="UP_EXPBonus",Rarity=Uncommon,Cost=3000,Desc="Get +200% EXP bonus for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.EXPBOOST_IMAGE2",ApplyOn=T_Player)
-    Items(4)=(Name="+200% Currency Bonus",ID="cur_bonus_1",Type="UP_CURBonus",Rarity=Uncommon,Access=Premium,Desc="Get +200% Currency bonus for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.CURBOOST_IMAGE",ApplyOn=T_Player)
+    Items(4)=(Name="Liandri Credit Booster",ID="cur_bonus_1",Type="UP_CURBonus",Rarity=Uncommon,Access=Premium,Desc="Double your Liandri Credit earnings for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.CURBOOST_IMAGE",ApplyOn=T_Player)
     Items(5)=(Name="+5% Dropchance Bonus",ID="drop_bonus_1",Type="UP_DROPBonus",Rarity=Rare,Access=Drop,Desc="Get +5% Dropchance bonus for the next 24 play hours!",bPassive=true,Dropchance=1.0,Cost=50,ApplyOn=T_Player)
 
     // Player Skins

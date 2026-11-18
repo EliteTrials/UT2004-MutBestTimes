@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Seasonal</title>
+  <ellipse cx="32.0" cy="32.0" rx="24.0" ry="24.0" fill="#e7bd62" stroke="#172a3b" stroke-width="4"/>
+  <ellipse cx="40.5" cy="25.5" rx="18.5" ry="20.5" fill="#172a3b" stroke="#172a3b" stroke-width="1"/>
+  <ellipse cx="23.0" cy="32.0" rx="10.0" ry="10.0" fill="#52d7dc" stroke="#172a3b" stroke-width="3"/>
+  <polyline points="23,9 23,4" fill="none" stroke="#e7bd62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="8,20 4,17" fill="none" stroke="#e7bd62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="11,48 7,52" fill="none" stroke="#e7bd62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="31,53 33,59" fill="none" stroke="#e7bd62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="20.5" cy="29.5" rx="2.5" ry="2.5" fill="#b7f4ed" stroke="#172a3b" stroke-width="1"/>
+</svg>

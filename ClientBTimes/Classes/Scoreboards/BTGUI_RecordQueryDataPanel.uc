@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecordQueryDataPanel extends BTGUI_QueryDataPanel;
 
 var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton;
@@ -14,7 +15,7 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
         return;
 
     // Completed Objectives
-    DataRows[0].Value = Format(myQueryRI.Completed);
+    DataRows[0].Value = Formatize(myQueryRI.Completed, F_Numeric);
     DataRows[1].Value = Format(myQueryRI.AverageDodgeTiming);
     DataRows[2].Value = Format(myQueryRI.BestDodgeTiming);
     DataRows[3].Value = Format(myQueryRI.WorstDodgeTiming);
@@ -64,12 +65,14 @@ function bool InternalOnClick( GUIComponent sender )
 
 defaultproperties
 {
+    RowsListHeight=0.78
+
     DataRows(0)=(Caption="Objectives")
     DataRows(1)=(Caption="Average Dodge")
     DataRows(2)=(Caption="Best Dodge")
     DataRows(3)=(Caption="Worst Dodge")
     DataRows(4)=(Caption="Ghost Available")
-    DataRows(5)=(Caption="Your Record")
+    DataRows(5)=(Caption="Your Record",Format=F_Time)
     DataRows(6)=(Caption="Checkpoint")
 
     begin object class=GUIButton name=oViewMapButton

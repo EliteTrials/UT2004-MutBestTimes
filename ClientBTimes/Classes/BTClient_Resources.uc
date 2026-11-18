@@ -1,15 +1,144 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_Resources extends Engine.Resource;
 
 #exec texture import name=SpeedIcon file="Resources/SpeedIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=SpeedRunnerIcon file="Resources/SpeedRunnerIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5
+#exec texture import name=RatingChangeUp file="Resources/RatingChangeUp.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=RatingChangeDown file="Resources/RatingChangeDown.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=LiandriCreditsIcon file="Resources/LiandriCreditsIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AccoladePointsIcon file="Resources/AccoladePointsIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalSapphire file="Resources/MedalSapphire.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalIron file="Resources/MedalIron.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalCopper file="Resources/MedalCopper.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalBronze file="Resources/MedalBronze.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalSilver file="Resources/MedalSilver.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalGold file="Resources/MedalGold.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalDev file="Resources/MedalDev.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=TopRecordIcon file="Resources/TopRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryTrials file="Resources/AchievementCategoryTrials.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryRecords file="Resources/AchievementCategoryRecords.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryMapChallenges file="Resources/AchievementCategoryMapChallenges.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryDailyTrophies file="Resources/AchievementCategoryDailyTrophies.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryServer file="Resources/AchievementCategoryServer.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryCollection file="Resources/AchievementCategoryCollection.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryExploration file="Resources/AchievementCategoryExploration.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryMastery file="Resources/AchievementCategoryMastery.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategorySeasonal file="Resources/AchievementCategorySeasonal.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryTeam file="Resources/AchievementCategoryTeam.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=AchievementCategoryDefault file="Resources/AchievementCategoryDefault.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=CompetitorDossierIcon file="Resources/CompetitorDossierIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=CompetitorSettingsIcon file="Resources/CompetitorSettingsIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=CompetitorTrophyIcon file="Resources/CompetitorTrophyIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=CompetitorAccoladesIcon file="Resources/CompetitorAccoladesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=CompetitorLockerIcon file="Resources/CompetitorLockerIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec font import file="Resources/BTTimerFontTiny.bmp" name=BTTimerFontTiny
+#exec font import file="Resources/BTTimerFont8.bmp" name=BTTimerFont8
+#exec font import file="Resources/BTTimerFont10.bmp" name=BTTimerFont10
+#exec font import file="Resources/BTTimerFont12.bmp" name=BTTimerFont12
+#exec font import file="Resources/BTTimerFont14.bmp" name=BTTimerFont14
 
 // Styling
 
 var const Color CheckpointDiscColor;
+var const GUIFont RecordTimeFont;
+var const Texture RatingChangeUpIcon;
+var const Texture RatingChangeDownIcon;
+var const Texture CurrencyIcon;
+var const Texture AccoladePointsIcon;
+var const Texture CompetitorDossierIcon;
+var const Texture CompetitorSettingsIcon;
+var const Texture CompetitorTrophyIcon;
+var const Texture CompetitorAccoladesIcon;
+var const Texture CompetitorLockerIcon;
+
+// Shares ERecordMedal's order without depending on the server enum; zero means no medal.
+var const Texture MedalIcons[8];
+
+static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale)
+{
+    if (ResolutionScale <= 0) {
+        ResolutionScale = 0.80;
+    }
+    return default.RecordTimeFont.GetFont(int(C.ClipX * ResolutionScale));
+}
 
 defaultproperties
 {
+    begin object name=oRecordTimeFont class=BTClient_TimerFont
+    end object
+
     CheckpointDiscColor=(R=203,G=48,B=79,A=255)
+    RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
+    RatingChangeUpIcon=Texture'RatingChangeUp'
+    RatingChangeDownIcon=Texture'RatingChangeDown'
+    CurrencyIcon=Texture'LiandriCreditsIcon'
+    AccoladePointsIcon=Texture'AccoladePointsIcon'
+    CompetitorDossierIcon=Texture'CompetitorDossierIcon'
+    CompetitorSettingsIcon=Texture'CompetitorSettingsIcon'
+    CompetitorTrophyIcon=Texture'CompetitorTrophyIcon'
+    CompetitorAccoladesIcon=Texture'CompetitorAccoladesIcon'
+    CompetitorLockerIcon=Texture'CompetitorLockerIcon'
+
+    MedalIcons(0)=none
+    MedalIcons(1)=Texture'MedalSapphire'
+    MedalIcons(2)=Texture'MedalIron'
+    MedalIcons(3)=Texture'MedalCopper'
+    MedalIcons(4)=Texture'MedalBronze'
+    MedalIcons(5)=Texture'MedalSilver'
+    MedalIcons(6)=Texture'MedalGold'
+    MedalIcons(7)=Texture'MedalDev'
+
+    begin object name="EffectScaler" class=TexScaler
+        M=(XPlane=(W=0.0000000,X=0.8333333,Y=0.0000000,Z=0.0000000),YPlane=(W=0.0000000,X=0.0000000,Y=0.8333333,Z=0.0000000),ZPlane=(W=0.0000000,X=0.2500000,Y=0.2500000,Z=1.0000000),WPlane=(W=1.0000000,X=0.0000000,Y=0.0000000,Z=0.0000000))
+        UScale=1.2000000
+        VScale=1.2000000
+        UOffset=32.0000000
+        VOffset=32.0000000
+        Material=Texture'LBBT'
+    end object
+
+    begin object name="EffectOscillator" class=TexOscillator
+        UOscillationRate=0.1000000
+        VOscillationRate=0.1000000
+        UOscillationAmplitude=0.0550000
+        VOscillationAmplitude=0.0550000
+        M=(XPlane=(W=0.0000000,X=1.0000000,Y=0.0000000,Z=0.0000000),YPlane=(W=0.0000000,X=0.0000000,Y=1.0000000,Z=0.0000000),ZPlane=(W=0.0000000,X=0.0526522,Y=0.0526522,Z=1.0000000),WPlane=(W=1.0000000,X=0.0000000,Y=0.0000000,Z=0.0000000))
+        CurrentUJitter=0.0142064
+        CurrentVJitter=0.0984314
+        Material=TexScaler'EffectScaler'
+    end object
+
+    begin object name="EffectRotator" class=TexRotator
+        M=(XPlane=(W=0.0000000,X=0.1808074,Y=-0.8438519,Z=0.6889849),YPlane=(W=0.0000000,X=-0.0943714,Y=0.6026813,Z=0.4993595),ZPlane=(W=0.0000000,X=-1.0560560,Y=-0.5385436,Z=1.1194720),WPlane=(W=1.0000000,X=0.0000000,Y=0.0000000,Z=0.0000000))
+        TexRotationType=1
+        Rotation=(Pitch=1000,Yaw=1000,Roll=1000)
+        UOffset=-64.0000000
+        VOffset=-64.0000000
+        Material=TexScaler'EffectScaler'
+    end object
+
+    begin object name="StarCombiner" class=Combiner
+        CombineOperation=2
+        AlphaOperation=4
+        Material1=Texture'LBBT'
+        Material2=Texture'TopRecordIcon'
+        Modulate4X=true
+    end object
+
+    begin object name="StarShader" class=Shader
+        Diffuse=StarCombiner
+        Specular=TexRotator'EffectRotator'
+        SpecularityMask=Texture'TopRecordIcon'
+        SelfIlluminationMask=Texture'TopRecordIcon'
+        Detail=Texture'TopRecordIcon'
+        DetailScale=1.0000000
+    end object
+
+    begin object name=oTopRecordIcon class=ColorModifier
+        Color=(R=255,G=255,B=0,A=255)
+        RenderTwoSided=false
+        Material=StarShader
+    end object
 }

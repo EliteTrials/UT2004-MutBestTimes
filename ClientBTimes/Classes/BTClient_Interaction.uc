@@ -1,5 +1,5 @@
 //==============================================================================
-// BTClient_Interaction.uc (C) 2005-2019 Eliot and .:..:. All Rights Reserved
+// Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //
 // This class handles the widgets on the HUD, the F12 tables and any interaction with BTimes.
 //==============================================================================
@@ -90,16 +90,6 @@ var private bool bFireReady, bCanFire;
 private function SendConsoleMessage( string Msg )
 {
     ViewportOwner.Actor.Player.Console.Message( Msg, 1.0 );
-}
-
-exec function TestAchievement( optional bool bProgress )
-{
-    if( bProgress )
-    {
-        MRI.CR.ClientAchievementProgressed( "Hello, Achievement!", "", 10, 100 );
-        return;
-    }
-    MRI.CR.ClientAchievementAccomplished( "Hello, Achievement!", "" );
 }
 
 // Shortcut for Mutate
@@ -450,6 +440,80 @@ exec function ShowLevelsMenu()
     GUIController(ViewportOwner.Actor.Player.GUIController).OpenMenu(string(class'BTGUI_LevelMenu'));
 }
 
+static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
+{
+    local GUIMultiComponent multiComponent;
+    local int i;
+
+    if (component == none) {
+        return;
+    }
+
+    ApplyCompactScrollBar(GUIScrollBarBase(component), controller);
+
+    multiComponent = GUIMultiComponent(component);
+    if (multiComponent != none) {
+        for (i = 0; i < multiComponent.Controls.Length; ++i) {
+            ApplyCompactScrollBars(multiComponent.Controls[i], controller);
+        }
+    }
+}
+
+static function ApplyCompactScrollBar(GUIScrollBarBase scrollBar, GUIController controller)
+{
+    local GUIVertScrollButton upButton, downButton;
+    local GUIGripButtonBase gripButton;
+    local GUIScrollZoneBase scrollZone;
+    local float widthReduction;
+
+    if (scrollBar == none || scrollBar.Orientation != ORIENT_Vertical) {
+        return;
+    }
+
+    if (scrollBar.WinWidth > 0.014) {
+        widthReduction = scrollBar.WinWidth - 0.014;
+        scrollBar.WinLeft += widthReduction;
+        scrollBar.WinWidth = 0.014;
+    }
+
+    if (controller == none) {
+        return;
+    }
+
+    controller.RegisterStyle(class'BTClient_STY_ScrollGrip', true);
+    controller.RegisterStyle(class'BTClient_STY_ScrollZone', true);
+    controller.RegisterStyle(class'BTClient_STY_VertUpButton', true);
+    controller.RegisterStyle(class'BTClient_STY_VertDownButton', true);
+
+    gripButton = scrollBar.MyGripButton;
+    if (gripButton != none) {
+        gripButton.StyleName = "BTVertGrip";
+        gripButton.Style = controller.GetStyle(gripButton.StyleName, gripButton.FontScale);
+    }
+
+    scrollZone = scrollBar.MyScrollZone;
+    if (scrollZone != none) {
+        scrollZone.StyleName = "BTScrollZone";
+        scrollZone.Style = controller.GetStyle(scrollZone.StyleName, scrollZone.FontScale);
+    }
+
+    upButton = GUIVertScrollButton(scrollBar.MyDecreaseButton);
+    if (upButton != none) {
+        upButton.StyleName = "BTVertUpButton";
+        upButton.Style = controller.GetStyle(upButton.StyleName, upButton.FontScale);
+        upButton.Graphic = none;
+        upButton.ImageIndex = -1;
+    }
+
+    downButton = GUIVertScrollButton(scrollBar.MyIncreaseButton);
+    if (downButton != none) {
+        downButton.StyleName = "BTVertDownButton";
+        downButton.Style = controller.GetStyle(downButton.StyleName, downButton.FontScale);
+        downButton.Graphic = none;
+        downButton.ImageIndex = -1;
+    }
+}
+
 event Tick( float DeltaTime )
 {
     local xPawn p;
@@ -762,15 +826,23 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_HUD', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_MultiColumnList', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ListSelection', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CategorySelection', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Header', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Footer', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Label', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY2EditBox', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ComboList', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ComboButton', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CheckBox', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY2SectionHeaderTop', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Button', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_TabButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CloseButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ContextMenu', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ScrollZone', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ScrollGrip', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_VertUpButton', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_VertDownButton', true );
 }
 
 exec function UpdateToggleKey()
@@ -1329,9 +1401,8 @@ private function RenderPathTimers(Canvas C, PlayerController player)
                 C.DrawColor.A = 255f - 255f*(Dist/MAX_MARKING_DIST);
             }
 
-            C.StrLen(S, XL, YL);
-            C.SetPos(Scr.X - XL*0.5, Scr.Y - YL*0.5);
-            C.DrawText(S, false);
+            RecordTimeTextSize(C, S, XL, YL);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor);
 
             GetAxes(Marking.Rotation, mX, mY, z);
             MarkerArrow.Rotation.Yaw = Atan(Normal(mX).X, Normal(mY).Y) * 32768 / PI;
@@ -1361,9 +1432,8 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             Scr.Y = C.ClipY*0.4*(1.0 - lastRenderTimePct) + (C.ClipY*0.35 - yPadding)*lastRenderTimePct;
             C.DrawColor.A = 255f*FMin(Dist/MAX_MARKING_NEAR_DIST, 1.0 - lastRenderTimePct);
 
-            C.StrLen(S, XL, YL);
-            C.SetPos(Scr.X - XL*0.5, Scr.Y - YL*0.5);
-            C.DrawText(S, false);
+            RecordTimeTextSize(C, S, XL, YL);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor);
 
             yPadding += YL+8f;
         }
@@ -1986,7 +2056,7 @@ function PostRender( Canvas C )
             else C.DrawColor = TimePrimaryColor;
 
             C.Font = myHUD.GetMediumFont( C.ClipX * (myHUD.HUDScale*0.75) );
-            DrawTextWithBackground( C, FormatTime( DrawnTimer ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
+            DrawRecordTimeWithBackground( C, FormatTime( DrawnTimer ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
             return;
         }
 
@@ -2052,7 +2122,7 @@ private function RenderHUDElements( Canvas C )
     if( SpectatedClient.BTWage > 0 )
     {
         // Draw Level and percent
-        S = "Waging";
+        S = "Wagering";
         drawY += DrawElement( C, drawX, drawY, s, string(SpectatedClient.BTWage),,,,, #0xFF00FFFF ).Y*1.2;
     }
 
@@ -2146,14 +2216,17 @@ private function RenderHUDElements( Canvas C )
             drawY += RenderSpeedWidget(C, drawY).Y*1.2;
         }
 
-        if (ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn && MRI.CR.bAllowDodgePerk)
+        if (ViewportOwner.Actor.Pawn != none)
         {
-            drawY += RenderDodgeReady(C, drawY).Y*1.2;
-        }
+            if (ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn && MRI.CR.bAllowDodgePerk)
+            {
+                drawY += RenderDodgeReady(C, drawY).Y*1.2;
+            }
 
-        if (BTConfig.bDisplayFireRate)
-        {
-            drawY += RenderFireReady(C, drawY).Y*1.2;
+            if (BTConfig.bDisplayFireRate && ViewportOwner.Actor.Pawn.Weapon != none)
+            {
+                drawY += RenderFireReady(C, drawY).Y*1.2;
+            }
         }
     }
 }
@@ -2214,6 +2287,7 @@ private function DrawRecordWidget( Canvas C )
     // Temporary string measures.
     local float xl, yl, xl2, yl2, xl3, yl3;
     local string s;
+    local string recordLabel;
 
     drawX = C.ClipX - COLUMN_PADDING_X;
     if( myHUD.bShowPersonalInfo && ASGameReplicationInfo(ViewportOwner.Actor.Level.GRI) == none )
@@ -2276,18 +2350,23 @@ private function DrawRecordWidget( Canvas C )
         // Record Time
         if( !MRI.bSoloMap )
         {
-            s = RecordTimeMsg $ " " $ FormatTime( ActiveLevel.TopTime );
-            C.StrLen( s, width, height );
+            recordLabel = RecordTimeMsg $ " ";
+            s = FormatTime( ActiveLevel.TopTime );
+            C.StrLen( recordLabel, xl, yl );
+            RecordTimeTextSize( C, s, xl2, yl2 );
+            width = xl + xl2;
+            height = FMax(yl, yl2);
             width = FMax( width, minWidth );
             DrawElementTile( C, drawX - width, drawY, width, height );
 
-            s = RecordTimeMsg $ " ";
-            DrawElementText( C, drawX - width, drawY, s );
-
-            s = FormatTime( ActiveLevel.TopTime );
-            C.StrLen( s, xl, yl );
-            C.DrawColor = BTConfig.CGoldText;
-            DrawElementValue( C, drawX - xl + COLUMN_PADDING_X*2, drawY, s );
+            DrawElementText( C, drawX - width, drawY, recordLabel );
+            DrawRecordTimeText(
+                C,
+                drawX - xl2 + COLUMN_PADDING_X,
+                drawY + COLUMN_PADDING_Y + COLUMN_MARGIN,
+                s,
+                BTConfig.CGoldText
+            );
             drawY += height + COLUMN_PADDING_Y*3;
         }
 
@@ -2314,37 +2393,40 @@ private function DrawRecordWidget( Canvas C )
         timeLeftF = FormatTime( DrawnTimer );
         bestTimeF = FormatTime( ActiveLevel.TopTime );
 
-        s = RecordTimeLeftMsg $ " " $ timeLeftF;
+        recordLabel = RecordTimeLeftMsg $ " ";
+        RecordTimeTextSize(C, timeLeftF, xl3, yl3);
         if( MRI.bSoloMap )
         {
-            s $= " / " $ bestTimeF;
-        }
-        C.StrLen( s, width, height );
-        width = FMax( width, minWidth );
-        DrawElementTile( C, drawX - width, drawY, width, height );
-
-        s = RecordTimeLeftMsg $ " ";
-        DrawElementText( C, drawX - width, drawY, s );
-
-        if( MRI.bSoloMap )
-        {
-            // Draws > 00.00 / [00.00]
-            C.StrLen( bestTimeF, xl, yl );
-            DrawElementPart( C, drawX - xl + COLUMN_PADDING_X, drawY, bestTimeF, TimePrimaryColor );
-
-            // Draws > 00.00[ / ]00.00
-            s = " / ";
-            C.StrLen( s, xl2, yl2 );
-            DrawElementPart( C, drawX - xl - xl2 + COLUMN_PADDING_X, drawY, s );
+            RecordTimeTextSize(C, bestTimeF, xl, yl);
+            C.StrLen(" / ", xl2, yl2);
         }
         else
         {
             xl = 0;
+            yl = 0;
+            xl2 = 0;
+            yl2 = 0;
+        }
+
+        C.StrLen(recordLabel, width, height);
+        width += xl3 + xl + xl2;
+        height = FMax(height, FMax(yl3, FMax(yl, yl2)));
+        width = FMax( width, minWidth );
+        DrawElementTile( C, drawX - width, drawY, width, height );
+
+        DrawElementText( C, drawX - width, drawY, recordLabel );
+
+        if( MRI.bSoloMap )
+        {
+            // Draws > 00.00 / [00.00]
+            DrawRecordTimeText(C, drawX - xl + COLUMN_PADDING_X, drawY + COLUMN_PADDING_Y + COLUMN_MARGIN, bestTimeF, TimePrimaryColor);
+
+            // Draws > 00.00[ / ]00.00
+            s = " / ";
+            DrawRecordTimeText(C, drawX - xl - xl2 + COLUMN_PADDING_X, drawY + COLUMN_PADDING_Y + COLUMN_MARGIN, s, TimePrimaryColor);
         }
 
         // Draws > [00.00] / 00.00
-        s = timeLeftF;
-        C.StrLen( s, xl3, yl3 );
         if( bSoundTicking )
             C.DrawColor = TimeTickColor;
         else
@@ -2353,7 +2435,13 @@ private function DrawRecordWidget( Canvas C )
                 C.DrawColor = TimeNegativeColor;
             else C.DrawColor = TimePositiveColor;
         }
-        DrawElementPart( C, drawX - xl - xl2 - xl3 + COLUMN_PADDING_X, drawY, s, C.DrawColor );
+        DrawRecordTimeText(
+            C,
+            drawX - xl - xl2 - xl3 + COLUMN_PADDING_X,
+            drawY + COLUMN_PADDING_Y + COLUMN_MARGIN,
+            timeLeftF,
+            C.DrawColor
+        );
         drawY += height + COLUMN_PADDING_Y*3;
     }
     else    // No Record avaible.
@@ -2376,6 +2464,63 @@ private function DrawRecordWidget( Canvas C )
         DrawElementValue( C, drawX - xl + COLUMN_PADDING_X*2, drawY, s, TimePositiveColor );
         drawY += height + COLUMN_PADDING_Y*3;
     }
+}
+
+static final function RecordTimeTextSize(
+    Canvas C,
+    string text,
+    out float width,
+    out float height,
+    optional float ResolutionScale
+)
+{
+    local Font oldFont;
+    local float oldCurX, oldCurY, oldCurYL;
+
+    oldFont = C.Font;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldCurYL = C.CurYL;
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale);
+    C.StrLen(text, width, height);
+    C.Font = oldFont;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.CurYL = oldCurYL;
+}
+
+static final function DrawRecordTimeText(
+    Canvas C,
+    float X,
+    float Y,
+    string text,
+    Color textColor,
+    optional float clipWidth,
+    optional float ResolutionScale
+)
+{
+    local Font oldFont;
+    local Color oldDrawColor;
+    local float oldClipX, oldCurX, oldCurY, oldCurYL;
+
+    oldFont = C.Font;
+    oldDrawColor = C.DrawColor;
+    oldClipX = C.ClipX;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldCurYL = C.CurYL;
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale);
+    C.DrawColor = textColor;
+    if( clipWidth > 0 )
+        C.ClipX = FMin(oldClipX, X + clipWidth);
+    C.SetPos(X, Y);
+    C.DrawTextClipped(text, false);
+    C.Font = oldFont;
+    C.DrawColor = oldDrawColor;
+    C.ClipX = oldClipX;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.CurYL = oldCurYL;
 }
 
 private function BTClient_LevelReplication GetCurrentLevel()
@@ -2429,6 +2574,16 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
     C.DrawColor = TextColor;
     C.SetPos( XO - XL*0.5, YO - YL*0.5 );
     C.DrawText( Text, false );
+}
+
+private function DrawRecordTimeWithBackground(Canvas C, string Text, Color TextColor, float XO, float YO)
+{
+    local Font oldFont;
+
+    oldFont = C.Font;
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C);
+    DrawTextWithBackground(C, Text, TextColor, XO, YO);
+    C.Font = oldFont;
 }
 
 /** Formats the given time in seconds.deci_centi.

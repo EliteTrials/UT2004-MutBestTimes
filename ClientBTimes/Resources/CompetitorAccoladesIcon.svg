@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Accolades</title>
+  <ellipse cx="32.0" cy="28.0" rx="21.0" ry="21.0" fill="none" stroke="#e7f1f5" stroke-width="4"/>
+  <polygon points="32,13 37,25 50,26 40,35 43,47 32,41 21,47 24,35 14,26 27,25" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="20,44 29,48 25,60 18,55 12,59" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="44,44 35,48 39,60 46,55 52,59" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">Inactive inventory item</title>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="16" fill="#23313b" stroke="#cad7e0" stroke-width="2"/>
-  <rect x="7" y="7" width="50" height="50" rx="12" fill="#65737e"/>
-  <path d="M19 32h26" fill="none" stroke="#f5f8fa" stroke-width="7" stroke-linecap="round"/>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#5c6d79" stroke="#c5d2dc" stroke-width="2.5"/>
+  <path d="M18 32 46 32" fill="none" stroke="#f4f8fb" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

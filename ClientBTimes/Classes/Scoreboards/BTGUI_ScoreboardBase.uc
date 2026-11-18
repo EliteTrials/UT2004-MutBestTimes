@@ -39,7 +39,11 @@ function AddSystemMenu()
 function bool SystemMenuPreDraw(canvas Canvas)
 {
     BackgroundColor = class'BTClient_Config'.static.FindSavedData().CTable;
-	b_ExitButton.SetPosition( t_WindowTitle.ActualLeft() + t_WindowTitle.ActualWidth() - b_ExitButton.ActualWidth(), t_WindowTitle.ActualTop(), t_WindowTitle.ActualHeight(), t_WindowTitle.ActualHeight(), true);
+	b_ExitButton.SetPosition(
+        t_WindowTitle.ActualLeft() + t_WindowTitle.ActualWidth() - b_ExitButton.ActualWidth(),
+        t_WindowTitle.ActualTop(), t_WindowTitle.ActualHeight(),
+         t_WindowTitle.ActualHeight(), true
+    );
 	return true;
 }
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">MapChallenges</title>
+  <polygon points="8,14 25,9 39,15 56,9 56,48 39,55 24,48 8,53" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polyline points="24,12 24,47" fill="none" stroke="#172a3b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40,17 40,52" fill="none" stroke="#172a3b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="13,43 21,39 28,40 35,31 42,32 50,24" fill="none" stroke="#52d7dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="50.5" cy="21.5" rx="6.5" ry="6.5" fill="#fff0b4" stroke="#172a3b" stroke-width="3"/>
+  <polygon points="47,24 54,24 50,35" fill="#52d7dc" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <ellipse cx="50.5" cy="21.5" rx="2.5" ry="2.5" fill="#e7bd62" stroke="#172a3b" stroke-width="1"/>
+  <polyline points="13,20 18,18" fill="none" stroke="#fff0b4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="45,43 51,40" fill="none" stroke="#fff0b4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

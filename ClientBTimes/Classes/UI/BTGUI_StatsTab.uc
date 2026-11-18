@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_StatsTab extends BTGUI_TabBase;
 
 var automated GUIImage Region;
@@ -28,6 +29,7 @@ function PostInitPanel()
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
     super.InitComponent( InController, InOwner );
+    class'BTClient_Interaction'.static.ApplyCompactScrollBars(Summary, InController);
     Summary.MyScrollText.NewText = SummaryText;
     Summary.MyScrollBar.AlignThumb();
     Summary.MyScrollBar.UpdateGripPosition( 0 );

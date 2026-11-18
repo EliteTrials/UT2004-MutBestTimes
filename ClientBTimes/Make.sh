@@ -38,9 +38,23 @@ cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
+for texture_name in RatingChangeUp RatingChangeDown; do
+    cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
+done
 cp -f "$project_dir/Resources/InventoryCheckedIcon.tga" "$build_dir/Resources/InventoryCheckedIcon.tga"
 cp -f "$project_dir/Resources/InventoryInactiveIcon.tga" "$build_dir/Resources/InventoryInactiveIcon.tga"
+cp -f "$project_dir/Resources/LiandriCreditsIcon.tga" "$build_dir/Resources/LiandriCreditsIcon.tga"
+cp -f "$project_dir/Resources/AccoladePointsIcon.tga" "$build_dir/Resources/AccoladePointsIcon.tga"
+for texture_name in BTTimerFontTiny BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14; do
+    cp -f "$project_dir/Resources/$texture_name.bmp" "$build_dir/Resources/$texture_name.bmp"
+done
 for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev TopRecordIcon; do
+    cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
+done
+for texture_name in AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault; do
+    cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
+done
+for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
 

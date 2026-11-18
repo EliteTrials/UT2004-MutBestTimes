@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Mastery</title>
+  <polygon points="8,19 24,22 32,14 40,22 56,19 49,32 57,43 40,40 32,53 24,40 7,43 15,32" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="32,20 35,29 45,29 37,35 40,45 32,39 24,45 27,35 19,29 29,29" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="9,19 17,27 12,34" fill="none" stroke="#52d7dc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="55,19 47,27 52,34" fill="none" stroke="#52d7dc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="10,43 19,39 22,45" fill="none" stroke="#52d7dc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="54,43 45,39 42,45" fill="none" stroke="#52d7dc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

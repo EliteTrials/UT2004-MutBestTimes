@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2018-2026 Eliot Van Uytfanghe. All Rights Reserved.
 // A pawn to be used for rendering on a GUI.
 //=============================================================================
 class BTGUI_Pawn extends xPawn;
@@ -12,8 +12,7 @@ function SetupPreview(Pawn other)
         LinkMesh(other.Mesh);
         Skins = other.Skins;
     }
-    SetRotation(Owner.Rotation);
-    LoopAnim('RunF', 1.0/Level.TimeDilation);
+    LoopAnim('Idle_Rest', 1.0);
 }
 
 function ClearPreview()
@@ -24,15 +23,6 @@ function ClearPreview()
         if (Attached[i] == none) continue;
         Attached[i].Destroy();
     }
-}
-
-event Tick(float Delta)
-{
-	local rotator NewRot;
-
-	NewRot = Rotation;
-	NewRot.Yaw += Delta * 20000/Level.TimeDilation;
-	SetRotation(NewRot);
 }
 
 event Destroyed()
@@ -60,8 +50,8 @@ defaultproperties
 
     Mesh=SkeletalMesh'SkaarjAnims.Skaarj_Skel'
 
-    Physics=PHYS_Rotating
-    RotationRate=(Yaw=2048,Roll=0,Pitch=0)
+    Physics=PHYS_None
+    RotationRate=(Yaw=0,Roll=0,Pitch=0)
     bServerMoveSetPawnRot=false
     bUseDynamicLights=false
     MaxLights=0

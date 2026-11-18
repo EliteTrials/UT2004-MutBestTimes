@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTPlayerItemsReplicator extends Info;
 
 var protected BTClient_ClientReplication CR;
@@ -29,7 +30,7 @@ final function Initialize( BTClient_ClientReplication client, string selector )
     MaxItemsPerTick = Max( Min( BT.MaxItemsToReplicatePerTick, NumItems ), NumItems*float(Level.NetMode == NM_Standalone) );
 }
 
-final private function SendRepData( int index )
+final private function SendPlayerItem( int index )
 {
     local BTClient_ClientReplication.sPlayerItemClient item;
     local int itemIndex;
@@ -44,9 +45,9 @@ final private function SendRepData( int index )
     }
 
     item.Name = BT.Store.Items[itemIndex].Name;
-    item.IconTexture = BT.Store.Items[itemIndex].CachedIMG;
-    item.Rarity = BT.Store.Items[itemIndex].Rarity;
     item.ItemClass = BT.Store.Items[itemIndex].ItemClass;
+    item.Rarity = BT.Store.Items[itemIndex].Rarity;
+    item.IconTexture = BT.Store.Items[itemIndex].CachedIMG;
     CR.ClientSendPlayerItem(item);
 }
 
@@ -62,7 +63,7 @@ event Tick( float deltaTime )
 
     for( i = 0; i < MaxItemsPerTick; ++ i )
     {
-        SendRepData( CurrentItemIndex ++ );
+        SendPlayerItem( CurrentItemIndex ++ );
         if( CurrentItemIndex == NumItems )
         {
             CR.ClientSendItemsCompleted();

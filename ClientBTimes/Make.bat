@@ -40,10 +40,38 @@ copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resource
 if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+for %%T in (RatingChangeUp RatingChangeDown) do (
+    copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
+for %%T in (BTScrollArrowUp BTScrollArrowDown) do (
+    copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
 copy /Y "Resources\InventoryCheckedIcon.tga" "..\..\%compiledPackageName%\Resources\InventoryCheckedIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\InventoryInactiveIcon.tga" "..\..\%compiledPackageName%\Resources\InventoryInactiveIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\LiandriCreditsIcon.tga" "..\..\%compiledPackageName%\Resources\LiandriCreditsIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\AccoladePointsIcon.tga" "..\..\%compiledPackageName%\Resources\AccoladePointsIcon.tga" >NUL
+if errorlevel 1 exit /b 1
+for %%T in (BTTimerFontTiny BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14) do (
+    copy /Y "Resources\%%T.bmp" "..\..\%compiledPackageName%\Resources\%%T.bmp" >NUL
+    if errorlevel 1 exit /b 1
+)
+for %%T in (MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev TopRecordIcon) do (
+    copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
+for %%T in (AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault) do (
+    copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
+for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon) do (
+    copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
 
 if not exist "..\..\%compiledPackageName%\Classes" (
     mkdir "..\..\%compiledPackageName%\Classes"

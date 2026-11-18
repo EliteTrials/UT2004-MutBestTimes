@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_TrialScoreBoard extends ScoreBoard;
 
 var() const string
@@ -229,7 +230,7 @@ simulated function UpdateScoreBoard(Canvas C)
     HX += 8+DXL;
     // C.StrLen( SubHeader_Time, XL, YL );
     TX = HX;
-    C.StrLen( "00:00:00.00", TXL, YL ); // Time Width
+    BTInterClass.static.RecordTimeTextSize(C, "00:00:00.00", TXL, YL); // Time Width
 
     // Calc Other
     HX += 60+TXL;
@@ -491,9 +492,13 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     // Draw Time
     if( CRI != none && CRI.PersonalTime > 0 )
     {
-        C.SetPos( TX, rowTextY+rowSegmentHeight );
-        C.DrawColor = SecondaryColor;
-        C.DrawText( class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ) );
+        BTInterClass.static.DrawRecordTimeText(
+            C,
+            TX,
+            rowTextY+rowSegmentHeight,
+            class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ),
+            SecondaryColor
+        );
     }
 
     if( (GRI.ElapsedTime > 0 && GRI.Winner == none) || SavedElapsedTime == 0 )

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">DailyTrophies</title>
+  <polygon points="19,8 45,8 43,25 38,32 26,32 21,25" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="19,12 10,12 11,22 21,28" fill="#fff0b4" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="45,12 54,12 53,22 43,28" fill="#fff0b4" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="28" y="30" width="8" height="9" rx="0" fill="#52d7dc" stroke="#172a3b" stroke-width="3"/>
+  <rect x="19" y="38" width="26" height="19" rx="3" fill="#fff0b4" stroke="#172a3b" stroke-width="3"/>
+  <rect x="19" y="38" width="26" height="8" rx="3" fill="#e7bd62" stroke="#172a3b" stroke-width="2"/>
+  <polyline points="25,35 25,42" fill="none" stroke="#172a3b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="39,35 39,42" fill="none" stroke="#172a3b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="27.5" cy="50.5" rx="2.5" ry="2.5" fill="#52d7dc" stroke="#172a3b" stroke-width="1"/>
+  <ellipse cx="36.5" cy="50.5" rx="2.5" ry="2.5" fill="#e7bd62" stroke="#172a3b" stroke-width="1"/>
+</svg>

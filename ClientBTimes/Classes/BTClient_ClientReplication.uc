@@ -1,11 +1,5 @@
 //==============================================================================
-// BTClient_ClientReplication.uc (C) 2005-2014 Eliot and .:..:. All Rights Reserved
-/* Tasks:
-            Receive all personal data from MutBestTimes
-*/
-//  Coded by Eliot
-//  Updated @ 10/11/2009.
-//  Updated @ 19/07/2011.
+// Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
 class BTClient_ClientReplication extends LinkedReplicationInfo;
 
@@ -37,6 +31,14 @@ struct sAchievementState
     var Color EffectColor;
 };
 
+struct sRecentAchievement
+{
+    var string Title;
+    var string Icon;
+    var int Points;
+    var Color EffectColor;
+};
+
 /** A structure that defines a trophy. */
 struct sTrophyClient
 {
@@ -44,14 +46,35 @@ struct sTrophyClient
     var string Title;
 };
 
+struct sPlayerItemClient
+{
+    var string Name;
+    var string ID;
+    var string ItemClass;
+
+    var bool bEnabled;
+    var byte Access;
+    var byte Rarity;
+
+    var string Desc;
+    var Material IconTexture;
+
+    var byte Count;
+};
+
+var(DEBUG) array<sPlayerItemClient> PlayerItems;
+
 struct sStoreItemClient
 {
     var string Name;
     var string ID;
+
     var int Cost;
     var byte Access;
-    var /**meta*/ string Desc;
-    var /**meta*/ Material IconTexture;
+    var byte Rarity;
+
+    var string Desc;
+    var Material IconTexture;
 
     var transient bool bSync;
     var transient bool bHasMeta;
@@ -61,27 +84,12 @@ struct sStoreItemClient
 struct sCategoryClient
 {
     var string Name;
+    var Material IconTexture;
     var array<sStoreItemClient> CachedItems;
 };
 
 var(DEBUG) array<sCategoryClient> Categories;
 var(DEBUG) bool bReceivedCategories;    // SERVER and LOCAL
-
-struct sPlayerItemClient
-{
-    var string Name;
-    var string ID;
-    var string ItemClass;
-    var bool bEnabled;
-    var byte Access;
-    var string Desc;
-    var Material IconTexture;
-    var byte Rarity;
-
-    var byte Count;
-};
-
-var(DEBUG) array<sPlayerItemClient> PlayerItems;
 
 // TODO: FIXME ugly dupe of BTAchievements.sCategory
 var(DEBUG) array<struct sAchievementCategory
@@ -94,6 +102,9 @@ var(DEBUG) array<struct sAchievementCategory
 
     /** The @Id of a parent sCategory for treenode building of categories. */
     var string ParentId;
+
+    /** Icon shared by the category's achievements when they do not define one. */
+    var string Icon;
 }> AchievementCategories;
 var(DEBUG) bool bReceivedAchievementCategories;
 //==============================================================================
@@ -104,17 +115,17 @@ var bool bAllowDodgePerk;
 
 /** The states of all achievements that this player is working on. */
 var(DEBUG) array<sAchievementState> AchievementsStates;
-var sAchievementState LastAchievementEvent;
+var(DEBUG) array<sRecentAchievement> RecentAchievements;
 
 /** The Trophies that this player has earned via Challenges. */
 var(DEBUG) array<sTrophyClient> Trophies;
-var sTrophyClient LastTrophyEvent;
 
 /** The availabe items for sale and bought. */
 var(DEBUG) array<sStoreItemClient> Items;
 
 // --NOT REPLICATED
 var(DEBUG) transient bool bItemsTransferComplete, bPlayerItemsRequestStarted;
+var transient int DetailsQuerySerial;
 
 // TextBox used by console commands
 // Cleared when F12 is pressed
@@ -135,7 +146,6 @@ var float JoinServerTime; // The server's timeseconds stamp when this player joi
 var float InitServerSpawnTime;
 var float LastSpawnTime;        // Not replicated(except to new clients as InitServerSpawnTime) but simulated on both.
 var float PersonalTime;         // Best time for this player
-var transient string SFMSG;             // Solo Finish Messsage (the message displayed when a rec is made)
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -143,6 +153,10 @@ var int BTPoints;
 var int APoints;
 var int BTWage;
 var bool bIsPremiumMember;
+
+var string CountryCode;
+var transient Texture CountryFlag;
+var transient string CountryFlagCode;
 
 var Color PreferedColor;
 
@@ -198,7 +212,7 @@ var /**TEMP*/ string ClientMessage;
 
 replication
 {
-    reliable if( Role == ROLE_Authority )
+    reliable if( bNetDirty )
         myPawn, ClientSpawnPawn/**should only be replicated to spectators!*/,
         PersonalTime, Rank, ClientFlags, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
@@ -206,10 +220,13 @@ replication
         SpawnPing,
         PlayingLevel/**should only be replicated to spectators!*/;
 
-    reliable if( bNetOwner && Role == ROLE_Authority )
+    reliable if( bNetInitial )
+        CountryCode;
+
+    reliable if( bNetOwner )
         bAllowDodgePerk, ProhibitedCappingPawn, JoinServerTime, PlayerId;
 
-    reliable if( !bNetOwner && bNetInitial && Role == ROLE_Authority )
+    reliable if( !bNetOwner && bNetInitial )
         InitServerSpawnTime;
 
     reliable if( Role == ROLE_Authority )
@@ -219,6 +236,7 @@ replication
 
         // Stats
         ClientSendAchievementState, ClientAchievementAccomplished, ClientAchievementProgressed, ClientCleanAchievements,
+        ClientAchievementCategoriesCompleted, ClientAchievementStatesCompleted,
         ClientSendTrophy, ClientTrophyEarned, ClientCleanTrophies,
         ClientSendItem, ClientSendStoreCategory, ClientSendAchievementCategory,
         ClientSendItemsCompleted, ClientSendStoreItemsCompleted, ClientSendItemMeta,
@@ -269,6 +287,8 @@ delegate OnClientNotify( string message, byte ranksId );
 
 delegate OnAchievementStateReceived( int index );
 delegate OnAchievementCategoryReceived( int index );
+delegate OnAchievementCategoriesCompleted();
+delegate OnAchievementStatesCompleted( string categoryId );
 
 delegate OnPlayerItemReceived( int index );
 delegate OnPlayerItemRemoved( int index );
@@ -410,10 +430,12 @@ function SetClientFlags( int newFlags, bool bAdd )
     }
 }
 
-simulated function ClientSendMessage( class<BTClient_LocalMessage> messageClass, string message,
+simulated function ClientSendMessage(
+    class<BTClient_LocalMessage> messageClass,
+    string message,
     optional byte switch,
     optional PlayerReplicationInfo PRI2
-    )
+)
 {
     // Temporary copy for the LocalMessage class to copy.
     ClientMessage = message;
@@ -553,6 +575,17 @@ simulated final function ClientSendAchievementCategory( sAchievementCategory cat
     OnAchievementCategoryReceived( i );
 }
 
+simulated final function ClientAchievementCategoriesCompleted()
+{
+    bReceivedAchievementCategories = true;
+    OnAchievementCategoriesCompleted();
+}
+
+simulated final function ClientAchievementStatesCompleted( string categoryId )
+{
+    OnAchievementStatesCompleted( categoryId );
+}
+
 final function ServerRequestPlayerItems( optional string filter )
 {
     OnRequestPlayerItems( PlayerController(Owner), self, filter );
@@ -574,7 +607,7 @@ simulated final function ClientSendPlayerItem( sPlayerItemClient item )
 
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
-        if( PlayerItems[i].ID ~= item.ID )
+        if( PlayerItems[i].ID == item.ID )
         {
             PlayerItems[i] = item;
             OnPlayerItemUpdated( i );
@@ -626,13 +659,13 @@ simulated final function ClientSendTrophy( string title )
     Trophies[0].Title = title;
 }
 
-simulated final function ClientTrophyEarned( string title )
+simulated final function ClientTrophyEarned(string title)
 {
-    LastTrophyEvent.Title = title;
+    local BTTrophyEventInfo info;
 
-    PlayerController(Owner).ReceiveLocalizedMessage( Class'BTUI_TrophyState', 0,,, self );
-    if( PlayerController(Owner).ViewTarget != none )
-        PlayerController(Owner).ViewTarget.PlayOwnedSound( Options.TrophySound, SLOT_Interface, 255, True );
+    info = Spawn(Class'BTTrophyEventInfo', Owner);
+    info.TrophyEvent.Title = title;
+    info.Invoke();
 }
 
 simulated final function ClientCleanTrophies()
@@ -640,36 +673,48 @@ simulated final function ClientCleanTrophies()
     Trophies.Length = 0;
 }
 
-simulated final function ClientAchievementProgressed( string title, string icon, int progress, int count )
+simulated final function ClientAchievementProgressed( string title, string icon, int progress, int count, optional int points, optional Color effectColor )
 {
+    local BTAchievementEventInfo info;
+
     // Worth noting?
     if( progress % Max( Round( count * 0.10 ), 1 ) == 0 )
     {
-        LastAchievementEvent.Title = title;
-        LastAchievementEvent.Icon = icon;
-        LastAchievementEvent.Progress = progress;
-        LastAchievementEvent.Count = count;
-
-        PlayerController(Owner).ReceiveLocalizedMessage( class'BTUI_AchievementState', 0,,, self );
-
-        if( PlayerController(Owner).ViewTarget != none )
-            PlayerController(Owner).ViewTarget.PlayOwnedSound( Options.AchievementSound, SLOT_Interface, 255, true );
+        info = Spawn(Class'BTAchievementEventInfo', Owner);
+        info.AchievementEvent.Title = title;
+        info.AchievementEvent.Icon = icon;
+        info.AchievementEvent.Progress = progress;
+        info.AchievementEvent.Count = count;
+        info.AchievementEvent.Points = points;
+        info.AchievementEvent.EffectColor = effectColor;
+        info.AchievementEvent.bEarned = false;
+        info.Invoke();
     }
 
-    ClientSendConsoleMessage( "You have made progress on the achievement" @ title );
+    ClientSendConsoleMessage( "You have made progress on the accolade" @ title );
 }
 
-simulated final function ClientAchievementAccomplished( string title, optional string icon )
+simulated final function ClientAchievementAccomplished( string title, optional string icon, optional int points, optional Color effectColor )
 {
-    LastAchievementEvent.Title = title;
-    LastAchievementEvent.Icon = icon;
+    local BTAchievementEventInfo info;
 
-    PlayerController(Owner).ReceiveLocalizedMessage( class'BTUI_AchievementState', 0,,, self );
+    info = Spawn(Class'BTAchievementEventInfo', Owner);
+    info.AchievementEvent.Title = title;
+    info.AchievementEvent.Icon = icon;
+    info.AchievementEvent.Progress = 0;
+    info.AchievementEvent.Count = 0;
+    info.AchievementEvent.Points = points;
+    info.AchievementEvent.EffectColor = effectColor;
+    info.AchievementEvent.bEarned = true;
+    info.Invoke();
 
-    if( PlayerController(Owner).ViewTarget != none )
-        PlayerController(Owner).ViewTarget.PlayOwnedSound( Options.AchievementSound, SLOT_Interface, 255, true );
+    RecentAchievements.Insert(0, 1);
+    RecentAchievements[0].Title = title;
+    RecentAchievements[0].Icon = icon;
+    RecentAchievements[0].Points = points;
+    RecentAchievements[0].EffectColor = effectColor;
 
-    ClientSendConsoleMessage( "You accomplished the achievement" @ title );
+    ClientSendConsoleMessage( "You earned the accolade" @ title );
 }
 
 simulated final function ClientCleanAchievements()
@@ -677,42 +722,19 @@ simulated final function ClientCleanAchievements()
     AchievementsStates.Length = 0;
 }
 
-/** Merges all three variables into one chunk. */
-final static function int CompressStoreData( int cost, byte access )
-{
-    local int data;
-
-    data = cost & 0x0000FFFF;
-    data = data | (access << 24);
-    return data;
-}
-
-final static function DecompressStoreData( int data, out int price, out byte access )
-{
-    local int acc;
-
-    // Separately handled due implicit compiler casting to byte.
-    acc = data & 0x0F000000;
-    access = acc >> 24;
-
-    price = data & 0x0000FFFF;
-}
-
 //int cost, bool bBought, bool bEnabled
-simulated final function ClientSendItem( string itemName, string id, int data )
+simulated final function ClientSendItem( string itemName, string id, int cost, byte access, byte rarity )
 {
-    local byte access;
-    local int cost;
     local int itemIndex;
 
     itemIndex = Items.Length;
     Items.Length = itemIndex + 1;
-    DecompressStoreData( data, cost, access );
 
     Items[itemIndex].Name = itemName;
     Items[itemIndex].ID = id;
     Items[itemIndex].Cost = cost;
     Items[itemIndex].Access = access;
+    Items[itemIndex].Rarity = rarity;
     OnStoreItemReceived( itemIndex );
 }
 
@@ -733,10 +755,11 @@ simulated final function ClientSendItemMeta( string id, string desc, Material ic
     }
 }
 
-simulated final function ClientSendStoreCategory( string categoryName )
+simulated final function ClientSendStoreCategory(string categoryName, Material iconTexture)
 {
     Categories.Insert( 0, 1 );
     Categories[0].Name = categoryName;
+    Categories[0].IconTexture = iconTexture;
 }
 
 simulated final function ClientSendItemsCompleted()
@@ -769,9 +792,9 @@ simulated function ServerDestroyItem( string id )
     PlayerController(Owner).ConsoleCommand( "Store DestroyItem" @ id );
 }
 
-simulated function ServerPerformQuery( string query )
+simulated function ServerPerformQuery(string query, optional int requestId)
 {
-    MRI.OnServerQuery( PlayerController(Owner), self, query );
+    MRI.OnServerQuery(PlayerController(Owner), self, query, requestId);
 }
 
 static function BTClient_ClientReplication GetRep( PlayerController PC )

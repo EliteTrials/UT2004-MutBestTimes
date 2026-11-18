@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTItemsReplicator extends Info;
 
 var protected BTClient_ClientReplication CR;
@@ -68,10 +69,9 @@ final private function SendRepData( int index )
     CR.ClientSendItem(
         BT.Store.Items[index].Name,
         BT.Store.Items[index].ID,
-        class'BTClient_ClientReplication'.static.CompressStoreData(
-            BT.Store.Items[index].Cost,
-            BT.Store.Items[index].Access
-        )
+        BT.Store.Items[index].Cost,
+        BT.Store.Items[index].Access,
+        BT.Store.Items[index].Rarity
     );
 }
 

@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RankingsMenu extends BTGUI_ScoreboardBase;
 
 var automated GUITabControl Tabs;
@@ -33,6 +34,8 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
         "View the fastest map records",
         true
     );
+
+    class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, MyController);
 }
 
 function ReplicationReady( BTGUI_ScoreboardReplicationInfo repSource )
@@ -120,7 +123,7 @@ defaultproperties
 	WinLeft=0.1
 	WinTop=0.1085
 	WinWidth=0.8
-	WinHeight=0.817
+	WinHeight=0.82
     FadeTime=1.0
     MinPageHeight=0.4
     MinPageWidth=0.8

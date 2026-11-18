@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_Settings extends BTGUI_TabBase;
 
 var automated GUIButton
@@ -150,7 +151,7 @@ defaultproperties
     cb_ShowZoneActors=ShowZoneActors
 
     Begin Object class=moCheckBox name=FadeTextColors
-        WinTop=0.244000
+        WinTop=0.532000
         WinLeft=0.050000
         WinWidth=0.4200000
         WinHeight=0.048125
@@ -162,7 +163,7 @@ defaultproperties
     cb_FadeTextColors=FadeTextColors
 
     Begin Object class=moCheckBox name=cbRenderPathTimers
-        WinTop=0.312000
+        WinTop=0.594000
         WinLeft=0.050000
         WinWidth=0.420000
         WinHeight=0.048125
@@ -174,7 +175,7 @@ defaultproperties
     cb_RenderPathTimers=cbRenderPathTimers
 
     Begin Object class=moCheckBox name=cbRenderPathTimerIndex
-        WinTop=0.384000
+        WinTop=0.656000
         WinLeft=0.050000
         WinWidth=0.420000
         WinHeight=0.048125
@@ -186,7 +187,7 @@ defaultproperties
     cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
 
     Begin Object class=moCheckBox name=DisplaySpeed
-        WinTop=0.456000
+        WinTop=0.244000
         WinLeft=0.050000
         WinWidth=0.420000
         WinHeight=0.048125
@@ -198,7 +199,7 @@ defaultproperties
     cb_DisplaySpeed=DisplaySpeed
 
     Begin Object class=moCheckBox name=DisplaySpeedZUnit
-        WinTop=0.528000
+        WinTop=0.316000
         WinLeft=0.050000
         WinWidth=0.420000
         WinHeight=0.048125
@@ -210,7 +211,7 @@ defaultproperties
     cb_DisplaySpeedZUnit=DisplaySpeedZUnit
 
     Begin Object class=moCheckBox name=OIF
-        WinTop=0.594000
+        WinTop=0.724000
         WinLeft=0.050000
         WinWidth=0.170000
         WinHeight=0.048125
@@ -224,7 +225,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=FailSound
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.594
+        WinTop=0.724
         WinLeft=0.250000
         WinWidth=0.220000
         WinHeight=0.050000
@@ -234,7 +235,7 @@ defaultproperties
     eb_FailSound=FailSound
 
     Begin Object class=moCheckBox name=OIN
-        WinTop=0.662000
+        WinTop=0.792000
         WinLeft=0.050000
         WinWidth=0.170000
         WinHeight=0.048125
@@ -248,7 +249,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=SucceedSound
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.662
+        WinTop=0.792
         WinLeft=0.250000
         WinWidth=0.220000
         WinHeight=0.050000
@@ -285,7 +286,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=ToggleKey
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.316000
+        WinTop=0.244000
         WinLeft=0.530000
         WinWidth=0.425000
         WinHeight=0.050000
@@ -295,19 +296,19 @@ defaultproperties
     eb_ToggleKey=ToggleKey
 
     Begin Object class=moCheckBox name=PM
-        WinTop=0.388000
+        WinTop=0.316000
         WinLeft=0.530000
         WinWidth=0.425000
         WinHeight=0.048125
         Caption="Professional Mode"
-        Hint="Hides all players and mute most player caused sounds"
+        Hint="Hides all players and mutes most player caused sounds"
         bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object
     cb_PM=PM
 
     Begin Object class=moCheckBox name=ABV
-        WinTop=0.460000
+        WinTop=0.388000
         WinLeft=0.530000
         WinWidth=0.425000
         WinHeight=0.048125
@@ -319,7 +320,7 @@ defaultproperties
     cb_ABV=ABV
 
     Begin Object class=moCheckBox name=PTS
-        WinTop=0.532000
+        WinTop=0.460000
         WinLeft=0.530000
         WinWidth=0.425000
         WinHeight=0.048125
@@ -333,7 +334,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=TickSound
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.594000
+        WinTop=0.532000
         WinLeft=0.530000
         WinWidth=0.225000
         WinHeight=0.050000
@@ -345,7 +346,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=LastTickSound
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.656000
+        WinTop=0.594000
         WinLeft=0.530000
         WinWidth=0.225000
         WinHeight=0.050000
@@ -355,7 +356,7 @@ defaultproperties
     eb_LastTickSound=LastTickSound
 
     Begin Object class=moCheckBox name=DisplayFireRate
-        WinTop=0.730000
+        WinTop=0.388000
         WinLeft=0.050000
         WinWidth=0.420000
         WinHeight=0.048125
@@ -367,9 +368,9 @@ defaultproperties
     cb_DisplayFireRate=DisplayFireRate
 
     Begin Object class=moCheckBox name=DisplayPlayerExperience
-        WinTop=0.730000
-        WinLeft=0.530000
-        WinWidth=0.425000
+        WinTop=0.460000
+        WinLeft=0.050000
+        WinWidth=0.420000
         WinHeight=0.048125
         Caption="Show Level and Experience"
         Hint="Display the player's level, experience progress, and recent experience changes"
@@ -380,7 +381,7 @@ defaultproperties
 
     Begin Object class=GUIButton name=ResetButton
         Caption="Reset"
-        WinTop=0.800000
+        WinTop=0.870000
         WinLeft=0.050000
         WinWidth=0.130000
         WinHeight=0.050000
@@ -392,7 +393,7 @@ defaultproperties
 
     Begin Object class=GUIButton name=SaveButton
         Caption="Save"
-        WinTop=0.800000
+        WinTop=0.870000
         WinLeft=0.825000
         WinWidth=0.130000
         WinHeight=0.050000

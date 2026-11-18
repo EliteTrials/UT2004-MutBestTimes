@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_LevelMenu extends BTGUI_ScoreboardBase;
 
 var automated BTGUI_LevelItemsListBox   ItemsListBox;
@@ -31,6 +32,7 @@ function Free()
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
     super.InitComponent( InController, InOwner );
+    class'BTClient_Interaction'.static.ApplyCompactScrollBars(ItemsListBox, InController);
     ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
     ItemsListBox.List.OnRightClick = InternalOnListRightClick;
     ItemsListBox.List.OnDblClick = InternalOnListDblClick;
@@ -161,10 +163,14 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     C.DrawTextClipped( itemEl.Title );
 
     s = class'BTClient_Interaction'.static.FormatTimeCompact(itemEL.LI.TopTime);
-    C.StrLen(s, XL, YL);
-    C.SetPos(w - XL - 12, 8);
-    C.DrawColor = class'HUD'.default.GoldColor;
-    C.DrawTextClipped(s);
+    class'BTClient_Interaction'.static.RecordTimeTextSize(C, s, XL, YL);
+    class'BTClient_Interaction'.static.DrawRecordTimeText(
+        C,
+        w - XL - 12,
+        8,
+        s,
+        class'HUD'.default.GoldColor
+    );
 
     s = itemEl.LI.TopRanks;
     C.StrLen(%s, XL, YL);

@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2011-2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2011-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTGUI_PlayerInventory extends BTGUI_StatsTab
     dependson(BTClient_ClientReplication);
@@ -15,19 +15,23 @@ var() const Texture TileMat;
 var() const Texture FooterTexture;
 var() const Texture CheckedTexture, UnCheckedTexture;
 
-var automated GUITreeListBox            CategoriesListBox;
-var automated GUISectionBackground      ItemsBackground, CategoriesBackground;
-var automated BTGUI_PlayerItemsListBox  ItemsListBox;
-var GUIContextMenu                      ItemsContextMenu;
+var automated GUITreeListBox                CategoriesListBox;
+var automated BTGUI_PreviewCanvas           ItemsBackground;
+var automated GUISectionBackground          CategoriesBackground;
+var automated BTGUI_PlayerItemsListBox      ItemsListBox;
+var GUIContextMenu                          ItemsContextMenu;
 
-var automated AltSectionBackground          PreviewBackground;
+var automated BTGUI_PreviewCanvas           PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent    PawnPreview;
 
 var() const Color RarityColor[7];
 var() const name RarityTitle[7];
 
-var automated GUIButton b_ActivateKey, b_ColorDialog;
+var automated BTGUI_PreferredColorButton b_ColorDialog;
+var automated BTGUI_PreferredColorDisplay PreferredColorDisplay;
 var automated BTGUI_CurrencyDisplay CurrencyDisplay;
+var automated GUILabel ItemsCountLabel, SearchLabel;
+var automated GUIEditBox ItemsSearchBox;
 
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
@@ -38,6 +42,7 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     ItemsListBox.List.OnChange = InternalOnListChange;
     ItemsListBox.List.bAllowEmptyItems = true;
     ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
+    ItemsSearchBox.OnChange = InternalOnFilterChanged;
 }
 
 function ShowPanel( bool bShow )
@@ -70,19 +75,33 @@ function ShowPanel( bool bShow )
 function InternalOnPlayerItemReceived( int index )
 {
     // itemChecked is just a placeholder otherwise the list won't accept our item.
-    ItemsListBox.List.Add( Texture'itemChecked', index, 0 );
+    if (CRI != none && index >= 0 && index < CRI.PlayerItems.Length
+        && MatchesPlayerItem(CRI.PlayerItems[index])) {
+        ItemsListBox.List.Add(Texture'itemChecked', index, 0);
+    }
+
+    UpdateItemsCount();
 }
 
-// Assuming the list represents that exact order of CRI.PlayerItems
+// List elements retain the index of their matching CRI.PlayerItems entry.
 function InternalOnPlayerItemRemoved( int index )
 {
     local int i;
 
-    ItemsListBox.List.Remove( index );
-    for( i = index; i < ItemsListBox.List.Elements.Length; ++ i )
-    {
-        -- ItemsListBox.List.Elements[i].Item;
+    for (i = 0; i < ItemsListBox.List.Elements.Length; ++i) {
+        if (ItemsListBox.List.Elements[i].Item == index) {
+            ItemsListBox.List.Remove(i);
+            break;
+        }
     }
+
+    for (i = 0; i < ItemsListBox.List.Elements.Length; ++i) {
+        if (ItemsListBox.List.Elements[i].Item > index) {
+            --ItemsListBox.List.Elements[i].Item;
+        }
+    }
+
+    UpdateItemsCount(true);
 }
 
 function InternalOnPlayerItemUpdated( int index )
@@ -94,15 +113,55 @@ private function RebuildPlayerItemsList()
     local int i;
 
     ItemsListBox.List.Clear();
-    for( i = 0; i < CRI.PlayerItems.Length; ++ i )
-    {
-        ItemsListBox.List.Add( Texture'itemChecked', i, 0 );
+    if (CRI != none) {
+        for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+            if (MatchesPlayerItem(CRI.PlayerItems[i])) {
+                ItemsListBox.List.Add(Texture'itemChecked', i, 0);
+            }
+        }
     }
 
-    if( CRI.PlayerItems.Length > 0 )
-    {
-        ItemsListBox.List.SetIndex( 0 );
+    if (ItemsListBox.List.Elements.Length > 0) {
+        ItemsListBox.List.SetIndex(0);
     }
+
+    UpdateItemsCount();
+}
+
+private function bool MatchesPlayerItem(BTClient_ClientReplication.sPlayerItemClient playerItem)
+{
+    local string searchText;
+
+    if (ItemsSearchBox == none) {
+        return true;
+    }
+
+    searchText = Caps(ItemsSearchBox.GetText());
+    return searchText == "" || InStr(Caps(playerItem.Name), searchText) != -1;
+}
+
+private function UpdateItemsCount(optional bool bRemovalPending)
+{
+    local int totalCount, visibleCount;
+
+    if (CRI != none) {
+        totalCount = CRI.PlayerItems.Length;
+    }
+    if (bRemovalPending && totalCount > 0) {
+        --totalCount;
+    }
+    if (ItemsListBox != none && ItemsListBox.List != none) {
+        visibleCount = ItemsListBox.List.Elements.Length;
+    }
+
+    if (ItemsCountLabel != none) {
+        ItemsCountLabel.Caption = string(visibleCount) @ "/" @ string(totalCount) @ " ITEMS";
+    }
+}
+
+function InternalOnFilterChanged(GUIComponent sender)
+{
+    RebuildPlayerItemsList();
 }
 
 function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, float H, bool bSelected, bool bPending )
@@ -114,7 +173,7 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     local float oldClipX, oldClipY;
     local float footerHeight;
     local float statusTextWidth, statusTextHeight, rarityWidth, rarityHeight;
-    local float statusBadgeWidth, statusBadgeHeight;
+    local float statusBadgeWidth, statusBadgeHeight, statusIconSize;
     local string statusText;
     local Texture stateTex;
 
@@ -173,7 +232,9 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
 
     C.StrLen(statusText, statusTextWidth, statusTextHeight);
     C.StrLen(RarityTitle[playerItem.Rarity], rarityWidth, rarityHeight);
-    statusBadgeWidth = statusTextWidth + 34;
+
+    statusIconSize = 24;
+    statusBadgeWidth = statusTextWidth + statusIconSize + 14;
     if (w < rarityWidth + statusBadgeWidth + 16) {
         if( playerItem.bEnabled )
         {
@@ -189,10 +250,10 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
         C.OrgX = int(X);
         C.OrgY = int(Y);
         C.ClipX = W;
-        C.SetPos(w - 20 - 8, 6);
+        C.SetPos(w - statusIconSize - 6, 4);
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.Style = 5;
-        C.DrawTileClipped(stateTex, 20, 20, 0, 0, stateTex.MaterialUSize(), stateTex.MaterialVSize());
+        C.DrawTileClipped(stateTex, statusIconSize, statusIconSize, 0, 0, stateTex.MaterialUSize(), stateTex.MaterialVSize());
         C.Style = 1;
     }
 
@@ -219,7 +280,7 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     C.DrawTextClipped( RarityTitle[playerItem.Rarity] );
 
     if (stateTex == none) {
-        statusBadgeHeight = statusTextHeight + 10;
+        statusBadgeHeight = FMax(statusTextHeight + 8, statusIconSize + 4);
 
         C.OrgX = int(X);
         C.OrgY = int(Y);
@@ -237,20 +298,20 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
         C.Style = 3;
         C.DrawTileClipped(FooterTexture, statusBadgeWidth, statusBadgeHeight, 0, 0, 256, 64);
 
-        C.SetPos(w - statusBadgeWidth + 5, 4 + (statusBadgeHeight - 20) * 0.5);
+        C.SetPos(w - statusBadgeWidth + 5, 4 + (statusBadgeHeight - statusIconSize) * 0.5);
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.Style = 5;
         if( playerItem.bEnabled )
         {
-            C.DrawTileClipped(CheckedTexture, 20, 20, 0, 0, CheckedTexture.MaterialUSize(), CheckedTexture.MaterialVSize());
+            C.DrawTileClipped(CheckedTexture, statusIconSize, statusIconSize, 0, 0, CheckedTexture.MaterialUSize(), CheckedTexture.MaterialVSize());
         }
         else
         {
-            C.DrawTileClipped(UnCheckedTexture, 20, 20, 0, 0, UnCheckedTexture.MaterialUSize(), UnCheckedTexture.MaterialVSize());
+            C.DrawTileClipped(UnCheckedTexture, statusIconSize, statusIconSize, 0, 0, UnCheckedTexture.MaterialUSize(), UnCheckedTexture.MaterialVSize());
         }
 
         C.Style = 1;
-        C.SetPos(w - statusBadgeWidth + 29, 4 + (statusBadgeHeight - statusTextHeight) * 0.5);
+        C.SetPos(w - statusBadgeWidth + 5 + statusIconSize + 4, 4 + (statusBadgeHeight - statusTextHeight) * 0.5);
         if( playerItem.bEnabled )
         {
             C.DrawColor = #0xC8FFE4FF;
@@ -269,7 +330,7 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     C.SetPos( 0, 0 );
     if( bSelected || bPending )
     {
-        C.DrawColor = #0x8E8EFEFF;
+        C.DrawColor = #0xFFCD32FF;
     }
     else if (playerItem.bEnabled)
     {
@@ -385,19 +446,7 @@ final function bool DestroySelectedItem()
 
 function bool InternalOnClick( GUIComponent sender )
 {
-    local BTGUI_ActivateKeyDialog keyDialog;
-
-    if( sender == b_ActivateKey )
-    {
-        Controller.OpenMenu( string(class'BTGUI_ActivateKeyDialog') );
-        keyDialog = BTGUI_ActivateKeyDialog(Controller.TopPage());
-        if( keyDialog != none )
-        {
-            keyDialog.SetCompactPosition();
-        }
-        return true;
-    }
-    else if( Sender == b_ColorDialog )
+    if( Sender == b_ColorDialog )
     {
         PlayerOwner().ConsoleCommand( "PreferedColorDialog" );
         return true;
@@ -431,20 +480,20 @@ defaultproperties
     CheckedTexture=InventoryCheckedIcon
     UnCheckedTexture=InventoryInactiveIcon
 
-    begin object class=AltSectionBackground name=oPreviewBackground
+    begin object class=BTGUI_PreviewCanvas name=oPreviewCanvas
         WinWidth=0.300000
-        WinHeight=0.88
+        WinHeight=0.94
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
         bScaleToParent=true
-        Caption="Preview"
+        Caption="PREVIEW"
     end object
-    PreviewBackground=oPreviewBackground
+    PreviewCanvas=oPreviewCanvas
 
     begin object class=BTGUI_PawnPreviewComponent name=oPawnPreview
         WinWidth=0.300000
-        WinHeight=0.88
+        WinHeight=0.94
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -452,24 +501,23 @@ defaultproperties
     end object
     PawnPreview=oPawnPreview
 
-    // begin object class=GUISectionBackground name=oItemsBackground
-    //     WinWidth=0.690000
-    //     WinHeight=0.88
-    //     WinLeft=0.310000
-    //     WinTop=0.01
-    //     bBoundToParent=true
-    //     bScaleToParent=true
-    //     Caption="Your Items"
-    //     HeaderBase=Texture'XInterface.S_UTClassic'
-    //     HeaderBar=Shader'Achievement_Effect'
-    // end object
-    // ItemsBackground=oItemsBackground
+    Begin Object class=BTGUI_PreviewCanvas name=oItemsBackground
+        Caption="LOCKER ITEMS"
+        WinWidth=0.690000
+        WinHeight=0.94
+        WinLeft=0.310000
+        WinTop=0.01
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    ItemsBackground=oItemsBackground
 
     begin object class=BTGUI_PlayerItemsListBox name=oItemsListBox
-        WinHeight=0.870000
-        WinLeft=0.31000
-        WinTop=0.010000
-        WinWidth=0.690000
+        WinHeight=0.765000
+        WinLeft=0.325000
+        WinTop=0.125000
+        WinWidth=0.660000
         bBoundToParent=true
         bScaleToParent=true
 
@@ -483,34 +531,75 @@ defaultproperties
     end object
     ItemsListBox=oItemsListBox
 
-    begin object class=GUIButton name=oActivateKey
-        Caption="Redeem a Key"
-        WinTop=0.9
-        WinLeft=0.0
-        WinWidth=0.25
-        WinHeight=0.05
-        OnClick=InternalOnClick
-        Hint="Redeem a BestTimes key"
-    end object
-    b_ActivateKey=oActivateKey
+    Begin Object Class=GUILabel Name=oItemsCountLabel
+        Caption="0 / 0 ITEMS"
+        TextColor=(R=218,G=231,B=244,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Left
+        WinWidth=0.360000
+        WinHeight=0.045000
+        WinLeft=0.325000
+        WinTop=0.90
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsCountLabel=oItemsCountLabel
+
+    Begin Object Class=GUILabel Name=oSearchLabel
+        Caption="Search"
+        TextColor=(R=218,G=231,B=244,A=255)
+        TextFont="UT2SmallFont"
+        WinWidth=0.060000
+        WinHeight=0.045000
+        WinLeft=0.325000
+        WinTop=0.065000
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    SearchLabel=oSearchLabel
+
+    Begin Object Class=GUIEditBox Name=oItemsSearchBox
+        StyleName="BTEditBox"
+        BorderOffsets(0)=8
+        BorderOffsets(1)=3
+        BorderOffsets(2)=6
+        BorderOffsets(3)=3
+        Hint="Search your items by name"
+        WinWidth=0.595000
+        WinHeight=0.045000
+        WinLeft=0.390000
+        WinTop=0.065000
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsSearchBox=oItemsSearchBox
 
     Begin Object class=BTGUI_CurrencyDisplay name=oCurrencyDisplay
-        WinWidth=0.27
+        WinWidth=0.20
         WinHeight=0.045
-        WinLeft=0.015
-        WinTop=0.845
+        WinLeft=0.780
+        WinTop=0.90
+        bAlignRight=true
     End Object
     CurrencyDisplay=oCurrencyDisplay
 
-    begin object Class=GUIButton Name=oColorDialog
-        Caption="Preferred Color"
+    Begin Object Class=BTGUI_PreferredColorDisplay Name=oPreferredColorDisplay
+        WinLeft=0.015
+        WinTop=0.695
+        WinWidth=0.27
+        WinHeight=0.085
+    End Object
+    PreferredColorDisplay=oPreferredColorDisplay
+
+    begin object Class=BTGUI_PreferredColorButton Name=oColorDialog
+        Caption="Change Color"
         WinLeft=0.01
         WinTop=0.79
         WinWidth=0.28
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Edit your preferred color"
-        StyleName="LadderButtonHi"
+        Hint="Choose a new preferred color. The swatch shows your current color."
+        StyleName="SquareButton"
     end object
     b_ColorDialog=oColorDialog
 }

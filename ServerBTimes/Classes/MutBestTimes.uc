@@ -20,7 +20,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Build Number // compile/test count, resets??
 //  Revision // quick fix
-const BTVersion                         = "4.3.0.4";
+const BTVersion                         = "4.3.0.127";
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -501,11 +501,11 @@ final function NotifyGiveCurrency( int playerSlot, int currencyReceived )
     CRI.BTPoints = PDat.Player[playerSlot].LevelData.BTPoints;
     if( currencyReceived < 0 )
     {
-        PC.ClientMessage( "You have lost" @ class'HUD'.default.RedColor $ currencyReceived $ class'HUD'.default.WhiteColor $ "$!" );
+        PC.ClientMessage( "You have lost" @ class'HUD'.default.RedColor $ string(-currencyReceived) $ class'HUD'.default.WhiteColor $ " Liandri Credits!" );
     }
     else
     {
-        PC.ClientMessage( "You have received" @ class'HUD'.default.GreenColor $ currencyReceived $ class'HUD'.default.WhiteColor $ "$!" );
+        PC.ClientMessage( "You have received" @ class'HUD'.default.GreenColor $ currencyReceived $ class'HUD'.default.WhiteColor $ " Liandri Credits!" );
     }
 }
 
@@ -592,7 +592,7 @@ final function NotifyLevelUp( int playerSlot, int BTLevel )
     NotifyPlayers( PC,
      PC.GetHumanReadableName() @ "is now level" @ class'HUD'.default.GreenColor $ BTLevel,
      "You are now level" @ class'HUD'.default.GreenColor $ BTLevel $ "." $ class'HUD'.default.WhiteColor
-        @ "You also earned" @ class'HUD'.default.GreenColor $ PointsPerLevel * BTLevel @ class'HUD'.default.WhiteColor $ "$!" );
+        @ "You also earned" @ class'HUD'.default.GreenColor $ PointsPerLevel * BTLevel @ class'HUD'.default.WhiteColor $ " Liandri Credits!" );
 }
 
 final function NotifyLevelDown( int playerSlot, int BTLevel )
@@ -611,7 +611,7 @@ final function NotifyLevelDown( int playerSlot, int BTLevel )
     NotifyPlayers( PC,
      PC.GetHumanReadableName() @ "became level" @ class'HUD'.default.RedColor $ BTLevel,
      "You became level" @ class'HUD'.default.RedColor $ BTLevel $ "." $ class'HUD'.default.WhiteColor
-        @ "You also lost" @ class'HUD'.default.RedColor $ PointsPerLevel * BTLevel @ class'HUD'.default.WhiteColor $ "$!" );
+        @ "You also lost" @ class'HUD'.default.RedColor $ PointsPerLevel * BTLevel @ class'HUD'.default.WhiteColor $ " Liandri Credits!" );
 }
 
 final function NotifyCheckPointChange( Controller C )
@@ -682,12 +682,17 @@ final function AchievementEarned( int playerSlot, name id )
         return;
     }
 
-    rep.ClientAchievementAccomplished( ach.Title, ach.Icon );
+    if( ach.Icon == "" )
+    {
+        ach.Icon = AchievementsManager.GetCategoryIcon( ach.CatID );
+    }
+
+    rep.ClientAchievementAccomplished( ach.Title, ach.Icon, ach.Points, ach.EffectColor );
     rep.APoints = PDat.Player[playerSlot].PLAchiev;
 
     NotifyPlayers( PC,
-     PC.GetHumanReadableName() @ "has earned" @ ach.Points @ "points for achieving" @ $0x60CB45 $ ach.Title,
-      "You earned" @ ach.points @ "points for achievement" @ $0x60CB45 $ ach.Title );
+     PC.GetHumanReadableName() @ "has earned" @ ach.Points @ "points for the accolade" @ $0x60CB45 $ ach.Title,
+      "You earned" @ ach.points @ "points for the accolade" @ $0x60CB45 $ ach.Title );
 
     if( ach.ItemRewardId != "" )
     {
@@ -747,8 +752,19 @@ final function AchievementProgressed( int playerSlot, name id )
     }
 
     ach = AchievementsManager.GetAchievementByID( id );
+    if( ach.Icon == "" )
+    {
+        ach.Icon = AchievementsManager.GetCategoryIcon( ach.CatID );
+    }
 
-    rep.ClientAchievementProgressed( ach.Title, ach.Icon, PDat.Player[rep.myPlayerSlot].Achievements[PDat.FindAchievementStatusByID( rep.myPlayerSlot, ach.ID )].Progress, ach.Count );
+    rep.ClientAchievementProgressed(
+        ach.Title,
+        ach.Icon,
+        PDat.Player[rep.myPlayerSlot].Achievements[PDat.FindAchievementStatusByID( rep.myPlayerSlot, ach.ID )].Progress,
+        ach.Count,
+        ach.Points,
+        ach.EffectColor
+    );
 }
 
 final function ProcessJaniAchievement( PlayerReplicationInfo PRI )
@@ -775,9 +791,11 @@ final function ProcessMap2Achievement( int playerSlot )
 function InternalOnRequestAchievementCategories( PlayerController requester, BTClient_ClientReplication CRI )
 {
     local int i;
+    local BTClient_ClientReplication.sAchievementCategory category;
 
     if( CRI.bReceivedAchievementCategories )
     {
+        CRI.ClientAchievementCategoriesCompleted();
         return;
     }
 
@@ -788,9 +806,15 @@ function InternalOnRequestAchievementCategories( PlayerController requester, BTC
         {
             continue;
         }
-        CRI.ClientSendAchievementCategory( AchievementsManager.Categories[i] );
+        category = AchievementsManager.Categories[i];
+        if( category.Icon == "" )
+        {
+            category.Icon = AchievementsManager.GetCategoryIcon(category.Id);
+        }
+        CRI.ClientSendAchievementCategory(category);
     }
     CRI.bReceivedAchievementCategories = true;
+    CRI.ClientAchievementCategoriesCompleted();
 }
 
 function InternalOnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID )
@@ -798,7 +822,10 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
     local int i, j, achSlot;
     local BTAchievements.sAchievement ach;
     local string trophyID;
+    local string categoryIcon;
     local int progress;
+
+    categoryIcon = AchievementsManager.GetCategoryIcon(catID);
 
     // Hardcoded support for legacy daily challenges.
     if( catID == "cat_trophies" )
@@ -819,7 +846,7 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
             ach.Description = Repl( ChallengesManager.DailyChallenge.Description, "%MAPNAME%", ChallengesManager.TodayChallenges[i] );
             ach.Points = ChallengesManager.DailyChallenge.Points;
             ach.EffectColor = #0xFFFF00FF;
-            CRI.ClientSendAchievementState( ach.Title, ach.Description, ach.Icon, progress, 0, ach.Points, ach.EffectColor );
+            CRI.ClientSendAchievementState( ach.Title, ach.Description, categoryIcon, progress, 0, ach.Points, ach.EffectColor );
         }
     }
     else if( catID == "cat_map" )
@@ -830,7 +857,7 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
             ach.Description = ChallengesManager.Challenges[i].Description;
             ach.Points = ChallengesManager.Challenges[i].Points;
             ach.EffectColor = #0xFF0000FF;
-            CRI.ClientSendAchievementState( ach.Title, ach.Description, ach.Icon, 0, 0, ach.Points, ach.EffectColor );
+            CRI.ClientSendAchievementState( ach.Title, ach.Description, categoryIcon, 0, 0, ach.Points, ach.EffectColor );
         }
     }
 
@@ -838,6 +865,8 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
     {
         if( AchievementsManager.Achievements[i].CatID != catID )
             continue;
+
+        ach = AchievementsManager.Achievements[i];
 
         // Log("Sending ach" @ catId @ AchievementsManager.Achievements[i].Title);
         achSlot = PDat.FindAchievementStatusByID( CRI.myPlayerSlot, AchievementsManager.Achievements[i].ID );
@@ -847,16 +876,23 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
         }
         else achSlot = 0;
 
+        if( ach.Icon == "" )
+        {
+            ach.Icon = categoryIcon;
+        }
+
         CRI.ClientSendAchievementState(
             AchievementsManager.Achievements[i].Title,
             AchievementsManager.Achievements[i].Description,
-            AchievementsManager.Achievements[i].Icon,
+            ach.Icon,
             Min( achSlot, AchievementsManager.Achievements[i].Count ),
             AchievementsManager.Achievements[i].Count,
             AchievementsManager.Achievements[i].Points,
             AchievementsManager.Achievements[i].EffectColor
         );
     }
+
+    CRI.ClientAchievementStatesCompleted( catID );
 }
 
 final function SendTrophies( PlayerController requester )
@@ -927,7 +963,10 @@ final function SendStoreItems( PlayerController requester, string filter )
             {
                 continue;
             }
-            Rep.ClientSendStoreCategory( Store.Categories[i].Name );
+            Rep.ClientSendStoreCategory(
+                Store.Categories[i].Name,
+                Store.GetCategoryIcon(Store.Categories[i].Name)
+            );
         }
 
         if( Level.NetMode != NM_Standalone )
@@ -963,6 +1002,52 @@ final function InternalOnRequestPlayerCurrency( PlayerController requester, BTCl
         return;
 
     CRI.BTPoints = PDat.Player[CRI.myPlayerSlot].LevelData.BTPoints;
+}
+
+final function InternalOnRequestCompetitorStats(BTClient_CompetitorStatsReplicationInfo StatsRep)
+{
+    local PlayerController requester;
+    local BTClient_ClientReplication CRI;
+    local int playerSlot;
+
+    if (StatsRep == none) {
+        return;
+    }
+
+    requester = PlayerController(StatsRep.Owner);
+    if (requester == none || !requester.bIsPlayer || PDat == none) {
+        return;
+    }
+
+    CRI = GetRep(requester);
+    if (CRI == none) {
+        return;
+    }
+
+    playerSlot = CRI.myPlayerSlot;
+    if (playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+        return;
+    }
+
+    StatsRep.Stats.OverallRank = PDat.Player[playerSlot].PLARank;
+    StatsRep.Stats.RankedPlayersCount = MRI.RankedPlayersCount;
+    StatsRep.Stats.Rating = PDat.Player[playerSlot].PLPoints[0];
+    StatsRep.Stats.RankedRecords = PDat.Player[playerSlot].PLRankedRecords[0];
+    StatsRep.Stats.NumberOneRecords = PDat.Player[playerSlot].PLTopRecords[0];
+    StatsRep.Stats.PersonalRecords = PDat.Player[playerSlot].Records.Length;
+    StatsRep.Stats.SoloFinishes = PDat.Player[playerSlot].PLSF;
+    StatsRep.Stats.Objectives = PDat.Player[playerSlot].PLObjectives;
+    StatsRep.Stats.Hijacks = PDat.Player[playerSlot].PLHijacks;
+    StatsRep.Stats.RoundsPlayed = PDat.Player[playerSlot].Played;
+    StatsRep.Stats.Accolades = PDat.CountCompletedAchievements(self, playerSlot);
+    StatsRep.Stats.AccoladePoints = PDat.Player[playerSlot].PLAchiev;
+    StatsRep.Stats.Trophies = PDat.Player[playerSlot].Trophies.Length;
+    StatsRep.Stats.Level = PDat.GetLevel(playerSlot);
+    StatsRep.Stats.Experience = PDat.Player[playerSlot].LevelData.Experience;
+    StatsRep.Stats.Currency = PDat.Player[playerSlot].LevelData.BTPoints;
+    StatsRep.Stats.PlayHours = PDat.Player[playerSlot].PlayHours;
+    StatsRep.Stats.bReady = true;
+    StatsRep.NetUpdateTime = Level.TimeSeconds - 1;
 }
 
 final function InternalOnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter )
@@ -1111,7 +1196,7 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     return true;
 }
 
-final function InternalOnServerQuery( PlayerController requester, BTClient_ClientReplication CRI, string query )
+final function InternalOnServerQuery(PlayerController requester, BTClient_ClientReplication CRI, string query, optional int requestId)
 {
     local BTQueryDataReplicationInfo queryRI;
     local int i;
@@ -1129,7 +1214,11 @@ final function InternalOnServerQuery( PlayerController requester, BTClient_Clien
     Split(query, " ", params);
     if( params.Length == 0 )
     {
-        // TODO: Send bad query
+        queryRI = Spawn(class'BTQueryDataReplicationInfo', requester);
+        if (queryRI != none) {
+            queryRI.RequestId = requestId;
+            queryRI.ErrorText = "Enter a map or player query to view details.";
+        }
         return;
     }
 
@@ -1154,33 +1243,46 @@ final function InternalOnServerQuery( PlayerController requester, BTClient_Clien
     if( mapId != "" && playerId != "" )
     {
         queryRI = Spawn( class'BTRecordReplicationInfo', requester );
+        if (queryRI == none) {
+            return;
+        }
         if( BuildRecordData( CRI, BTRecordReplicationInfo(queryRI), mapId, playerId ) == none )
         {
-            queryRI.Destroy();
+            queryRI.ErrorText = "No matching record found.";
         }
     }
     else if( mapId != "" )
     {
         queryRI = Spawn( class'BTQueryMapDataReplicationInfo', requester );
+        if (queryRI == none) {
+            return;
+        }
         if( BuildMapData( CRI, BTQueryMapDataReplicationInfo(queryRI), mapId ) == none )
         {
-            queryRI.Destroy();
+            queryRI.ErrorText = "No matching map found.";
         }
     }
     else if( playerId != "" )
     {
         queryRI = Spawn( class'BTPlayerProfileReplicationInfo', requester );
+        if (queryRI == none) {
+            return;
+        }
         if( BuildPlayerProfileData( BTPlayerProfileReplicationInfo(queryRI), playerId ) == none )
         {
-            queryRI.Destroy();
+            queryRI.ErrorText = "No matching player found.";
         }
     }
 
     if( queryRI == none )
     {
-        Warn("Couldn't build query data");
+        queryRI = Spawn(class'BTQueryDataReplicationInfo', requester);
+        if (queryRI == none) {
         return;
     }
+        queryRI.ErrorText = "Use map:<name or ID>, player:<name or ID>, or both.";
+    }
+    queryRI.RequestId = requestId;
 }
 
 // Expects params to consist of: "map:mapIndex"
@@ -2231,13 +2333,13 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 i = AchievementsManager.FindAchievementByTitle( s );
                 if( i == -1 )
                 {
-                    SendErrorMessage( sender, "As a non-premium player you may only use titles from earned achievements!" );
+                    SendErrorMessage( sender, "As a non-premium player you may only use titles from earned accolades!" );
                     break;
                 }
 
                 if( !PDat.HasCompletedAchievement( self, Rep.myPlayerSlot, i ) )
                 {
-                    SendErrorMessage( sender, "Sorry you cannot use an achievement title that you have not earned yet!" );
+                    SendErrorMessage( sender, "Sorry, you cannot use an accolade title that you have not earned yet!" );
                     break;
                 }
                 s = AchievementsManager.Achievements[i].Title;  // Sync caps
@@ -2334,7 +2436,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             if( !PDat.HasCurrencyPoints( Rep.myPlayerSlot, 1 ) )
             {
-                SendErrorMessage( sender, "Sorry you cannot change your Trailer texture because you don't have enough money!" );
+                SendErrorMessage( sender, "You do not have enough Liandri Credits to change your Trailer texture." );
                 break;
             }
 
@@ -2524,8 +2626,8 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                     PDat.SpendCurrencyPoints( self, Rep.myPlayerSlot, Store.Items[i].Cost );
 
                     NotifyPlayers( sender,
-                              sender.GetHumanReadableName() @ Class'HUD'.default.GoldColor $ "has bought" @ Store.Items[i].Name @ "for" @ Store.Items[i].Cost $ "$",
-                              Class'HUD'.default.GoldColor $ "You bought" @ Store.Items[i].Name @ "for" @ Store.Items[i].Cost $ "$"
+                              sender.GetHumanReadableName() @ Class'HUD'.default.GoldColor $ "has bought" @ Store.Items[i].Name @ "for" @ Store.Items[i].Cost @ "LC",
+                              Class'HUD'.default.GoldColor $ "You bought" @ Store.Items[i].Name @ "for" @ Store.Items[i].Cost @ "LC"
                               );
                 }
             }
@@ -2664,7 +2766,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             if( int(params[0]) < MinExchangeableTrophies )
             {
-                SendErrorMessage( sender, "You need atleast" @ MinExchangeableTrophies @ "trophies before you can exchange to money!" );
+                SendErrorMessage( sender, "You need at least" @ MinExchangeableTrophies @ "trophies before you can exchange them for Liandri Credits." );
                 break;
             }
 
@@ -2673,8 +2775,8 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             PDat.Player[Rep.myPlayerSlot].Trophies.Remove( 0, int(params[0]) );
 
             NotifyPlayers( sender,
-              sender.GetHumanReadableName() @ class'HUD'.default.GoldColor $ "Exchanged" @ int(params[0]) @ "trophies for" @ j $ "$!",
-              class'HUD'.default.GoldColor $ "You exchanged" @ int(params[0]) @ "trophies for" @ j $ "$!"
+              sender.GetHumanReadableName() @ class'HUD'.default.GoldColor $ "Exchanged" @ int(params[0]) @ "trophies for" @ j @ "Liandri Credits!",
+              class'HUD'.default.GoldColor $ "You exchanged" @ int(params[0]) @ "trophies for" @ j @ "Liandri Credits!"
               );
             break;
 
@@ -2688,19 +2790,19 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             if( params.Length < 2 || (params.Length > 1 && int(params[1]) == 0) )
             {
-                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify the amount of money!" );
+                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify the amount of Liandri Credits!" );
                 break;
             }
 
             if( int(params[1]) <= 0 )
             {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "You cannot give less than 1$!" );
+                sender.ClientMessage( class'HUD'.default.RedColor $ "You cannot transfer less than 1 Liandri Credit!" );
                 break;
             }
 
             if( !PDat.HasCurrencyPoints( Rep.myPlayerSlot, int(params[1]) ) )
             {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "You do not have that much money!" );
+                sender.ClientMessage( class'HUD'.default.RedColor $ "You do not have that many Liandri Credits!" );
                 break;
             }
 
@@ -2711,15 +2813,15 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 {
                     if( InStr( Caps( C.PlayerReplicationInfo.PlayerName ), S )  != -1 )
                     {
-                        sender.ClientMessage( class'HUD'.default.GoldColor $ "20% of your donation has been taken away as fee!" );
+                        sender.ClientMessage( class'HUD'.default.GoldColor $ "20% of your transfer was deducted as a fee!" );
 
                         PDat.SpendCurrencyPoints( self, Rep.myPlayerSlot, int(params[1]) );
-                        sender.ClientMessage( class'HUD'.default.GoldColor $ "You gave" @ PlayerController(C).GetHumanReadableName() @ int(params[1])*0.80 @ "of your money!" );
+                        sender.ClientMessage( class'HUD'.default.GoldColor $ "You transferred" @ int(params[1])*0.80 @ "Liandri Credits to" @ PlayerController(C).GetHumanReadableName() $ "!" );
 
                         PDat.GiveCurrencyPoints( self, GetRep( PlayerController(C) ).myPlayerSlot, int(params[1])*0.80, true );
                         if( PlayerController(C) != sender )
                         {
-                            PlayerController(C).ClientMessage( class'HUD'.default.GoldColor $ sender.GetHumanReadableName() @ "gave you" @ int(params[1])*0.80 @ "of his/her money!" );
+                            PlayerController(C).ClientMessage( class'HUD'.default.GoldColor $ sender.GetHumanReadableName() @ "transferred" @ int(params[1])*0.80 @ "Liandri Credits to you!" );
                         }
                         break;
                     }
@@ -2734,7 +2836,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             }
             else
             {
-            ActivateKey( sender, params[0] );
+                ActivateKey( sender, params[0] );
             }
             break;
 
@@ -2966,6 +3068,21 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             DebugObjects();
             break;
 
+        case "debugmotd":
+            for( C = Level.ControllerList; C != none; C = C.NextController )
+            {
+                if( PlayerController(C) != none && C.PlayerReplicationInfo != none && c.bIsPlayer )
+                {
+                    Rep = GetRep( C );
+                    if( Rep != none )
+                    {
+                        Rep.ClientCleanText();
+                        SendEventDescription( Rep );
+                    }
+                }
+            }
+            break;
+
         case "debugitemdrop":
             j = Max( int(params[0]), 1 );
             for( i = 0; i < j; ++ i )
@@ -3088,7 +3205,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             {
                 PDat.Player[i].Achievements.Length = 0;
             }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' progressed achievements have been reset. Restart map to apply." );
+            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' accolade progress has been reset. Restart map to apply." );
             SavePlayers();
             break;
 
@@ -3101,7 +3218,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                     PDat.Player[i].PLAchiev += AchievementsManager.Achievements[j].Points*float(PDat.HasCompletedAchievement( self, i, j ));
                 }
             }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' Achievement Points have been re-calculated. Restart map to apply." );
+            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' Accolade Points have been recalculated. Restart map to apply." );
             SavePlayers();
             break;
 
@@ -3119,7 +3236,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             {
                 PDat.Player[i].LevelData.BTPoints = 0;
             }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' money stats have been reset. Restart map to apply." );
+            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "All players' Liandri Credit balances have been reset. Restart the map to apply." );
             SavePlayers();
             break;
 
@@ -3256,7 +3373,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
             if( params.Length < 2 || (params.Length > 1 && int(params[1]) == 0) )
             {
-                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify the amount of money!" );
+                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify the amount of Liandri Credits!" );
                 break;
             }
 
@@ -3267,7 +3384,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 {
                     if( InStr( Caps( C.PlayerReplicationInfo.PlayerName ), S )  != -1 )
                     {
-                        sender.ClientMessage( Class'HUD'.default.GoldColor $ "You gave" @ PlayerController(C).GetHumanReadableName() @ params[1] $ "$!" );
+                        sender.ClientMessage( Class'HUD'.default.GoldColor $ "You gave" @ PlayerController(C).GetHumanReadableName() @ params[1] @ "Liandri Credits!" );
 
                         if( int(params[1]) > 0 )
                         {
@@ -3280,7 +3397,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
                         if( PlayerController(C) != sender )
                         {
-                            PlayerController(C).ClientMessage( Class'HUD'.default.GoldColor $ sender.GetHumanReadableName() @ "gave you" @ params[1] $ "$!" );
+                            PlayerController(C).ClientMessage( Class'HUD'.default.GoldColor $ sender.GetHumanReadableName() @ "gave you" @ params[1] @ "Liandri Credits!" );
                         }
                         break;
                     }
@@ -3334,7 +3451,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 {
                     PDat.DeleteAchievementsStatus( Rep.myPlayerSlot );
                     Rep.ClientCleanText();
-                    Rep.ClientSendText( "Your achievements have been reset!" );
+                    Rep.ClientSendText( "Your accolade progress has been reset!" );
                 }
             }
             break;
@@ -3498,15 +3615,64 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
 final private function bool DeveloperExecuted( PlayerController sender, string command, optional array<string> params )
 {
     local int i, j;
+    local BTClient_ClientReplication rep;
 
     switch( command )
     {
+        case "testachievementearned":
+            rep = GetRep( sender );
+            if( rep == none )
+            {
+                sender.ClientMessage( "Could not find your BestTimes client replication info." );
+                break;
+            }
+
+            rep.ClientAchievementAccomplished(
+                "Test Accolade Earned",
+                "ClientBTimesVX.AchievementCategoryTrials",
+                5,
+                class'HUD'.default.GoldColor
+            );
+            sender.ClientMessage( "Sent a test accolade earned event to your client." );
+            break;
+
+        case "testachievementprogressed":
+            rep = GetRep( sender );
+            if( rep == none )
+            {
+                sender.ClientMessage( "Could not find your BestTimes client replication info." );
+                break;
+            }
+
+            rep.ClientAchievementProgressed(
+                "Test Accolade Progress",
+                "ClientBTimesVX.AchievementCategoryTrials",
+                60,
+                100,
+                5,
+                class'HUD'.default.GoldColor
+            );
+            sender.ClientMessage( "Sent a test accolade progress event to your client." );
+            break;
+
+        case "testtrophyearned":
+            rep = GetRep( sender );
+            if( rep == none )
+            {
+                sender.ClientMessage( "Could not find your BestTimes client replication info." );
+                break;
+            }
+
+            rep.ClientTrophyEarned( "Test Trophy Earned" );
+            sender.ClientMessage( "Sent a test trophy earned event to your client." );
+            break;
+
         case "setmaprating":
 			RDat.Rec[UsedSlot].mapTier = float(params[0]);
             RDatManager.MarkDirty();
 
 			sender.ClientMessage(Class'HUD'.default.GoldColor $ "Changed map rating to " $ float(params[0]));
-            break;
+			break;
 
         case "deleterecord": case "resetrecord":
             if( RDat.Rec[UsedSlot].PSRL.Length == 0 )
@@ -5326,6 +5492,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
 {
     local BTServer_NotifyLogin NL;
     local BTClient_ClientReplication CR;
+    local BTClient_CompetitorStatsReplicationInfo StatsRep;
     local BTServer_NameUpdateDelay NUD;
     local int i;
 
@@ -5364,6 +5531,13 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
             CR.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
             PlayerReplicationInfo(Other).CustomReplicationInfo = CR;
+
+            StatsRep = Spawn(Class'BTClient_CompetitorStatsReplicationInfo', Other.Owner);
+            if (StatsRep != none) {
+                StatsRep.OnRequestStats = InternalOnRequestCompetitorStats;
+                StatsRep.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
+                PlayerReplicationInfo(Other).CustomReplicationInfo = StatsRep;
+            }
         }
         return true;
     }
@@ -5623,13 +5797,13 @@ final function UpdatePlayerStand( PlayerController PC, int playerIndex, Optional
     PDat.Player[playerIndex].PLCHAR = PC.PlayerReplicationInfo.CharacterName;
     // Try find the colored name
     s = Class'UTComp_PRIMock'.static.GetColoredName(PC.PlayerReplicationInfo);
-            if( s != "" && InStr( s, Chr( 0x1B ) ) != -1 )
-            {
+    if( s != "" && InStr( s, Chr( 0x1B ) ) != -1 )
+    {
         PDat.Player[playerIndex].PLNAME = s$Class'HUD'.Default.WhiteColor;
-                if( bUpdateScoreboard )
-                    UpdateScoreboard( PC );
+        if( bUpdateScoreboard )
+            UpdateScoreboard( PC );
 
-                return;
+        return;
     }
 
     // Prevents the colored name from being overwritten
@@ -6764,14 +6938,14 @@ defaultproperties
     Commands(18)=(Cmd="AddStart",Params=("TeamNum"),Help="Adds a player spawn for the specified team")
     Commands(19)=(Cmd="RemoveStarts",Params=("None"),Help="Removes all added player spawns")
     Commands(20)=(Cmd="GiveExperience",Params=("PartOfPlayerName","Amount"),Help="Gives experience to the specified player")
-    Commands(21)=(Cmd="GiveCurrency",Params=("PartOfPlayerName","Amount"),Help="Gives currency to the specified player")
+    Commands(21)=(Cmd="GiveCurrency",Params=("PartOfPlayerName","Amount"),Help="Gives Liandri Credits to the specified player")
     Commands(22)=(Cmd="GiveItem",Params=("PartOfPlayerName","ItemID"),Help="Gives an item to the specified player")
     Commands(23)=(Cmd="RemoveItem",Params=("PartOfPlayerName","ItemID"),Help="Remove an item from the specified player")
     Commands(24)=(Cmd="GivePremium",Params=("PartOfPlayerName"),Help="Gives premium to the specified player")
     Commands(25)=(Cmd="RemovePremium",Params=("PartOfPlayerName"),Help="Removes premium from the specified player")
-    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName|All"),Help="Resets achievement stats of the specified player")
+    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName|All"),Help="Resets accolade progress of the specified player")
     Commands(27)=(Cmd="BT_ResetExperience",Params=("None"),Help="Resets everyone experience to 0")
-    Commands(28)=(Cmd="BT_ResetCurrency",Params=("None"),Help="Resets everyone currency to 0")
+    Commands(28)=(Cmd="BT_ResetCurrency",Params=("None"),Help="Resets everyone's Liandri Credit balance to 0")
     Commands(29)=(Cmd="BT_ResetObjectives",Params=("None"),Help="Resets everyone completed objectives count to 0")
     Commands(30)=(Cmd="BT_UpdateMapPrefixes",Params=("None"),Help="Converts AS-* existing records to their corresponding prefixes such as STR-*")
     Commands(31)=(Cmd="CompetitiveMode",Params=("None"),Help="Starts the competitive mode")
@@ -6794,7 +6968,7 @@ defaultproperties
     ConfigurableProperties(11)=(Property=FloatProperty'CompetitiveTimeLimit',Description="RoundTime Limit for Competitive Mode",Weight=1,Hint="The time limit for the Competitive Mode.")
     ConfigurableProperties(12)=(Property=BoolProperty'bAllowCompetitiveMode',Description="Allow Competitive Mode",Weight=1)
     ConfigurableProperties(13)=(Property=IntProperty'MaxLevel',Description="Maximum Level a Player Can Become",AccessLevel=0,Weight=1,Rules="10:1000",Hint="")
-    ConfigurableProperties(14)=(Property=IntProperty'PointsPerLevel',Description="Currency Bonus per Level when Leveling Up",AccessLevel=0,Weight=1,Hint="")
+    ConfigurableProperties(14)=(Property=IntProperty'PointsPerLevel',Description="Liandri Credit Bonus per Level",AccessLevel=0,Weight=1,Hint="")
     ConfigurableProperties(15)=(Property=IntProperty'ObjectivesEXPDelay',Description="Objective Experience Reward Cooldown",AccessLevel=0,Weight=1,Hint="")
     ConfigurableProperties(16)=(Property=IntProperty'DropChanceCooldown',Description="Objective Item Drop Chance Cooldown",AccessLevel=0,Weight=1,Hint="")
     ConfigurableProperties(17)=(Property=IntProperty'MinExchangeableTrophies',Description="Minimum Amount of Trophies Required",AccessLevel=0,Weight=1,Hint="")

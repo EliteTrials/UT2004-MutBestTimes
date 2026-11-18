@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2018-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTGUI_PawnPreviewComponent extends GUIComponent;
 
@@ -38,22 +38,52 @@ function DestroyPawn3D()
 function OnInternalRender( Canvas C )
 {
     local Vector camLoc, x, y, z;
-    local Rotator camRot;
+    local Rotator camRot, previewRot;
+    local float oldOrgX, oldOrgY, oldClipX, oldClipY;
+    local byte oldStyle;
+    local Color oldDrawColor;
+    local Font oldFont;
 
     if (Pawn3D == none) {
         return;
     }
 
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldStyle = C.Style;
+    oldDrawColor = C.DrawColor;
+    oldFont = C.Font;
+
     C.GetCameraLocation( camLoc, camRot );
     GetAxes(camRot, x, y, z);
-    Pawn3D.PrePivot = Pawn3DPivot.X*x + Pawn3DPivot.Y*y + Pawn3DPivot.Z*z;
-    Pawn3D.SetLocation( camLoc );
+
+    previewRot.Yaw = camRot.Yaw + 32768;
+    Pawn3D.SetRotation(previewRot);
+    Pawn3D.PrePivot = vect(0,0,0);
+    Pawn3D.SetLocation(camLoc + Pawn3DPivot.X*x + Pawn3DPivot.Y*y + Pawn3DPivot.Z*z);
 
     C.SetOrigin(ActualLeft(), ActualTop());
-    C.SetPos( 0, 0 );
     C.SetClip(ActualWidth(), ActualHeight());
-    C.DrawActorClipped( Pawn3D, false, C.OrgX, C.OrgY, C.ClipX, C.ClipY, true, 90 );
-    return;
+    C.DrawActorClipped(
+        Pawn3D,
+        false,
+        ActualLeft() + 8,
+        ActualTop() + 36,
+        ActualWidth() - 16,
+        ActualHeight() - 44,
+        true,
+        90
+    );
+
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.Style = oldStyle;
+    C.DrawColor = oldDrawColor;
+    C.Font = oldFont;
 }
 
 function ApplyPlayerItem( BTClient_ClientReplication.sPlayerItemClient item )
@@ -82,5 +112,6 @@ function ApplyPlayerItem( BTClient_ClientReplication.sPlayerItemClient item )
 defaultproperties
 {
 	Pawn3DPivot=(X=80,Y=0,Z=0)
+    RenderWeight=0.2
     OnRender=OnInternalRender
 }

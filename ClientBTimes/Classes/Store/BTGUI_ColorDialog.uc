@@ -1,242 +1,272 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_ColorDialog extends FloatingWindow;
 
-var automated GUILabel l_PreferedColor, l_Red, l_Green, l_Blue, l_Alpha;
-var automated GUISlider s_Red, s_Green, s_Blue, s_Alpha;
-var editconst ColorModifier SlideColor[4];
+var automated BTGUI_PreferredColorDisplay ColorPreview;
+var automated GUILabel l_Red, l_Green, l_Blue, l_Alpha;
+var automated GUILabel v_Red, v_Green, v_Blue, v_Alpha;
+var automated BTGUI_ColorSlider s_Red, s_Green, s_Blue, s_Alpha;
+var automated GUIButton b_Apply, b_Cancel;
 
-final static function Color GetPreferedColor( PlayerController PC )
+final static function Color GetPreferedColor(PlayerController PC)
 {
-    local LinkedReplicationInfo LRI;
+    local BTClient_ClientReplication CRI;
 
-    for( LRI = PC.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-    {
-        if( LRI.IsA('BTClient_ClientReplication') )
-        {
-            return BTClient_ClientReplication(LRI).PreferedColor;
+    if (PC != none && PC.PlayerReplicationInfo != none) {
+        CRI = class'BTClient_ClientReplication'.static.GetRep(PC);
+        if (CRI != none) {
+            return CRI.PreferedColor;
         }
     }
+
     return class'HUD'.default.WhiteColor;
 }
 
-function Free()
+function Opened(GUIComponent sender)
 {
-    local int i;
-
-    for( i = 0; i < arraycount(SlideColor); ++ i )
-    {
-        SlideColor[i].Material = none;
-        SlideColor[i].Color.R = 0;
-        SlideColor[i].Color.G = 0;
-        SlideColor[i].Color.B = 0;
-        SlideColor[i].Color.A = 0;
-        PlayerOwner().Level.ObjectPool.FreeObject( SlideColor[i] );
-    }
-    super.Free();
+    super.Opened(sender);
+    SetDefaultPosition();
+    UpdateSliderValues(class'BTClient_Config'.static.FindSavedData().PreferedColor);
 }
 
-function Opened( GUIComponent sender )
+function SetDefaultPosition()
 {
-    SlideColor[0] = ColorModifier(PlayerOwner().Level.ObjectPool.AllocateObject( Class'ColorModifier' ));
-    SlideColor[0].Material = s_Red.FillImage;
-    SlideColor[0].Color.R = 255;
-    SlideColor[0].Color.G = 0;
-    SlideColor[0].Color.B = 0;
-    s_Red.FillImage = SlideColor[0];
+    local float W, H;
 
-    SlideColor[1] = ColorModifier(PlayerOwner().Level.ObjectPool.AllocateObject( Class'ColorModifier' ));
-    SlideColor[1].Material = s_Green.FillImage;
-    SlideColor[1].Color.R = 0;
-    SlideColor[1].Color.G = 255;
-    SlideColor[1].Color.B = 0;
-    s_Green.FillImage = SlideColor[1];
-
-    SlideColor[2] = ColorModifier(PlayerOwner().Level.ObjectPool.AllocateObject( Class'ColorModifier' ));
-    SlideColor[2].Material = s_Blue.FillImage;
-    SlideColor[2].Color.R = 0;
-    SlideColor[2].Color.G = 0;
-    SlideColor[2].Color.B = 255;
-    s_Blue.FillImage = SlideColor[2];
-
-    SlideColor[3] = ColorModifier(PlayerOwner().Level.ObjectPool.AllocateObject( Class'ColorModifier' ));
-    SlideColor[3].Material = s_Alpha.FillImage;
-    SlideColor[3].Color.R = 255;
-    SlideColor[3].Color.G = 255;
-    SlideColor[3].Color.B = 255;
-    s_Alpha.FillImage = SlideColor[3];
-
-    UpdateSliderValues( class'BTClient_Config'.static.FindSavedData().PreferedColor /*GetPreferedColor( PlayerOwner() )*/ );
+    // FloatingWindow otherwise restores its saved size on the first draw.
+    W = FMin(440, Controller.ResX - 24);
+    H = FMin(300, Controller.ResY - 24);
+    SetPosition((Controller.ResX - W)*0.5, (Controller.ResY - H)*0.5, W, H, true);
+    bInit = false;
 }
 
-function UpdateSliderValues( Color newValue )
+function UpdateSliderValues(Color newValue)
 {
-    s_Red.SetValue( newValue.R );
-    s_Green.SetValue( newValue.G );
-    s_Blue.SetValue( newValue.B );
-    s_Alpha.SetValue( newValue.A );
-    l_PreferedColor.TextColor = newValue;
+    s_Red.SetValue(newValue.R);
+    s_Green.SetValue(newValue.G);
+    s_Blue.SetValue(newValue.B);
+    s_Alpha.SetValue(newValue.A);
+    InternalOnColorChanged(none);
 }
 
-function bool InternalOnClick( GUIComponent sender )
+function InternalOnColorChanged(GUIComponent sender)
 {
-    if( sender == s_Alpha )
-    {
-        SlideColor[3].Color.A = byte(s_Alpha.GetValueString());
-        class'BTClient_Config'.static.FindSavedData().PreferedColor.A = SlideColor[3].Color.A;
-        l_PreferedColor.TextColor.A = SlideColor[3].Color.A;
+    local Color value;
+
+    value.R = byte(s_Red.Value);
+    value.G = byte(s_Green.Value);
+    value.B = byte(s_Blue.Value);
+    value.A = byte(s_Alpha.Value);
+    ColorPreview.PreviewColor = value;
+    v_Red.Caption = string(value.R);
+    v_Green.Caption = string(value.G);
+    v_Blue.Caption = string(value.B);
+    v_Alpha.Caption = string(Round(float(value.A)*100/255)) $ "%";
+}
+
+function bool InternalOnClick(GUIComponent sender)
+{
+    if (sender == b_Apply) {
+        class'BTClient_Config'.static.FindSavedData().PreferedColor = ColorPreview.PreviewColor;
+        PlayerOwner().ConsoleCommand("UpdatePreferedColor");
+        Controller.CloseMenu(false);
+
         return true;
     }
-    else if( sender == s_Red )
-    {
-        class'BTClient_Config'.static.FindSavedData().PreferedColor.R = byte(s_Red.GetValueString());
-        l_PreferedColor.TextColor.R = byte(s_Red.GetValueString());
+
+    if (sender == b_Cancel) {
+        Controller.CloseMenu(true);
+
         return true;
     }
-    else if( sender == s_Green)
-    {
-        class'BTClient_Config'.static.FindSavedData().PreferedColor.G = byte(s_Green.GetValueString());
-        l_PreferedColor.TextColor.G = byte(s_Green.GetValueString());
-        return true;
-    }
-    else if( sender == s_Blue )
-    {
-        class'BTClient_Config'.static.FindSavedData().PreferedColor.B = byte(s_Blue.GetValueString());
-        l_PreferedColor.TextColor.B = byte(s_Blue.GetValueString());
-        return true;
-    }
+
     return false;
-}
-
-function Closed( GUIComponent sender, bool bCancelled )
-{
-    local int i;
-
-    PlayerOwner().ConsoleCommand( "UpdatePreferedColor" );
-
-    for( i = 0; i < arraycount(SlideColor); i ++ )
-    {
-        if( SlideColor[i] != None )
-        {
-            SlideColor[i].Material = SlideColor[i].default.Material;
-            SlideColor[i].Color = SlideColor[i].default.Color;
-            PlayerOwner().Level.ObjectPool.FreeObject( SlideColor[i] );
-            SlideColor[i] = none;
-        }
-    }
-    super.Closed( sender, bCancelled );
 }
 
 defaultproperties
 {
-    WinLeft=0.6
-    WinTop=0.6
-    WinWidth=0.2
-    WinHeight=0.2
-
-    WindowName="Preferred Color Dialog"
+    WinLeft=0.3
+    WinTop=0.3
+    WinWidth=440
+    WinHeight=300
+    WindowName="Preferred Color"
     bAllowedAsLast=true
+    bResizeWidthAllowed=false
+    bResizeHeightAllowed=false
+    bMoveAllowed=false
 
-    // Text for colors...
-    Begin Object class=GUILabel name=ColorTitle
-        Caption="Preferred Color"
-        TextColor=(R=255,G=255,B=255,A=255)
-        WinHeight=0.06
-        Winleft=0.02
-        WinTop=0.05
-        WinWidth=0.96
+    Begin Object Class=BTGUI_PreferredColorDisplay Name=oColorPreview
+        Caption="Preview"
+        bUsePreviewColor=true
+        WinLeft=0.04
+        WinTop=0.12
+        WinWidth=0.92
+        WinHeight=0.16
     End Object
-    l_PreferedColor=ColorTitle
+    ColorPreview=oColorPreview
 
-    Begin Object class=GUILabel name=redLabel
-        Caption="Red:"
-        TextColor=(R=255,G=0,B=0,A=255)
-        WinHeight=0.06
-        WinTop=0.2
-        WinLeft=0.02
-        WinWidth=0.2
+    Begin Object Class=GUILabel Name=oRedLabel
+        Caption="Red"
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        WinLeft=0.04
+        WinTop=0.31
+        WinWidth=0.20
+        WinHeight=0.08
     End Object
-    l_Red=redLabel
+    l_Red=oRedLabel
 
-    Begin Object class=GUISlider name=Red
-        Value=50
-        WinTop=0.2
-        WinLeft=0.22
-        WinWidth=0.76
-        MinValue=0
-        MaxValue=255
-        bIntSlider=True
-        bShowCaption=True
+    Begin Object Class=BTGUI_ColorSlider Name=oRedSlider
+        WinLeft=0.26
+        WinTop=0.31
+        WinWidth=0.49
+        WinHeight=0.08
+        TabOrder=0
+        Hint="Red: 0 to 255. Use Left/Right for precise adjustments."
+        OnChange=InternalOnColorChanged
+    End Object
+    s_Red=oRedSlider
+
+    Begin Object Class=GUILabel Name=oRedValue
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Right
+        FontScale=FNS_Small
+        WinLeft=0.80
+        WinTop=0.31
+        WinWidth=0.16
+        WinHeight=0.08
+    End Object
+    v_Red=oRedValue
+
+    Begin Object Class=GUILabel Name=oGreenLabel
+        Caption="Green"
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        WinLeft=0.04
+        WinTop=0.435
+        WinWidth=0.20
+        WinHeight=0.08
+    End Object
+    l_Green=oGreenLabel
+
+    Begin Object Class=BTGUI_ColorSlider Name=oGreenSlider
+        WinLeft=0.26
+        WinTop=0.435
+        WinWidth=0.49
+        WinHeight=0.08
+        TabOrder=1
+        Hint="Green: 0 to 255. Use Left/Right for precise adjustments."
+        OnChange=InternalOnColorChanged
+    End Object
+    s_Green=oGreenSlider
+
+    Begin Object Class=GUILabel Name=oGreenValue
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Right
+        FontScale=FNS_Small
+        WinLeft=0.80
+        WinTop=0.435
+        WinWidth=0.16
+        WinHeight=0.08
+    End Object
+    v_Green=oGreenValue
+
+    Begin Object Class=GUILabel Name=oBlueLabel
+        Caption="Blue"
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        WinLeft=0.04
+        WinTop=0.56
+        WinWidth=0.20
+        WinHeight=0.08
+    End Object
+    l_Blue=oBlueLabel
+
+    Begin Object Class=BTGUI_ColorSlider Name=oBlueSlider
+        WinLeft=0.26
+        WinTop=0.56
+        WinWidth=0.49
+        WinHeight=0.08
+        TabOrder=2
+        Hint="Blue: 0 to 255. Use Left/Right for precise adjustments."
+        OnChange=InternalOnColorChanged
+    End Object
+    s_Blue=oBlueSlider
+
+    Begin Object Class=GUILabel Name=oBlueValue
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Right
+        FontScale=FNS_Small
+        WinLeft=0.80
+        WinTop=0.56
+        WinWidth=0.16
+        WinHeight=0.08
+    End Object
+    v_Blue=oBlueValue
+
+    Begin Object Class=GUILabel Name=oAlphaLabel
+        Caption="Opacity"
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        WinLeft=0.04
+        WinTop=0.685
+        WinWidth=0.20
+        WinHeight=0.08
+    End Object
+    l_Alpha=oAlphaLabel
+
+    Begin Object Class=BTGUI_ColorSlider Name=oAlphaSlider
+        WinLeft=0.26
+        WinTop=0.685
+        WinWidth=0.49
+        WinHeight=0.08
+        TabOrder=3
+        Hint="Opacity: transparent to solid. The checkerboard shows transparency."
+        OnChange=InternalOnColorChanged
+    End Object
+    s_Alpha=oAlphaSlider
+
+    Begin Object Class=GUILabel Name=oAlphaValue
+        TextColor=(R=238,G=244,B=250,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Right
+        FontScale=FNS_Small
+        WinLeft=0.80
+        WinTop=0.685
+        WinWidth=0.16
+        WinHeight=0.08
+    End Object
+    v_Alpha=oAlphaValue
+
+    Begin Object Class=GUIButton Name=oApply
+        Caption="Apply"
+        FontScale=FNS_Small
+        StyleName="BTButton"
+        WinLeft=0.48
+        WinTop=0.85
+        WinWidth=0.22
+        WinHeight=0.095
+        TabOrder=4
         OnClick=InternalOnClick
     End Object
-    s_Red=Red
+    b_Apply=oApply
 
-    Begin Object class=GUILabel name=greenLabel
-        Caption="Green:"
-        TextColor=(R=0,G=255,B=0,A=255)
-        WinHeight=0.06
-        WinTop=0.4
-        WinLeft=0.02
-        WinWidth=0.2
-    End Object
-    l_Green=greenLabel
-
-    Begin Object class=GUISlider name=Green
-        Value=255
-        WinTop=0.4
-        WinLeft=0.22
-        WinWidth=0.76
-        MinValue=0
-        MaxValue=255
-        bIntSlider=True
-        bShowCaption=True
+    Begin Object Class=GUIButton Name=oCancel
+        Caption="Cancel"
+        FontScale=FNS_Small
+        StyleName="BTButton"
+        WinLeft=0.74
+        WinTop=0.85
+        WinWidth=0.22
+        WinHeight=0.095
+        TabOrder=5
         OnClick=InternalOnClick
     End Object
-    s_Green=Green
-
-    Begin Object class=GUILabel name=blueLabel
-        Caption="Blue:"
-        TextColor=(R=0,G=0,B=255,A=255)
-        WinHeight=0.06
-        WinTop=0.6
-        WinLeft=0.02
-        WinWidth=0.2
-    End Object
-    l_Blue=blueLabel
-
-    Begin Object class=GUISlider name=Blue
-        Value=50
-        WinTop=0.6
-        WinLeft=0.22
-        WinWidth=0.76
-        MinValue=0
-        MaxValue=255
-        bIntSlider=True
-        bShowCaption=True
-        bShowValueTooltip=True
-        OnClick=InternalOnClick
-    End Object
-    s_Blue=Blue
-
-    Begin Object class=GUILabel name=alphaLabel
-        Caption="Alpha:"
-        TextColor=(R=255,G=255,B=255,A=128)
-        WinHeight=0.06
-        WinTop=0.8
-        WinLeft=0.02
-        WinWidth=0.2
-    End Object
-    l_alpha=alphaLabel
-
-    Begin Object class=GUISlider name=Alpha
-        Value=255
-        WinTop=0.8
-        WinLeft=0.22
-        WinWidth=0.76
-        MinValue=0
-        MaxValue=255
-        bIntSlider=True
-        bShowCaption=True
-        bShowValueTooltip=True
-        OnClick=InternalOnClick
-    End Object
-    s_Alpha=Alpha
+    b_Cancel=oCancel
 }

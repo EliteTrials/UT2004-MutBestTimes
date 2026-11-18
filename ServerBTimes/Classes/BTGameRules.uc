@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2014 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTGameRules extends GameRules;
 
@@ -187,7 +187,7 @@ function ScoreKill(Controller Killer, Controller Killed)
     local Controller C;
 
     // Monster killed by a HUMAN
-    if( MonsterController(Killed) != none && PlayerController(Killer) != none )
+    if( Killed.IsA('MonsterController') && PlayerController(Killer) != none )
     {
         expReward = Monster(Killed.Pawn).ScoringValue;
         if( Monster(Killed.Pawn).bBoss )
@@ -226,7 +226,7 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
     local BTClient_ClientReplication CRI;
 
     // Skip monsters...
-    if( Monster(injured) != none || Monster(instigatedBy) != none )
+    if (injured.IsA('Monster') || instigatedBy.IsA('Monster'))
         return Super.NetDamage(OriginalDamage,Damage,injured,instigatedBy,HitLocation,Momentum,DamageType);
 
     if( BT.ModeIsTrials() )
@@ -261,7 +261,7 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
             if( BT.bSoloMap && !BT.bGroupMap )
                 return Super.NetDamage(OriginalDamage,Damage,injured,instigatedBy,HitLocation,Momentum,DamageType);
 
-            if( DamageType == Class'DamTypeShockBeam' || DamageType == Class'DamTypeONSGrenade')
+            if( DamageType == Class'XWeapons.DamTypeShockBeam' || DamageType == Class'Onslaught.DamTypeONSGrenade')
             {
                 // Scan all hits and remove all clones.
                 j = Injureds.Length;

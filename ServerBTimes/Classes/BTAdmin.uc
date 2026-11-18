@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTAdmin extends WebApplication;
 
 /* Usage:
@@ -262,5 +263,5 @@ function Perform( WebResponse response, string method, string mapName )
 
 defaultproperties
 {
-    Title="WebBTimes Admin:"
+    Title="WebBestTimes Admin:"
 }

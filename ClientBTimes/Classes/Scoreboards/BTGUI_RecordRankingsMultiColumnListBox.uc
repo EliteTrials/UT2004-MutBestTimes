@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecordRankingsMultiColumnListBox extends GUIMultiColumnListBox;
 
 var() const localized string EraseRecordName;
@@ -10,6 +11,24 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 
 function bool InternalOnOpen( GUIContextMenu Sender )
 {
+    local BTClient_ClientReplication CRI;
+    local int itemIndex;
+
+    CRI = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    itemIndex = List.CurrentListId();
+    if (CRI == none || CRI.RecordsPRI == none
+        || itemIndex < 0 || itemIndex >= CRI.RecordsPRI.RecordRanks.Length) {
+        return false;
+    }
+
+    ContextMenu.ContextItems.Length = 0;
+    if (CRI.RecordsPRI.RecordsSource == "Levels") {
+        ContextMenu.AddItem("View Map Details");
+        return true;
+    }
+
+    ContextMenu.AddItem("View Record Details");
+    ContextMenu.AddItem("View Player Details");
     if( PlayerOwner().PlayerReplicationInfo.bAdmin || PlayerOwner().Level.NetMode == NM_Standalone )
     {
         ContextMenu.AddItem( EraseRecordName );

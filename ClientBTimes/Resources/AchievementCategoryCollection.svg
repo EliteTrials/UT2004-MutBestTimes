@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Collection</title>
+  <polygon points="9,27 21,20 33,27 21,34" fill="#fff0b4" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="9,27 21,34 21,49 9,42" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="21,34 33,27 33,42 21,49" fill="#52d7dc" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="30,15 42,8 54,15 42,22" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="30,15 42,22 42,36 30,29" fill="#fff0b4" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="42,22 54,15 54,29 42,36" fill="#52d7dc" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="31,37 42,31 53,37 42,44" fill="#fff0b4" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="31,37 42,44 42,57 31,50" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="42,44 53,37 53,50 42,57" fill="#52d7dc" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+</svg>

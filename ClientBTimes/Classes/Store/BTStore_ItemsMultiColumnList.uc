@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2011-2019 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2011-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTStore_ItemsMultiColumnList extends GUIMultiColumnList;
 
@@ -70,7 +70,7 @@ function DrawItem( Canvas Canvas, int i, float X, float Y, float W, float H, boo
     {
         case 0:
             Canvas.DrawColor = #0x22222282;
-            priceText = "$" $ class'BTClient_Interaction'.static.Decimal(CRI.Items[SortData[i].SortItem].Cost);
+            priceText = class'BTClient_Interaction'.static.Decimal(CRI.Items[SortData[i].SortItem].Cost) @ "LC";
             break;
 
         case 1:

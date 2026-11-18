@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTAchievements extends Object
     config(BTAchievements)
@@ -69,6 +69,29 @@ struct sMapTrigger
 };
 var() array<sMapTrigger> MapTriggers;
 var config array<sMapTrigger> CustomMapTriggers;
+
+final function string GetCategoryIcon(string categoryId)
+{
+    local int i;
+
+    for( i = 0; i < Categories.Length; ++ i )
+    {
+        if( Categories[i].Id ~= categoryId && Categories[i].Icon != "" )
+        {
+            return Categories[i].Icon;
+        }
+    }
+
+    for( i = 0; i < Achievements.Length; ++ i )
+    {
+        if( Achievements[i].CatID ~= categoryId && Achievements[i].Icon != "" )
+        {
+            return Achievements[i].Icon;
+        }
+    }
+
+    return "ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryDefault";
+}
 
 /** Necessary to load up the achievements collection. */
 final static function BTAchievements Load()
@@ -230,13 +253,13 @@ final function bool TestMapTrigger( out name target, string title, optional floa
 defaultproperties
 {
     // Achievements related to Trials.
-    Categories(0)=(Name="Trials",ID="cat_trials")
+    Categories(0)=(Name="Trials",ID="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryTrials")
     // Achievements that are related with records.
-    Categories(1)=(Name="Records",ID="cat_records",ParentId="cat_trials")
-    Categories(2)=(Name="Map Challenges",ID="cat_map",ParentId="cat_trials")
+    Categories(1)=(Name="Records",ID="cat_records",ParentId="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryRecords")
+    Categories(2)=(Name="Map Challenges",ID="cat_map",ParentId="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryMapChallenges")
     // Achievements that are generated on a daily basis.
-    Categories(3)=(Name="Daily Trophies",ID="cat_trophies",ParentId="cat_map")
-    Categories(4)=(Name="Server",ID="cat_server")
+    Categories(3)=(Name="Daily Trophies",ID="cat_trophies",ParentId="cat_map",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryDailyTrophies")
+    Categories(4)=(Name="Server",ID="cat_server",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryServer")
 
     // Record Count kinds
     Achievements(0)=(Title="Newbie Recwhore",ID=recwhore_0,CatID="cat_records",Type=RecordsCount,Count=1,Description="Achieve one record",Points=1,EffectColor=(B=255,A=255))
@@ -264,7 +287,7 @@ defaultproperties
     Achievements(21)=(Title="Lucky lucker",ID=tie_0,CatID="cat_records",Type=Tied,Count=5,Description="Tie a record on a Solo map 5 times",Points=5,EffectColor=(B=255,A=255))
     Achievements(22)=(Title="Ghoster",ID=ghost_0,CatID="cat_trials",Description="Get your first ghost",Points=5,EffectColor=(G=128,B=128,A=255))
     Achievements(23)=(Title="I'm no muffin",ID=points_0,CatID="cat_records",Description="Earn 20 points from one record",Points=2,EffectColor=(B=255,A=255))
-    Achievements(24)=(Title="Loner",ID=holiday_0,CatID="cat_trials",Description="Spawn on a 'Client Spawn' on a BTimes holiday",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(24)=(Title="Loner",ID=holiday_0,CatID="cat_trials",Description="Spawn on a 'Client Spawn' on a BestTimes holiday",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(25)=(Title="Robin Hood",ID=records_0,CatID="cat_records",Type=StealRecord,Count=50,Description="Steal 50 first place records not owned by you",Points=20,EffectColor=(B=255,A=255))
     Achievements(26)=(Title="Who's bad?",ID=map_3,CatID="cat_map",Description="Set a record on Blood On The Floor",Points=10,EffectColor=(R=255,G=165,A=255))
     Achievements(27)=(Title="Classic lovelist",ID=map_5,CatID="cat_map",Description="Set a record on a RoomTrials map of 4 minutes or less",Points=5,EffectColor=(R=255,G=165,A=255))
@@ -274,7 +297,7 @@ defaultproperties
     Achievements(31)=(Title="Home sweet home",ID=playtime_1,CatID="cat_server",Description="Play for over 1000 hours on this server",Points=10,EffectColor=(R=255,B=255,A=255))
     Achievements(32)=(Title="Fan of Haydon",ID=quality_0,CatID="cat_trials",Type=FinishQuality,Count=10,Description="Finish 10 times a map that's designed by Eliot or Haydon",Points=5,EffectColor=(G=128,B=128,A=255))
     Achievements(33)=(Title="Challenges master",ID=challenge_0,CatID="cat_trophies",Type=FinishDailyChallenge,Count=25,Description="Earn 25 trophies from daily challenges",Points=10)
-    Achievements(34)=(Title="High achiever",ID=ach_0,CatID="cat_server",Description="Achieve 30 achievements",Points=5)
+    Achievements(34)=(Title="High achiever",ID=ach_0,CatID="cat_server",Description="Earn 30 accolades",Points=5)
     Achievements(35)=(Title="Ragequitter",ID=records_1,CatID="cat_records",Description="Lose 5 records since your last visit",Points=1,EffectColor=(B=255,A=255))
     Achievements(36)=(Title="Hatist",ID=store_2,CatID="cat_server",Description="Buy 10 items",Points=2,EffectColor=(G=128,B=128,A=255))
     Achievements(37)=(Title="EgyptRuin whore",ID=map_6,CatID="cat_map",Type=FinishRuin,Count=15,Description="Complete any EgyptRuin map 15 times",Points=5,EffectColor=(R=255,G=165,A=255))
@@ -284,7 +307,7 @@ defaultproperties
     Achievements(41)=(Title="Solo gamer",ID=records_3,CatID="cat_records",Description="Own 50 Solo records",Points=5,EffectColor=(B=255,A=255))
     Achievements(42)=(Title="Regular gamer",ID=records_4,CatID="cat_records",Description="Own 10 Regular records",Points=5,EffectColor=(B=255,A=255))
     Achievements(43)=(Title="Group gamer",ID=records_5,CatID="cat_records",Description="Own 4 Group records",Points=5,EffectColor=(B=255,A=255))
-    Achievements(44)=(Title="Trials master",ID=ach_1,CatID="cat_records",Description="Earn all four gamer achievements",Points=10,EffectColor=(B=255,A=255))
+    Achievements(44)=(Title="Trials master",ID=ach_1,CatID="cat_records",Description="Earn all four gamer accolades",Points=10,EffectColor=(B=255,A=255))
 
     MapTriggers(0)=(MapTitle="Eliot's Trial",Time=240,Target=map_2)
     MapTriggers(1)=(MapTitle="Blood On The Floor",Time=-1,Target=map_3)

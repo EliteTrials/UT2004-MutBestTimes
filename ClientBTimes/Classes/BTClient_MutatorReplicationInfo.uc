@@ -1,12 +1,5 @@
 //==============================================================================
-// BTClient_MutatorReplicationInfo.uc (C) 2005-2009 Eliot and .:..:. All Rights Reserved
-/* Tasks:
-            Receive all kind of record details data from MutBestTimes
-            Initialize Client
-            Psuedo-Timer
-*/
-//  Coded by Eliot and .:..:
-//  Updated @ XX/04/2009.
+// Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
 class BTClient_MutatorReplicationInfo extends ReplicationInfo;
 
@@ -82,7 +75,7 @@ replication
 /** Queries the server for the all time, quarterly or daily player ranks. */
 delegate OnRequestPlayerRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, byte ranksId );
 delegate OnRequestRecordRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, string mapName );
-delegate OnServerQuery( PlayerController requester, BTClient_ClientReplication CRI, string query );
+delegate OnServerQuery(PlayerController requester, BTClient_ClientReplication CRI, string query, optional int requestId);
 delegate bool OnPlayerChangeLevel( Controller other, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel );
 
 final function AddLevelReplication( BTClient_LevelReplication levelRep )
@@ -122,7 +115,6 @@ simulated function InitializeClient()
 {
     local PlayerController PC;
     local BTClient_Interaction Inter;
-    local LinkedReplicationInfo LRI;
 
     PC = Level.GetLocalPlayerController();
     if( PC != none && PC.Player != none && PC.PlayerReplicationInfo != none )
@@ -132,16 +124,10 @@ simulated function InitializeClient()
 
         if( CR == none )
         {
-            for( LRI = PC.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-            {
-                if( BTClient_ClientReplication(LRI) != none )
-                {
-                    CR = BTClient_ClientReplication(LRI);
-                    CR.MRI = self;
-                    break;
-                }
-            }
+            CR = Class'BTClient_ClientReplication'.static.GetCRI(PC.PlayerReplicationInfo);
+            CR.MRI = self;
         }
+
         bHasInitialized = true;
         SetTimer( 0, false );
     }

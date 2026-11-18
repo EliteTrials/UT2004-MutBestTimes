@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerRankingsMultiColumnList extends GUIMultiColumnList;
 
 var BTGUI_PlayerRankingsReplicationInfo Rankings;
@@ -8,9 +9,6 @@ var byte RanksId;
 var protected transient bool
     bItemIsSelected,
     bItemIsOwner;
-
-var private const Texture UpTex;
-var private const TexRotator DownTex;
 
 function Free()
 {
@@ -35,10 +33,14 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local int sortItem;
-    local float xl, yl, arrowSize;
+    local float xl, yl, arrowSize, arrowWidth, changeWidth, changeHeight;
     local float CellLeft, CellWidth;
     local float value;
+    local float ratingWidth, ratingHeight, changeX;
     local GUIStyles DrawStyle;
+    local Color changeColor;
+    local string changeText;
+    local Texture changeIcon;
 
     sortItem = SortData[i].SortItem;
     bItemIsSelected = bSelected;
@@ -81,7 +83,6 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.FontColors[0] = GetColumnColor( 1 );
 
     DrawStyle.TextSize( C, MenuState, "M", xl, yl, FontScale );
-    arrowSize = yl;
     if( Rankings.PlayerRanks[sortItem].CountryCode != "" )
     {
         yl = yl*0.8 - 2.0;
@@ -114,31 +115,62 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 2, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 2 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].Points), FontScale );
-
     value = Rankings.PlayerRanks[sortItem].PointsChange;
     if (value > 0) {
-        C.SetPos( CellLeft + CellWidth - arrowSize - 8, Y + H*0.5 - arrowSize*0.5 );
-        C.DrawColor = class'HUD'.default.GreenColor;
-        C.DrawColor.A = 180;
-        C.DrawTile( UpTex, arrowSize, arrowSize, 0, 0, 32, 32 );
+        changeText = FormatPointsChange(value);
+        changeColor = #0x6EBE91E6;
+        changeIcon = class'BTClient_Resources'.default.RatingChangeUpIcon;
     } else if (value < 0) {
-        C.SetPos( CellLeft + CellWidth - arrowSize - 8, Y + H*0.5 - arrowSize*0.5 );
-        C.DrawColor = class'HUD'.default.RedColor;
-        C.DrawColor.A = 180;
-        C.DrawTile( DownTex, arrowSize, arrowSize, 0, 0, 32, 32 );
+        changeText = FormatPointsChange(value);
+        changeColor = #0xCD7A7EE6;
+        changeIcon = class'BTClient_Resources'.default.RatingChangeDownIcon;
+    }
+
+    if (value != 0) {
+        DrawStyle.TextSize(C, MenuState, changeText, changeWidth, changeHeight, FNS_Small);
+        DrawStyle.TextSize(
+            C,
+            MenuState,
+            string(Rankings.PlayerRanks[sortItem].Points),
+            ratingWidth,
+            ratingHeight,
+            FontScale
+        );
+        arrowSize = FMin(8.0, FMin(changeHeight * 0.75, H * 0.45));
+        arrowWidth = arrowSize;
+        changeX = CellLeft + ratingWidth + 6 + arrowWidth + 4;
+
+        DrawStyle.FontColors[0] = GetColumnColor(2);
+        DrawStyle.DrawText(
+            C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+            string(Rankings.PlayerRanks[sortItem].Points), FontScale
+        );
+
+        C.SetPos(CellLeft + ratingWidth + 6, Y + H * 0.5 - arrowSize * 0.5);
+        C.DrawColor = changeColor;
+        C.DrawTile(changeIcon, arrowWidth, arrowSize, 0, 0, 32, 32);
+
+        DrawStyle.FontColors[0] = changeColor;
+        DrawStyle.DrawText(
+            C, MenuState, changeX, Y, FMax(0, CellWidth - (changeX - CellLeft)), H, TXTA_Left,
+            changeText, FNS_Small
+        );
+    } else {
+        DrawStyle.DrawText(
+            C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+            string(Rankings.PlayerRanks[sortItem].Points), FontScale
+        );
     }
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].Hijacks >> 16), FontScale );
+        string(Rankings.PlayerRanks[sortItem].Hijacks & 0x0000FFFF), FontScale );
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].Hijacks & 0x0000FFFF), FontScale );
+        string(Rankings.PlayerRanks[sortItem].Hijacks >> 16), FontScale );
 
     GetCellLeftWidth( 5, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 5 );
@@ -196,6 +228,28 @@ static function string MyPadLeft( coerce string Src, byte StrLen, optional strin
     return src;
 }
 
+static function string FormatPointsChange(float value)
+{
+    local float absoluteValue;
+    local int wholePart, decimalPart;
+    local string formattedValue;
+
+    absoluteValue = value;
+    if (absoluteValue < 0) {
+        absoluteValue = -absoluteValue;
+    }
+
+    wholePart = int(absoluteValue);
+    decimalPart = int((absoluteValue - wholePart) * 100 + 0.5);
+    if (decimalPart >= 100) {
+        ++wholePart;
+        decimalPart = 0;
+    }
+
+    formattedValue = string(wholePart) $ "." $ MyPadLeft(decimalPart, 2, "0");
+    return formattedValue;
+}
+
 function string GetSortString( int i )
 {
     switch( SortColumn )
@@ -208,10 +262,10 @@ function string GetSortString( int i )
             return Rankings.PlayerRanks[i].Name;
 
         case 3:
-            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks >> 16, 4, "0" );
+            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks & 0x0000FFFF, 4, "0" );
 
         case 4:
-            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks & 0x0000FFFF, 4, "0" );
+            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks >> 16, 4, "0" );
 
         case 5:
             return MyPadLeft( Rankings.PlayerRanks[i].AP, 4, "0" );
@@ -232,21 +286,18 @@ defaultproperties
     SortDescending=false
     ExpandLastColumn=true
     InitColumnPerc(0)=0.08
-    InitColumnPerc(1)=0.445
-    InitColumnPerc(2)=0.15
+    InitColumnPerc(1)=0.345
+    InitColumnPerc(2)=0.25
     InitColumnPerc(3)=0.11
     InitColumnPerc(4)=0.11
     InitColumnPerc(5)=0.08
     ColumnHeadingHints(0)="The player's rank; Calculated by the player's performance (ELO)."
-    ColumnHeadingHints(1)="Player's name."
+    ColumnHeadingHints(1)="Player name."
     ColumnHeadingHints(2)="Performance Rating. A players rating is determined by your best performance on competitive maps that are rated by comparison to other performers."
-    ColumnHeadingHints(3)="Number of records that the player has set a time on."
-    ColumnHeadingHints(4)="Stars are the amount of top records a player has, i.e. #1 time."
-    ColumnHeadingHints(5)="Achievement Points"
+    ColumnHeadingHints(3)="Stars are the amount of top records a player has, i.e. #1 time."
+    ColumnHeadingHints(4)="Number of records that the player has set a time on."
+    ColumnHeadingHints(5)="Accolade Points"
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
-
-    UpTex=Texture'Icons.ArrowUp'
-    DownTex=TexRotator'Icons.ArrowDown'
 }

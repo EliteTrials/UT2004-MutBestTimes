@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_QueryPanel extends GUIPanel;
 
 var automated GUIHeader Header;
@@ -5,61 +6,170 @@ var automated GUILabel QueryLabel;
 var automated GUIEditBox QueryBox;
 var automated GUIImage PanelImage;
 var automated BTGUI_QueryDataPanel DataPanel;
+var automated GUILabel StatusLabel;
+var private int PendingRequestId;
+var private bool bShowQueryStatus, bWaitingForQuery;
 
 delegate OnQueryReceived( BTQueryDataReplicationInfo queryRI );
 
 event Free()
 {
-	super.Free();
-	OnQueryReceived = none;
+    KillTimer();
+    bWaitingForQuery = false;
+    PendingRequestId = 0;
+    bShowQueryStatus = false;
+    if (StatusLabel != none) {
+        StatusLabel.Caption = "";
+    }
+    DataPanel = none;
+    super.Free();
+}
+
+event InitComponent(GUIController myController, GUIComponent myOwner)
+{
+    super.InitComponent(myController, myOwner);
+    SetQueryStatus("Select a row to view its details.");
+}
+
+event SetVisibility(bool bIsVisible)
+{
+    super.SetVisibility(bIsVisible);
+    if (DataPanel != none) {
+        DataPanel.SetVisibility(bIsVisible);
+    }
+    if (StatusLabel != none) {
+        StatusLabel.SetVisibility(bIsVisible && bShowQueryStatus);
+    }
+}
+
+private function SetQueryStatus(string message)
+{
+    bShowQueryStatus = true;
+    if (StatusLabel != none) {
+        StatusLabel.Caption = message;
+        StatusLabel.SetVisibility(bVisible);
+    }
+}
+
+private function ClearQueryStatus()
+{
+    bShowQueryStatus = false;
+    if (StatusLabel != none) {
+        StatusLabel.Caption = "";
+        StatusLabel.SetVisibility(false);
+    }
 }
 
 function InternalOnQueryChange( GUIComponent sender )
 {
-	DoQuery( GetQuery() );
+    DoQuery(GetQuery());
 }
 
 function DoQuery( string query )
 {
     local BTClient_ClientReplication CRI;
 
-    Log( "received request for query \"" $ query $ "\"" );
+    KillTimer();
+    bWaitingForQuery = false;
+    PendingRequestId = 0;
     CRI = class'BTClient_ClientReplication'.static.GetRep( PlayerOwner() );
     if( CRI == none )
     {
-    	Warn("Attempt to query with no CRI");
-    	return;
+        SetQueryStatus("Details service is not ready.");
+        return;
     }
-    CRI.ServerPerformQuery( query );
+    if (query == "") {
+        SetQueryStatus("Select a row to view its details.");
+        return;
+    }
+
+    ++CRI.DetailsQuerySerial;
+    if (CRI.DetailsQuerySerial <= 0) {
+        CRI.DetailsQuerySerial = 1;
+    }
+    PendingRequestId = CRI.DetailsQuerySerial;
+    bWaitingForQuery = true;
+    SetQueryStatus("Loading details...");
+    SetTimer(10.0, false);
+    CRI.ServerPerformQuery(query, PendingRequestId);
+}
+
+function InternalOnQueryTimeout(GUIComponent sender)
+{
+    if (bWaitingForQuery) {
+        bWaitingForQuery = false;
+        SetQueryStatus("Details request timed out. Select a row to try again.");
+    }
 }
 
 function InternalOnQueryReceived( BTQueryDataReplicationInfo queryRI )
 {
-	SwitchDataPanel( queryRI );
+    if (queryRI == none) {
+        return;
+    }
+    if (queryRI.RequestId != PendingRequestId || !bWaitingForQuery) {
+        queryRI.Abandon();
+        return;
+    }
+
+    KillTimer();
+    bWaitingForQuery = false;
+    if (queryRI.ErrorText != "") {
+        SetQueryStatus(queryRI.ErrorText);
+        queryRI.Abandon();
+        return;
+    }
+    if (queryRI.DataPanelClass == none) {
+        SetQueryStatus("Details are unavailable for this query.");
+        queryRI.Abandon();
+        return;
+    }
+
+    SwitchDataPanel(queryRI);
 }
 
 function InternalOnQueryRequest( string newQuery )
 {
-	SetQuery( newQuery );
+    SetQuery(newQuery);
 }
 
 final function SwitchDataPanel( BTQueryDataReplicationInfo queryRI )
 {
-	local BTGUI_QueryDataPanel newDataPanel;
+    local BTGUI_QueryDataPanel newDataPanel, oldDataPanel;
 
-	newDataPanel = BTGUI_QueryDataPanel(AddComponent( string(queryRI.DataPanelClass) ));
-	newDataPanel.WinWidth = DataPanel.WinWidth;
-	newDataPanel.WinHeight = DataPanel.WinHeight;
-	newDataPanel.WinTop = DataPanel.WinTop;
-	newDataPanel.WinLeft = DataPanel.WinLeft;
-	newDataPanel.bScaleToParent = DataPanel.bScaleToParent;
-	newDataPanel.bBoundToParent = DataPanel.bBoundToParent;
-	newDataPanel.OnQueryRequest = InternalOnQueryRequest;
-	DataPanel.Free();
-	RemoveComponent( DataPanel );
-	DataPanel = newDataPanel;
-	DataPanel.ApplyData( queryRI );
-	queryRI.Abandon();
+    oldDataPanel = DataPanel;
+    if (oldDataPanel == none) {
+        SetQueryStatus("Unable to display details.");
+        queryRI.Abandon();
+        return;
+    }
+
+    newDataPanel = BTGUI_QueryDataPanel(AddComponent(string(queryRI.DataPanelClass)));
+    if (newDataPanel == none) {
+        SetQueryStatus("Unable to display details.");
+        queryRI.Abandon();
+        return;
+    }
+
+    newDataPanel.SetVisibility(false);
+    newDataPanel.WinWidth = oldDataPanel.WinWidth;
+    newDataPanel.WinHeight = oldDataPanel.WinHeight;
+    newDataPanel.WinTop = oldDataPanel.WinTop;
+    newDataPanel.WinLeft = oldDataPanel.WinLeft;
+    newDataPanel.bScaleToParent = oldDataPanel.bScaleToParent;
+    newDataPanel.bBoundToParent = oldDataPanel.bBoundToParent;
+    newDataPanel.OnQueryRequest = InternalOnQueryRequest;
+    newDataPanel.ApplyData(queryRI);
+
+    oldDataPanel.SetVisibility(false);
+    DataPanel = newDataPanel;
+    DataPanel.SetVisibility(bVisible);
+    oldDataPanel.Free();
+    RemoveComponent(oldDataPanel);
+
+    ClearQueryStatus();
+
+    queryRI.Abandon();
 }
 
 final function string GetQuery()
@@ -69,12 +179,17 @@ final function string GetQuery()
 
 final function SetQuery( coerce string query )
 {
-	QueryBox.SetText( query );
+    if (QueryBox.GetText() == query) {
+        DoQuery(query);
+    } else {
+        QueryBox.SetText(query);
+    }
 }
 
 defaultproperties
 {
 	OnQueryReceived=InternalOnQueryReceived
+    OnTimer=InternalOnQueryTimeout
 
     begin object class=GUILabel name=oQueryLabel
         WinTop=0.0
@@ -118,13 +233,30 @@ defaultproperties
 	End Object
 	Header=oHeader
 
-	Begin Object class=BTGUI_QueryDataPanel name=oQueryDataPanel
-		WinWidth=1.0
-		WinHeight=0.885
-		WinTop=0.115
-		WinLeft=0.0
+    Begin Object class=BTGUI_QueryDataPanel name=oQueryDataPanel
+        WinWidth=1.0
+        WinHeight=0.820
+        WinTop=0.115
+        WinLeft=0.0
         bScaleToParent=True
         bBoundToParent=True
-	End Object
-	DataPanel=oQueryDataPanel
+    End Object
+    DataPanel=oQueryDataPanel
+
+    Begin Object Class=GUILabel Name=oStatusLabel
+        Caption="Select a row to view its details."
+        TextColor=(R=177,G=198,B=216,A=255)
+        TextAlign=TXTA_Left
+        FontScale=FNS_Small
+        TextFont="UT2SmallFont"
+        bMultiLine=false
+        bTransparent=true
+        WinWidth=0.94
+        WinHeight=0.045
+        WinTop=0.945
+        WinLeft=0.03
+        bScaleToParent=true
+        bBoundToParent=true
+    End Object
+    StatusLabel=oStatusLabel
 }

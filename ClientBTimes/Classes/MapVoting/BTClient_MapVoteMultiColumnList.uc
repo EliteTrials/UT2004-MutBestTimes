@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_MapVoteMultiColumnList extends MapVoteMultiColumnList;
 
 var private string _CurrentFilter;
@@ -79,7 +80,7 @@ final static function string ParseMapNameData(string mapName, out string timeStr
 // Ugly copy from parent, to add additional column rendering style.
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local float CellLeft, CellWidth;
+    local float CellLeft, CellWidth, textWidth, textHeight;
     local GUIStyles DrawStyle;
     local string mapTxt, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt;
     local eMenuState oldState;
@@ -132,8 +133,15 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        timeTxt, FontScale );
+    class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeTxt, textWidth, textHeight);
+    class'BTClient_Interaction'.static.DrawRecordTimeText(
+        C,
+        CellLeft,
+        Y + (H - textHeight)*0.5,
+        timeTxt,
+        GetColumnColor(3),
+        CellWidth
+    );
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );

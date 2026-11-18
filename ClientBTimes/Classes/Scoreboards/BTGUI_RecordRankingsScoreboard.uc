@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecordRankingsScoreboard extends BTGUI_RankingsBase;
 
 // Player's records or records from a map.
@@ -179,7 +180,7 @@ private function QueryNextRecordRanks( optional bool bReset )
 private function string GetResultNoun(string source)
 {
     if (source ~= "Levels")
-        return "maps";
+        return "levels";
 
     return "records";
 }
@@ -472,6 +473,22 @@ protected function InternalOnScroll( int newPos )
 
 protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
 {
+    local BTClient_ClientReplication CRI;
+    local int itemIndex;
+
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    itemIndex = RankingsListBox.List.CurrentListId();
+    if (!IsValidRecordIndex(CRI, itemIndex)) {
+        return;
+    }
+
+    if (CRI.RecordsPRI.RecordsSource == "Levels") {
+        if (clickIndex == 0) {
+            ViewMap(itemIndex);
+        }
+        return;
+    }
+
     switch( clickIndex )
     {
         // Record
@@ -498,6 +515,9 @@ protected function InternalOnRowSelectionChanged(GUIComponent sender)
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
     itemIndex = RankingsListBox.List.CurrentListId();
+    if (!IsValidRecordIndex(CRI, itemIndex)) {
+        return;
+    }
 
     if( CRI.RecordsPRI.RecordsSource == "Levels" )
     {
@@ -515,6 +535,9 @@ protected function bool InternalOnRowAction(GUIComponent sender)
 
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
     itemIndex = RankingsListBox.List.CurrentListId();
+    if (bRecordRankRequestPending || !IsValidRecordIndex(CRI, itemIndex)) {
+        return false;
+    }
 
     if (CRI.RecordsPRI.RecordsSource == "Levels")
     {
@@ -560,7 +583,13 @@ private function ViewMap(int itemIndex)
     local string mapId;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    mapId = CRI.RecordsPRI.RecordRanks[itemIndex].Name;
+    if (!IsValidRecordIndex(CRI, itemIndex)) {
+        return;
+    }
+    mapId = GetItemMapId(itemIndex);
+    if (mapId == "" || mapId == "0") {
+        return;
+    }
     OnQueryMap(mapId);
 }
 
@@ -569,6 +598,10 @@ private function ViewPlayerRecord( int itemIndex )
     local BTClient_ClientReplication CRI;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (!IsValidRecordIndex(CRI, itemIndex)
+        || CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId <= 0) {
+        return;
+    }
     OnQueryPlayerRecord( GetItemMapId( itemIndex ), CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId );
 }
 
@@ -577,6 +610,10 @@ private function ViewPlayer( int itemIndex )
     local BTClient_ClientReplication CRI;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (!IsValidRecordIndex(CRI, itemIndex)
+        || CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId <= 0) {
+        return;
+    }
     OnQueryPlayer( CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId );
 }
 
@@ -586,9 +623,23 @@ private function ErasePlayerRecord( int itemIndex )
     local string playerId, mapId;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (!IsValidRecordIndex(CRI, itemIndex)
+        || CRI.RecordsPRI.RecordsSource == "Levels"
+        || CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId <= 0) {
+        return;
+    }
     playerId = string(CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId);
     mapId = GetItemMapId( itemIndex );
+    if (mapId == "" || mapId == "0") {
+        return;
+    }
     PlayerOwner().ConsoleCommand( "BT ErasePlayerRecord" @ playerId @ mapId );
+}
+
+private function bool IsValidRecordIndex(BTClient_ClientReplication CRI, int itemIndex)
+{
+    return CRI != none && CRI.RecordsPRI != none
+        && itemIndex >= 0 && itemIndex < CRI.RecordsPRI.RecordRanks.Length;
 }
 
 final function string GetItemMapId( int itemIndex )
@@ -597,6 +648,9 @@ final function string GetItemMapId( int itemIndex )
     local string mapId;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (!IsValidRecordIndex(CRI, itemIndex)) {
+        return "";
+    }
     switch( CRI.RecordsPRI.RecordsSource )
     {
         case "map":
@@ -606,6 +660,10 @@ final function string GetItemMapId( int itemIndex )
         case "player":
             // Delete by map name matching instead, FIXME: Replicate a safe mapId per record?
             mapId = CRI.RecordsPRI.RecordRanks[itemIndex].Name;
+            break;
+
+        case "Levels":
+            mapId = string(CRI.RecordsPRI.RecordRanks[itemIndex].RankId);
             break;
     }
     return mapId;

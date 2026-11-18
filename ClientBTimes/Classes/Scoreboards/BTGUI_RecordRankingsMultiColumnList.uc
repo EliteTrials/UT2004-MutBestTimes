@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecordRankingsMultiColumnList extends GUIMultiColumnList;
 
 var array<BTGUI_RecordRankingsReplicationInfo.sRecordRank> Ranks;
@@ -34,9 +35,10 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local float CellLeft, CellWidth;
+    local float CellLeft, CellWidth, deltaTime, deltaWidth, timeWidth, reservedIconWidth;
     local GUIStyles DrawStyle;
     local float xl, yl;
+    local string timeText, deltaText;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local int sortItem;
 
@@ -149,8 +151,51 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        class'BTClient_Interaction'.static.FormatTimeCompact( recordsPRI.RecordRanks[sortItem].Time ), FontScale );
+    reservedIconWidth = 0;
+    if (bItemHasPersonalTime) {
+        reservedIconWidth += H + 2;
+    }
+    if (bItemHasStar) {
+        reservedIconWidth += H + 2;
+    }
+    if (bItemIsClientSpawn) {
+        reservedIconWidth += H + 2;
+    }
+    if (bItemhasGhost) {
+        reservedIconWidth += H + 2;
+    }
+
+    timeWidth = FMax(0, CellWidth - reservedIconWidth - 2);
+    timeText = class'BTClient_Interaction'.static.FormatTimeCompact(recordsPRI.RecordRanks[sortItem].Time);
+    class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, xl, yl);
+    if (timeWidth > 0) {
+        class'BTClient_Interaction'.static.DrawRecordTimeText(
+            C,
+            CellLeft,
+            Y + (H - yl)*0.5,
+            timeText,
+            GetColumnColor(3),
+            timeWidth
+        );
+    }
+
+    if (recordsPRI.RecordsSource ~= "Map" && sortItem > 0) {
+        deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
+        if (deltaTime > 0) {
+            deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime)$")";
+            deltaWidth = timeWidth - xl - 4;
+            if (deltaWidth > 0) {
+                class'BTClient_Interaction'.static.DrawRecordTimeText(
+                    C,
+                    CellLeft + xl + 4,
+                    Y + (H - yl)*0.5,
+                    deltaText,
+                    #0xE78383FF,
+                    deltaWidth
+                );
+            }
+        }
+    }
 
     if( bItemHasPersonalTime )
     {
@@ -309,8 +354,8 @@ defaultproperties
     ExpandLastColumn=true
     InitColumnPerc(0)=0.065
     InitColumnPerc(1)=0.125
-    InitColumnPerc(2)=0.435
-    InitColumnPerc(3)=0.20
+    InitColumnPerc(2)=0.335
+    InitColumnPerc(3)=0.30
     InitColumnPerc(4)=0.165
     ColumnHeadingHints(0)="Record rank; Achieved by setting a better time."
     ColumnHeadingHints(1)="Performance Rating. Based on the players performance relative to that of other players, and the map's rated difficulty. The performance is hidden and represented as (performance*best/10.00)."
