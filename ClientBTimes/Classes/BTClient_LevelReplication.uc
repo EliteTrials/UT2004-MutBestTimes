@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_LevelReplication extends ReplicationInfo;
 
 var BTClient_LevelReplication NextLevel;
@@ -29,7 +30,9 @@ var int MapIndex; // Index into RecordsData.Rec.
 replication
 {
 	reliable if( bNetInitial )
-		NextLevel, MyTeleporter, MyObjective, MapIndex;
+		NextLevel,
+        MyTeleporter, MyObjective, MyPlayerStart,
+        MapIndex;
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,
@@ -142,9 +145,13 @@ function InitializeLevel( BTClient_MutatorReplicationInfo MRI )
 // Server only
 final function bool IsValidPlayerStart( Controller player, PlayerStart start )
 {
-	return start == MyPlayerStart;
-	// Inc "Map-"
-	// return LevelName ~= string(start.Tag);
+    return start == MyPlayerStart && HasPlayerStart();
+}
+
+final function bool HasPlayerStart()
+{
+    // The assigned trial start can be disabled for ordinary spawns.
+    return MyPlayerStart != none && !MyPlayerStart.bDeleteMe;
 }
 
 final function ResetObjective()
@@ -203,8 +210,9 @@ final simulated function string GetLevelName()
 		return LevelName;
 	}
 
-	if( Level.Title == "untitled" || Level.Title == "" )
-		return MyObjective.Objective_Info_Attacker;
+    if ((Level.Title == "untitled" || Level.Title == "") && MyObjective != none) {
+        return MyObjective.Objective_Info_Attacker;
+    }
 	return Level.Title;
 }
 
@@ -234,15 +242,15 @@ final simulated function bool Represents( GameObjective obj )
 	return MyObjective == obj;
 }
 
-final function PlayerEnterLevel( BTClient_ClientReplication CRI )
+final function bool PlayerEnterLevel(BTClient_ClientReplication CRI)
 {
-	IsActive = true;
-	CRI.SetActiveLevel( self );
+    IsActive = true;
+    return CRI.SetActiveLevel(self);
 }
 
-final function PlayerLeaveLevel( BTClient_ClientReplication CRI )
+final function bool PlayerLeaveLevel(BTClient_ClientReplication CRI)
 {
-	CRI.SetActiveLevel( none );
+    return CRI.SetActiveLevel(none);
 }
 
 defaultproperties

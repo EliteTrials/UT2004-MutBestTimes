@@ -7,8 +7,8 @@ var automated BTGUI_PreviewCanvas PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
 
-var private BTClient_CompetitorStatsReplicationInfo StatsReplication;
-var private float LastStatsRequestTime;
+var private BTClient_ClientReplication StatsClient;
+var private float LastStatsRequestTime, StatsLoadingSince;
 
 event Free()
 {
@@ -16,21 +16,21 @@ event Free()
         PawnPreview.DestroyPawn3D();
     }
 
-    StatsReplication = none;
+    StatsClient = none;
     super.Free();
 }
 
 function PostInitPanel()
 {
     super.PostInitPanel();
-    StatsReplication = class'BTClient_CompetitorStatsReplicationInfo'.static.GetRep(PlayerOwner());
+    StatsClient = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
 }
 
 private function RequestStats()
 {
-    StatsReplication = class'BTClient_CompetitorStatsReplicationInfo'.static.GetRep(PlayerOwner());
-    if (StatsReplication != none) {
-        StatsReplication.ServerRequestStats();
+    StatsClient = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    if (StatsClient != none) {
+        StatsClient.ServerRequestCompetitorStats();
     }
 
     LastStatsRequestTime = PlayerOwner().Level.TimeSeconds;
@@ -45,7 +45,7 @@ function ShowPanel(bool bShow)
             PawnPreview.InitPawn3D();
         }
 
-        LastStatsRequestTime = -2.0;
+        StatsLoadingSince = PlayerOwner().Level.TimeSeconds;
         RequestStats();
     } else if (PawnPreview != none) {
         PawnPreview.DestroyPawn3D();
@@ -75,10 +75,6 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
     C.SetPos(X, Y);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, Height, 0, 0, 1, 1);
 
-    C.DrawColor = #0xB8C8D8FF;
-    C.SetPos(X + 10, Y + 5);
-    C.DrawTextClipped(Caption);
-
     valueX = X + 10;
     valueY = Y + 21;
     if (Icon != none) {
@@ -86,6 +82,10 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
         oldClipX = C.ClipX;
         C.ClipX = FMin(oldClipX, X + Width - iconSize - 12);
     }
+
+    C.DrawColor = #0xB8C8D8FF;
+    C.SetPos(X + 10, Y + 5);
+    C.DrawTextClipped(Caption);
 
     C.DrawColor = #0xFFE17AFF;
     C.SetPos(valueX, valueY);
@@ -95,7 +95,7 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
         C.ClipX = oldClipX;
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.SetPos(X + Width - iconSize - 4, Y + (Height - iconSize) * 0.5);
-        C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, 128, 128);
+        C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
     }
 }
 
@@ -222,8 +222,11 @@ function bool InternalOnDrawStats(Canvas C)
     C.SetPos(12, 38);
     C.DrawTextClipped(playerName);
 
-    if (StatsReplication == none || !StatsReplication.Stats.bReady) {
+    if (StatsClient == none || !StatsClient.CompetitorStats.bReady) {
         message = "Loading competitor statistics...";
+        if (PlayerOwner().Level.TimeSeconds - StatsLoadingSince > 8.0) {
+            message = "Waiting for the server to send competitor statistics.";
+        }
         C.DrawColor = #0xC8D9E8FF;
         C.SetPos(12, 70);
         C.DrawTextClipped(message);
@@ -242,13 +245,15 @@ function bool InternalOnDrawStats(Canvas C)
             y,
             columnWidth,
             cardHeight,
-            StatsReplication.Stats.OverallRank,
-            StatsReplication.Stats.RankedPlayersCount
+            StatsClient.CompetitorStats.OverallRank,
+            StatsClient.CompetitorStats.RankedPlayersCount
         );
         y += cardHeight + 5;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Competitor Rating", RatingText(StatsReplication.Stats.Rating));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Competitor Rating", RatingText(StatsClient.CompetitorStats.Rating),
+            Texture'DossierRatingIcon');
         y += cardHeight + 5;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Ranked Personal Bests", string(StatsReplication.Stats.RankedRecords));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Ranked Personal Bests", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.RankedRecords),
+            Texture'PersonalRecordIcon');
         y += cardHeight + 5;
         DrawStatCard(
             C,
@@ -257,16 +262,18 @@ function bool InternalOnDrawStats(Canvas C)
             columnWidth,
             cardHeight,
             "Record Stars (Top Times)",
-            string(StatsReplication.Stats.NumberOneRecords),
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.NumberOneRecords),
             Texture'TopRecordIcon'
         );
         y += cardHeight + 5;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Total Personal Bests", string(StatsReplication.Stats.PersonalRecords));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Total Personal Bests", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.PersonalRecords),
+            Texture'PersonalRecordIcon');
         y += cardHeight + 12;
 
         DrawSectionHeading(C, leftX, y, columnWidth, "TRIAL CAREER");
         y += 26;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Solo Completions", string(StatsReplication.Stats.SoloFinishes));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Solo Completions", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.SoloFinishes),
+            Texture'DossierSoloFinishIcon');
         y += cardHeight + 5;
         DrawStatCard(
             C,
@@ -275,30 +282,36 @@ function bool InternalOnDrawStats(Canvas C)
             columnWidth,
             cardHeight,
             "Objectives Completed",
-            string(StatsReplication.Stats.Objectives),
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Objectives),
             Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final'
         );
         y += cardHeight + 5;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Records Hijacked", string(StatsReplication.Stats.Hijacks));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Records Hijacked", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Hijacks),
+            Texture'AchievementCategoryRecords');
         y += cardHeight + 5;
-        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Map Sessions", string(StatsReplication.Stats.RoundsPlayed));
+        DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Map Sessions", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.RoundsPlayed),
+            Texture'AchievementCategoryMapChallenges');
 
         y = 62;
         DrawSectionHeading(C, rightX, y, columnWidth, "PROGRESSION");
         y += 26;
-        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Level", string(StatsReplication.Stats.Level));
+        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Level", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Level),
+            Texture'AchievementCategoryMastery');
         y += cardHeight + 5;
-        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Total Experience", class'BTClient_Interaction'.static.Decimal(StatsReplication.Stats.Experience));
+        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Total Experience", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Experience),
+            Texture'DossierExperienceIcon');
         y += cardHeight + 5;
-        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Liandri Credits", class'BTClient_Interaction'.static.Decimal(StatsReplication.Stats.Currency), class'BTClient_Resources'.default.CurrencyIcon);
+        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Liandri Credits", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Currency), class'BTClient_Resources'.default.CurrencyIcon);
         y += cardHeight + 5;
-        value = StatsReplication.Stats.PlayHours;
-        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Hours Played", string(int(value)) $ " hours");
+        value = StatsClient.CompetitorStats.PlayHours;
+        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Hours Played", class'BTClient_Interaction'.static.Decimal(int(value)) $ " hours",
+            Texture'DossierHoursIcon');
         y += cardHeight + 12;
 
         DrawSectionHeading(C, rightX, y, columnWidth, "ACCOLADES");
         y += 26;
-        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Accolades Earned", string(StatsReplication.Stats.Accolades));
+        DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Accolades Earned", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Accolades),
+            Texture'DossierAccoladesIcon');
         y += cardHeight + 5;
         DrawStatCard(
             C,
@@ -307,7 +320,7 @@ function bool InternalOnDrawStats(Canvas C)
             columnWidth,
             cardHeight,
             "Accolade Points",
-            string(StatsReplication.Stats.AccoladePoints),
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.AccoladePoints),
             class'BTClient_Resources'.default.AccoladePointsIcon
         );
         y += cardHeight + 5;
@@ -318,12 +331,12 @@ function bool InternalOnDrawStats(Canvas C)
             columnWidth,
             cardHeight,
             "Trophies Held",
-            string(StatsReplication.Stats.Trophies),
-            class'BTClient_Resources'.default.CompetitorTrophyIcon
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Trophies),
+            Texture'DossierTrophiesIcon'
         );
     }
 
-    if ((StatsReplication == none || !StatsReplication.Stats.bReady)
+    if ((StatsClient == none || !StatsClient.CompetitorStats.bReady)
         && PlayerOwner().Level.TimeSeconds - LastStatsRequestTime >= 2.0) {
         RequestStats();
     }
@@ -349,7 +362,7 @@ defaultproperties
     bTabStop=true
 
     Begin Object class=BTGUI_PreviewCanvas name=oPreviewCanvas
-        WinWidth=0.340000
+        WinWidth=0.300000
         WinHeight=0.94
         WinLeft=0.0
         WinTop=0.01
@@ -360,8 +373,8 @@ defaultproperties
     PreviewCanvas=oPreviewCanvas
 
     Begin Object class=BTGUI_PawnPreviewComponent name=oPawnPreview
-        WinWidth=0.340000
-        WinHeight=0.94
+        WinWidth=0.300000
+        WinHeight=0.76
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -370,9 +383,9 @@ defaultproperties
     PawnPreview=oPawnPreview
 
     Begin Object class=GUIImage name=oStatsCanvas
-        WinWidth=0.635000
+        WinWidth=0.690000
         WinHeight=0.94
-        WinLeft=0.355000
+        WinLeft=0.310000
         WinTop=0.010000
         bBoundToParent=true
         bScaleToParent=true

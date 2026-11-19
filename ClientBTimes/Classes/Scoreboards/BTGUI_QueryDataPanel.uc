@@ -21,7 +21,6 @@ var() editconstarray array<struct sMetaDataRow{
 }> DataRows;
 
 var automated GUIMultiColumnListBox RowsListBox;
-var() float RowsListHeight;
 
 delegate OnQueryRequest( string newQuery );
 
@@ -38,11 +37,28 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     RowsListBox.List.SortColumn = -1;
     RowsListBox.List.OnDrawItem = InternalOnDrawRow;
     RowsListBox.List.GetItemHeight = InternalGetRowHeight;
-    RowsListBox.WinHeight = RowsListHeight;
     CreateDataRows();
 
     RowsListBox.Style = Controller.GetStyle( "BTHUD", FontScale );
     class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, myController);
+}
+
+function bool InternalOnPreDrawLayout(Canvas C)
+{
+    if (DataRows.Length > 0) {
+        LayoutRows(C, ActualHeight());
+    }
+
+    return false;
+}
+
+protected function float LayoutRows(Canvas C, float availableHeight)
+{
+    local float rowsHeight;
+
+    rowsHeight = FMin(availableHeight, InternalGetRowHeight(C) * DataRows.Length + 3);
+    RowsListBox.SetPosition(ActualLeft(), ActualTop(), ActualWidth(), rowsHeight, true);
+    return rowsHeight;
 }
 
 private function CreateDataRows()
@@ -63,11 +79,11 @@ private function CreateDataRows()
 //     return false;
 // }
 
-function float InternalGetRowHeight( Canvas C )
+function float InternalGetRowHeight(Canvas C)
 {
     local float xl, yl;
 
-    C.StrLen( "T", xl, yl );
+    RowsListBox.List.Style.TextSize(C, MSAT_Blurry, "T", xl, yl, RowsListBox.List.FontScale);
     return yl + 8;
 }
 
@@ -75,7 +91,7 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
 {
     local float CellLeft, CellWidth, valueWidth, valueHeight;
     local byte oldStyle;
-    local Color oldDrawColor, rowColor, accentColor, separatorColor;
+    local Color oldDrawColor, separatorColor;
     local GUIStyles DrawStyle;
 
     Y += 2;
@@ -84,40 +100,7 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     oldDrawColor = C.DrawColor;
     C.Style = 1;
 
-    if (bSelected) {
-        rowColor.R = 32;
-        rowColor.G = 74;
-        rowColor.B = 103;
-        rowColor.A = 245;
-    } else if (i % 2 == 0) {
-        rowColor.R = 11;
-        rowColor.G = 36;
-        rowColor.B = 56;
-        rowColor.A = 240;
-    } else {
-        rowColor.R = 16;
-        rowColor.G = 43;
-        rowColor.B = 64;
-        rowColor.A = 240;
-    }
-    C.SetPos(X, Y);
-    C.DrawColor = rowColor;
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-
-    accentColor.R = 28;
-    accentColor.G = 114;
-    accentColor.B = 144;
-    accentColor.A = 255;
-    C.DrawColor = accentColor;
-    C.SetPos(X, Y + 3);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H - 6, 0, 0, 1, 1);
-    separatorColor.R = 23;
-    separatorColor.G = 56;
-    separatorColor.B = 78;
-    separatorColor.A = 255;
-    C.DrawColor = separatorColor;
-    C.SetPos(X, Y + H - 1);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
+    class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected);
 
     MenuState = MSAT_Blurry;
     DrawStyle = RowsListBox.List.Style;
@@ -254,8 +237,7 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
 
 defaultproperties
 {
-	// OnDraw=InternalOnDraw
-    RowsListHeight=0.98
+    OnPreDraw=InternalOnPreDrawLayout
 
     Begin Object Class=GUIMultiColumnListBox Name=oRowsListBox
         WinTop=0.01
@@ -265,6 +247,7 @@ defaultproperties
         StyleName="BTMultiColumnList"
         SelectedStyleName="BTListSelection"
         bDisplayHeader=false
+        bVisibleWhenEmpty=false
         ColumnHeadings(0)="Key"
         ColumnHeadings(1)="Value"
         HeaderColumnPerc(0)=0.6

@@ -79,6 +79,7 @@ struct sStoreItemClient
     var transient bool bSync;
     var transient bool bHasMeta;
     var transient bool bMetaRequested;
+    var transient bool bOwned;
 };
 
 struct sCategoryClient
@@ -86,10 +87,14 @@ struct sCategoryClient
     var string Name;
     var Material IconTexture;
     var array<sStoreItemClient> CachedItems;
+    var bool bItemsCached;
 };
 
 var(DEBUG) array<sCategoryClient> Categories;
 var(DEBUG) bool bReceivedCategories;    // SERVER and LOCAL
+var transient bool bStoreItemsPending, bStoreItemsReady, bSendingStoreItems;
+var transient string StoreItemsCategory;
+var transient int StoreItemsTotal;
 
 // TODO: FIXME ugly dupe of BTAchievements.sCategory
 var(DEBUG) array<struct sAchievementCategory
@@ -107,6 +112,43 @@ var(DEBUG) array<struct sAchievementCategory
     var string Icon;
 }> AchievementCategories;
 var(DEBUG) bool bReceivedAchievementCategories;
+
+struct sAchievementCategoryProgress
+{
+    var string CategoryId;
+    var int Completed;
+    var int Total;
+    var int EarnedPoints;
+    var int TotalPoints;
+};
+
+var transient array<sAchievementCategoryProgress> AchievementSummary;
+var private transient array<sAchievementCategoryProgress> PendingAchievementSummary;
+var transient bool bAchievementSummaryPending, bAchievementSummaryReady;
+
+struct sCompetitorStats
+{
+    var bool bReady;
+    var int OverallRank;
+    var int RankedPlayersCount;
+    var float Rating;
+    var int RankedRecords;
+    var int NumberOneRecords;
+    var int PersonalRecords;
+    var int SoloFinishes;
+    var int Objectives;
+    var int Hijacks;
+    var int RoundsPlayed;
+    var int Accolades;
+    var int AccoladePoints;
+    var int Trophies;
+    var int Level;
+    var int Experience;
+    var int Currency;
+    var float PlayHours;
+};
+
+var transient sCompetitorStats CompetitorStats;
 //==============================================================================
 
 //==============================================================================
@@ -117,6 +159,14 @@ var bool bAllowDodgePerk;
 var(DEBUG) array<sAchievementState> AchievementsStates;
 var(DEBUG) array<sRecentAchievement> RecentAchievements;
 
+struct sRewardNotice
+{
+    var Info EventInfo;
+    var float ExpiresAt;
+};
+
+var transient array<sRewardNotice> RewardNotices;
+
 /** The Trophies that this player has earned via Challenges. */
 var(DEBUG) array<sTrophyClient> Trophies;
 
@@ -125,12 +175,14 @@ var(DEBUG) array<sStoreItemClient> Items;
 
 // --NOT REPLICATED
 var(DEBUG) transient bool bItemsTransferComplete, bPlayerItemsRequestStarted;
+var transient int PlayerItemsTotal;
 var transient int DetailsQuerySerial;
 
 // TextBox used by console commands
 // Cleared when F12 is pressed
 var(DEBUG) array<string> Text;
 
+// Player's id = PlayerIndex + 1
 var int PlayerId;
 // The rank position of this user, and the solo rank of this user
 var int Rank, SoloRank;
@@ -146,6 +198,20 @@ var float JoinServerTime; // The server's timeseconds stamp when this player joi
 var float InitServerSpawnTime;
 var float LastSpawnTime;        // Not replicated(except to new clients as InitServerSpawnTime) but simulated on both.
 var float PersonalTime;         // Best time for this player
+
+struct sLevelMenuEntry
+{
+    var int MapIndex;
+    var string Title, RecordName, Prerequisite, TopHolders;
+    var int RecordCount, PersonalRank;
+    var float TopTime, PersonalTime;
+    var bool bCanEnter, bLocked;
+};
+
+var transient int LevelMenuRequestSerial;
+var transient array<sLevelMenuEntry> CachedLevelMenuEntries, SentLevelMenuEntries;
+var transient GUIComponent LevelMenuView;
+var private transient float NextLevelMenuRequestTime, NextLevelSelectionTime;
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -207,8 +273,12 @@ var transient float LastFlexTime;
 var BTClient_MutatorReplicationInfo MRI;
 var BTGUI_PlayerRankingsReplicationInfo Rankings[3];
 var BTGUI_RecordRankingsReplicationInfo RecordsPRI;
+var transient BTClient_RankingsPanel RankingsView;
+var transient string PendingRecordsSource, PendingRecordsQuery;
 
 var /**TEMP*/ string ClientMessage;
+var transient byte ClientMessageRecordMedal;
+var transient int ClientMessageRecordRank;
 
 replication
 {
@@ -239,7 +309,7 @@ replication
         ClientAchievementCategoriesCompleted, ClientAchievementStatesCompleted,
         ClientSendTrophy, ClientTrophyEarned, ClientCleanTrophies,
         ClientSendItem, ClientSendStoreCategory, ClientSendAchievementCategory,
-        ClientSendItemsCompleted, ClientSendStoreItemsCompleted, ClientSendItemMeta,
+        ClientBeginPlayerItems, ClientSendItemsCompleted, ClientSendStoreItemsCompleted, ClientSendItemMeta,
         ClientShowKeyActivationFeedback,
         ClientSendPlayerItem, ClientNotifyItemUpdated, ClientNotifyItemRemoved;
 
@@ -247,16 +317,24 @@ replication
     reliable if( Role == ROLE_Authority )
         ClientSendText, ClientCleanText, ClientSendMessage, ClientSendConsoleMessage;
 
+    reliable if (Role == ROLE_Authority && bNetOwner)
+        ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
+        ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
+        ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
+        ClientStoreCategoriesCompleted, ClientBeginStoreItems;
+
     unreliable if( Role < ROLE_Authority )
         ServerSetClientFlags;
 
     reliable if( Role < ROLE_Authority )
         ServerSetPreferedColor,
         ServerRequestAchievementCategories, ServerRequestAchievementsByCategory,
+        ServerRequestAchievementSummary, ServerRequestCompetitorStats,
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
-        ServerPerformQuery;
+        ServerPerformQuery,
+        ServerRequestLevelMenu, ServerSelectTrialLevel;
 }
 
 static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
@@ -276,6 +354,8 @@ static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 // Server hooks
 delegate OnRequestAchievementCategories( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID );
+delegate OnRequestAchievementSummary(BTClient_ClientReplication client);
+delegate OnRequestCompetitorStats(BTClient_ClientReplication client);
 
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
@@ -293,9 +373,15 @@ delegate OnAchievementStatesCompleted( string categoryId );
 delegate OnPlayerItemReceived( int index );
 delegate OnPlayerItemRemoved( int index );
 delegate OnPlayerItemUpdated( int index );
+delegate OnPlayerItemsTransferChanged();
 
 delegate OnStoreItemReceived( int index );
 delegate OnStoreItemsCompleted();
+delegate OnStoreCategoriesCompleted();
+delegate OnStoreItemsStarted();
+
+delegate OnLevelMenuReady(int requestId, bool bReceived);
+delegate OnLevelSelectionResult(int requestId, string errorText);
 
 simulated event PostBeginPlay()
 {
@@ -434,11 +520,15 @@ simulated function ClientSendMessage(
     class<BTClient_LocalMessage> messageClass,
     string message,
     optional byte switch,
-    optional PlayerReplicationInfo PRI2
+    optional PlayerReplicationInfo PRI2,
+    optional byte recordMedal,
+    optional int recordRank
 )
 {
     // Temporary copy for the LocalMessage class to copy.
     ClientMessage = message;
+    ClientMessageRecordMedal = recordMedal;
+    ClientMessageRecordRank = recordRank;
     PlayerController(Owner).ReceiveLocalizedMessage( messageClass,
         int(switch),
         PlayerController(Owner).PlayerReplicationInfo, PRI2,
@@ -530,6 +620,48 @@ final function ServerRequestAchievementsByCategory( string catID )
     OnRequestAchievementsByCategory( PlayerController(Owner), self, catID );
 }
 
+final simulated function RequestAchievementSummary()
+{
+    if (!bAchievementSummaryReady && !bAchievementSummaryPending) {
+        bAchievementSummaryPending = true;
+        PendingAchievementSummary.Length = 0;
+        ServerRequestAchievementSummary();
+    }
+}
+
+final function ServerRequestAchievementSummary()
+{
+    OnRequestAchievementSummary(self);
+}
+
+final simulated function ClientReceiveAchievementSummary(sAchievementCategoryProgress summary)
+{
+    PendingAchievementSummary[PendingAchievementSummary.Length] = summary;
+}
+
+final simulated function ClientAchievementSummaryCompleted()
+{
+    bAchievementSummaryPending = false;
+    bAchievementSummaryReady = true;
+    AchievementSummary = PendingAchievementSummary;
+    PendingAchievementSummary.Length = 0;
+}
+
+final simulated function ClientInvalidateAchievementSummary()
+{
+    bAchievementSummaryReady = false;
+}
+
+final function ServerRequestCompetitorStats()
+{
+    OnRequestCompetitorStats(self);
+}
+
+final simulated function ClientReceiveCompetitorStats(sCompetitorStats stats)
+{
+    CompetitorStats = stats;
+}
+
 final function ServerRequestPlayerRanks( int pageIndex, optional byte ranksId )
 {
     MRI.OnRequestPlayerRanks( PlayerController(Owner), self, pageIndex, ranksId );
@@ -605,6 +737,7 @@ simulated final function ClientSendPlayerItem( sPlayerItemClient item )
 {
     local int i;
 
+    SetCachedStoreOwnership(item.ID, true);
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
         if( PlayerItems[i].ID == item.ID )
@@ -626,6 +759,7 @@ simulated function ClientNotifyItemRemoved( string id )
 {
     local int i;
 
+    SetCachedStoreOwnership(id, false);
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
         if( PlayerItems[i].Id == id )
@@ -659,13 +793,25 @@ simulated final function ClientSendTrophy( string title )
     Trophies[0].Title = title;
 }
 
+private simulated function QueueRewardNotice(Info eventInfo)
+{
+    local sRewardNotice notice;
+
+    if (eventInfo == none) {
+        return;
+    }
+    eventInfo.LifeSpan = 0;
+    notice.EventInfo = eventInfo;
+    RewardNotices[RewardNotices.Length] = notice;
+}
+
 simulated final function ClientTrophyEarned(string title)
 {
     local BTTrophyEventInfo info;
 
     info = Spawn(Class'BTTrophyEventInfo', Owner);
     info.TrophyEvent.Title = title;
-    info.Invoke();
+    QueueRewardNotice(info);
 }
 
 simulated final function ClientCleanTrophies()
@@ -688,7 +834,7 @@ simulated final function ClientAchievementProgressed( string title, string icon,
         info.AchievementEvent.Points = points;
         info.AchievementEvent.EffectColor = effectColor;
         info.AchievementEvent.bEarned = false;
-        info.Invoke();
+        QueueRewardNotice(info);
     }
 
     ClientSendConsoleMessage( "You have made progress on the accolade" @ title );
@@ -706,7 +852,7 @@ simulated final function ClientAchievementAccomplished( string title, optional s
     info.AchievementEvent.Points = points;
     info.AchievementEvent.EffectColor = effectColor;
     info.AchievementEvent.bEarned = true;
-    info.Invoke();
+    QueueRewardNotice(info);
 
     RecentAchievements.Insert(0, 1);
     RecentAchievements[0].Title = title;
@@ -722,8 +868,55 @@ simulated final function ClientCleanAchievements()
     AchievementsStates.Length = 0;
 }
 
-//int cost, bool bBought, bool bEnabled
-simulated final function ClientSendItem( string itemName, string id, int cost, byte access, byte rarity )
+final simulated function SelectStoreCategory(string category)
+{
+    local int categoryIndex;
+
+    if (bStoreItemsPending || (bStoreItemsReady && StoreItemsCategory ~= category)) {
+        return;
+    }
+
+    categoryIndex = FindStoreCategory(StoreItemsCategory);
+    if (bStoreItemsReady && categoryIndex >= 0) {
+        Categories[categoryIndex].CachedItems = Items;
+        Categories[categoryIndex].bItemsCached = true;
+    }
+
+    StoreItemsCategory = category;
+    categoryIndex = FindStoreCategory(category);
+    bStoreItemsReady = categoryIndex >= 0 && Categories[categoryIndex].bItemsCached;
+    if (bStoreItemsReady) {
+        Items = Categories[categoryIndex].CachedItems;
+        StoreItemsTotal = Items.Length;
+        return;
+    }
+
+    Items.Length = 0;
+    StoreItemsTotal = 0;
+    bStoreItemsPending = true;
+    ServerRequestStoreItems(category);
+}
+
+final simulated function int FindStoreCategory(string category)
+{
+    local int i;
+
+    for (i = 0; i < Categories.Length; ++i) {
+        if (Categories[i].Name ~= category) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+simulated final function ClientBeginStoreItems(int total)
+{
+    StoreItemsTotal = total;
+    OnStoreItemsStarted();
+}
+
+simulated final function ClientSendItem(string itemName, string id, int cost, byte flags, Material icon)
 {
     local int itemIndex;
 
@@ -733,24 +926,59 @@ simulated final function ClientSendItem( string itemName, string id, int cost, b
     Items[itemIndex].Name = itemName;
     Items[itemIndex].ID = id;
     Items[itemIndex].Cost = cost;
-    Items[itemIndex].Access = access;
-    Items[itemIndex].Rarity = rarity;
+    Items[itemIndex].Access = flags & 0x0F;
+    Items[itemIndex].Rarity = (flags & 0x70) >> 4;
+    Items[itemIndex].bOwned = (flags & 0x80) != 0;
+    Items[itemIndex].IconTexture = icon;
     OnStoreItemReceived( itemIndex );
 }
 
-simulated final function ClientSendItemMeta( string id, string desc, Material iconMat )
+simulated final function ClientSendItemMeta(string id, string desc)
+{
+    local int categoryIndex, i;
+
+    for (i = 0; i < Items.Length; ++i) {
+        if (Items[i].ID == id) {
+            ApplyStoreItemDescription(Items[i], desc);
+            break;
+        }
+    }
+    for (categoryIndex = 0; categoryIndex < Categories.Length; ++categoryIndex) {
+        for (i = 0; i < Categories[categoryIndex].CachedItems.Length; ++i) {
+            if (Categories[categoryIndex].CachedItems[i].ID == id) {
+                ApplyStoreItemDescription(Categories[categoryIndex].CachedItems[i], desc);
+                break;
+            }
+        }
+    }
+}
+
+private simulated function ApplyStoreItemDescription(out sStoreItemClient item, string desc)
+{
+    item.Desc = desc;
+    item.bSync = true;
+    item.bHasMeta = true;
+    item.bMetaRequested = false;
+}
+
+private simulated function SetCachedStoreOwnership(string id, bool bOwned)
+{
+    local int categoryIndex;
+
+    SetStoreOwnership(Items, id, bOwned);
+    for (categoryIndex = 0; categoryIndex < Categories.Length; ++categoryIndex) {
+        SetStoreOwnership(Categories[categoryIndex].CachedItems, id, bOwned);
+    }
+}
+
+private simulated function SetStoreOwnership(out array<sStoreItemClient> storeItems, string id, bool bOwned)
 {
     local int i;
 
-    for( i = 0; i< Items.Length; ++ i )
-    {
-        if( Items[i].id == id )
-        {
-            Items[i].IconTexture = iconMat;
-            Items[i].Desc = desc;
-            Items[i].bSync = true;
-            Items[i].bHasMeta = true;
-            break;
+    for (i = 0; i < storeItems.Length; ++i) {
+        if (storeItems[i].ID == id) {
+            storeItems[i].bOwned = bOwned;
+            return;
         }
     }
 }
@@ -762,13 +990,28 @@ simulated final function ClientSendStoreCategory(string categoryName, Material i
     Categories[0].IconTexture = iconTexture;
 }
 
+simulated final function ClientStoreCategoriesCompleted()
+{
+    bReceivedCategories = true;
+    OnStoreCategoriesCompleted();
+}
+
+simulated final function ClientBeginPlayerItems(int total)
+{
+    PlayerItemsTotal = total;
+    OnPlayerItemsTransferChanged();
+}
+
 simulated final function ClientSendItemsCompleted()
 {
     bItemsTransferComplete = true;
+    OnPlayerItemsTransferChanged();
 }
 
 simulated final function ClientSendStoreItemsCompleted()
 {
+    bStoreItemsPending = false;
+    bStoreItemsReady = true;
     OnStoreItemsCompleted();
 }
 
@@ -795,6 +1038,58 @@ simulated function ServerDestroyItem( string id )
 simulated function ServerPerformQuery(string query, optional int requestId)
 {
     MRI.OnServerQuery(PlayerController(Owner), self, query, requestId);
+}
+
+final function ServerRequestLevelMenu(int requestId)
+{
+    if (requestId <= 0 || PlayerController(Owner) == none) {
+        return;
+    }
+    if (MRI == none || PlayerId <= 0 || Level.TimeSeconds < NextLevelMenuRequestTime) {
+        ClientLevelMenuReady(requestId, false);
+        return;
+    }
+
+    NextLevelMenuRequestTime = Level.TimeSeconds + 1.0;
+    MRI.OnRequestLevelMenu(self, requestId);
+    ClientLevelMenuReady(requestId, true);
+}
+
+// The hub is represented by map index -1.
+final function ServerSelectTrialLevel(int requestId, int mapIndex)
+{
+    if (requestId <= 0 || PlayerController(Owner) == none) {
+        return;
+    }
+    if (MRI == none || PlayerId <= 0 || Level.TimeSeconds < NextLevelSelectionTime) {
+        ClientLevelSelectionResult(requestId, "Please try again.");
+        return;
+    }
+
+    NextLevelSelectionTime = Level.TimeSeconds + 0.5;
+    ClientLevelSelectionResult(requestId, MRI.OnSelectTrialLevel(self, mapIndex));
+}
+
+simulated final function ClientReceiveLevelMenuEntry(int requestId, sLevelMenuEntry entry)
+{
+    local int i;
+
+    for (i = 0; i < CachedLevelMenuEntries.Length; ++i) {
+        if (CachedLevelMenuEntries[i].MapIndex == entry.MapIndex) {
+            break;
+        }
+    }
+    CachedLevelMenuEntries[i] = entry;
+}
+
+simulated final function ClientLevelMenuReady(int requestId, bool bReceived)
+{
+    OnLevelMenuReady(requestId, bReceived);
+}
+
+simulated final function ClientLevelSelectionResult(int requestId, string errorText)
+{
+    OnLevelSelectionResult(requestId, errorText);
 }
 
 static function BTClient_ClientReplication GetRep( PlayerController PC )

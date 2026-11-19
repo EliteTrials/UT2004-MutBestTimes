@@ -21,36 +21,27 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
 function InternalOnCategoriesRendered(Canvas C)
 {
     local int i, elementIndex;
-    local float iconSize, x, y, oldCurX, oldCurY;
+    local float left, right, x, y, width, height, iconSize, textWidth, textHeight, oldCurX, oldCurY;
     local byte oldStyle;
-    local Color oldDrawColor, markerColor, markerShade;
+    local Color oldDrawColor, textColor;
+    local Font oldFont;
     local Material icon;
-    local Texture iconTexture;
-    local bool bHasChildren;
+    local string caption;
 
-    if (List == none) {
+    if (List == none || List.ItemHeight <= 0) {
         return;
     }
 
-    iconSize = FMin(List.ItemHeight * 0.58, 24);
-    if (iconSize <= 0) {
-        return;
-    }
-
+    left = List.ClientBounds[0];
+    right = List.ClientBounds[2];
+    height = List.ItemHeight;
+    iconSize = FMin(height * 0.58, 24);
     oldDrawColor = C.DrawColor;
     oldStyle = C.Style;
+    oldFont = C.Font;
     oldCurX = C.CurX;
     oldCurY = C.CurY;
-    C.DrawColor = class'HUD'.default.WhiteColor;
     C.Style = 1;
-    markerColor.R = 44;
-    markerColor.G = 203;
-    markerColor.B = 144;
-    markerColor.A = 255;
-    markerShade.R = 23;
-    markerShade.G = 59;
-    markerShade.B = 67;
-    markerShade.A = 255;
 
     for (i = 0; i < List.ItemsPerPage; ++i) {
         elementIndex = List.FindVisibleIndex(List.Top, i + 1);
@@ -58,45 +49,60 @@ function InternalOnCategoriesRendered(Canvas C)
             break;
         }
 
-        y = List.ClientBounds[1] + i * List.ItemHeight;
+        y = List.ClientBounds[1] + i * height;
+        C.DrawColor = #0x08192AFF;
+        textColor = #0xEDAD00FF;
         if (elementIndex == List.Index) {
-            C.DrawColor = markerColor;
-            C.SetPos(List.ClientBounds[0] + 1, y);
-            C.DrawTileClipped(Texture'Engine.WhiteTexture', 4, List.ItemHeight, 0, 0, 1, 1);
-            C.DrawColor = markerShade;
-            C.SetPos(List.ClientBounds[0] + 5, y);
-            C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, List.ItemHeight, 0, 0, 1, 1);
+            C.DrawColor = #0x104553FF;
+            textColor = class'HUD'.default.WhiteColor;
+        }
+        C.SetPos(left, y);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', right - left, height, 0, 0, 1, 1);
+
+        if (elementIndex == List.Index) {
+            C.DrawColor = #0x2CCB90FF;
+            C.SetPos(left, y);
+            C.DrawTileClipped(Texture'Engine.WhiteTexture', 4, height, 0, 0, 1, 1);
+        }
+        if (!List.Elements[elementIndex].bEnabled) {
+            textColor = #0x90A5B3FF;
         }
 
-        if (!List.Elements[elementIndex].bEnabled) {
-            continue;
+        C.Font = class'UT2MidGameFont'.static.GetMidGameFont(C.SizeX);
+        x = left + 8 + List.SelectedPrefixWidth * List.Elements[elementIndex].Level;
+        if (List.HasChildren(elementIndex)) {
+            C.DrawColor = textColor;
+            C.SetPos(FMax(left + 4, x - 7), y + (height - 18) * 0.5);
+            C.DrawTextClipped(Eval(List.IsExpanded(elementIndex), "-", "+"));
+            x += 9;
         }
 
         icon = ResolveCategoryIcon(List.Elements[elementIndex].Value);
-        if (icon == none) {
-            continue;
+        if (icon != none && x + iconSize < right - 8) {
+            C.DrawColor = class'HUD'.default.WhiteColor;
+            C.SetPos(x, y + (height - iconSize) * 0.5);
+            C.DrawTileClipped(icon, iconSize, iconSize, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
         }
+        x += iconSize + 8;
 
-        iconTexture = Texture(icon);
-        x = List.ClientBounds[0]
-            + List.SelectedPrefixWidth * (List.Elements[elementIndex].Level + 1)
-            - 4;
-        bHasChildren = List.HasChildren(elementIndex);
-        if (!bHasChildren) {
-            x -= FMax(3, iconSize * 0.2);
+        width = right - x - 8;
+        caption = List.Elements[elementIndex].Caption;
+        C.StrLen(caption, textWidth, textHeight);
+        if (textWidth > width) {
+            C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+            C.StrLen(caption, textWidth, textHeight);
+            if (textWidth > width) {
+                caption = class'BTStaticUtils'.static.FitMessageText(C, caption, width, true);
+            }
         }
-        y += (List.ItemHeight - iconSize) * 0.5;
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(x, y);
-        if (iconTexture != none) {
-            C.DrawTileClipped(icon, iconSize, iconSize, 0, 0, iconTexture.USize, iconTexture.VSize);
-        } else {
-            C.DrawTileClipped(icon, iconSize, iconSize, 0, 0, 64, 64);
-        }
+        C.DrawColor = textColor;
+        C.SetPos(x, y + (height - textHeight) * 0.5);
+        C.DrawTextClipped(caption);
     }
 
     C.DrawColor = oldDrawColor;
     C.Style = oldStyle;
+    C.Font = oldFont;
     C.SetPos(oldCurX, oldCurY);
 }
 
@@ -120,3 +126,5 @@ defaultproperties
 {
     FontScale=FNS_Medium
 }
+
+#include classes/BTColorHashUtil.uci

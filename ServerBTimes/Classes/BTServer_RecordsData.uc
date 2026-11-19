@@ -1,11 +1,13 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_RecordsData extends Object
     hidedropdown;
 
 const VERSION = 4; // It was unnecessarily bumped to 4 by voltz, so here we are :/
 const POINTS_VERSION = 2;
+const ACHIEVEMENTS_VERSION = 1;
+const MEDALS_VERSION = 1;
 
 const RFLAG_CP = 0x01;
 // ONLY USED DURING REPLICATION
@@ -13,41 +15,75 @@ const RFLAG_CP = 0x01;
     const RFLAG_STAR = 0x04;
 // --End
 const RFLAG_GHOST = 0x08;
+// Medal flags.
+const RFLAG_Sapphire = 0x10;
+const RFLAG_Iron = 0x20;
+const RFLAG_Copper = 0x40;
+const RFLAG_Bronze = 0x80;
+const RFLAG_Silver = 0x100;
+const RFLAG_Gold = 0x200;
+const RFLAG_Dev = 0x400;
 
 struct sSoloRecord
 {
-    /** Index into the PlayerList.
+    /**
+     * Player id to sBTPlayerInfo for this record holder.
      * 0 = none.
      * The index is 1 value higher and so should always be decremented by 1 to get the real index.
      */
-    var int PLs;
+    var int PLs "PlayerId";
 
-    /** Awarded points for this record time. */
-    var float Points;
+    /** The trial rating (+1000.00 / -1000.00) for this record time. */
+    var float Points "Rating";
 
-    /** Solo Record Time as seconds.ms */
-    var float SRT;
+    /** The record time in seconds. */
+    var float SRT "Time";
 
     /** Solo Record Data as Day/Month/Year */
     var int SRD[3];
 
-    /** Additional given points by this record e.g. Keys or GroupTasks. */
+    /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
     var int ExtraPoints;
 
-    /** Objectives that were completed during recording this record. */
+    /** Objectives that were completed during recording this record. TODO: Migrate to record stats. */
     var int ObjectivesCount;
 
     /** Holds certain conditions for this record, such as if a player set this record with a client spawn. */
     var int Flags;
+
+    /** TODO: The rank when this record time was set. 0 means N/A */
+    var int Rank;
+
+    /** TODO: Stats id to sSoloRecordStats for this record. 0 means N/A */
+    var int StatsId;
+
+    /**
+     * TODO: Record id to the previous sSoloRecord for this record. 0 means N/A
+     * These should be stored and mapped to a map and player specific .uvx file that preserves older solo records.
+     */
+    var int PreviousRecordId;
+};
+
+/**
+ * Record stats that don't need to be immediately available.
+ * Not wired yet, these should be stored independently in its own .uvx file per map.
+ */
+struct sSoloRecordStats
+{
+    var int CheckpointSets;
+    var int CheckpointUses;
+
+    /** Total deaths. */
+    var int Deaths;
 };
 
 struct long sBTRecordInfo
 {
     /** Trial Map name. */
-    var string TMN;
+    var string TMN "MapName";
 
     /** Trial Map Time. */
-    var /**deprecated*/ float TMT;
+    var /**deprecated*/ float TMT "Time";
 
     /** (Regular) The index of the players that own this record. */
     var /**deprecated*/ int PLs[4];
@@ -70,7 +106,7 @@ struct long sBTRecordInfo
     var bool TMGhostDisabled;
 
     /** All individual records */
-    var array<sSoloRecord> PSRL;
+    var array<sSoloRecord> PSRL "Records";
 
     /** Whether to ignore any point rewards for this record. */
     var bool bIgnoreStats;
@@ -116,7 +152,7 @@ struct long sBTRecordInfo
 };
 
 /** The list of all records made on this server. FIXME: Should be called Maps, as it currently stands ambiguous with solo records. */
-var array<sBTRecordInfo> Rec;
+var array<sBTRecordInfo> Rec "Maps";
 var int DataVersion;
 var int SavedPointsVersion;
 var transient bool bCachVerified;
@@ -313,6 +349,46 @@ final function int FindRecord( string mapName )
     return -1;
 }
 
+final function string FormatMapSummary(int recordIndex, BTServer_PlayersData playerData, optional int requesterPlayerId)
+{
+    local int playerIndex, count, i, levelIndex;
+    local string data;
+    local bool bHasPersonalBest;
+
+    count = Rec[recordIndex].PSRL.Length;
+    bHasPersonalBest = FindRecordSlot(recordIndex, requesterPlayerId) != -1;
+    // Trial times belong to individual levels, but their record counts can be combined.
+    for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
+        levelIndex = Rec[recordIndex].SubLevels[i];
+        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex) {
+            count += Rec[levelIndex].PSRL.Length;
+            if (!bHasPersonalBest) {
+                bHasPersonalBest = FindRecordSlot(levelIndex, requesterPlayerId) != -1;
+            }
+        }
+    }
+
+    if (Rec[recordIndex].MapTier > 0) {
+        data = "R:" $ Rec[recordIndex].MapTier $ " ";
+    }
+    data $= "N:" $ count;
+    if (bHasPersonalBest) {
+        data $= " B:1";
+    }
+    if (Rec[recordIndex].PSRL.Length > 0) {
+        data $= " T:" $ Rec[recordIndex].PSRL[0].SRT;
+        if ((Rec[recordIndex].PSRL[0].Flags & 0x01 /* RFLAG_CP */) != 0) {
+            data $= " C:1";
+        }
+        playerIndex = Rec[recordIndex].PSRL[0].PLs - 1;
+        if (playerData != none && playerIndex >= 0 && playerIndex < playerData.Player.Length) {
+            data $= " P:" $ playerData.Player[playerIndex].PLName;
+        }
+    }
+
+    return data;
+}
+
 final function int FindRecordMatch( string mapName )
 {
     local int i;
@@ -336,6 +412,10 @@ final function int FindRecordSlot( int mapIndex, int playerId )
 {
     local int i, j;
 
+    if (playerId == 0) {
+        return -1;
+    }
+
     j = Rec[mapIndex].PSRL.Length;
     for( i = 0; i < j; ++ i )
     {
@@ -351,6 +431,10 @@ final function int FindRecordSlot( int mapIndex, int playerId )
 final function int GetPlayerRank( int mapIndex, int playerId )
 {
     local int rank;
+
+    if (playerId == 0) {
+        return -1;
+    }
 
     rank = FindRecordSlot( mapIndex, playerId );
     if( rank != -1 )
@@ -435,8 +519,8 @@ final function bool PlayerLikeMap( int recordSlot, int playerSlot )
     return true;
 }
 
-final function bool PlayerDislikeMap( int recordSlot, int playerSlot )
 {
+final function bool PlayerDislikeMap( int recordSlot, int playerSlot )
     local int i;
 
     for( i = 0; i < Rec[recordSlot].Dislikers.Length; ++ i )

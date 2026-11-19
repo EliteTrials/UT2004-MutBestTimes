@@ -11,9 +11,7 @@ var private automated BTGUI_ComboBox PlayersQueryCombo;
 var private automated BTGUI_RecordRankingsMultiColumnListBox RankingsListBox;
 var private automated BTGUI_Footer Footer;
 var private bool bWaitingForReplication;
-var private bool bRecordRankRequestPending;
 var private string LastSourceType;
-var private string PendingPlayerQuery;
 
 delegate OnQueryPlayerRecord( coerce string mapId, coerce string playerId );
 delegate OnQueryMap( coerce string mapId );
@@ -22,6 +20,7 @@ event Free()
 {
     super.Free();
     RankingsCombo = none;
+    LastSourceType = "";
 }
 
 event InitComponent( GUIController myController, GUIComponent myOwner )
@@ -32,26 +31,32 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
     RankingsListBox.List.OnDblClick = InternalOnRowAction;
 
-    SourceCombo.OnChange = none;
-    SourceCombo.AddItem( "Map" );
-    SourceCombo.AddItem( "Player" );
-    SourceCombo.OnChange = InternalOnChangeSource;
+    if (SourceCombo.ItemCount() == 0) {
+        SourceCombo.OnChange = none;
+        SourceCombo.AddItem("Map");
+        SourceCombo.AddItem("Player");
+        SourceCombo.OnChange = InternalOnChangeSource;
+    }
 }
 
-event Opened( GUIComponent sender )
+function Connect(BTClient_ClientReplication CRI)
 {
-    local BTClient_ClientReplication CRI;
-
-    super.Opened( sender );
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    if( CRI == none )
-        return;
-
-    if( CRI.RecordsPRI == none && !bWaitingForReplication )
-    {
-        bWaitingForReplication = true;
-        RequestReplicationChannels();
+    if (CRI.RecordsPRI != none) {
+        RepReady(CRI.RecordsPRI);
+    } else {
+        RequestReplicationChannels(CRI);
     }
+}
+
+function Disconnect(BTClient_ClientReplication CRI)
+{
+    if (CRI.RecordsPRI != none) {
+        CRI.RecordsPRI.OnRecordRankReceived = none;
+        CRI.RecordsPRI.OnRecordRankUpdated = none;
+        CRI.RecordsPRI.OnRecordRanksDone = none;
+        CRI.RecordsPRI.OnRecordRanksCleared = none;
+    }
+    bWaitingForReplication = false;
 }
 
 function ShowPanel(bool bShow)
@@ -62,56 +67,56 @@ function ShowPanel(bool bShow)
     MapsQueryCombo.SetVisibility( false );
     if( RankingsCombo != none )
     {
-        RankingsCombo.SetVisibility( true );
+        RankingsCombo.SetVisibility(bShow);
     }
 }
 
-private function RequestReplicationChannels()
+private function RequestReplicationChannels(BTClient_ClientReplication CRI)
 {
-    local BTClient_ClientReplication CRI;
-
+    bWaitingForReplication = true;
     SourceCombo.DisableMe();
-
-    // bWaitingForReplication = true;
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    CRI.ServerRequestRecordRanks( -1 ); // This will request our replication channel(s)
+    Footer.SetText("Connecting to records...");
+    CRI.ServerRequestRecordRanks(-1);
 }
 
-// Wait for the ready event, before we request ranks.
-function RepReady( BTGUI_ScoreboardReplicationInfo repSource )
+function RepReady(BTGUI_ScoreboardReplicationInfo repSource)
 {
-	local BTGUI_RecordRankingsReplicationInfo recordsPRI;
-    local string playerQueryToRun;
+    local BTGUI_RecordRankingsReplicationInfo recordsPRI;
+    local GUIMultiColumnList list;
+    local bool bNotify;
+    local int i;
 
     recordsPRI = BTGUI_RecordRankingsReplicationInfo(repSource);
-    if( recordsPRI == none )
+    if (recordsPRI == none) {
         return;
-
-	// Start receiving updates.
-    recordsPRI.OnRecordRankReceived = InternalOnRecordRankReceived;
-	recordsPRI.OnRecordRankUpdated = InternalOnRecordRankUpdated;
-	recordsPRI.OnRecordRanksDone = InternalOnRecordRanksDone;
-    recordsPRI.OnRecordRanksCleared = InternalOnRecordRanksCleared;
-
-    Log( "rep ready with"
-        @ "server query:" @ recordsPRI.RecordsQuery
-        @ "source:" @ recordsPRI.RecordsSource
-    );
-    SourceCombo.EnableMe();
-    SourceCombo.SetText( recordsPRI.RecordsSource ); // not triggering OnChange???
-    // HACK: OnChange is not triggered by SetText because "Levels" is not added as an item.
-    if( recordsPRI.RecordsSource ~= "Levels" )
-    {
-        SourceCombo.OnChange( SourceCombo );
     }
+
+    recordsPRI.OnRecordRankReceived = InternalOnRecordRankReceived;
+    recordsPRI.OnRecordRankUpdated = InternalOnRecordRankUpdated;
+    recordsPRI.OnRecordRanksDone = InternalOnRecordRanksDone;
+    recordsPRI.OnRecordRanksCleared = InternalOnRecordRanksCleared;
     bWaitingForReplication = false;
     CacheLevels();
+    SyncRecordQuery(recordsPRI);
 
-    if (PendingPlayerQuery != "")
-    {
-        playerQueryToRun = PendingPlayerQuery;
-        PendingPlayerQuery = "";
-        QueryPlayerRecords(playerQueryToRun);
+    list = RankingsListBox.List;
+    if (list.ItemCount != recordsPRI.RecordRanks.Length) {
+        bNotify = list.bNotify;
+        list.bNotify = false;
+        list.Clear();
+        for (i = 0; i < recordsPRI.RecordRanks.Length; ++i) {
+            list.AddedItem(i);
+        }
+        list.bNotify = bNotify;
+    }
+    list.NeedsSorting = true;
+    UpdateRecordRanksStatus(recordsPRI);
+    if (RunPendingRecordsQuery(recordsPRI)) {
+        return;
+    }
+
+    if (recordsPRI.RecordRanks.Length == 0 || !RankingsListBox.MyScrollBar.bVisible) {
+        QueryNextRecordRanks();
     }
 }
 
@@ -119,8 +124,12 @@ private function CacheLevels()
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
+    local string mapName;
 
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (CRI == none || CRI.MRI == none) {
+        return;
+    }
     MapsQueryCombo.OnChange = none;
     for( myLevel = CRI.MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel )
     {
@@ -130,51 +139,36 @@ private function CacheLevels()
             continue;
         }
 
-        MapsQueryCombo.AddItem( myLevel.GetFullName( string(CRI.Level.Outer.Name) ),, "map" );
+        mapName = myLevel.GetFullName(string(CRI.Level.Outer.Name));
+        if (MapsQueryCombo.FindIndex(mapName) == -1) {
+            MapsQueryCombo.AddItem(mapName,, "map");
+        }
     }
     MapsQueryCombo.OnChange = InternalOnChangeQuery;
 }
 
-private function QueryNextRecordRanks( optional bool bReset )
+private function QueryNextRecordRanks(optional bool bReset)
 {
-	local BTClient_ClientReplication CRI;
-    local string resultNoun;
+    local BTClient_ClientReplication CRI;
+    local BTGUI_RecordRankingsReplicationInfo source;
 
-    if( bIsQuerying || bRecordRankRequestPending )
-    	return;
-
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    if (CRI == none || CRI.RecordsPRI == none)
-    {
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (CRI == none || CRI.RecordsPRI == none || RankingsCombo == none) {
         Footer.SetText("Records service is not ready.");
         return;
     }
 
-    bIsQuerying = true;
-    bRecordRankRequestPending = true;
-    RankingsCombo.DisableMe();
-    SourceCombo.DisableMe();
-
-    resultNoun = GetResultNoun(CRI.RecordsPRI.RecordsSource);
-    if( bReset )
-    {
-        RankingsListBox.List.SetIndex( 0 );
+    source = CRI.RecordsPRI;
+    if (source.bPagePending || (source.bAllRanksReceived && !bReset)) {
+        return;
+    }
+    if (bReset) {
+        source.RecordsQuery = RankingsCombo.GetText();
+        RankingsListBox.List.SetIndex(0);
     }
 
-    if( bReset )
-    {
-        CRI.RecordsPRI.RecordsQuery = RankingsCombo.GetText();
-    }
-    CRI.RecordsPRI.QueryNextRecordRanks( bReset );
-	Log("Querying next ranks"
-        @ "is querying:" @ bIsQuerying
-        @ "is reset:" @ bReset
-        @ "server query:" @ CRI.RecordsPRI.RecordsQuery
-    );
-    if (bReset)
-        Footer.SetText("Searching" @ resultNoun @ "...");
-    else
-        Footer.SetText("Loading more" @ resultNoun @ "...");
+    source.QueryNextRecordRanks(bReset);
+    UpdateRecordRanksStatus(source);
 }
 
 private function string GetResultNoun(string source)
@@ -185,58 +179,48 @@ private function string GetResultNoun(string source)
     return "records";
 }
 
-protected function InternalOnChangeSource( GUIComponent sender )
+protected function InternalOnChangeSource(GUIComponent sender)
 {
     local BTClient_ClientReplication CRI;
-    local string source;
+    local string source, query;
 
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    if (bRecordRankRequestPending)
-    {
-        SourceCombo.OnChange = none;
-        SourceCombo.SetText(CRI.RecordsPRI.RecordsSource);
-        SourceCombo.OnChange = InternalOnChangeSource;
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (CRI == none || CRI.RecordsPRI == none) {
+        return;
+    }
+    if (CRI.RecordsPRI.bPagePending) {
+        SyncRecordQuery(CRI.RecordsPRI);
         return;
     }
 
-    Log("Source changed by" @ sender);
-    if( RankingsCombo != none )
-    {
-        RankingsCombo.SetVisibility( false );
-    }
     source = SourceCombo.GetText();
-    // Net hack
-    if( CRI.RecordsPRI.RecordsSource == "Levels" && source == "Map" )
-    {
-        source = "Levels";
-    }
-    UpdateSourceType( source );
-    LastSourceType = CRI.RecordsPRI.RecordsSource;
-    CRI.RecordsPRI.RecordsSource = source;
-    RankingsCombo.SetVisibility( true );
-    if( RankingsCombo.GetText() == "" )
-    {
-        if( RankingsCombo == MapsQueryCombo )
-        {
-            RankingsCombo.SetText( CRI.RecordsPRI.RecordsQuery );
+    if (source == "Player") {
+        query = PlayersQueryCombo.GetText();
+        if (query == "") {
+            query = string(CRI.PlayerId);
         }
-        else if( RankingsCombo == PlayersQueryCombo )
-        {
-            RankingsCombo.SetText( string(CRI.PlayerId) );
+    } else {
+        query = MapsQueryCombo.GetText();
+        if (query == "") {
+            query = string(CRI.Level.Outer.Name);
         }
     }
-    RankingsCombo.OnChange( sender );
+
+    QueryRecords(source, query);
 }
 
-// Update the current set combo source and if necessary update the haders to reflect the correct source.
-private function UpdateSourceType( string source )
+private function UpdateSourceType(string source)
 {
+    if (LastSourceType == source) {
+        return;
+    }
+
+    LastSourceType = source;
+    RankingsListBox.List.InitColumnPerc = class'BTGUI_RecordRankingsMultiColumnList'.default.InitColumnPerc;
     switch (source)
     {
         case "Map":
             RankingsCombo = MapsQueryCombo;
-            if( LastSourceType == source ) // don't add to top, need to at least change the RankingsCombo reference.
-                return;
             RankingsListBox.List.ColumnHeadings = class'BTGUI_RecordRankingsMultiColumnListBox'.default.ColumnHeadings;
             RankingsListBox.List.SortColumn = 3; // Time
             RankingsListBox.List.SortDescending = false;
@@ -245,8 +229,6 @@ private function UpdateSourceType( string source )
 
         case "Player":
             RankingsCombo = PlayersQueryCombo;
-            if( LastSourceType == source )
-                return;
             RankingsListBox.List.ColumnHeadings = class'BTGUI_RecordRankingsMultiColumnListBox'.default.ColumnHeadings;
             RankingsListBox.List.SortColumn = 1; // Rating
             RankingsListBox.List.SortDescending = false;
@@ -255,111 +237,114 @@ private function UpdateSourceType( string source )
 
         case "Levels":
             RankingsCombo = MapsQueryCombo;
-            if( LastSourceType == source )
-                return;
             RankingsListBox.List.ColumnHeadings = class'BTGUI_RecordRankingsMultiColumnListBox'.default.ColumnHeadings;
             RankingsListBox.List.SortColumn = 0; // #MapId
             RankingsListBox.List.SortDescending = false;
             RankingsListBox.List.ColumnHeadings[1] = "Rating";
             RankingsListBox.List.ColumnHeadings[2] = "Level";
             RankingsListBox.List.ColumnHeadings[3] = "Average Time";
+            RankingsListBox.List.InitColumnPerc[2] = 0.445;
+            RankingsListBox.List.InitColumnPerc[3] = 0.205;
             break;
     }
+    RankingsListBox.HeaderColumnPerc = RankingsListBox.List.InitColumnPerc;
+    // Let the list initialize its columns after its parent has laid it out.
+    RankingsListBox.List.bInit = true;
 }
 
-private function bool ChangeRankingSource( string source )
+private function ChangeRankingSource(BTGUI_RecordRankingsReplicationInfo recordsPRI, string source)
 {
-    local BTClient_ClientReplication CRI;
-
-    if (bRecordRankRequestPending)
-        return false;
-
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    if( RankingsCombo != none )
-    {
-        RankingsCombo.SetVisibility( false );
+    if (RankingsCombo != none) {
+        RankingsCombo.SetVisibility(false);
     }
 
-    LastSourceType = CRI.RecordsPRI.RecordsSource;
-    UpdateSourceType( source );
-    CRI.RecordsPRI.RecordsSource = source;
+    UpdateSourceType(source);
+    recordsPRI.RecordsSource = source;
 
     SourceCombo.OnChange = none;
-    SourceCombo.SetText( source );
+    SourceCombo.SetText(source);
     SourceCombo.OnChange = InternalOnChangeSource;
-    RankingsCombo.SetVisibility( true );
-
-    return true;
+    RankingsCombo.SetVisibility(bVisible);
 }
 
 function QueryPlayerRecords(string playerId)
 {
+    QueryRecords("Player", playerId);
+}
+
+function QueryMapRecords(string mapName)
+{
+    QueryRecords("Map", mapName);
+}
+
+private function bool RunPendingRecordsQuery(BTGUI_RecordRankingsReplicationInfo recordsPRI)
+{
+    local BTClient_ClientReplication CRI;
+    local string source, query;
+
+    CRI = recordsPRI.CRI;
+    if (CRI == none || CRI.PendingRecordsQuery == "" || recordsPRI.bPagePending) {
+        return false;
+    }
+
+    source = CRI.PendingRecordsSource;
+    query = CRI.PendingRecordsQuery;
+    CRI.PendingRecordsSource = "";
+    CRI.PendingRecordsQuery = "";
+    QueryRecords(source, query);
+
+    return true;
+}
+
+private function QueryRecords(string source, string query)
+{
     local BTClient_ClientReplication CRI;
 
-    if (playerId == "")
+    if (query == "") {
         return;
+    }
 
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
-    if (CRI == none)
-    {
-        Warn("Cannot query player records without client replication");
+    if (CRI == none) {
         return;
     }
 
-    if (bRecordRankRequestPending)
-    {
-        PendingPlayerQuery = playerId;
-        return;
-    }
-
-    if (CRI.RecordsPRI == none || bWaitingForReplication)
-    {
-        PendingPlayerQuery = playerId;
-        if (!bWaitingForReplication)
-        {
-            bWaitingForReplication = true;
-            RequestReplicationChannels();
+    if (CRI.RecordsPRI == none || bWaitingForReplication || CRI.RecordsPRI.bPagePending) {
+        CRI.PendingRecordsSource = source;
+        CRI.PendingRecordsQuery = query;
+        if (CRI.RecordsPRI == none && !bWaitingForReplication) {
+            RequestReplicationChannels(CRI);
         }
         return;
     }
 
-    if (!ChangeRankingSource("Player"))
+    ChangeRankingSource(CRI.RecordsPRI, source);
+    RankingsCombo.OnChange = none;
+    RankingsCombo.SetText(query);
+    RankingsCombo.OnChange = InternalOnChangeQuery;
+    InternalOnChangeQuery(RankingsCombo);
+}
+
+protected function InternalOnChangeQuery(GUIComponent sender)
+{
+    local BTClient_ClientReplication CRI;
+
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (CRI == none || CRI.RecordsPRI == none || CRI.RecordsPRI.bPagePending) {
         return;
+    }
 
-    PlayersQueryCombo.SetText(playerId);
-    PlayersQueryCombo.OnChange(PlayersQueryCombo);
+    RankingsListBox.List.Clear();
+    CRI.RecordsPRI.RecordRanks.Length = 0;
+    QueryNextRecordRanks(true);
 }
 
-protected function InternalOnChangeQuery( GUIComponent sender )
+protected function InternalOnRecordRankReceived(int index, BTGUI_RecordRankingsReplicationInfo source)
 {
-	local BTClient_ClientReplication CRI;
-	local BTGUI_RecordRankingsMultiColumnList list;
-
-    Log("Query changed by" @ sender);
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    Log("InternalOnChangeQuery"
-        @ "is querying:" @ bIsQuerying
-        @ "server query:" @ CRI.RecordsPRI.RecordsQuery
-        @ "combo query:" @ RankingsCombo.GetText()
-    );
-    bIsQuerying = false; // renable querying
-
-    // TODO:
-	list = BTGUI_RecordRankingsMultiColumnList(RankingsListBox.List);
-	// list.Ranks = CRI.RecordsPRI.RecordRanks;
-	list.Clear();
-
-	CRI.RecordsPRI.RecordRanks.Length = 0;
-    QueryNextRecordRanks( true );
-}
-
-protected function InternalOnRecordRankReceived( int index, BTGUI_RecordRankingsReplicationInfo source )
-{
-	local BTGUI_RecordRankingsMultiColumnList list;
-
-	// Log("Received a rank packet");
-	list = BTGUI_RecordRankingsMultiColumnList(RankingsListBox.List);
-	list.AddedItem();
+    if (LastSourceType != source.RecordsSource) {
+        SyncRecordQuery(source);
+    }
+    RankingsListBox.List.AddedItem(index);
 }
 
 protected function InternalOnRecordRankUpdated( int index, BTGUI_RecordRankingsReplicationInfo source, optional bool bRemoved )
@@ -374,56 +359,61 @@ protected function InternalOnRecordRankUpdated( int index, BTGUI_RecordRankingsR
     }
 }
 
-protected function InternalOnRecordRanksDone( BTGUI_RecordRankingsReplicationInfo source, bool bAll )
+private function SyncRecordQuery(BTGUI_RecordRankingsReplicationInfo source)
+{
+    local string sourceLabel;
+
+    UpdateSourceType(source.RecordsSource);
+    sourceLabel = source.RecordsSource;
+    if (sourceLabel == "Levels") {
+        sourceLabel = "Map";
+    }
+    SourceCombo.OnChange = none;
+    SourceCombo.SetText(sourceLabel);
+    SourceCombo.OnChange = InternalOnChangeSource;
+
+    MapsQueryCombo.SetVisibility(bVisible && RankingsCombo == MapsQueryCombo);
+    PlayersQueryCombo.SetVisibility(bVisible && RankingsCombo == PlayersQueryCombo);
+    RankingsCombo.OnChange = none;
+    if (source.RecordsQuery != "" && RankingsCombo.FindIndex(source.RecordsQuery) == -1) {
+        RankingsCombo.AddItem(source.RecordsQuery);
+    }
+    RankingsCombo.SetText(source.RecordsQuery);
+    RankingsCombo.OnChange = InternalOnChangeQuery;
+}
+
+private function UpdateRecordRanksStatus(BTGUI_RecordRankingsReplicationInfo source)
 {
     local int resultCount;
-    local string resultNoun, statusText, queuedPlayerId;
-
-    if (!bRecordRankRequestPending)
-    {
-        Log("Ignoring record-rank completion without an active request");
-        return;
-    }
-
-    bRecordRankRequestPending = false;
-    bIsQuerying = bAll; // Don't ever query again if we have received all there is to be received!
-
-	Log("Query completed!"
-        @ "server query:" @ source.RecordsQuery
-        @ "source id:" @ source.RecordsSourceId
-        @ "source:" @ source.RecordsSource
-    );
-    UpdateSourceType( source.RecordsSource );
-    // Cache this resolved name
-    RankingsCombo.OnChange = none;
-    // Prevent infinite recursion.
-    if( RankingsCombo.FindIndex( source.RecordsQuery ) == -1 )
-    {
-        RankingsCombo.AddItem( source.RecordsQuery );
-    }
-    RankingsCombo.SetText( source.RecordsQuery );
-    RankingsCombo.OnChange = InternalOnChangeQuery;
+    local string resultNoun, statusText;
 
     resultCount = source.RecordRanks.Length;
     resultNoun = GetResultNoun(source.RecordsSource);
-    if (bAll && resultCount == 0)
-    {
-        Footer.SetText("No" @ resultNoun @ "found for this query!");
+    if (source.bPagePending) {
+        SourceCombo.DisableMe();
+        RankingsCombo.DisableMe();
+        if (resultCount == 0) {
+            Footer.SetText("Searching" @ resultNoun @ "...");
+        } else {
+            Footer.SetText("Loading more" @ resultNoun @ "...");
+        }
+        return;
     }
-    else if (bAll)
-    {
+
+    SourceCombo.EnableMe();
+    RankingsCombo.EnableMe();
+    if (source.bAllRanksReceived && resultCount == 0) {
+        Footer.SetText("No" @ resultNoun @ "found for this query!");
+    } else if (source.bAllRanksReceived) {
         statusText = resultCount @ resultNoun;
-        if (resultCount == 1)
-        {
+        if (resultCount == 1) {
             if (source.RecordsSource == "Levels")
                 statusText = "1 level";
             else
                 statusText = "1 record";
         }
         Footer.SetText(statusText);
-    }
-    else
-    {
+    } else {
         statusText = (string(resultCount) $ "+") @ resultNoun;
         if (RankingsListBox.MyScrollBar.bVisible)
             statusText = statusText $ "; scroll for more";
@@ -431,36 +421,27 @@ protected function InternalOnRecordRanksDone( BTGUI_RecordRankingsReplicationInf
             statusText = statusText $ "; loading more...";
         Footer.SetText(statusText);
     }
+}
 
-    if (PendingPlayerQuery != "")
-    {
-        queuedPlayerId = PendingPlayerQuery;
-        PendingPlayerQuery = "";
-        QueryPlayerRecords(queuedPlayerId);
+protected function InternalOnRecordRanksDone(BTGUI_RecordRankingsReplicationInfo source, bool bAll)
+{
+    SyncRecordQuery(source);
+    UpdateRecordRanksStatus(source);
+    if (RunPendingRecordsQuery(source)) {
         return;
     }
 
-	if( !bIsQuerying && !RankingsListBox.MyScrollBar.bVisible )
-	{
-		QueryNextRecordRanks();
-		return;
-	}
-
-    SourceCombo.EnableMe();
-    RankingsCombo.EnableMe();
-    // If our end user is sorting by other means than Rank, then we should make sure the newly added data gets sorted straight away!
-    RankingsListBox.List.NeedsSorting = true;
+    if (!bAll && !RankingsListBox.MyScrollBar.bVisible) {
+        QueryNextRecordRanks();
+    } else {
+        RankingsListBox.List.NeedsSorting = true;
+    }
 }
 
-protected function InternalOnRecordRanksCleared( BTGUI_RecordRankingsReplicationInfo source )
+protected function InternalOnRecordRanksCleared(BTGUI_RecordRankingsReplicationInfo source)
 {
-	local BTGUI_RecordRankingsMultiColumnList list;
-
-    list = BTGUI_RecordRankingsMultiColumnList(RankingsListBox.List);
-    list.Clear();
-    Log("Currently queried records cleared!");
-    bIsQuerying = false;
-    QueryNextRecordRanks( true );
+    RankingsListBox.List.Clear();
+    QueryNextRecordRanks(true);
 }
 
 protected function InternalOnScroll( int newPos )
@@ -535,44 +516,24 @@ protected function bool InternalOnRowAction(GUIComponent sender)
 
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
     itemIndex = RankingsListBox.List.CurrentListId();
-    if (bRecordRankRequestPending || !IsValidRecordIndex(CRI, itemIndex)) {
+    if (!IsValidRecordIndex(CRI, itemIndex) || CRI.RecordsPRI.bPagePending) {
         return false;
     }
 
-    if (CRI.RecordsPRI.RecordsSource == "Levels")
-    {
-        if (!ChangeRankingSource("Map"))
-            return false;
-
-        RankingsCombo.SetText(string(CRI.RecordsPRI.RecordRanks[itemIndex].RankId));
-        RankingsCombo.OnChange(sender);
-
-        return false;
+    switch (CRI.RecordsPRI.RecordsSource) {
+        case "Levels":
+            QueryMapRecords(string(CRI.RecordsPRI.RecordRanks[itemIndex].RankId));
+            break;
+        case "Player":
+            QueryMapRecords(CRI.RecordsPRI.RecordRanks[itemIndex].Name);
+            break;
+        case "Map":
+            QueryPlayerRecords(string(CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId));
+            break;
+        default:
+            ViewPlayer(itemIndex);
+            break;
     }
-
-    if (CRI.RecordsPRI.RecordsSource == "Player")
-    {
-        if (!ChangeRankingSource("Map"))
-            return false;
-
-        RankingsCombo.SetText(CRI.RecordsPRI.RecordRanks[itemIndex].Name);
-        RankingsCombo.OnChange(sender);
-
-        return false;
-    }
-
-    if (CRI.RecordsPRI.RecordsSource == "Map")
-    {
-        if (!ChangeRankingSource("Player"))
-            return false;
-
-        RankingsCombo.SetText(string(CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId));
-        RankingsCombo.OnChange(sender);
-
-        return false;
-    }
-
-    ViewPlayer(itemIndex);
 
     return false;
 }
@@ -667,6 +628,15 @@ final function string GetItemMapId( int itemIndex )
             break;
     }
     return mapId;
+}
+
+function bool InternalOnPreDrawLayout(Canvas C)
+{
+    local bool bHandled;
+
+    bHandled = super.InternalOnPreDrawLayout(C);
+    LayoutStatusFooter(RankingsListBox, Footer);
+    return bHandled;
 }
 
 defaultproperties

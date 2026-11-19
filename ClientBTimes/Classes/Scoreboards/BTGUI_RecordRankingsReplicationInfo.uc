@@ -19,6 +19,7 @@ struct sRecordRank
 var() array<sRecordRank> RecordRanks;
 
 var private editconst int CurrentPageIndex;
+var transient bool bPagePending, bAllRanksReceived;
 
 // Client only.
 var editconst string RecordsSource;
@@ -64,11 +65,16 @@ simulated function QueryRecordRanks( int pageIndex, optional string querySource 
 
 simulated function QueryNextRecordRanks( optional bool bReset )
 {
-	if( bReset )
-	{
-		CurrentPageIndex = -1;
-	}
-	QueryRecordRanks( ++ CurrentPageIndex );
+    if (bPagePending || (bAllRanksReceived && !bReset)) {
+        return;
+    }
+    if (bReset) {
+        CurrentPageIndex = -1;
+        bAllRanksReceived = false;
+    }
+
+    bPagePending = true;
+    QueryRecordRanks(++CurrentPageIndex);
 }
 
 simulated function ClientAddRecordRank( sRecordRank RecordRank )
@@ -103,13 +109,19 @@ simulated function ClientRemoveRecordRank( int index )
 
 simulated function ClientDoneRecordRanks( optional bool bAll )
 {
-	OnRecordRanksDone( self, bAll );
+    bPagePending = false;
+    bAllRanksReceived = bAll;
+    OnRecordRanksDone(self, bAll);
 }
 
 simulated function ClientClearRecordRanks()
 {
     RecordRanks.Length = 0;
-    OnRecordRanksCleared( self );
+    bAllRanksReceived = false;
+    if (!bPagePending) {
+        CurrentPageIndex = -1;
+    }
+    OnRecordRanksCleared(self);
 }
 
 defaultproperties

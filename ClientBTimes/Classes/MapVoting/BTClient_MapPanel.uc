@@ -3,7 +3,11 @@ class BTClient_MapPanel extends GUIPanel;
 var automated GUIImage MapScreenshot;
 var automated GUILabel MapLabel;
 var automated GUIMultiColumnListBox MapData;
-// var automated GUITextBox MapDescription;
+var private automated GUILabel PreviewStatus;
+var private automated GUIScrollTextBox MapDescription;
+var private automated GUIImage DescriptionBackground;
+var transient string SelectedMapName;
+var private bool bDetailsLayout;
 
 var private array<struct sMapKey
 {
@@ -28,6 +32,65 @@ function float InternalGetItemHeight( Canvas C )
     return yl + 8;
 }
 
+final function ConfigureDetailsLayout()
+{
+    bDetailsLayout = true;
+    MapLabel.SetPosition(0.0, 0.0, 1.0, 0.075);
+    MapLabel.TextAlign = TXTA_Left;
+    MapScreenshot.SetPosition(0.0, 0.088, 1.0, 0.37);
+    PreviewStatus.SetPosition(MapScreenshot.WinLeft, MapScreenshot.WinTop, MapScreenshot.WinWidth, MapScreenshot.WinHeight);
+    MapScreenshot.OnDraw = DrawPreview;
+    DescriptionBackground.SetPosition(0.0, 0.48, 1.0, 0.27);
+    MapDescription.SetPosition(0.025, 0.50, 0.95, 0.23);
+    MapData.SetPosition(0.0, 0.77, 1.0, 0.23);
+    MapData.bDisplayHeader = false;
+    MapData.Header.OnDraw = SuppressMapDataHeader;
+    MapData.Header.SetVisibility(false);
+    MapData.Style = Controller.GetStyle("NoBackground", MapData.FontScale);
+}
+
+private function bool SuppressMapDataHeader(Canvas C)
+{
+    return true;
+}
+
+private function bool DrawPreview(Canvas C)
+{
+    local Material preview;
+    local float width, height, imageWidth, imageHeight, uSize, vSize, scale;
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (!MapScreenshot.bVisible) {
+        return true;
+    }
+
+    width = MapScreenshot.ActualWidth();
+    height = MapScreenshot.ActualHeight();
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.Style = 1;
+    C.DrawColor = #0x0C2438FF;
+    C.SetPos(MapScreenshot.ActualLeft(), MapScreenshot.ActualTop());
+    C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+
+    preview = MapScreenshot.Image;
+    if (preview != none) {
+        uSize = FMax(1, preview.MaterialUSize());
+        vSize = FMax(1, preview.MaterialVSize());
+        scale = FMin(width/uSize, height/vSize);
+        imageWidth = uSize*scale;
+        imageHeight = vSize*scale;
+        C.DrawColor = #0xFFFFFFFF;
+        C.SetPos(MapScreenshot.ActualLeft() + (width-imageWidth)*0.5, MapScreenshot.ActualTop() + (height-imageHeight)*0.5);
+        C.DrawTile(preview, imageWidth, imageHeight, 0, 0, uSize, vSize);
+    }
+
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    return true;
+}
+
 delegate OnMapSelected( GUIComponent sender, string mapName );
 
 function InternalOnMapSelected( GUIComponent sender, string mapName )
@@ -35,35 +98,96 @@ function InternalOnMapSelected( GUIComponent sender, string mapName )
 	local LevelInfo mapInfo;
 	local CacheManager.MapRecord mapRecord;
 	local string mapTitle;
+    local string description;
 
-	Clear();
+    if (bDetailsLayout && mapName != "" && mapName ~= SelectedMapName) {
+        return;
+    }
+
+    SelectedMapName = mapName;
+    Clear();
+    if (mapName == "") {
+        MapLabel.Caption = "";
+        MapScreenshot.Image = none;
+        if (bDetailsLayout) {
+            MapScreenshot.SetVisibility(false);
+            MapDescription.SetVisibility(false);
+            DescriptionBackground.SetVisibility(false);
+            MapData.SetVisibility(false);
+            PreviewStatus.SetVisibility(false);
+        }
+        return;
+    }
+
+    if (Left(mapName, 1) == "*") {
+        MapScreenshot.Image = none;
+        SetMapDetailsCaption(mapName);
+        return;
+    }
+
 	mapRecord = class'CacheManager'.static.GetMapRecord( mapName );
 	if( mapRecord.MapName == "" )
 	{
 		mapInfo = LevelInfo(DynamicLoadObject(mapName$".LevelInfo0", class'LevelInfo', true));
 		if( mapInfo == none )
 		{
-			MapLabel.Caption = "N/A";
-			MapScreenshot.Image = none;
-			return;
+            MapScreenshot.Image = none;
+            SetMapDetailsCaption(mapName);
+            return;
 		}
 
 		mapTitle = mapInfo.Title;
 		MapScreenshot.Image = mapInfo.Screenshot;
 		AddValue( "Author", mapInfo.Author );
-		AddValue( "Desc", mapInfo.Description );
-		AddValue( "LCA", Eval(Actor(DynamicLoadObject(mapName$".LevelConfigActor0", class'Actor', true)) != none, "True", "False"));
+        description = mapInfo.Description;
+        if (!bDetailsLayout) {
+            AddValue("Desc", description);
+            AddValue("LCA", Eval(Actor(DynamicLoadObject(mapName$".LevelConfigActor0", class'Actor', true)) != none, "True", "False"));
+        }
 	}
 	else
 	{
 		mapTitle = mapRecord.FriendlyName;
-		MapScreenshot.Image = Material(DynamicLoadObject(mapRecord.ScreenShotRef, class'Material', true));
+        MapScreenshot.Image = none;
+        if (mapRecord.ScreenshotRef != "") {
+            MapScreenshot.Image = Material(DynamicLoadObject(mapRecord.ScreenshotRef, class'Material', true));
+        }
 		AddValue( "Author", mapRecord.Author );
-		AddValue( "Desc", mapRecord.Description );
-		AddValue( "Scale", mapRecord.PlayerCountMin @ "-" @ mapRecord.PlayerCountMax );
+        if (!bDetailsLayout || mapRecord.PlayerCountMax > 0) {
+            if (bDetailsLayout && mapRecord.PlayerCountMin == mapRecord.PlayerCountMax) {
+                AddValue("Players", mapRecord.PlayerCountMax);
+            } else {
+                AddValue(Eval(bDetailsLayout, "Players", "Scale"), mapRecord.PlayerCountMin @ "-" @ mapRecord.PlayerCountMax);
+            }
+        }
+        description = mapRecord.Description;
+        if (!bDetailsLayout) {
+            AddValue("Desc", description);
+        }
 		AddValue( "Extra", mapRecord.ExtraInfo );
 	}
-	MapLabel.Caption = mapTitle;
+    if (mapTitle == "") {
+        mapTitle = mapName;
+    }
+    SetMapDetailsCaption(mapTitle, description);
+}
+
+private function SetMapDetailsCaption(string caption, optional string description)
+{
+    MapLabel.Caption = caption;
+    if (bDetailsLayout) {
+        MapScreenshot.SetVisibility(true);
+        MapDescription.SetVisibility(true);
+        DescriptionBackground.SetVisibility(true);
+        MapDescription.MyScrollText.bNoTeletype = description == "";
+        if (description == "") {
+            description = "No description available";
+        }
+        MapDescription.SetContent(description);
+        MapData.SetVisibility(MapKeys.Length > 0);
+        MapData.Header.SetVisibility(false);
+        PreviewStatus.SetVisibility(MapScreenshot.Image == none);
+    }
 }
 
 function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending )
@@ -75,8 +199,22 @@ function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, flo
     H -= 2;
 
     C.Style = 1;
-    C.SetPos( X, Y );
-    if( bSelected )
+    if (bDetailsLayout) {
+        class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected);
+        CellWidth = W*0.32;
+        MapData.List.Style.DrawText(C, MSAT_Blurry, X + 10, Y, FMax(0.0, CellWidth - 20), H,
+            TXTA_Left, MapKeys[i].Key, MapData.List.FontScale);
+        CellLeft = X + CellWidth;
+        C.SetDrawColor(27, 62, 84, 255);
+        C.SetPos(CellLeft, Y + 4);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H - 8, 0, 0, 1, 1);
+        MapData.List.Style.DrawText(C, MSAT_Blurry, CellLeft + 8, Y, FMax(0.0, W - CellWidth - 18), H,
+            TXTA_Left, MapKeys[i].Value, MapData.List.FontScale);
+        return;
+    }
+
+    C.SetPos(X, Y);
+    if (bSelected)
     {
         C.DrawColor = MapData.List.SelectedStyle.ImgColors[1];
     }
@@ -88,6 +226,9 @@ function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, flo
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    }
 
 	drawStyle = MapData.List.Style;
 	MenuState = MSAT_Blurry;
@@ -97,11 +238,11 @@ function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, flo
 	}
 
     MapData.List.GetCellLeftWidth( 0, CellLeft, CellWidth );
-    drawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    drawStyle.DrawText( C, MenuState, CellLeft + 6, Y, CellWidth - 12, H, TXTA_Left,
         MapKeys[i].Key, MapData.List.FontScale );
 
     MapData.List.GetCellLeftWidth( 1, CellLeft, CellWidth );
-    drawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    drawStyle.DrawText( C, MenuState, CellLeft + 6, Y, CellWidth - 12, H, TXTA_Left,
         MapKeys[i].Value, MapData.List.FontScale );
 }
 
@@ -131,6 +272,10 @@ final function Clear()
 final function AddValue( coerce string key, coerce string value )
 {
 	local int i;
+
+    if (bDetailsLayout && value == "") {
+        return;
+    }
 
 	i = MapKeys.Length;
 	MapKeys.Length = i + 1;
@@ -195,4 +340,40 @@ defaultproperties
         Header=oHeader
     end object
     MapData=oGUIMultiColumnListBox
+
+    Begin Object Class=GUILabel Name=oPreviewStatus
+        Caption="No screenshot available"
+        TextColor=(R=181,G=204,B=221,A=255)
+        TextAlign=TXTA_Center
+        TextFont="UT2SmallFont"
+        bVisible=false
+        bScaleToParent=true
+        bBoundToParent=true
+        RenderWeight=0.4
+    End Object
+    PreviewStatus=oPreviewStatus
+
+    Begin Object Class=GUIImage Name=oDescriptionBackground
+        Image=Texture'Engine.WhiteTexture'
+        ImageColor=(R=12,G=36,B=56,A=128)
+        ImageStyle=ISTY_Stretched
+        ImageRenderStyle=MSTY_Alpha
+        RenderWeight=0.2
+        bVisible=false
+        bScaleToParent=true
+        bBoundToParent=true
+    End Object
+    DescriptionBackground=oDescriptionBackground
+
+    Begin Object Class=GUIScrollTextBox Name=oMapDescription
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+        CharDelay=0.02
+        EOLDelay=0.08
+        bRepeat=false
+        bVisible=false
+        bScaleToParent=true
+        bBoundToParent=true
+    End Object
+    MapDescription=oMapDescription
 }

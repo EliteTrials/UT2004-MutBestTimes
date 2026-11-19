@@ -1,12 +1,16 @@
 class BTDataManagerBase extends Info
     abstract;
 
-var private bool bDirty;
+var private bool bDirty, bLocked;
 var protected const noexport string DataFileName;
 
 final function Save()
 {
     assert DataFileName != "";
+
+    if (bLocked) {
+        return;
+    }
 
     Level.Game.SavePackage(DataFileName);
     bDirty = false;
@@ -16,4 +20,9 @@ final function Save()
 final function MarkDirty()
 {
     bDirty = true;
+}
+
+final function Lock()
+{
+    bLocked = true;
 }

@@ -64,10 +64,11 @@ defaultproperties
     DefaultListClass="" // Manually initialized in InitComponent.
     ColumnHeadings(0)="#"
     ColumnHeadings(1)="Player"
-    ColumnHeadings(2)="ELO"
+    ColumnHeadings(2)="Rating"
     ColumnHeadings(3)="Stars"
-    ColumnHeadings(4)="Recs"
+    ColumnHeadings(4)="Ranked"
     ColumnHeadings(5)="AP"
+
     bDisplayHeader=true
 
     Begin Object Class=BTClient_MultiColumnListHeader Name=MyHeader

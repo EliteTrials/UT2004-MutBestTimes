@@ -1,31 +1,260 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_RankingsPanel extends MidGamePanel;
 
-// var automated BTGUI_RankingsMenu w_RankingsMenu;
-var automated GUIButton b_OpenRankings;
+var private automated BTGUI_PreviewCanvas TableFrame;
+var private automated GUITabControl Tabs;
+var private automated BTGUI_QueryPanel QueryPanel;
+var private BTGUI_PlayerRankingsScoreboard PlayersScoreboard;
+var private BTGUI_RecordRankingsScoreboard RecordsScoreboard;
 
-function bool InternalOnOpenRankings( GUIComponent sender )
+var private BTClient_ClientReplication CRI;
+
+event Free()
 {
-    Controller.OpenMenu(string(class'BTGUI_RankingsMenu'));
+    Disconnect();
+    super.Free();
+
+    // The tab control retains its tab stack when a persistent page is freed.
+    Tabs.TabStack.Length = 0;
+    Tabs.ActiveTab = none;
+    Tabs.PendingTab = none;
+}
+
+event InitComponent(GUIController myController, GUIComponent myOwner)
+{
+    super.InitComponent(myController, myOwner);
+
+    Tabs.SetVisibility(true);
+    Tabs.AddTab(
+        "Top Players",
+        string(class'BTGUI_PlayerRankingsScoreboard'),
+        PlayersScoreboard,
+        "View the highest ranked players"
+    );
+    Tabs.AddTab(
+        "Top Records",
+        string(class'BTGUI_RecordRankingsScoreboard'),
+        RecordsScoreboard,
+        "View the fastest map records",
+        true
+    );
+
+    class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, myController);
+}
+
+event Closed(GUIComponent sender, bool bCancelled)
+{
+    Disconnect();
+    super.Closed(sender, bCancelled);
+}
+
+function LevelChanged()
+{
+    Disconnect();
+    super.LevelChanged();
+}
+
+function bool InternalOnPreDraw(Canvas C)
+{
+    Tabs.TabHeight = FClamp(C.SizeY * 0.036, 27, 40);
+    Tabs.SetPosition(
+        TableFrame.ActualLeft() + 12, TableFrame.ActualTop() + 12,
+        TableFrame.ActualWidth() - 24, TableFrame.ActualHeight() - 24, true
+    );
+
+    Connect();
+    return false;
+}
+
+private function Connect()
+{
+    local PlayerController player;
+
+    if (Controller == none || PageOwner == none || Controller.ActivePage != PageOwner || !bVisible) {
+        return;
+    }
+
+    player = PlayerOwner();
+    if (player == none) {
+        return;
+    }
+    if (player.Level.NetMode == NM_Standalone && player.Level.Pauser != none) {
+        player.SetPause(false);
+    }
+
+    if (CRI == none || CRI.bDeleteMe) {
+        if (player.PlayerReplicationInfo == none) {
+            return;
+        }
+        CRI = class'BTClient_ClientReplication'.static.GetRep(player);
+    }
+
+    if (CRI == none || CRI.RankingsView == self) {
+        return;
+    }
+
+    if (CRI.RankingsView != none) {
+        CRI.RankingsView.Disconnect();
+    }
+
+    CRI.RankingsView = self;
+    Tabs.SetVisibility(true);
+    PlayersScoreboard.Connect(CRI);
+    RecordsScoreboard.Connect(CRI);
+}
+
+private function Disconnect()
+{
+    if (CRI != none && CRI.RankingsView == self) {
+        PlayersScoreboard.Disconnect(CRI);
+        RecordsScoreboard.Disconnect(CRI);
+        CRI.RankingsView = none;
+        Tabs.SetVisibility(false);
+    }
+
+    CRI = none;
+}
+
+function ReplicationReady(BTGUI_ScoreboardReplicationInfo source)
+{
+    PlayersScoreboard.RepReady(source);
+    RecordsScoreboard.RepReady(source);
+}
+
+private function InternalOnQueryPlayer(coerce string playerId)
+{
+    if (playerId != "") {
+        QueryPanel.SetQuery("player:" $ playerId);
+    }
+}
+
+private function InternalOnQueryPlayerRecords(string playerId)
+{
+    if (playerId != "" && Tabs.ActivateTabByPanel(RecordsScoreboard, true)) {
+        RecordsScoreboard.QueryPlayerRecords(playerId);
+    }
+}
+
+private function InternalOnQueryMap(coerce string mapId)
+{
+    if (mapId != "") {
+        QueryPanel.SetQuery("map:" $ mapId);
+    }
+}
+
+private function InternalOnQueryPlayerRecord(coerce string mapId, coerce string playerId)
+{
+    if (mapId != "" && playerId != "") {
+        QueryPanel.SetQuery("player:" $ playerId @ "map:" $ mapId);
+    }
+}
+
+function ShowMapRecords(string mapName)
+{
+    Connect();
+    if (mapName == "" || CRI == none || !Tabs.ActivateTabByPanel(RecordsScoreboard, false)) {
+        return;
+    }
+
+    RecordsScoreboard.QueryMapRecords(mapName);
+    InternalOnQueryMap(mapName);
+}
+
+final static function BTClient_RankingsPanel FindInLoginMenu(GUIPage page)
+{
+    local UT2K4PlayerLoginMenu loginMenu;
+
+    loginMenu = UT2K4PlayerLoginMenu(page);
+    if (loginMenu == none || loginMenu.c_Main == none) {
+        return none;
+    }
+
+    return BTClient_RankingsPanel(loginMenu.c_Main.FindPanelClass(class'BTClient_RankingsPanel'));
+}
+
+final static function bool DeliverQueryResult(PlayerController localPC, BTQueryDataReplicationInfo result)
+{
+    local GUIController controller;
+    local BTGUI_RankingsMenu popup;
+    local BTClient_RankingsPanel inlinePanel;
+    local UnrealPlayer player;
+
+    if (localPC == none || localPC.Player == none) {
+        return false;
+    }
+
+    controller = GUIController(localPC.Player.GUIController);
+    if (controller == none) {
+        return false;
+    }
+
+    popup = class'BTGUI_RankingsMenu'.static.GetMenu(localPC);
+    if (popup != none && popup.RankingsPanel != none && popup.RankingsPanel.ReceiveQueryResult(result)) {
+        return true;
+    }
+
+    player = UnrealPlayer(localPC);
+    if (player != none) {
+        inlinePanel = FindInLoginMenu(controller.FindPersistentMenuByName(player.LoginMenuClass));
+    }
+
+    return inlinePanel != none && inlinePanel.ReceiveQueryResult(result);
+}
+
+private function bool ReceiveQueryResult(BTQueryDataReplicationInfo result)
+{
+    if (QueryPanel == none || !QueryPanel.IsWaitingForResult(result.RequestId)) {
+        return false;
+    }
+
+    QueryPanel.OnQueryReceived(result);
     return true;
 }
 
 defaultproperties
 {
-    // Begin Object Class=BTGUI_RankingsMenu Name=oRankingsMenu
-    //     WinWidth=1
-    //     WinHeight=1
-    // End Object
-    // w_RankingsMenu=oRankingsMenu
+    PropagateVisibility=false
+    OnPreDraw=InternalOnPreDraw
 
-    Begin Object Class=GUIButton Name=oOpenRankings
-        Caption="Open Leaderboards"
-        Hint="View player rankings and map records. You can also press F12."
-        StyleName="BTButton"
-        WinWidth=0.38
-        WinHeight=0.07
-        WinLeft=0.31
-        WinTop=0.43
-        OnClick=InternalOnOpenRankings
+    Begin Object Class=BTGUI_PreviewCanvas Name=oTableFrame
+        WinWidth=0.640
+        WinLeft=0.000
+        WinTop=0.010
+        WinHeight=0.940
+        HeaderHeight=0
+        bAcceptsInput=false
     End Object
-    b_OpenRankings=oOpenRankings
+    TableFrame=oTableFrame
+
+    Begin Object Class=GUITabControl Name=oRankPages
+        WinWidth=0.640
+        WinLeft=0.000
+        WinTop=0.010
+        WinHeight=0.940
+        RenderWeight=0.25
+        TabHeight=0.045
+        bDockPanels=true
+    End Object
+    Tabs=oRankPages
+
+    Begin Object Class=BTGUI_PlayerRankingsScoreboard Name=oPlayersPanel
+        OnQueryPlayer=InternalOnQueryPlayer
+        OnQueryPlayerRecords=InternalOnQueryPlayerRecords
+    End Object
+    PlayersScoreboard=oPlayersPanel
+
+    Begin Object Class=BTGUI_RecordRankingsScoreboard Name=oRecordsPanel
+        OnQueryPlayer=InternalOnQueryPlayer
+        OnQueryPlayerRecord=InternalOnQueryPlayerRecord
+        OnQueryMap=InternalOnQueryMap
+    End Object
+    RecordsScoreboard=oRecordsPanel
+
+    Begin Object Class=BTGUI_QueryPanel Name=oQueryPanel
+        WinWidth=0.350
+        WinHeight=0.940
+        WinTop=0.010
+        WinLeft=0.650
+    End Object
+    QueryPanel=oQueryPanel
 }

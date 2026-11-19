@@ -10,6 +10,8 @@ var int NumItems;
 
 final function Initialize( BTClient_ClientReplication client, string selector )
 {
+    local int i, total;
+
     if( client == none )
     {
         Destroy();
@@ -20,6 +22,12 @@ final function Initialize( BTClient_ClientReplication client, string selector )
     CR = client;
 
     NumItems = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems.Length;
+    for (i = 0; i < NumItems; ++i) {
+        if (BT.Store.FindItemByID(BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[i].ID) >= 0) {
+            ++total;
+        }
+    }
+    CR.ClientBeginPlayerItems(total);
     if( NumItems == 0 )
     {
         CR.ClientSendItemsCompleted();
@@ -27,7 +35,7 @@ final function Initialize( BTClient_ClientReplication client, string selector )
         return;
     }
 
-    MaxItemsPerTick = Max( Min( BT.MaxItemsToReplicatePerTick, NumItems ), NumItems*float(Level.NetMode == NM_Standalone) );
+    MaxItemsPerTick = Max(Clamp(BT.MaxItemsToReplicatePerTick, 1, NumItems), NumItems*float(Level.NetMode == NM_Standalone));
 }
 
 final private function SendPlayerItem( int index )

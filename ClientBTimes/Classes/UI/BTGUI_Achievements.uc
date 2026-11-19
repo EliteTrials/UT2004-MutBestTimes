@@ -9,7 +9,6 @@ var() const Texture TileMat;
 var automated BTGUI_CategoryTreeListBox CategoriesListBox;
 var automated BTGUI_PreviewCanvas AchievementsBackground, CategoriesBackground;
 var automated GUIVertImageListBox   AchievementsListBox;
-var automated GUILabel SearchLabel;
 var automated GUIEditBox SearchBox;
 var automated BTGUI_ComboBox StatusFilter;
 var automated GUIImage SummaryPanel;
@@ -17,21 +16,10 @@ var automated GUIImage SummaryRecentPanel, SummaryProgressPanel;
 var automated GUIImage AccoladePointsPanel;
 var automated GUIButton ResetFiltersButton, RecentPreviousButton, RecentNextButton;
 
-struct sCategoryProgressSummary
-{
-    var string CategoryId;
-    var string CategoryName;
-    var int Completed;
-    var int Total;
-    var int EarnedPoints;
-    var int TotalPoints;
-};
-
 var private bool bWaitingForCategories, bWaitingForResponse;
-var private bool bShowingSummary, bLoadingSummary, bCancelSummaryLoad;
-var private string CurrentCategoryId, SummaryRequestCategoryId, PendingCategoryId, LastRecentAchievementTitle;
-var private int SummaryRequestCategoryIndex, RecentAchievementPage, LastRecentAchievementCount;
-var private array<sCategoryProgressSummary> SummaryProgress;
+var private bool bShowingSummary;
+var private string CurrentCategoryId, LastRecentAchievementTitle;
+var private int RecentAchievementPage, LastRecentAchievementCount;
 
 const SummaryCategoryId = "__ACCOLADE_SUMMARY__";
 
@@ -213,35 +201,6 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
 
     val = CategoriesListBox.List.GetValue();
 
-    if (bLoadingSummary) {
-        if (val ~= SummaryCategoryId) {
-            if (bCancelSummaryLoad) {
-                bCancelSummaryLoad = false;
-                PendingCategoryId = "";
-                CurrentCategoryId = "";
-                RecentAchievementPage = 0;
-                bShowingSummary = true;
-                SetSummaryView(true);
-                AchievementsBackground.Caption = "SUMMARY";
-            }
-
-            return true;
-        }
-
-        if (val == "") {
-            return true;
-        }
-
-        PendingCategoryId = val;
-        bCancelSummaryLoad = val != "";
-        bShowingSummary = false;
-        CurrentCategoryId = val;
-        SetSummaryView(false);
-        AchievementsBackground.Caption = GetCategoryName(val);
-        AchievementsListBox.List.Clear();
-        return true;
-    }
-
     if (bWaitingForResponse) {
         return true;
     }
@@ -256,7 +215,7 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
         bShowingSummary = true;
         SetSummaryView(true);
         AchievementsBackground.Caption = "SUMMARY";
-        BeginSummaryLoad();
+        CRI.RequestAchievementSummary();
         return true;
     }
 
@@ -301,10 +260,6 @@ function InternalOnAchievementStateReceived( int index )
         return;
     }
 
-    if (bLoadingSummary) {
-        return;
-    }
-
     achievement = CRI.AchievementsStates[index];
     if( MatchesAchievementFilters( achievement ) )
     {
@@ -314,30 +269,6 @@ function InternalOnAchievementStateReceived( int index )
 
 function InternalOnAchievementStatesCompleted( string categoryId )
 {
-    local string categoryToRequest;
-
-    if (bLoadingSummary) {
-        if (categoryId ~= SummaryRequestCategoryId) {
-            if (bCancelSummaryLoad) {
-                categoryToRequest = PendingCategoryId;
-                bLoadingSummary = false;
-                bCancelSummaryLoad = false;
-                bWaitingForResponse = false;
-                SummaryRequestCategoryId = "";
-                PendingCategoryId = "";
-                CRI.AchievementsStates.Length = 0;
-                RequestCategoryAchievements(categoryToRequest);
-                return;
-            }
-
-            AddSummaryCategoryProgress(SummaryRequestCategoryId);
-            ++SummaryRequestCategoryIndex;
-            RequestNextSummaryCategory();
-        }
-
-        return;
-    }
-
     if( categoryId ~= CurrentCategoryId )
     {
         bWaitingForResponse = false;
@@ -432,7 +363,6 @@ private function RebuildAchievementsList()
 
 private function SetSummaryView(bool bShowSummary)
 {
-    SearchLabel.SetVisibility(!bShowSummary);
     SearchBox.SetVisibility(!bShowSummary);
     StatusFilter.SetVisibility(!bShowSummary);
     ResetFiltersButton.SetVisibility(!bShowSummary);
@@ -460,76 +390,6 @@ function bool InternalOnNextRecentPage(GUIComponent sender)
     }
 
     return true;
-}
-
-private function BeginSummaryLoad()
-{
-    SummaryProgress.Length = 0;
-    SummaryRequestCategoryIndex = 0;
-    bLoadingSummary = true;
-    bCancelSummaryLoad = false;
-    PendingCategoryId = "";
-    bWaitingForResponse = true;
-    RequestNextSummaryCategory();
-}
-
-private function RequestNextSummaryCategory()
-{
-    if (CRI == none) {
-        FinishSummaryLoad();
-        return;
-    }
-
-    while (SummaryRequestCategoryIndex < CRI.AchievementCategories.Length
-        && CRI.AchievementCategories[SummaryRequestCategoryIndex].Id == "") {
-        ++SummaryRequestCategoryIndex;
-    }
-
-    if (SummaryRequestCategoryIndex >= CRI.AchievementCategories.Length) {
-        FinishSummaryLoad();
-        return;
-    }
-
-    SummaryRequestCategoryId = CRI.AchievementCategories[SummaryRequestCategoryIndex].Id;
-    CRI.AchievementsStates.Length = 0;
-    CRI.OnAchievementStateReceived = InternalOnAchievementStateReceived;
-    CRI.OnAchievementStatesCompleted = InternalOnAchievementStatesCompleted;
-    CRI.ServerRequestAchievementsByCategory(SummaryRequestCategoryId);
-}
-
-private function AddSummaryCategoryProgress(string categoryId)
-{
-    local int i, summaryIndex;
-    local sCategoryProgressSummary categoryProgress;
-
-    if (CRI == none) {
-        return;
-    }
-
-    categoryProgress.CategoryId = categoryId;
-    categoryProgress.CategoryName = GetCategoryName(categoryId);
-    categoryProgress.Total = CRI.AchievementsStates.Length;
-    for (i = 0; i < CRI.AchievementsStates.Length; ++i) {
-        categoryProgress.TotalPoints += Max(CRI.AchievementsStates[i].Points, 0);
-        if (CRI.AchievementsStates[i].bEarned) {
-            ++categoryProgress.Completed;
-            categoryProgress.EarnedPoints += Max(CRI.AchievementsStates[i].Points, 0);
-        }
-    }
-
-    if (categoryProgress.Total > 0) {
-        summaryIndex = SummaryProgress.Length;
-        SummaryProgress.Length = summaryIndex + 1;
-        SummaryProgress[summaryIndex] = categoryProgress;
-    }
-}
-
-private function FinishSummaryLoad()
-{
-    bLoadingSummary = false;
-    bWaitingForResponse = false;
-    SummaryRequestCategoryId = "";
-    EnableComponent(CategoriesListBox);
 }
 
 function bool InternalOnDrawRecentSummary(Canvas C)
@@ -608,7 +468,7 @@ function bool InternalOnDrawRecentSummary(Canvas C)
     if (totalCount == 0) {
         C.DrawColor = #0xB7C7D5FF;
         C.SetPos(16, 61);
-        if (bLoadingSummary) {
+        if (CRI.bAchievementSummaryPending) {
             C.DrawTextClipped("Loading accolade history...");
         } else {
             C.DrawTextClipped("No accolades earned this session yet.");
@@ -691,6 +551,11 @@ function bool InternalOnDrawProgressSummary(Canvas C)
         return true;
     }
 
+    if (CRI == none) {
+        return true;
+    }
+    CRI.RequestAchievementSummary();
+
     width = SummaryProgressPanel.ActualWidth();
     height = SummaryProgressPanel.ActualHeight();
     oldClipX = C.ClipX;
@@ -716,11 +581,11 @@ function bool InternalOnDrawProgressSummary(Canvas C)
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 2, 0, 0, 1, 1);
 
-    for (i = 0; i < SummaryProgress.Length; ++i) {
-        totalCount += SummaryProgress[i].Total;
-        completedCount += SummaryProgress[i].Completed;
-        totalPoints += SummaryProgress[i].TotalPoints;
-        earnedPoints += SummaryProgress[i].EarnedPoints;
+    for (i = 0; i < CRI.AchievementSummary.Length; ++i) {
+        totalCount += CRI.AchievementSummary[i].Total;
+        completedCount += CRI.AchievementSummary[i].Completed;
+        totalPoints += CRI.AchievementSummary[i].TotalPoints;
+        earnedPoints += CRI.AchievementSummary[i].EarnedPoints;
     }
     if (totalCount > 0) {
         progressRatio = float(completedCount) / float(totalCount);
@@ -734,7 +599,7 @@ function bool InternalOnDrawProgressSummary(Canvas C)
     if (totalCount > 0) {
         C.DrawTextClipped(string(completedCount) @ "/" @ string(totalCount) @ "accolades completed");
         progressText = string(earnedPoints) @ "/" @ string(totalPoints) @ "points earned";
-    } else if (bLoadingSummary) {
+    } else if (CRI.bAchievementSummaryPending) {
         C.DrawTextClipped("Calculating accolade progress...");
         progressText = "";
     } else {
@@ -755,12 +620,12 @@ function bool InternalOnDrawProgressSummary(Canvas C)
         C.DrawTileClipped(Texture'Engine.WhiteTexture', (width - 24) * progressRatio, 6, 0, 0, 1, 1);
     }
 
-    rowCount = (SummaryProgress.Length + 1) / 2;
+    rowCount = (CRI.AchievementSummary.Length + 1) / 2;
     if (rowCount > 0) {
         maxRows = Min(rowCount, 6);
         cellHeight = (height - 72) / maxRows;
         cellWidth = (width - 36) * 0.5;
-        for (i = 0; i < SummaryProgress.Length && i < maxRows * 2; ++i) {
+        for (i = 0; i < CRI.AchievementSummary.Length && i < maxRows * 2; ++i) {
             column = i % 2;
             row = i / 2;
             cellX = 12 + column * (cellWidth + 8);
@@ -769,7 +634,7 @@ function bool InternalOnDrawProgressSummary(Canvas C)
             C.SetPos(cellX, cellY);
             C.DrawTileClipped(Texture'Engine.WhiteTexture', cellWidth, cellHeight - 4, 0, 0, 1, 1);
 
-            icon = GetCategoryIcon(SummaryProgress[i].CategoryId);
+            icon = GetCategoryIcon(CRI.AchievementSummary[i].CategoryId);
             if (icon == none) {
                 icon = Texture'AchievementCategoryDefault';
             }
@@ -780,12 +645,12 @@ function bool InternalOnDrawProgressSummary(Canvas C)
             C.DrawTileClipped(icon, iconSize, iconSize, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
             C.Style = 1;
 
-            progressText = string(SummaryProgress[i].Completed) $ "/" $ string(SummaryProgress[i].Total);
+            progressText = string(CRI.AchievementSummary[i].Completed) $ "/" $ string(CRI.AchievementSummary[i].Total);
             C.StrLen(progressText, textWidth, textHeight);
             labelWidth = cellWidth - iconSize - textWidth - 32;
             C.DrawColor = #0xF2F6FCFF;
             C.SetPos(cellX + iconSize + 14, cellY + 5);
-            C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, SummaryProgress[i].CategoryName, labelWidth));
+            C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, GetCategoryName(CRI.AchievementSummary[i].CategoryId), labelWidth));
             C.DrawColor = #0xB7C7D5FF;
             C.SetPos(cellX + cellWidth - textWidth - 8, cellY + 5);
             C.DrawTextClipped(progressText);
@@ -793,8 +658,8 @@ function bool InternalOnDrawProgressSummary(Canvas C)
             C.DrawColor = #0x183950FF;
             C.SetPos(cellX + 8, cellY + cellHeight - 14);
             C.DrawTileClipped(Texture'Engine.WhiteTexture', cellWidth - 16, 4, 0, 0, 1, 1);
-            if (SummaryProgress[i].Total > 0) {
-                progressRatio = float(SummaryProgress[i].Completed) / float(SummaryProgress[i].Total);
+            if (CRI.AchievementSummary[i].Total > 0) {
+                progressRatio = float(CRI.AchievementSummary[i].Completed) / float(CRI.AchievementSummary[i].Total);
                 C.DrawColor = #0x2CCB90FF;
                 C.SetPos(cellX + 8, cellY + cellHeight - 14);
                 C.DrawTileClipped(Texture'Engine.WhiteTexture', (cellWidth - 16) * progressRatio, 4, 0, 0, 1, 1);
@@ -1276,7 +1141,7 @@ defaultproperties
     TileMat=Texture'BTScoreBoardBG'
 
     begin object class=BTGUI_PreviewCanvas name=oCategoriesBackground
-        WinWidth=0.295
+        WinWidth=0.290
         WinHeight=0.94
         WinLeft=0.0
         WinTop=0.01
@@ -1287,9 +1152,9 @@ defaultproperties
     CategoriesBackground=oCategoriesBackground
 
     begin object class=BTGUI_CategoryTreeListBox name=oCategoriesListBox
-        WinWidth=0.275000
+        WinWidth=0.270000
         WinHeight=0.770000
-        WinLeft=0.015000
+        WinLeft=0.010000
         WinTop=0.070000
         OnClick=InternalOnCategoryClicked
     end object
@@ -1321,25 +1186,12 @@ defaultproperties
     end object
     AchievementsBackground=oAchievementsBackground
 
-    Begin Object Class=GUILabel Name=oSearchLabel
-        Caption="Search"
-        TextColor=(R=218,G=231,B=244,A=255)
-        TextFont="UT2SmallFont"
-        WinWidth=0.070000
-        WinHeight=0.045000
-        WinLeft=0.320000
-        WinTop=0.065000
-        bBoundToParent=true
-        bScaleToParent=true
-    End Object
-    SearchLabel=oSearchLabel
-
-    Begin Object Class=GUIEditBox Name=oSearchBox
+    Begin Object Class=BTGUI_SearchEditBox Name=oSearchBox
         StyleName="BTEditBox"
         Hint="Search accolades by title or description in this category"
-        WinWidth=0.310000
+        WinWidth=0.380
         WinHeight=0.045000
-        WinLeft=0.390000
+        WinLeft=0.320
         WinTop=0.065000
         bBoundToParent=true
         bScaleToParent=true

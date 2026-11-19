@@ -1,6 +1,66 @@
 class BTClient_MultiColumnListHeader extends GUIMultiColumnListHeader;
 
 var() array<Material> HeadingIcons;
+var private GUIToolTip ColumnToolTip;
+
+function InitComponent(GUIController myController, GUIComponent myOwner)
+{
+    super.InitComponent(myController, myOwner);
+    SetTooltip(ColumnToolTip);
+}
+
+private function string GetHoveredColumnHint()
+{
+    local int i;
+    local float columnOffset;
+
+    if (MyList == none || !IsInBounds() || SizingCol >= 0) {
+        return "";
+    }
+
+    columnOffset = Controller.MouseX - ActualLeft();
+    for (i = 0; i < MyList.ColumnWidths.Length; ++i) {
+        if (columnOffset < MyList.ColumnWidths[i]) {
+            if (i < MyList.ColumnHeadingHints.Length) {
+                return MyList.ColumnHeadingHints[i];
+            }
+            break;
+        }
+        columnOffset -= MyList.ColumnWidths[i];
+    }
+
+    return "";
+}
+
+private function GUIToolTip BeginColumnTooltip()
+{
+    local string columnHint;
+
+    columnHint = GetHoveredColumnHint();
+    if (columnHint == "") {
+        return none;
+    }
+
+    SetToolTipText(columnHint);
+    return ToolTip.EnterArea();
+}
+
+private function bool UpdateColumnTooltip(GUIComponent sender)
+{
+    local string columnHint;
+
+    columnHint = GetHoveredColumnHint();
+    if (columnHint == "") {
+        if (Controller.MouseOver == ToolTip) {
+            ToolTip.LeaveArea();
+        }
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != columnHint) {
+        SetToolTipText(columnHint);
+        Controller.MouseOver = ToolTip.EnterArea();
+    }
+
+    return false;
+}
 
 /** Draws all header columns of @MyList. */
 function bool InternalOnDraw( Canvas C )
@@ -46,6 +106,12 @@ function bool InternalOnDraw( Canvas C )
 
 defaultproperties
 {
+    Begin Object Class=GUIToolTip Name=oColumnToolTip
+        bMultiLine=true
+    End Object
+    ColumnToolTip=oColumnToolTip
+    OnBeginTooltip=BeginColumnTooltip
+    OnHover=UpdateColumnTooltip
 	StyleName="BTSectionHeaderTop"
 	OnDraw=InternalOnDraw
 	FontScale=FNS_Medium

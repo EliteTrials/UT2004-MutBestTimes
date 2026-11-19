@@ -97,6 +97,11 @@ static simulated function ClientReceive(
     )
 {
     local BTClient_Config options;
+    local BTClient_ClientReplication clientReplication;
+    local Sound medalSound;
+    local float soundVolume;
+    local byte recordMedal;
+    local int recordRank;
 
     super.ClientReceive( P, RecordState, MessageReceiver, MessageInstigator, ReceiverClientReplication );
 
@@ -107,7 +112,28 @@ static simulated function ClientReceive(
     }
     else if( RecordState == 1 && options.bDisplayNew )
     {
-        P.ClientPlaySound( options.NewSound, true, 2.0, SLOT_Talk );
+        clientReplication = BTClient_ClientReplication(ReceiverClientReplication);
+        if (clientReplication != none) {
+            recordMedal = clientReplication.ClientMessageRecordMedal;
+            recordRank = clientReplication.ClientMessageRecordRank;
+            clientReplication.ClientMessageRecordMedal = 0;
+            clientReplication.ClientMessageRecordRank = 0;
+        }
+
+        if (recordRank > 0) {
+            if (recordMedal > 0 && recordMedal < 8) {
+                medalSound = class'BTClient_Resources'.default.RecordMedalSounds[recordMedal];
+                if (medalSound != none) {
+                    soundVolume = 2.0 - (recordRank - 2) * 0.18;
+                    if (soundVolume < 0.40) {
+                        soundVolume = 0.40;
+                    }
+                    P.ClientPlaySound(medalSound, true, soundVolume, SLOT_Talk);
+                }
+            }
+        } else {
+            P.ClientPlaySound( options.NewSound, true, 2.0, SLOT_Talk );
+        }
     }
 }
 

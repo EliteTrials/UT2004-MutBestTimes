@@ -1,5 +1,7 @@
 class BTStatsReplicator extends Info;
 
+const RanksPerTick = 4;
+
 var private BTGUI_PlayerRankingsReplicationInfo Client;
 
 var private BTServer_RecordsData RecordsSource;
@@ -7,6 +9,7 @@ var private BTServer_PlayersData PlayersSource;
 
 var private int CurrentIndex;
 var private int NumItemsToSkip, NumItemsToReplicate, MaxItemsToReplicate;
+var private bool bLastPage;
 
 var private BTRanksList RanksList;
 
@@ -45,25 +48,28 @@ final function Initialize( BTClient_ClientReplication CRI, int queriedPageIndex,
     MaxItemsToReplicate = BT.MaxRankedPlayers;
     NumItemsToSkip = queriedPageIndex*MaxItemsToReplicate;
     NumItemsToReplicate = Min( numItems - NumItemsToSkip, MaxItemsToReplicate );
+    bLastPage = NumItemsToSkip + NumItemsToReplicate >= numItems;
 }
 
 event Tick( float deltaTime )
 {
-    if( Client == none )
+    local int endIndex;
+
+    if (Client == none || Client.bDeleteMe)
     {
         Destroy();
         return;
     }
 
-    if( CurrentIndex >= NumItemsToReplicate )
-    {
-        Client.ClientDonePlayerRanks( NumItemsToReplicate < MaxItemsToReplicate );
-        Destroy(); // We are done here
-        return;
+    endIndex = Min(CurrentIndex + RanksPerTick, NumItemsToReplicate);
+    while (CurrentIndex < endIndex) {
+        SendPlayerRank(NumItemsToSkip + CurrentIndex);
+        ++CurrentIndex;
     }
-
-    SendPlayerRank( NumItemsToSkip + CurrentIndex );
-    ++ CurrentIndex;
+    if (CurrentIndex >= NumItemsToReplicate) {
+        Client.ClientDonePlayerRanks(bLastPage);
+        Destroy(); // We are done here
+    }
 }
 
 final function SendPlayerRank( int rankIndex )

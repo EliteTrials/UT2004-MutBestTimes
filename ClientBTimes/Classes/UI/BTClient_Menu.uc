@@ -123,7 +123,7 @@ function PostInitPanel()
             tabButton.Style = Controller.GetStyle("BTTabButton", tabButton.FontScale);
             tabButton.OnClick = InternalOnCompetitorTabClicked;
             tabButton.WinLeft = 0.004;
-            tabButton.WinTop = 0.018 + i * 0.069;
+            tabButton.WinTop = 0.018 + i * 0.068;
             tabButton.WinWidth = 0.038;
             tabButton.WinHeight = 0.060;
             tabButton.bBoundToParent = true;
@@ -184,7 +184,7 @@ defaultproperties
     WinWidth=0.700000
     WinHeight=1.000000
     WinLeft=0.000000
-    WinTop=0.000000
+    WinTop=0.100000
 
     BTTabs(0)=(Caption="Dossier",TabClass=class'BTGUI_CompetitorHero',Hint="View your competitor dossier and BestTimes statistics")
     BTTabs(1)=(Caption="Locker",TabClass=class'BTGUI_PlayerInventory',Hint="View owned items and activate your gear")
@@ -195,8 +195,8 @@ defaultproperties
     Begin Object class=GUITabControl name=oPageTabs
         WinWidth=0.950
         WinLeft=0.05
-        WinTop=0.01
-        WinHeight=0.98
+        WinTop=0.0
+        WinHeight=1.0
         TabHeight=0.0
         bFillBackground=false
         bFillSpace=false

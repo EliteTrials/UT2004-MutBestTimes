@@ -3,6 +3,128 @@
 //==============================================================================
 class BTStaticUtils extends Object;
 
+final static function DrawEditBoxPlaceholder(Canvas C, GUIEditBox editBox, string caption)
+{
+    local float oldX, oldY, oldYL, width;
+    local byte oldStyle;
+    local Color oldTextColor, oldDrawColor, placeholderColor;
+    local Font oldFont;
+    local GUIStyles style;
+
+    // The native OnRendered callback can run for a hidden edit box.
+    if (editBox == none || !editBox.bVisible) {
+        return;
+    }
+
+    style = editBox.Style;
+    width = editBox.ActualWidth();
+    if (style == none || editBox.GetText() != "" || width <= 20.0) {
+        return;
+    }
+
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldStyle = C.Style;
+    oldFont = C.Font;
+    oldDrawColor = C.DrawColor;
+    oldTextColor = style.FontColors[0];
+    placeholderColor.R = 145;
+    placeholderColor.G = 169;
+    placeholderColor.B = 188;
+    placeholderColor.A = 255;
+    style.FontColors[0] = placeholderColor;
+    C.Style = 1;
+    style.DrawText(C, MSAT_Blurry, editBox.ActualLeft() + 8, editBox.ActualTop(),
+        width - 16, editBox.ActualHeight(), TXTA_Left, caption, FNS_Small);
+    style.FontColors[0] = oldTextColor;
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+    C.Style = oldStyle;
+    C.Font = oldFont;
+    C.DrawColor = oldDrawColor;
+}
+
+final static function string FormatTrialLevelTitle(string title)
+{
+    local int i, code;
+
+    if (Len(title) <= 5 || !(Left(title, 5) ~= "Level")) {
+        return title;
+    }
+    for (i = 5; i < Len(title); ++i) {
+        code = Asc(Mid(title, i, 1));
+        if (code < 48 || code > 57) {
+            return title;
+        }
+    }
+
+    return "Level" @ Mid(title, 5);
+}
+
+final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float W, float H, bool bSelected)
+{
+    local Color rowColor, accentColor, separatorColor;
+
+    if (bSelected) {
+        rowColor.R = 32;
+        rowColor.G = 74;
+        rowColor.B = 103;
+        rowColor.A = 245;
+    } else if (row % 2 == 0) {
+        rowColor.R = 11;
+        rowColor.G = 36;
+        rowColor.B = 56;
+        rowColor.A = 240;
+    } else {
+        rowColor.R = 16;
+        rowColor.G = 43;
+        rowColor.B = 64;
+        rowColor.A = 240;
+    }
+    C.SetPos(X, Y);
+    C.DrawColor = rowColor;
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+
+    accentColor.R = 28;
+    accentColor.G = 114;
+    accentColor.B = 144;
+    accentColor.A = 255;
+    C.DrawColor = accentColor;
+    C.SetPos(X, Y + 3);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H - 6, 0, 0, 1, 1);
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    }
+    separatorColor.R = 23;
+    separatorColor.G = 56;
+    separatorColor.B = 78;
+    separatorColor.A = 255;
+    C.DrawColor = separatorColor;
+    C.SetPos(X, Y + H - 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
+}
+
+final static function DrawSelectionAccent(Canvas C, float X, float Y, float H)
+{
+    local Color previousColor;
+    local byte previousStyle;
+    local float previousX, previousY;
+
+    previousColor = C.DrawColor;
+    previousStyle = C.Style;
+    previousX = C.CurX;
+    previousY = C.CurY;
+    C.Style = 1;
+    C.SetDrawColor(44, 207, 154, 255);
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H, 0, 0, 1, 1);
+    C.SetPos(previousX, previousY);
+    C.DrawColor = previousColor;
+    C.Style = previousStyle;
+}
+
 final static function Color MakeColor( optional byte r, optional byte g, optional byte b, optional byte a )
 {
     local Color c;

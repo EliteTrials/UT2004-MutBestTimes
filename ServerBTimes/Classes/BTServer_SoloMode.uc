@@ -43,6 +43,66 @@ protected function InitializeMode()
     }
 
     InitializeSoloSupreme();
+    MRI.OnSelectTrialLevel = InternalOnSelectTrialLevel;
+}
+
+protected function bool CanEnterTrialLevel(BTClient_LevelReplication levelRep)
+{
+    return Objectives.Length > 1
+        && MRI.MapLevel == none
+        && levelRep != none
+        && levelRep.IsSupremeLevel()
+        && levelRep.HasPlayerStart();
+}
+
+private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex)
+{
+    local PlayerController player;
+    local BTClient_LevelReplication levelRep;
+    local string prerequisite;
+
+    player = PlayerController(CRI.Owner);
+    if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator) {
+        return "Join the match to play a level.";
+    }
+
+    if (Objectives.Length < 2 || MRI.MapLevel != none || Level.Game.bGameEnded) {
+        return "Level selection is unavailable in this match.";
+    }
+
+    if (mapIndex == -1) {
+        if (CRI.PlayingLevel == none) {
+            return "You are already in the hub.";
+        }
+
+        if (CRI.PlayingLevel.PlayerLeaveLevel(CRI)) {
+            return "";
+        }
+
+        return "Could not return to the hub.";
+    }
+
+    levelRep = GetObjectiveLevelByIndex(mapIndex);
+    if (!CanEnterTrialLevel(levelRep)) {
+        return "This level has no entrance.";
+    }
+
+    if (CRI.PlayingLevel == levelRep) {
+        return "You are already playing this level.";
+    }
+
+    if (IsTrialLevelLocked(levelRep, CRI.PlayerId, prerequisite)) {
+        if (prerequisite != "") {
+            return "Complete" @ prerequisite @ "to unlock this level.";
+        }
+
+        return "This level is locked.";
+    }
+    if (!levelRep.PlayerEnterLevel(CRI)) {
+        return "Could not enter this level.";
+    }
+
+    return "";
 }
 
 protected function InitializeSoloSupreme()
@@ -96,6 +156,31 @@ protected function InitializeSoloSupreme()
         if( myLevel.GetObjective() != none )
         {
             myLevel.GetObjective().Event = 'BT_SOLORECORD';
+        }
+    }
+    if (isSupremeMap && MRI.BaseLevel != none) {
+        AddHubLevelPods();
+    }
+}
+
+private function AddHubLevelPods()
+{
+    local NavigationPoint point;
+    local PlayerStart start;
+    local BTClient_LevelReplication levelRep;
+
+    for (point = Level.NavigationPointList; point != none; point = point.NextNavigationPoint) {
+        start = PlayerStart(point);
+        if (start == none) {
+            continue;
+        }
+        for (levelRep = MRI.BaseLevel; levelRep != none; levelRep = levelRep.NextLevel) {
+            if (levelRep.IsValidPlayerStart(none, start)) {
+                break;
+            }
+        }
+        if (levelRep == none) {
+            Spawn(class'BTLevelPod', Outer,, start.Location, start.Rotation);
         }
     }
 }

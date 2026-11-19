@@ -41,30 +41,29 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     C.Style = 1;
     C.SetPos( X, Y );
-    if( bSelected )
-    {
-        C.DrawColor = SelectedStyle.ImgColors[1];
-    }
-    else
-    {
-        C.DrawColor = SelectedStyle.ImgColors[0];
+    C.DrawColor = #0x102B40FF;
+    if (bSelected) {
+        C.DrawColor = #0x20465BFF;
     }
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    }
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
     GetCellLeftWidth( 0, CellLeft, CellWidth );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText( C, MenuState, CellLeft + 5, Y, CellWidth - 10, H, TXTA_Left,
 		VRI.GameConfig[VRI.MapVoteCount[SortData[i].SortItem].GameConfigIndex].GameName, FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth - 4, H, TXTA_Left,
 		ParseMapName(VRI.MapList[VRI.MapVoteCount[SortData[i].SortItem].MapIndex].MapName), FontScale );
 
     GetCellLeftWidth( 2, CellLeft, CellWidth );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth - 6, H, TXTA_Right,
 		string(VRI.MapVoteCount[SortData[i].SortItem].VoteCount), FontScale );
 }
 
@@ -87,6 +86,7 @@ defaultproperties
 	StyleName="BTMultiColumnList"
     SelectedStyleName="BTListSelection"
     SelectedBKColor=(R=255,G=255,B=255,A=255)
-    ColumnHeadings(1)="Map Name"
+    ColumnHeadings(0)="Mode"
+    ColumnHeadings(1)="Map"
     GetItemHeight=InternalGetItemHeight
 }

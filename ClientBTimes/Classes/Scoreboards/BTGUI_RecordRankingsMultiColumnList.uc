@@ -33,9 +33,20 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
     Style = Controller.GetStyle( "BTHUD", FontScale );
 }
 
+event InitializeColumns(Canvas C)
+{
+    if (ActualWidth() <= 0.0) {
+        bInit = true;
+        return;
+    }
+
+    super.InitializeColumns(C);
+}
+
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local float CellLeft, CellWidth, deltaTime, deltaWidth, timeWidth, reservedIconWidth;
+    local float oldClipX;
     local GUIStyles DrawStyle;
     local float xl, yl;
     local string timeText, deltaText;
@@ -76,7 +87,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.SetPos( X, Y );
     if( bItemIsOwner )
     {
-        C.DrawColor = #0x4E4E3382;
+        C.DrawColor = #0x25465BFF;
         if( bSelected )
         {
             C.DrawColor.A = 0x94;
@@ -92,22 +103,25 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     else if( bSelected )
     {
-        C.DrawColor = SelectedStyle.ImgColors[1];
+        C.DrawColor = #0x203A50FF;
     }
     else
     {
-        C.DrawColor = SelectedStyle.ImgColors[0];
+        C.DrawColor = #0x10253AFF;
     }
 
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    }
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
     GetCellLeftWidth( 0, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 0 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText(C, MenuState, CellLeft + 5, Y, FMax(0, CellWidth - 5), H, TXTA_Left,
 		Eval( recordsPRI.RecordRanks[sortItem].RankId == 0, sortItem + 1, recordsPRI.RecordRanks[sortItem].RankId ), FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
@@ -146,8 +160,11 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         CellLeft += xl + 8;
         CellWidth -= xl + 8;
     }
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    oldClipX = C.ClipX;
+    C.ClipX = FMin(oldClipX, CellLeft + FMax(0.0, CellWidth - 6.0));
+    DrawStyle.DrawText( C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Left,
         recordsPRI.RecordRanks[sortItem].Name, FontScale );
+    C.ClipX = oldClipX;
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
@@ -182,7 +199,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if (recordsPRI.RecordsSource ~= "Map" && sortItem > 0) {
         deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
         if (deltaTime > 0) {
-            deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime)$")";
+            deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
             deltaWidth = timeWidth - xl - 4;
             if (deltaWidth > 0) {
                 class'BTClient_Interaction'.static.DrawRecordTimeText(
@@ -245,8 +262,10 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
         xl = yl;
         C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
-        C.DrawColor = #0x00609FFF;
-        C.DrawTile( Texture'AS_FX_TX.Icons.HoldObjective', xl, yl, 0, 0, 64, 64 );
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.Style = 5;
+        C.DrawTile(Texture'RecordGhostIcon', xl, yl, 0, 0, 64, 64);
+        C.Style = 1;
     }
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
@@ -355,8 +374,8 @@ defaultproperties
     InitColumnPerc(0)=0.065
     InitColumnPerc(1)=0.125
     InitColumnPerc(2)=0.335
-    InitColumnPerc(3)=0.30
-    InitColumnPerc(4)=0.165
+    InitColumnPerc(3)=0.315
+    InitColumnPerc(4)=0.15
     ColumnHeadingHints(0)="Record rank; Achieved by setting a better time."
     ColumnHeadingHints(1)="Performance Rating. Based on the players performance relative to that of other players, and the map's rated difficulty. The performance is hidden and represented as (performance*best/10.00)."
     ColumnHeadingHints(2)="Name"

@@ -1,11 +1,10 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_QueryPanel extends GUIPanel;
 
-var automated GUIHeader Header;
-var automated GUILabel QueryLabel;
+var private automated BTGUI_PreviewCanvas PanelBackground;
 var automated GUIEditBox QueryBox;
-var automated GUIImage PanelImage;
-var automated BTGUI_QueryDataPanel DataPanel;
+var private automated BTGUI_QueryDataPanel EmptyDataPanel;
+var private BTGUI_QueryDataPanel DataPanel;
 var automated GUILabel StatusLabel;
 var private int PendingRequestId;
 var private bool bShowQueryStatus, bWaitingForQuery;
@@ -28,7 +27,33 @@ event Free()
 event InitComponent(GUIController myController, GUIComponent myOwner)
 {
     super.InitComponent(myController, myOwner);
+    DataPanel = EmptyDataPanel;
+    DataPanel.SetVisibility(bVisible);
     SetQueryStatus("Select a row to view its details.");
+}
+
+function bool InternalOnPreDrawLayout(Canvas C)
+{
+    local float x, y, width, controlHeight, statusHeight, statusTop, dataTop;
+
+    x = ActualLeft() + 12;
+    y = ActualTop() + PanelBackground.HeaderHeight + 12;
+    width = ActualWidth() - 24;
+    controlHeight = FClamp(C.SizeY * 0.036, 26, 40);
+    statusHeight = FClamp(C.SizeY * 0.027, 20, 30);
+    statusTop = ActualTop() + ActualHeight() - statusHeight - 12;
+    dataTop = y + controlHeight + 8;
+    if (width < 90 || statusTop - dataTop < 12) {
+        return false;
+    }
+
+    QueryBox.SetPosition(x, y, width, controlHeight, true);
+    StatusLabel.SetPosition(x, statusTop, width, statusHeight, true);
+    if (DataPanel != none) {
+        DataPanel.SetPosition(x, dataTop, width, statusTop - dataTop - 8, true);
+    }
+
+    return false;
 }
 
 event SetVisibility(bool bIsVisible)
@@ -102,12 +127,17 @@ function InternalOnQueryTimeout(GUIComponent sender)
     }
 }
 
+final function bool IsWaitingForResult(int requestId)
+{
+    return bWaitingForQuery && PendingRequestId == requestId;
+}
+
 function InternalOnQueryReceived( BTQueryDataReplicationInfo queryRI )
 {
     if (queryRI == none) {
         return;
     }
-    if (queryRI.RequestId != PendingRequestId || !bWaitingForQuery) {
+    if (!IsWaitingForResult(queryRI.RequestId)) {
         queryRI.Abandon();
         return;
     }
@@ -190,58 +220,42 @@ defaultproperties
 {
 	OnQueryReceived=InternalOnQueryReceived
     OnTimer=InternalOnQueryTimeout
+    OnPreDraw=InternalOnPreDrawLayout
 
-    begin object class=GUILabel name=oQueryLabel
-        WinTop=0.0
-        WinHeight=0.06
-        WinWidth=0.195
-        WinLeft=0.0
-        bScaleToParent=True
-        bBoundToParent=True
-        Caption="Search"
-        TextColor=(R=255,G=255,B=255,A=255)
-        TextAlign=TXTA_Center
-        bTransparent=false
-        FontScale=FNS_Small
-        StyleName="BTLabel"
-    end object
-    QueryLabel=oQueryLabel
+    Begin Object Class=BTGUI_PreviewCanvas Name=oPanelBackground
+        Caption="DETAILS"
+        WinWidth=1
+        WinHeight=1
+        bAcceptsInput=false
+    End Object
+    PanelBackground=oPanelBackground
 
-    begin object class=GUIEditBox name=oQueryBox
-        WinTop=0.0
+    begin object Class=BTGUI_SearchEditBox name=oQueryBox
+        WinTop=0.06
         WinHeight=0.06
-        WinWidth=0.8
-        WinLeft=0.2
+        WinWidth=0.94
+        WinLeft=0.03
         bScaleToParent=True
         bBoundToParent=True
         OnChange=InternalOnQueryChange
         StyleName="BTEditBox"
+        BorderOffsets(0)=8
+        BorderOffsets(1)=3
+        BorderOffsets(2)=6
+        BorderOffsets(3)=3
+        FontScale=FNS_Small
     end object
     QueryBox=oQueryBox
 
-	Begin Object class=GUIHeader name=oHeader
-		Caption="Details"
-		WinWidth=1
-		WinHeight=0.043750
-		WinLeft=0
-		WinTop=0.065
-		RenderWeight=0.1
-		FontScale=FNS_Small
-		bUseTextHeight=true
-		ScalingType=SCALE_X
-		StyleName="BTHeader"
-	End Object
-	Header=oHeader
-
     Begin Object class=BTGUI_QueryDataPanel name=oQueryDataPanel
-        WinWidth=1.0
-        WinHeight=0.820
-        WinTop=0.115
-        WinLeft=0.0
+        WinWidth=0.94
+        WinHeight=0.785
+        WinTop=0.140
+        WinLeft=0.03
         bScaleToParent=True
         bBoundToParent=True
     End Object
-    DataPanel=oQueryDataPanel
+    EmptyDataPanel=oQueryDataPanel
 
     Begin Object Class=GUILabel Name=oStatusLabel
         Caption="Select a row to view its details."

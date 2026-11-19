@@ -1,6 +1,7 @@
 class BTRecordsReplicator extends Info;
 
 const RFLAG_HAS_PERSONAL_TIME = 0x10;
+const RanksPerTick = 4;
 
 var private BTGUI_RecordRankingsReplicationInfo Client;
 
@@ -9,6 +10,7 @@ var private BTServer_PlayersData PlayersSource;
 
 var private int CurrentIndex;
 var private int NumItemsToSkip, NumItemsToReplicate, MaxItemsToReplicate;
+var private bool bLastPage;
 
 // Index to a map or player.
 var private int SourceIndex;
@@ -108,6 +110,12 @@ private function Done( bool hasReceivedAll )
     Destroy();
 }
 
+private function SetPageSize(int totalItems)
+{
+    NumItemsToReplicate = Clamp(totalItems - NumItemsToSkip, 0, MaxItemsToReplicate);
+    bLastPage = NumItemsToSkip + NumItemsToReplicate >= totalItems;
+}
+
 event Tick( float deltaTime );
 protected function bool InitializeSource();
 protected function SendRecordRank( int rankIndex );
@@ -116,20 +124,22 @@ state SendRecords
 {
     event Tick( float deltaTime )
     {
-        if( Client == none )
+        local int endIndex;
+
+        if (Client == none || Client.bDeleteMe)
         {
             Destroy();
             return;
         }
 
-        if( CurrentIndex >= NumItemsToReplicate )
-        {
-            Done( NumItemsToReplicate < MaxItemsToReplicate );
-            return;
+        endIndex = Min(CurrentIndex + RanksPerTick, NumItemsToReplicate);
+        while (CurrentIndex < endIndex) {
+            SendRecordRank(NumItemsToSkip + CurrentIndex);
+            ++CurrentIndex;
         }
-
-        SendRecordRank( NumItemsToSkip + CurrentIndex );
-        ++ CurrentIndex;
+        if (CurrentIndex >= NumItemsToReplicate) {
+            Done(bLastPage);
+        }
     }
 }
 
@@ -153,7 +163,7 @@ state SendMapRecords extends SendRecords
         {
             return false;
         }
-        NumItemsToReplicate = Min( numItems - NumItemsToSkip, MaxItemsToReplicate );
+        SetPageSize(numItems);
         HighestAcquiredPoints = RecordsSource.Rec[SourceIndex].PSRL[0].Points;
         return true;
     }
@@ -212,7 +222,7 @@ state SendPlayerRecords extends SendRecords
         {
             return false;
         }
-        NumItemsToReplicate = Min( numItems - NumItemsToSkip, MaxItemsToReplicate );
+        SetPageSize(numItems);
         HighestAcquiredPoints = PlayersSource.Player[SourceIndex].PLPoints[0]; // All time ELO
         return true;
     }
@@ -275,7 +285,7 @@ state SendMapLevels extends SendRecords
         {
             return false;
         }
-        NumItemsToReplicate = Min( numItems - NumItemsToSkip, MaxItemsToReplicate );
+        SetPageSize(numItems);
         return true;
     }
 

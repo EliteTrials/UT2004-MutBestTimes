@@ -105,6 +105,9 @@ function DrawItem( Canvas Canvas, int i, float X, float Y, float W, float H, boo
     }
 
     Canvas.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(Canvas, X, Y, H);
+    }
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;

@@ -12,11 +12,14 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
 {
     local int i, j;
 
-    if( client == none )
+    if (client == none || client.bSendingStoreItems) {
+        Destroy();
         return;
+    }
 
     BT = MutBestTimes(Owner);
     CR = client;
+    CR.bSendingStoreItems = true;
 
     for( i = 0; i < BT.Store.Items.Length; ++ i )
     {
@@ -36,7 +39,7 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
         }
         else
         {
-            if( InStr( BT.Store.Items[i].CachedCategory, "&"$selector ) == -1 )
+            if (InStr(BT.Store.Items[i].CachedCategory$"&", "&"$selector$"&") == -1)
             {
                 continue;
             }
@@ -54,6 +57,7 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
         IndexedItems[j] = i;
     }
 
+    CR.ClientBeginStoreItems(IndexedItems.Length);
     if( IndexedItems.Length == 0 )
     {
         CR.ClientSendStoreItemsCompleted();
@@ -61,17 +65,27 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
         return;
     }
 
-    MaxItemsPerTick = Max( Min( BT.MaxItemsToReplicatePerTick, IndexedItems.Length ), IndexedItems.Length*float(Level.NetMode == NM_Standalone) );
+    MaxItemsPerTick = Max(1, BT.MaxItemsToReplicatePerTick);
+    if (Level.NetMode == NM_Standalone) {
+        MaxItemsPerTick = IndexedItems.Length;
+    }
 }
 
 final private function SendRepData( int index )
 {
+    local byte flags;
+
+    flags = byte(int(BT.Store.Items[index].Access) | ((BT.Store.Items[index].Rarity & 0x07) << 4));
+    if (CR.myPlayerSlot >= 0 && CR.myPlayerSlot < BT.PDat.Player.Length
+        && BT.PDat.HasItem(CR.myPlayerSlot, BT.Store.Items[index].ID)) {
+        flags = flags | 0x80;
+    }
     CR.ClientSendItem(
         BT.Store.Items[index].Name,
         BT.Store.Items[index].ID,
         BT.Store.Items[index].Cost,
-        BT.Store.Items[index].Access,
-        BT.Store.Items[index].Rarity
+        flags,
+        BT.Store.Items[index].CachedIMG
     );
 }
 
@@ -79,7 +93,7 @@ event Tick( float deltaTime )
 {
     local int i;
 
-    if( CR == none )
+    if( CR == none || CR.bDeleteMe )
     {
         Destroy();
         return;
@@ -100,5 +114,8 @@ event Tick( float deltaTime )
 
 event Destroyed()
 {
+    if (CR != none) {
+        CR.bSendingStoreItems = false;
+    }
     super.Destroyed();
 }

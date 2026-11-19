@@ -38,6 +38,17 @@ cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
+cp -f "$project_dir/Resources/RecordGhostIcon.tga" "$build_dir/Resources/RecordGhostIcon.tga"
+cp -f "$project_dir/Resources/DossierRatingIcon.tga" "$build_dir/Resources/DossierRatingIcon.tga"
+cp -f "$project_dir/Resources/DossierExperienceIcon.tga" "$build_dir/Resources/DossierExperienceIcon.tga"
+cp -f "$project_dir/Resources/DossierHoursIcon.tga" "$build_dir/Resources/DossierHoursIcon.tga"
+cp -f "$project_dir/Resources/DossierSoloFinishIcon.tga" "$build_dir/Resources/DossierSoloFinishIcon.tga"
+cp -f "$project_dir/Resources/DossierTrophiesIcon.tga" "$build_dir/Resources/DossierTrophiesIcon.tga"
+cp -f "$project_dir/Resources/DossierAccoladesIcon.tga" "$build_dir/Resources/DossierAccoladesIcon.tga"
+cp -f "$project_dir/Resources/AchievementUnlocked.wav" "$build_dir/Resources/AchievementUnlocked.wav"
+for sound_name in RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned; do
+    cp -f "$project_dir/Resources/$sound_name.wav" "$build_dir/Resources/$sound_name.wav"
+done
 for texture_name in RatingChangeUp RatingChangeDown; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done

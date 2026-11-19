@@ -1,52 +1,66 @@
 class BTGUI_RankingsBase extends UT2K4TabPanel
     abstract;
 
-var protected BTClient_Interaction Inter;
-var protected editconst bool bIsQuerying;
-
-static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
+static function BTClient_ClientReplication GetCRI(PlayerReplicationInfo PRI)
 {
-    local LinkedReplicationInfo LRI;
-
-    for( LRI = PRI.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-    {
-        if( BTClient_ClientReplication(LRI) != none )
-        {
-            return BTClient_ClientReplication(LRI);
-        }
+    if (PRI == none) {
+        return none;
     }
-    return none;
+
+    return class'BTClient_ClientReplication'.static.GetCRI(PRI);
 }
 
-delegate OnQueryPlayer( coerce string playerId );
-
-event Free()
-{
-	super.Free();
-	Inter = none;
-}
-
-event InitComponent( GUIController myController, GUIComponent myOwner )
-{
-	super.InitComponent( myController, myOwner );
-    Inter = GetInter();
-}
+delegate OnQueryPlayer(coerce string playerId);
 
 function InitPanel()
 {
-    MyButton.Style = Controller.GetStyle( "BTTabButton", MyButton.FontScale );
+    MyButton.Style = Controller.GetStyle("BTTabButton", MyButton.FontScale);
 }
 
-protected function BTClient_Interaction GetInter()
+function bool InternalOnPreDrawLayout(Canvas C)
 {
-    local int i;
-    local Player player;
+    local GUITabControl tabs;
+    local float availableHeight;
 
-    player = Controller.ViewportOwner;
-    for( i = 0; i < player.LocalInteractions.Length; ++ i )
-    {
-        if( player.LocalInteractions[i].Class == class'BTClient_Interaction' )
-            return BTClient_Interaction(player.LocalInteractions[i]);
+    tabs = GUITabControl(MenuOwner);
+    if (tabs == none) {
+        return false;
     }
-    return none;
+
+    // Native docking can extend panels to the tab control's owner's bottom.
+    availableHeight = tabs.ActualTop() + tabs.ActualHeight() - ActualTop();
+    if (availableHeight > 0 && availableHeight < ActualHeight()) {
+        WinHeight = RelativeHeight(availableHeight);
+        return true;
+    }
+
+    return false;
+}
+
+protected final function LayoutStatusFooter(GUIComponent rows, BTGUI_Footer footer)
+{
+    local GUITabControl tabs;
+    local float bottom, height, top, inset, gap;
+
+    bottom = ActualTop() + ActualHeight();
+    tabs = GUITabControl(MenuOwner);
+    if (tabs != none) {
+        bottom = FMin(bottom, tabs.ActualTop() + tabs.ActualHeight());
+    }
+
+    height = FClamp((bottom - ActualTop())*0.038, 26.0, 40.0);
+    inset = FClamp(ActualWidth()*0.012, 8.0, 16.0);
+    gap = inset*0.75;
+    top = bottom - height;
+    if (top <= rows.ActualTop() + gap) {
+        return;
+    }
+
+    footer.SetPosition(ActualLeft(), top, ActualWidth(), height, true);
+    rows.SetPosition(ActualLeft(), rows.ActualTop(), ActualWidth(), top - gap - rows.ActualTop(), true);
+}
+
+defaultproperties
+{
+    OnPreDraw=InternalOnPreDrawLayout
 }

@@ -24,7 +24,7 @@ event PostBeginPlay()
 	RDat = BT.RDat;
 }
 
-final function ERecordMedal GetRecordMedal(int rank, float recordTime, float avgTime)
+final static function ERecordMedal GetRecordMedal(int rank, float recordTime, float avgTime)
 {
     if (rank == 1)
         return RM_Gold;

@@ -54,7 +54,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.SetPos( X, Y );
     if( bItemIsOwner )
     {
-        C.DrawColor = #0x4E4E3382;
+        C.DrawColor = #0x25465BFF;
         if( bSelected )
         {
             C.DrawColor.A = 0x94;
@@ -62,21 +62,24 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     else if( bSelected )
     {
-        C.DrawColor = SelectedStyle.ImgColors[1];
+        C.DrawColor = #0x203A50FF;
     }
     else
     {
-        C.DrawColor = SelectedStyle.ImgColors[0];
+        C.DrawColor = #0x10253AFF;
     }
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    }
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
     GetCellLeftWidth( 0, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 0 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText(C, MenuState, CellLeft + 5, Y, FMax(0, CellWidth - 5), H, TXTA_Left,
 		string(sortItem + 1), FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
@@ -295,7 +298,7 @@ defaultproperties
     ColumnHeadingHints(1)="Player name."
     ColumnHeadingHints(2)="Performance Rating. A players rating is determined by your best performance on competitive maps that are rated by comparison to other performers."
     ColumnHeadingHints(3)="Stars are the amount of top records a player has, i.e. #1 time."
-    ColumnHeadingHints(4)="Number of records that the player has set a time on."
+    ColumnHeadingHints(4)="Ranked personal bests that the player has set."
     ColumnHeadingHints(5)="Accolade Points"
 
     OnDrawItem=DrawItem

@@ -5,7 +5,7 @@ class BTAchievementEventInfo extends Info;
 
 var BTClient_ClientReplication.sAchievementState AchievementEvent;
 
-final simulated function Invoke()
+final simulated function PlayNotificationSound()
 {
     local PlayerController playerController;
 
@@ -13,8 +13,6 @@ final simulated function Invoke()
     if (playerController == none) {
         return;
     }
-
-    playerController.ReceiveLocalizedMessage(Class'BTUI_AchievementState', 0,,, self);
 
     if (playerController.ViewTarget != none) {
         playerController.ViewTarget.PlayOwnedSound(

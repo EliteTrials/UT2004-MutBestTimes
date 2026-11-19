@@ -1,10 +1,26 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_Resources extends Engine.Resource;
 
+#exec audio import file="Resources/AchievementUnlocked.wav" name="AchievementUnlocked" group="Sounds"
+#exec audio import file="Resources/RecordMedalSapphire.wav" name="RecordMedalSapphire" group="Sounds"
+#exec audio import file="Resources/RecordMedalIron.wav" name="RecordMedalIron" group="Sounds"
+#exec audio import file="Resources/RecordMedalCopper.wav" name="RecordMedalCopper" group="Sounds"
+#exec audio import file="Resources/RecordMedalBronze.wav" name="RecordMedalBronze" group="Sounds"
+#exec audio import file="Resources/RecordMedalSilver.wav" name="RecordMedalSilver" group="Sounds"
+#exec audio import file="Resources/RecordMedalGold.wav" name="RecordMedalGold" group="Sounds"
+#exec audio import file="Resources/TrophyEarned.wav" name="TrophyEarned" group="Sounds"
+
 #exec texture import name=SpeedIcon file="Resources/SpeedIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=SpeedRunnerIcon file="Resources/SpeedRunnerIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
-#exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5
+#exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=RecordGhostIcon file="Resources/RecordGhostIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierRatingIcon file="Resources/DossierRatingIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierExperienceIcon file="Resources/DossierExperienceIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierHoursIcon file="Resources/DossierHoursIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierSoloFinishIcon file="Resources/DossierSoloFinishIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierTrophiesIcon file="Resources/DossierTrophiesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=DossierAccoladesIcon file="Resources/DossierAccoladesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RatingChangeUp file="Resources/RatingChangeUp.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RatingChangeDown file="Resources/RatingChangeDown.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=LiandriCreditsIcon file="Resources/LiandriCreditsIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -43,6 +59,8 @@ class BTClient_Resources extends Engine.Resource;
 
 var const Color CheckpointDiscColor;
 var const GUIFont RecordTimeFont;
+var const Sound AchievementUnlockedSound;
+var const Sound RecordMedalSounds[8];
 var const Texture RatingChangeUpIcon;
 var const Texture RatingChangeDownIcon;
 var const Texture CurrencyIcon;
@@ -61,7 +79,7 @@ static final function Font GetRecordTimeFont(Canvas C, optional float Resolution
     if (ResolutionScale <= 0) {
         ResolutionScale = 0.80;
     }
-    return default.RecordTimeFont.GetFont(int(C.ClipX * ResolutionScale));
+    return default.RecordTimeFont.GetFont(int(C.SizeX * ResolutionScale));
 }
 
 defaultproperties
@@ -71,6 +89,15 @@ defaultproperties
 
     CheckpointDiscColor=(R=203,G=48,B=79,A=255)
     RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
+    AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'
+    RecordMedalSounds(0)=none
+    RecordMedalSounds(1)=Sound'Sounds.RecordMedalSapphire'
+    RecordMedalSounds(2)=Sound'Sounds.RecordMedalIron'
+    RecordMedalSounds(3)=Sound'Sounds.RecordMedalCopper'
+    RecordMedalSounds(4)=Sound'Sounds.RecordMedalBronze'
+    RecordMedalSounds(5)=Sound'Sounds.RecordMedalSilver'
+    RecordMedalSounds(6)=Sound'Sounds.RecordMedalGold'
+    RecordMedalSounds(7)=none
     RatingChangeUpIcon=Texture'RatingChangeUp'
     RatingChangeDownIcon=Texture'RatingChangeDown'
     CurrencyIcon=Texture'LiandriCreditsIcon'

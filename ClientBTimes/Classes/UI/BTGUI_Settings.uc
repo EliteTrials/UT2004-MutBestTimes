@@ -1,6 +1,9 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_Settings extends BTGUI_TabBase;
 
+var private automated BTGUI_PreviewCanvas TimersHeading, DisplayHeading, SoundHeading, GameplayHeading;
+var private automated GUILabel TickSoundLabel, LastTickSoundLabel, ToggleKeyLabel;
+
 var automated GUIButton
     b_Save,
     b_Reset;
@@ -125,12 +128,22 @@ private function SaveBTConfig()
 
 defaultproperties
 {
-    // Left Side
+    Begin Object Class=BTGUI_PreviewCanvas Name=oTimersHeading
+        Caption="TIMERS"
+        WinLeft=0.000
+        WinTop=0.01
+        WinWidth=0.495
+        WinHeight=0.490
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    TimersHeading=oTimersHeading
+
     Begin Object class=moCheckBox name=UseAltTimer
-        WinTop      =   0.100000
-        WinLeft     =   0.050000
-        WinWidth    =   0.4200000
-        WinHeight   =   0.048125
+        WinTop=0.085
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
         Caption="Draw Alternative Timer"
         Hint="The record timer will be drawn at the bottom center of your screen"
         bAutoSizeCaption=True
@@ -138,131 +151,10 @@ defaultproperties
     End Object
     cb_UseAltTimer=UseAltTimer
 
-    Begin Object class=moCheckBox name=ShowZoneActors
-        WinTop=0.172000
-        WinLeft=0.050000
-        WinWidth=0.4200000
-        WinHeight=0.048125
-        Caption="Show Zone Actors"
-        Hint="Common invisible actors within your current zone will be drawn in wireframe or as an icon if no mesh is available"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_ShowZoneActors=ShowZoneActors
-
-    Begin Object class=moCheckBox name=FadeTextColors
-        WinTop=0.532000
-        WinLeft=0.050000
-        WinWidth=0.4200000
-        WinHeight=0.048125
-        Caption="Animate Timer Colors"
-        Hint="Timer colors will be animated"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_FadeTextColors=FadeTextColors
-
-    Begin Object class=moCheckBox name=cbRenderPathTimers
-        WinTop=0.594000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Draw Path Timers"
-        Hint="Path Timers of the #1 Ghost's path will be drawn"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_RenderPathTimers=cbRenderPathTimers
-
-    Begin Object class=moCheckBox name=cbRenderPathTimerIndex
-        WinTop=0.656000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Draw Path Timer Index"
-        Hint="Path Timers will be drawn with their index number next to its time"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
-
-    Begin Object class=moCheckBox name=DisplaySpeed
-        WinTop=0.244000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Show Speed"
-        Hint="Display your horizontal movement speed on the HUD"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_DisplaySpeed=DisplaySpeed
-
-    Begin Object class=moCheckBox name=DisplaySpeedZUnit
-        WinTop=0.316000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Show Vertical Speed"
-        Hint="Add vertical speed and the uu/s unit to the HUD speed display"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_DisplaySpeedZUnit=DisplaySpeedZUnit
-
-    Begin Object class=moCheckBox name=OIF
-        WinTop=0.724000
-        WinLeft=0.050000
-        WinWidth=0.170000
-        WinHeight=0.048125
-        Caption="Play Sound"
-        Hint="Record failure notifications will play a sound"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_OIF=OIF
-
-    Begin Object class=GUIEditBox name=FailSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.724
-        WinLeft=0.250000
-        WinWidth=0.220000
-        WinHeight=0.050000
-        Hint="Path to the sound to play on a record failure"
-        OnChange=InternalOnChange
-    End Object
-    eb_FailSound=FailSound
-
-    Begin Object class=moCheckBox name=OIN
-        WinTop=0.792000
-        WinLeft=0.050000
-        WinWidth=0.170000
-        WinHeight=0.048125
-        Caption="Play Sound"
-        Hint="New record notifications will play a sound"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_OIN=OIN
-
-    Begin Object class=GUIEditBox name=SucceedSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.792
-        WinLeft=0.250000
-        WinWidth=0.220000
-        WinHeight=0.050000
-        Hint="Path to the sound to play on a new record"
-        OnChange=InternalOnChange
-    End Object
-    eb_SucceedSound=SucceedSound
-
-    // Right Side
     Begin Object class=moCheckBox name=PT
-        WinTop=0.100000
-        WinLeft=0.530000
-        WinWidth=0.425000
+        WinTop=0.145
+        WinLeft=0.014
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="Relative Timer"
         Hint="The record timer will start based off of your personal record time"
@@ -272,9 +164,9 @@ defaultproperties
     cb_PT=PT
 
     Begin Object class=moCheckBox name=DFT
-        WinTop=0.172000
-        WinLeft=0.530000
-        WinWidth=0.425000
+        WinTop=0.205
+        WinLeft=0.014
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="Render Full Timer"
         Hint="The record timer will render all decimals, even if they are null e.g. 00:00:10.41"
@@ -283,22 +175,253 @@ defaultproperties
     End Object
     cb_DFT=DFT
 
-    Begin Object class=GUIEditBox name=ToggleKey
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.244000
-        WinLeft=0.530000
-        WinWidth=0.425000
-        WinHeight=0.050000
-        Hint="Key to open the leaderboards"
+    Begin Object class=moCheckBox name=FadeTextColors
+        WinTop=0.265
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Animate Timer Colors"
+        Hint="Timer colors will be animated"
+        bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object
-    eb_ToggleKey=ToggleKey
+    cb_FadeTextColors=FadeTextColors
+
+    Begin Object class=moCheckBox name=cbRenderPathTimers
+        WinTop=0.325
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Draw Path Timers"
+        Hint="Path Timers of the #1 Ghost's path will be drawn"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_RenderPathTimers=cbRenderPathTimers
+
+    Begin Object class=moCheckBox name=cbRenderPathTimerIndex
+        WinTop=0.385
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Draw Path Timer Index"
+        Hint="Path Timers will be drawn with their index number next to its time"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
+
+    Begin Object class=moCheckBox name=DisplayFireRate
+        WinTop=0.445
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Show Weapon Fire Timer"
+        Hint="Display how long until your weapon is ready to fire again"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayFireRate=DisplayFireRate
+
+    Begin Object Class=BTGUI_PreviewCanvas Name=oDisplayHeading
+        Caption="DISPLAY"
+        WinLeft=0.000
+        WinTop=0.510
+        WinWidth=0.495
+        WinHeight=0.315
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    DisplayHeading=oDisplayHeading
+
+    Begin Object class=moCheckBox name=ShowZoneActors
+        WinTop=0.575
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Show Zone Actors"
+        Hint="Common invisible actors within your current zone will be drawn in wireframe or as an icon if no mesh is available"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_ShowZoneActors=ShowZoneActors
+
+    Begin Object class=moCheckBox name=DisplaySpeed
+        WinTop=0.635
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Show Speed"
+        Hint="Display your horizontal movement speed on the HUD"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplaySpeed=DisplaySpeed
+
+    Begin Object class=moCheckBox name=DisplaySpeedZUnit
+        WinTop=0.695
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Show Vertical Speed"
+        Hint="Add vertical speed and the uu/s unit to the HUD speed display"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplaySpeedZUnit=DisplaySpeedZUnit
+
+    Begin Object class=moCheckBox name=DisplayPlayerExperience
+        WinTop=0.755
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Show Level and Experience"
+        Hint="Display the player's level, experience progress, and recent experience changes"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayPlayerExperience=DisplayPlayerExperience
+
+    Begin Object Class=BTGUI_PreviewCanvas Name=oSoundHeading
+        Caption="SOUNDS"
+        WinLeft=0.505
+        WinTop=0.01
+        WinWidth=0.495
+        WinHeight=0.490
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    SoundHeading=oSoundHeading
+
+    Begin Object class=moCheckBox name=PTS
+        WinTop=0.085
+        WinLeft=0.519
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Play Tick Sounds"
+        Hint="Play a tick sound for every second of the last 10 seconds"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_PTS=PTS
+
+    Begin Object Class=GUILabel Name=oTickSoundLabel
+        Caption="Timer Tick"
+        WinLeft=0.519
+        WinTop=0.145
+        WinWidth=0.165
+        WinHeight=0.05
+        TextAlign=TXTA_Left
+        TextFont="UT2SmallFont"
+        TextColor=(R=166,G=205,B=225,A=255)
+        bTransparent=true
+    End Object
+    TickSoundLabel=oTickSoundLabel
+
+    Begin Object class=GUIEditBox name=TickSound
+        bScaleToParent=True
+        bBoundToParent=True
+        WinTop=0.145
+        WinLeft=0.695
+        WinWidth=0.291
+        WinHeight=0.050000
+        FontScale=FNS_Small
+        Hint="Path to the sound to play for timer ticks"
+        OnChange=InternalOnChange
+    End Object
+    eb_TickSound=TickSound
+
+    Begin Object Class=GUILabel Name=oLastTickSoundLabel
+        Caption="Final Tick"
+        WinLeft=0.519
+        WinTop=0.205
+        WinWidth=0.165
+        WinHeight=0.05
+        TextAlign=TXTA_Left
+        TextFont="UT2SmallFont"
+        TextColor=(R=166,G=205,B=225,A=255)
+        bTransparent=true
+    End Object
+    LastTickSoundLabel=oLastTickSoundLabel
+
+    Begin Object class=GUIEditBox name=LastTickSound
+        bScaleToParent=True
+        bBoundToParent=True
+        WinTop=0.205
+        WinLeft=0.695
+        WinWidth=0.291
+        WinHeight=0.050000
+        FontScale=FNS_Small
+        Hint="Path to the final sound to play for timer ticks"
+        OnChange=InternalOnChange
+    End Object
+    eb_LastTickSound=LastTickSound
+
+    Begin Object class=moCheckBox name=OIF
+        WinTop=0.265
+        WinLeft=0.519
+        WinWidth=0.165
+        WinHeight=0.048125
+        Caption="Record Missed"
+        Hint="Record failure notifications will play a sound"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_OIF=OIF
+
+    Begin Object class=GUIEditBox name=FailSound
+        bScaleToParent=True
+        bBoundToParent=True
+        WinTop=0.265
+        WinLeft=0.695
+        WinWidth=0.291
+        WinHeight=0.050000
+        FontScale=FNS_Small
+        Hint="Path to the sound to play on a record failure"
+        OnChange=InternalOnChange
+    End Object
+    eb_FailSound=FailSound
+
+    Begin Object class=moCheckBox name=OIN
+        WinTop=0.325
+        WinLeft=0.519
+        WinWidth=0.165
+        WinHeight=0.048125
+        Caption="New Record"
+        Hint="New record notifications will play a sound"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_OIN=OIN
+
+    Begin Object class=GUIEditBox name=SucceedSound
+        bScaleToParent=True
+        bBoundToParent=True
+        WinTop=0.325
+        WinLeft=0.695
+        WinWidth=0.291
+        WinHeight=0.050000
+        FontScale=FNS_Small
+        Hint="Path to the sound to play on a new record"
+        OnChange=InternalOnChange
+    End Object
+    eb_SucceedSound=SucceedSound
+
+    Begin Object Class=BTGUI_PreviewCanvas Name=oGameplayHeading
+        Caption="GAMEPLAY"
+        WinLeft=0.505
+        WinTop=0.510
+        WinWidth=0.495
+        WinHeight=0.315
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    GameplayHeading=oGameplayHeading
 
     Begin Object class=moCheckBox name=PM
-        WinTop=0.316000
-        WinLeft=0.530000
-        WinWidth=0.425000
+        WinTop=0.575
+        WinLeft=0.519
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="Professional Mode"
         Hint="Hides all players and mutes most player caused sounds"
@@ -308,81 +431,47 @@ defaultproperties
     cb_PM=PM
 
     Begin Object class=moCheckBox name=ABV
-        WinTop=0.388000
-        WinLeft=0.530000
-        WinWidth=0.425000
+        WinTop=0.635
+        WinLeft=0.519
+        WinWidth=0.467
         WinHeight=0.048125
-        Caption="Auto BehindView"
+        Caption="Auto Behind View"
         Hint="Will automatically switch your camera to \"BehindView\" on spawn"
         bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object
     cb_ABV=ABV
 
-    Begin Object class=moCheckBox name=PTS
-        WinTop=0.460000
-        WinLeft=0.530000
-        WinWidth=0.425000
-        WinHeight=0.048125
-        Caption="Play Tick Sounds"
-        Hint="Play a tick sound for every second of the last 10 seconds"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
+    Begin Object Class=GUILabel Name=oToggleKeyLabel
+        Caption="Leaderboard Key"
+        WinLeft=0.519
+        WinTop=0.695
+        WinWidth=0.165
+        WinHeight=0.05
+        TextAlign=TXTA_Left
+        TextFont="UT2SmallFont"
+        TextColor=(R=166,G=205,B=225,A=255)
+        bTransparent=true
     End Object
-    cb_PTS=PTS
+    ToggleKeyLabel=oToggleKeyLabel
 
-    Begin Object class=GUIEditBox name=TickSound
+    Begin Object class=GUIEditBox name=ToggleKey
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.532000
-        WinLeft=0.530000
-        WinWidth=0.225000
+        WinTop=0.695
+        WinLeft=0.695
+        WinWidth=0.291
         WinHeight=0.050000
-        Hint="Path to the sound to play for timer ticks"
+        FontScale=FNS_Small
+        Hint="Key to open the leaderboards"
         OnChange=InternalOnChange
     End Object
-    eb_TickSound=TickSound
-
-    Begin Object class=GUIEditBox name=LastTickSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.594000
-        WinLeft=0.530000
-        WinWidth=0.225000
-        WinHeight=0.050000
-        Hint="Path to the final sound to play for timer ticks"
-        OnChange=InternalOnChange
-    End Object
-    eb_LastTickSound=LastTickSound
-
-    Begin Object class=moCheckBox name=DisplayFireRate
-        WinTop=0.388000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Show Weapon Fire Timer"
-        Hint="Display how long until your weapon is ready to fire again"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_DisplayFireRate=DisplayFireRate
-
-    Begin Object class=moCheckBox name=DisplayPlayerExperience
-        WinTop=0.460000
-        WinLeft=0.050000
-        WinWidth=0.420000
-        WinHeight=0.048125
-        Caption="Show Level and Experience"
-        Hint="Display the player's level, experience progress, and recent experience changes"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_DisplayPlayerExperience=DisplayPlayerExperience
+    eb_ToggleKey=ToggleKey
 
     Begin Object class=GUIButton name=ResetButton
         Caption="Reset"
         WinTop=0.870000
-        WinLeft=0.050000
+        WinLeft=0.000000
         WinWidth=0.130000
         WinHeight=0.050000
         OnClick=InternalOnClick
@@ -394,7 +483,7 @@ defaultproperties
     Begin Object class=GUIButton name=SaveButton
         Caption="Save"
         WinTop=0.870000
-        WinLeft=0.825000
+        WinLeft=0.870000
         WinWidth=0.130000
         WinHeight=0.050000
         Hint="Save all settings"

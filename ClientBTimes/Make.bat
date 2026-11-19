@@ -39,7 +39,20 @@ if errorlevel 1 exit /b 1
 copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL
+copy /Y "Resources\RecordGhostIcon.tga" "..\..\%compiledPackageName%\Resources\RecordGhostIcon.tga" >NUL
+copy /Y "Resources\DossierRatingIcon.tga" "..\..\%compiledPackageName%\Resources\DossierRatingIcon.tga" >NUL
+copy /Y "Resources\DossierExperienceIcon.tga" "..\..\%compiledPackageName%\Resources\DossierExperienceIcon.tga" >NUL
+copy /Y "Resources\DossierHoursIcon.tga" "..\..\%compiledPackageName%\Resources\DossierHoursIcon.tga" >NUL
+copy /Y "Resources\DossierSoloFinishIcon.tga" "..\..\%compiledPackageName%\Resources\DossierSoloFinishIcon.tga" >NUL
+copy /Y "Resources\DossierTrophiesIcon.tga" "..\..\%compiledPackageName%\Resources\DossierTrophiesIcon.tga" >NUL
+copy /Y "Resources\DossierAccoladesIcon.tga" "..\..\%compiledPackageName%\Resources\DossierAccoladesIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\AchievementUnlocked.wav" "..\..\%compiledPackageName%\Resources\AchievementUnlocked.wav" >NUL
+if errorlevel 1 exit /b 1
+for %%S in (RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned) do (
+    copy /Y "Resources\%%S.wav" "..\..\%compiledPackageName%\Resources\%%S.wav" >NUL
+    if errorlevel 1 exit /b 1
+)
 for %%T in (RatingChangeUp RatingChangeDown) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1

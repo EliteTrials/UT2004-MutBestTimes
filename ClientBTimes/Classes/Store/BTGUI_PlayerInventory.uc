@@ -30,7 +30,7 @@ var() const name RarityTitle[7];
 var automated BTGUI_PreferredColorButton b_ColorDialog;
 var automated BTGUI_PreferredColorDisplay PreferredColorDisplay;
 var automated BTGUI_CurrencyDisplay CurrencyDisplay;
-var automated GUILabel ItemsCountLabel, SearchLabel;
+var automated GUILabel ItemsCountLabel;
 var automated GUIEditBox ItemsSearchBox;
 
 function InitComponent( GUIController InController, GUIComponent InOwner )
@@ -59,6 +59,7 @@ function ShowPanel( bool bShow )
             CRI.OnPlayerItemReceived = InternalOnPlayerItemReceived;
             CRI.OnPlayerItemRemoved = InternalOnPlayerItemRemoved;
             CRI.OnPlayerItemUpdated = InternalOnPlayerItemUpdated;
+            CRI.OnPlayerItemsTransferChanged = InternalOnPlayerItemsTransferChanged;
             RebuildPlayerItemsList();
 
             if (!CRI.bItemsTransferComplete && !CRI.bPlayerItemsRequestStarted) {
@@ -140,6 +141,11 @@ private function bool MatchesPlayerItem(BTClient_ClientReplication.sPlayerItemCl
     return searchText == "" || InStr(Caps(playerItem.Name), searchText) != -1;
 }
 
+private function InternalOnPlayerItemsTransferChanged()
+{
+    UpdateItemsCount();
+}
+
 private function UpdateItemsCount(optional bool bRemovalPending)
 {
     local int totalCount, visibleCount;
@@ -155,6 +161,13 @@ private function UpdateItemsCount(optional bool bRemovalPending)
     }
 
     if (ItemsCountLabel != none) {
+        if (CRI != none && !CRI.bItemsTransferComplete) {
+            ItemsCountLabel.Caption = "LOADING ITEMS...";
+            if (CRI.PlayerItemsTotal > 0) {
+                ItemsCountLabel.Caption = "LOADING" @ totalCount @ "/" @ CRI.PlayerItemsTotal @ "ITEMS";
+            }
+            return;
+        }
         ItemsCountLabel.Caption = string(visibleCount) @ "/" @ string(totalCount) @ " ITEMS";
     }
 }
@@ -493,7 +506,7 @@ defaultproperties
 
     begin object class=BTGUI_PawnPreviewComponent name=oPawnPreview
         WinWidth=0.300000
-        WinHeight=0.94
+        WinHeight=0.76
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -545,29 +558,16 @@ defaultproperties
     End Object
     ItemsCountLabel=oItemsCountLabel
 
-    Begin Object Class=GUILabel Name=oSearchLabel
-        Caption="Search"
-        TextColor=(R=218,G=231,B=244,A=255)
-        TextFont="UT2SmallFont"
-        WinWidth=0.060000
-        WinHeight=0.045000
-        WinLeft=0.325000
-        WinTop=0.065000
-        bBoundToParent=true
-        bScaleToParent=true
-    End Object
-    SearchLabel=oSearchLabel
-
-    Begin Object Class=GUIEditBox Name=oItemsSearchBox
+    Begin Object Class=BTGUI_SearchEditBox Name=oItemsSearchBox
         StyleName="BTEditBox"
         BorderOffsets(0)=8
         BorderOffsets(1)=3
         BorderOffsets(2)=6
         BorderOffsets(3)=3
         Hint="Search your items by name"
-        WinWidth=0.595000
+        WinWidth=0.660
         WinHeight=0.045000
-        WinLeft=0.390000
+        WinLeft=0.325
         WinTop=0.065000
         bBoundToParent=true
         bScaleToParent=true
@@ -585,7 +585,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_PreferredColorDisplay Name=oPreferredColorDisplay
         WinLeft=0.015
-        WinTop=0.695
+        WinTop=0.790
         WinWidth=0.27
         WinHeight=0.085
     End Object
@@ -593,9 +593,9 @@ defaultproperties
 
     begin object Class=BTGUI_PreferredColorButton Name=oColorDialog
         Caption="Change Color"
-        WinLeft=0.01
-        WinTop=0.79
-        WinWidth=0.28
+        WinLeft=0.015
+        WinTop=0.885
+        WinWidth=0.27
         WinHeight=0.05
         OnClick=InternalOnClick
         Hint="Choose a new preferred color. The swatch shows your current color."

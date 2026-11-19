@@ -29,6 +29,10 @@ var private HUD                                 myHUD;
 var private BTClient_Config                     BTConfig;                            // Object to Config, set on Initialized()
 var private BTClient_ClientReplication          SpectatedClient;                    // Set by PostRender(), used for showing the record timer of other players...
 var private BTClient_LevelReplication           ActiveLevel;
+var private BTClient_LevelReplication           LocalPlayingLevel;
+var private float                               LevelEntryNoticeUntil, NextUseKeyLookup;
+var private string                              LevelUseKey;
+var private UT2K4Tab_PlayerLoginControls        LocalGamePanel;
 
 var private array<Pickup> KeyPickupsList;
 
@@ -616,6 +620,10 @@ event Tick( float DeltaTime )
 
         lastActiveLevel = ActiveLevel;
         ActiveLevel = GetCurrentLevel();
+        if (MRI.CR != none && LocalPlayingLevel != MRI.CR.PlayingLevel) {
+            LocalPlayingLevel = MRI.CR.PlayingLevel;
+            LevelEntryNoticeUntil = ViewportOwner.Actor.Level.TimeSeconds + LevelEntryNoticeDuration;
+        }
         if( ActiveLevel != lastActiveLevel )
         {
             if( lastActiveLevel != none )
@@ -914,11 +922,45 @@ private function ReplaceVotingMenu()
     }
 }
 
+private function bool DrawLocalGamePanel(Canvas C)
+{
+    local GUIButton mapButton;
+    local int i;
+    local bool bHandled;
+
+    bHandled = LocalGamePanel.InternalOnPreDraw(C);
+    mapButton = LocalGamePanel.b_MapVote;
+    if (mapButton == none) {
+        return bHandled;
+    }
+    for (i = 0; i < LocalGamePanel.Controls.Length; ++i) {
+        if (LocalGamePanel.Controls[i] == mapButton) {
+            return bHandled;
+        }
+    }
+
+    mapButton.Caption = "Choose Map";
+    mapButton.OnClick = OpenLocalMapMenu;
+    LocalGamePanel.AppendComponent(mapButton);
+    LocalGamePanel.SetButtonPositions(C);
+    return bHandled;
+}
+
+private function bool OpenLocalMapMenu(GUIComponent sender)
+{
+    if (ViewportOwner.Actor.Level.NetMode == NM_Standalone) {
+        return LocalGamePanel.Controller.OpenMenu(string(class'BTClient_MapVotingPage'));
+    }
+
+    return false;
+}
+
 private function ModifyMenu()
 {
     local UT2K4PlayerLoginMenu Menu;
     local BTClient_Menu myMenu;
     local BTClient_RankingsPanel rankingsPanel;
+    local BTGUI_LevelSelectionPanel levelsPanel;
     local BTGUI_Store storeMenu;
 
     Menu = UT2K4PlayerLoginMenu(GUIController(ViewportOwner.Actor.Player.GUIController).FindPersistentMenuByName( UnrealPlayer(ViewportOwner.Actor).LoginMenuClass ));
@@ -927,13 +969,29 @@ private function ModifyMenu()
         Menu.BackgroundRStyle = MSTY_None;
         Menu.i_FrameBG.Image = Texture(DynamicLoadObject( "2k4Menus.NewControls.Display99", Class'Texture', True ));
         Menu.c_Main.Controller.RegisterStyle( Class'BTClient_STY_AdvancedButton', True );
-        Menu.c_Main.Controller.RegisterStyle( Class'BTClient_STY_StoreButton', True );
+
+        if (ViewportOwner.Actor.Level.NetMode == NM_Standalone) {
+            LocalGamePanel = UT2K4Tab_PlayerLoginControls(Menu.c_Main.FindPanelClass(class'UT2K4Tab_PlayerLoginControls'));
+            if (LocalGamePanel != none) {
+                LocalGamePanel.OnPreDraw = DrawLocalGamePanel;
+            }
+        }
+
+        if (Menu.c_Main.TabIndex("Levels") == -1) {
+            levelsPanel = BTGUI_LevelSelectionPanel(Menu.c_Main.InsertTab(
+                0, "Levels", string(class'BTGUI_LevelSelectionPanel'),, "Browse and enter trial levels"
+            ));
+            if (levelsPanel != none) {
+                levelsPanel.MyButton.StyleName = "AdvancedButton";
+                levelsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle("AdvancedButton", levelsPanel.FontScale);
+            }
+        }
 
         storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Liandri Exchange", string(Class'BTGUI_Store'),, "Browse and purchase items from the Liandri Exchange" ));
         if( storeMenu != none )
         {
-            storeMenu.MyButton.StyleName = "StoreButton";
-            storeMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "StoreButton", storeMenu.FontScale );
+            storeMenu.MyButton.StyleName = "AdvancedButton";
+            storeMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", storeMenu.FontScale );
             storeMenu.PostInitPanel();
         }
 
@@ -959,11 +1017,16 @@ private function ModifyMenu()
 event NotifyLevelChange()
 {
     super.NotifyLevelChange();
+    LocalGamePanel = none;
     MRI = none;
     myHUD = none;
     BTConfig = none;
     SpectatedClient = none;
     ActiveLevel = none;
+    LocalPlayingLevel = none;
+    LevelEntryNoticeUntil = 0.0;
+    NextUseKeyLookup = 0.0;
+    LevelUseKey = "";
     KeyPickupsList.Length = 0;
     LastBase = none;
     Master.RemoveInteraction( self );
@@ -1229,58 +1292,190 @@ private function RenderKeys( Canvas C, PlayerController player )
 }
 
 const MaxLevelInfoDistance = 128.0;
+const LevelEntryNoticeDuration = 1.6;
+const LevelEntryNoticeFadeIn = 0.15;
+const LevelEntryNoticeFadeOut = 0.35;
 
-private function RenderLevelUsage(Canvas C, BTClient_LevelReplication level, float dist)
+private function RenderLevelNotice(Canvas C, string title, string detail, float opacity, optional string keyLabel, optional string alternate)
 {
-    local float xl, yl;
-    local string s;
+    local float X, Y, W, H, titleWidth, titleHeight, detailWidth, detailHeight, keyWidth, textWidth;
+    local float alternateWidth, alternateHeight;
+    local float oldX, oldY, oldYL;
+    local Font oldFont, titleFont;
+    local Color oldColor;
+    local byte oldStyle;
+    local bool bOldCenter;
 
-    s = Eval(
-        ActiveLevel == none,
-        "Press [Use] to open the level selection menu",
-        "Level" @ level.GetLevelName()
-    );
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    bOldCenter = C.bCenter;
+    C.bCenter = false;
 
-    // We need to draw alpha.
-    C.Style = ViewportOwner.Actor.ERenderStyle.STY_Alpha;
+    textWidth = FMin(520.0, C.ClipX*0.80) - 28.0;
+    titleFont = class'UT2MidGameFont'.static.GetMidGameFont(C.SizeX);
+    C.Font = titleFont;
+    title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth);
+    C.StrLen(title, titleWidth, titleHeight);
 
-    // Centered
-    C.StrLen( s, xl, yl );
-    C.SetPos( C.ClipX * 0.5 - xl * 0.5, C.ClipY * 0.60 - YL * 0.5 );
-
-    // Emphasize it if the player has no active level.
-    if (ActiveLevel == none) {
-        C.DrawColor = #0x22226248;
-    } else {
-        C.DrawColor = #0x22222248;
+    C.Font = GetScreenFont(C);
+    if (keyLabel != "") {
+        keyLabel = class'BTStaticUtils'.static.FitMessageText(C, keyLabel, textWidth*0.38);
+        C.StrLen(keyLabel, keyWidth, detailHeight);
+        keyWidth += 24.0;
+    }
+    detail = class'BTStaticUtils'.static.FitMessageText(C, detail, textWidth - keyWidth);
+    C.StrLen(detail, detailWidth, detailHeight);
+    if (alternate != "") {
+        alternate = class'BTStaticUtils'.static.FitMessageText(C, alternate, textWidth);
+        C.StrLen(alternate, alternateWidth, alternateHeight);
+        alternateHeight += 4;
     }
 
-    C.DrawColor.A = 255.0 * (1.0 - dist/MaxLevelInfoDistance);
-    DrawColumnTile( C, C.CurX, C.CurY, xl+4, yl+2 );
+    W = FMax(alternateWidth, FMax(titleWidth, detailWidth + keyWidth)) + 28.0;
+    H = titleHeight + detailHeight + alternateHeight + 24.0;
+    X = (C.ClipX - W)*0.5;
+    Y = C.ClipY*0.60 - H*0.5;
+    C.Style = 5;
+    C.DrawColor = #0x071A2AF4;
+    C.DrawColor.A = byte(244.0*opacity);
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    C.DrawColor = #0x2CCF9AFF;
+    C.DrawColor.A = byte(255.0*opacity);
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, H, 0, 0, 1, 1);
 
-    C.DrawColor.R = 255;
-    C.DrawColor.G = 255;
-    C.DrawColor.B = 255;
-    DrawColumnText( C, C.CurX, C.CurY, s );
+    C.Font = titleFont;
+    C.DrawColor = #0xF1F6FCFF;
+    C.DrawColor.A = byte(255.0*opacity);
+    C.SetPos(X + 14, Y + 8);
+    C.DrawTextClipped(title);
+    C.Font = GetScreenFont(C);
+    if (keyLabel != "") {
+        C.DrawColor = #0x1D465FFF;
+        C.DrawColor.A = byte(255.0*opacity);
+        C.SetPos(X + 14, Y + titleHeight + 11);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8, detailHeight + 4, 0, 0, 1, 1);
+        C.DrawColor = #0xF1F6FCFF;
+        C.DrawColor.A = byte(255.0*opacity);
+        C.SetPos(X + 22, Y + titleHeight + 13);
+        C.DrawTextClipped(keyLabel);
+    }
+    C.DrawColor = #0xBBD2E4FF;
+    C.DrawColor.A = byte(255.0*opacity);
+    C.SetPos(X + 14 + keyWidth, Y + titleHeight + 13);
+    C.DrawTextClipped(detail);
+    if (alternate != "") {
+        C.SetPos(X + 14, Y + titleHeight + detailHeight + 17);
+        C.DrawTextClipped(alternate);
+    }
+
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.bCenter = bOldCenter;
+}
+
+private function RenderLevelMarker(Canvas C, vector screen, string title, bool bActive)
+{
+    local float X, Y, W, H, textWidth, textHeight, iconSize, oldX, oldY, oldYL;
+    local byte oldStyle;
+    local Color oldColor, accent;
+    local bool bOldCenter;
+
+    if (screen.X < 8.0 || screen.X > C.ClipX - 8.0 || screen.Y > C.ClipY - 4.0) {
+        return;
+    }
+
+    title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0, C.ClipX*0.4) - 36.0);
+    if (title == "") {
+        return;
+    }
+
+    C.StrLen(title, textWidth, textHeight);
+    iconSize = FMax(14.0, textHeight);
+    W = 16.0 + iconSize + 6.0 + textWidth;
+    H = iconSize + 10.0;
+    X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
+    Y = screen.Y - H - 12.0;
+    if (Y < 6.0) {
+        return;
+    }
+
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    bOldCenter = C.bCenter;
+    C.bCenter = false;
+    C.Style = 5;
+
+    accent = #0x55B2D3FF;
+    if (bActive) {
+        accent = #0x2CCF9AFF;
+    }
+
+    C.DrawColor = #0x071A2AED;
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    C.DrawColor = accent;
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H, 0, 0, 1, 1);
+    C.SetPos(screen.X - 1.0, Y + H);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, 10, 0, 0, 1, 1);
+    C.SetPos(screen.X - 2.0, screen.Y - 2.0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 4, 4, 0, 0, 1, 1);
+
+    C.DrawColor = class'HUD'.default.WhiteColor;
+    C.SetPos(X + 8.0, Y + 5.0);
+    C.DrawTileClipped(Texture'AchievementCategoryMapChallenges', iconSize, iconSize, 0, 0, 64, 64);
+    C.DrawColor = #0xF1F6FCFF;
+    C.SetPos(X + 14.0 + iconSize, Y + (H - textHeight)*0.5);
+    C.DrawTextClipped(title);
+
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    C.bCenter = bOldCenter;
 }
 
 private function RenderLevelActors( Canvas C, PlayerController player )
 {
     local BTClient_LevelReplication level;
 
-    local vector CamPos;
+    local vector CamPos, viewDirection, screen;
     local rotator CamRot;
-    local vector X, Y, Z;
-    local float Dist;
+    local float dist, nearestDistance, now, remaining, opacity;
     local vector Dir;
+    local string levelTitle, detail;
+    local bool bShowLocalHints, bHasLevelTeleporter;
+
+    if (player.ViewTarget == none) {
+        return;
+    }
+
+    bShowLocalHints = player.Pawn != none && player.Pawn.Health > 0
+        && MRI.CR != none && SpectatedClient == MRI.CR && !player.PlayerReplicationInfo.bOnlySpectator;
+    nearestDistance = MaxLevelInfoDistance;
 
     C.GetCameraLocation( CamPos, CamRot );
-    GetAxes( player.ViewTarget.Rotation, X, Y, Z );
+    viewDirection = vector(CamRot);
 
     for (level = MRI.BaseLevel; level != none; level = level.nextLevel) {
         if (level.MyTeleporter == none) {
             continue;
         }
+        bHasLevelTeleporter = true;
 
         // Only render the active level if the player has an active level.
         // a bit lazy here as not to repeat code :D
@@ -1292,30 +1487,84 @@ private function RenderLevelActors( Canvas C, PlayerController player )
         Dir = level.MyTeleporter.Location - CamPos;
         Dist = VSize( Dir );
 
-        // Render some tips if the player is close to the level
-        if (Dist <= MaxLevelInfoDistance) {
-            RenderLevelUsage(C, level, dist);
+        if (bShowLocalHints) {
+            nearestDistance = FMin(nearestDistance, VSize(level.MyTeleporter.Location - player.Pawn.Location));
         }
 
+        if (Dist <= 0.0) {
+            continue;
+        }
         Dir /= Dist;
-        if( (Dir Dot X) <= 0.6 ) {
+        if ((Dir Dot viewDirection) <= 0.6) {
             continue;
         }
 
-        C.Style = player.ERenderStyle.STY_Alpha;
-        if (level != ActiveLevel) {
-            C.DrawColor = Class'HUD'.default.BlueColor;
-        } else {
-            C.DrawColor = TimePrimaryColor;
+        screen = C.WorldToScreen(level.MyTeleporter.Location);
+        levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(level.GetLevelName());
+        RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel);
+    }
+
+    if (!bShowLocalHints) {
+        return;
+    }
+
+    now = player.Level.TimeSeconds;
+    if (LocalPlayingLevel != none) {
+        levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(LocalPlayingLevel.GetLevelName());
+        remaining = LevelEntryNoticeUntil - now;
+        if (remaining > 0.0 && levelTitle != "") {
+            opacity = FClamp(FMin((LevelEntryNoticeDuration - remaining)/LevelEntryNoticeFadeIn,
+                remaining/LevelEntryNoticeFadeOut), 0.0, 1.0);
+            RenderLevelNotice(C, "Now playing", levelTitle, opacity);
+            return;
         }
-        class'HUD_Assault'.static.Draw_2DCollisionBox(
-            C,
-            level.MyTeleporter,
-            C.WorldToScreen( level.MyTeleporter.Location ),
-            level.GetLevelName(),
-            level.MyTeleporter.DrawScale,
-            true
-        );
+    }
+
+    if (ActiveLevel == none && MRI.MapLevel == none && MRI.BaseLevel != none) {
+        if (GUIController(player.Player.GUIController).ActivePage == none
+            && !player.IsInState('GameEnded') && !player.IsInState('RoundEnded')) {
+            UpdateLevelUseKey(player, now);
+            detail = "Press Esc and choose Levels";
+            if (bHasLevelTeleporter) {
+                detail = "Walk to a teleporter or use Esc > Levels";
+            }
+            if (LevelUseKey != "") {
+                RenderLevelNotice(C, "Choose a level", "Open Levels at spawn", 1.0, LevelUseKey, detail);
+            } else {
+                RenderLevelNotice(C, "Choose a level", detail, 1.0);
+            }
+        }
+        return;
+    }
+
+    if (nearestDistance >= MaxLevelInfoDistance) {
+        return;
+    }
+    UpdateLevelUseKey(player, now);
+
+    if (ActiveLevel != none) {
+        levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(ActiveLevel.GetLevelName());
+        detail = "Switch levels or return to the hub";
+        if (levelTitle != "") {
+            levelTitle = "Playing:" @ levelTitle;
+        } else {
+            levelTitle = "Trial in progress";
+        }
+    } else {
+        levelTitle = "Choose a level";
+        detail = "Open Level Selection";
+    }
+    if (LevelUseKey == "") {
+        detail = "Open Levels from the Escape menu";
+    }
+    RenderLevelNotice(C, levelTitle, detail, 1.0 - nearestDistance/MaxLevelInfoDistance, LevelUseKey);
+}
+
+private function UpdateLevelUseKey(PlayerController player, float now)
+{
+    if (now >= NextUseKeyLookup) {
+        LevelUseKey = Repl(player.ConsoleCommand("BINDINGTOKEY Use"), ",", " / ");
+        NextUseKeyLookup = now + 1.0;
     }
 }
 
@@ -1378,11 +1627,11 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             T = topTime * (float(Marking.MoveIndex)/ActiveLevel.PrimaryGhostNumMoves);
             YT = T - (topTime - GetTimeLeft());
             if (YT >= 0f) {
-                S = "+"$FormatTimeCompact(YT);
+                S = "+"$FormatTimeCompact(YT, true);
                 C.DrawColor = TimePositiveColor;
             }
             else {
-                S = FormatTimeCompact(YT);
+                S = FormatTimeCompact(YT, true);
                 C.DrawColor = TimeNegativeColor;
             }
 
@@ -1919,6 +2168,61 @@ function PreRender( Canvas C )
     TimeCheckColor = GetFadingColor(class'HUD'.default.TurqColor);
 }
 
+private function RenderRewardNotices(Canvas C, BTClient_ClientReplication client)
+{
+    local int i, visibleCount;
+    local float now, y, width, height, lifetime, oldX, oldY;
+    local Info eventInfo;
+    local BTAchievementEventInfo achievement;
+    local BTTrophyEventInfo trophy;
+
+    if (client == none || client.RewardNotices.Length == 0) {
+        return;
+    }
+
+    now = client.Level.TimeSeconds;
+    while (i < client.RewardNotices.Length) {
+        eventInfo = client.RewardNotices[i].EventInfo;
+        if (eventInfo == none || eventInfo.bDeleteMe
+            || (client.RewardNotices[i].ExpiresAt > 0 && now >= client.RewardNotices[i].ExpiresAt)) {
+            if (eventInfo != none && !eventInfo.bDeleteMe) {
+                eventInfo.Destroy();
+            }
+            client.RewardNotices.Remove(i, 1);
+        } else {
+            ++i;
+        }
+    }
+
+    visibleCount = Min(client.RewardNotices.Length, Clamp(int(C.ClipY*0.55/140), 1, 3));
+    y = FMax(16, C.ClipY*0.18);
+    oldX = C.CurX;
+    oldY = C.CurY;
+    for (i = 0; i < visibleCount; ++i) {
+        eventInfo = client.RewardNotices[i].EventInfo;
+        achievement = BTAchievementEventInfo(eventInfo);
+        trophy = BTTrophyEventInfo(eventInfo);
+        C.SetPos(0, y);
+        if (achievement != none) {
+            lifetime = class'BTUI_AchievementState'.default.Lifetime;
+            class'BTUI_AchievementState'.static.RenderComplexMessage(C, width, height,,,,, achievement);
+        } else {
+            lifetime = class'BTUI_TrophyState'.default.Lifetime;
+            class'BTUI_TrophyState'.static.RenderComplexMessage(C, width, height,,,,, trophy);
+        }
+        if (client.RewardNotices[i].ExpiresAt == 0) {
+            client.RewardNotices[i].ExpiresAt = now + lifetime;
+            if (achievement != none) {
+                achievement.PlayNotificationSound();
+            } else if (trophy != none) {
+                trophy.PlayNotificationSound();
+            }
+        }
+        y += height + 8;
+    }
+    C.SetPos(oldX, oldY);
+}
+
 function PostRender( Canvas C )
 {
     local string S;
@@ -1936,6 +2240,7 @@ function PostRender( Canvas C )
         return;
 
     C.Font = GetScreenFont( C );
+    RenderRewardNotices(C, MRI.CR);
     if( myHUD != none ) {
         for( i = 0; i < myHUD.Overlays.Length; ++ i ) {
             if( myHUD.Overlays[i] == none ) {
@@ -2615,7 +2920,8 @@ static final function string FormatTime( float time, optional bool forceFull )  
         if( hours != 0 )
             output = hourString $ ":";
 
-        if( minutes != 0 )
+        // Commented out, let's always display the "00:" as that immediately signals this a timer.
+        // if( minutes != 0 )
             output $= minuteString $ ":";
 
         if( time < 0 )
@@ -2661,7 +2967,8 @@ static final function string StrlNoMS( int time )
         if( Hours != 0 )
             Output = HourString$":";
 
-        if( Minutes != 0 )
+        // Commented out, let's always display the "00:" as that immediately signals this a timer.
+        // if( Minutes != 0 )
             Output $= MinuteString$":";
 
         if( time < 0 )
@@ -2672,7 +2979,7 @@ static final function string StrlNoMS( int time )
 
 /** Formats the given time in seconds.deci_centi.
     Outputs:[-][00:00:]00.00 but only if the units are greater than null! */
-static final function string FormatTimeCompact( float time )
+static final function string FormatTimeCompact( float time, optional bool filterMinutePart )
 {
     local string hourString, minuteString, secondString, output;
     local int minutes, hours;
@@ -2691,7 +2998,8 @@ static final function string FormatTimeCompact( float time )
     if( hours != 0 )
         output = hourString $ ":";
 
-    if( minutes != 0 )
+    // Commented out, let's always display the "00:" as that immediately signals this a timer.
+    if( minutes != 0 || !filterMinutePart )
         output $= minuteString $ ":";
 
     if( time < 0 )

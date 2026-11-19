@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_TrialMode extends BTServer_Mode;
 
@@ -21,6 +21,55 @@ protected function InitializeMode()
 
     FullLog( "Found map index:"$UsedSlot$" for "$CurrentMapName );
     RDat.Rec[UsedSlot].LastPlayedDate = RDat.MakeCompactDate( Level );
+    MRI.OnRequestLevelMenu = InternalOnRequestLevelMenu;
+}
+
+protected function bool CanEnterTrialLevel(BTClient_LevelReplication levelRep)
+{
+    return false;
+}
+
+private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId)
+{
+    local BTClient_LevelReplication levelRep;
+    local BTClient_ClientReplication.sLevelMenuEntry entry, previous;
+    local int mapIndex, recordIndex, rowIndex;
+
+    for (levelRep = MRI.BaseLevel; levelRep != none; levelRep = levelRep.NextLevel) {
+        mapIndex = levelRep.MapIndex;
+        if (mapIndex < 0 || mapIndex >= RDat.Rec.Length) {
+            continue;
+        }
+
+        entry.MapIndex = mapIndex;
+        entry.RecordName = RDat.Rec[mapIndex].TMN;
+        entry.Title = Level.Game.StripColor(levelRep.GetLevelName());
+        if (entry.Title == "" || entry.Title ~= "untitled") {
+            entry.Title = entry.RecordName;
+        }
+        entry.bCanEnter = CanEnterTrialLevel(levelRep);
+        entry.bLocked = IsTrialLevelLocked(levelRep, CRI.PlayerId, entry.Prerequisite);
+        recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
+        entry.PersonalRank = recordIndex + 1;
+        entry.PersonalTime = 0;
+        if (recordIndex >= 0) {
+            entry.PersonalTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+        }
+
+        // Level actors already replicate the public record count, time, and holders.
+        if (rowIndex < CRI.SentLevelMenuEntries.Length) {
+            previous = CRI.SentLevelMenuEntries[rowIndex];
+        }
+        if (rowIndex >= CRI.SentLevelMenuEntries.Length || previous.MapIndex != entry.MapIndex
+            || previous.RecordName != entry.RecordName || previous.Title != entry.Title
+            || previous.bCanEnter != entry.bCanEnter || previous.bLocked != entry.bLocked
+            || previous.Prerequisite != entry.Prerequisite || previous.PersonalRank != entry.PersonalRank
+            || previous.PersonalTime != entry.PersonalTime) {
+            CRI.SentLevelMenuEntries[rowIndex] = entry;
+            CRI.ClientReceiveLevelMenuEntry(requestId, entry);
+        }
+        ++rowIndex;
+    }
 }
 
 function ModeMatchStarting()

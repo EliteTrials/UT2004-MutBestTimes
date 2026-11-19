@@ -79,7 +79,7 @@ static function RenderComplexMessage(
     cardWidth = FMin(560, C.ClipX*0.72);
     cardWidth = FMin(cardWidth, C.ClipX - 24);
     cardX = (C.ClipX - cardWidth)*0.5;
-    cardY = FMax(16, FMin(default.PosY*C.ClipY - cardHeight*0.5, C.ClipY - cardHeight - 16));
+    cardY = C.CurY;
     iconPanelWidth = FMin(104, cardWidth*0.24);
     iconSize = FMin(72, FMin(cardHeight - 28, iconPanelWidth - 18));
     iconX = cardX + (iconPanelWidth - iconSize)*0.5;

@@ -18,6 +18,7 @@ var() array<sPlayerRank> PlayerRanks;
 
 var editconst int CurrentPageIndex;
 var() const byte RanksId;
+var transient bool bPagePending, bAllRanksReceived;
 
 replication
 {
@@ -49,17 +50,28 @@ simulated function QueryPlayerRanks( int pageIndex )
 
 simulated function QueryNextPlayerRanks()
 {
-	QueryPlayerRanks( ++ CurrentPageIndex );
+    if (bPagePending || bAllRanksReceived) {
+        return;
+    }
+
+    bPagePending = true;
+    QueryPlayerRanks(++CurrentPageIndex);
 }
 
 simulated function ClientCleanPlayerRanks()
 {
     PlayerRanks.Length = 0;
+    bAllRanksReceived = false;
+    if (!bPagePending) {
+        CurrentPageIndex = -1;
+    }
 }
 
 simulated function ClientDonePlayerRanks( optional bool bAll )
 {
-	OnPlayerRanksDone( self, bAll );
+    bPagePending = false;
+    bAllRanksReceived = bAll;
+    OnPlayerRanksDone(self, bAll);
 }
 
 simulated function ClientAddPlayerRank( sPlayerRank playerRank )

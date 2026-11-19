@@ -4,31 +4,34 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     DefaultListClass = string(class'BTClient_MapVoteMultiColumnList');
     super.Initcomponent(MyController, MyOwner);
+    if (List != none && List.MyScrollBar == none) {
+        // The stock map list skips this setup for its initial list.
+        super(GUIListBoxBase).InitBaseList(List);
+    }
 }
 
-// Ugly copy to replace hardoced class.
-function LoadList(VotingReplicationInfo LoadVRI)
+function InternalOnClick(GUIContextMenu sender, int index)
 {
-    local int i,g;
+    local BTClient_MapVotingPage page;
 
-    ListArray.Length = LoadVRI.GameConfig.Length;
-    for( i=0; i<LoadVRI.GameConfig.Length; i++)
-    {
-        ListArray[i] = new class'BTClient_MapVoteMultiColumnList';
-        ListArray[i].LoadList(LoadVRI,i);
-        if( LoadVRI.GameConfig[i].GameClass ~= PlayerOwner().GameReplicationInfo.GameClass )
-            g = i;
+    page = BTClient_MapVotingPage(MenuOwner);
+    if (index == 1 && page != none) {
+        if (sender != none && !NotifyContextSelect(sender, index)) {
+            page.ViewSelectedMapRecords(self);
+        }
+        return;
     }
-    ChangeGameType(g);
+
+    super.InternalOnClick(sender, index);
 }
 
 defaultproperties
 {
     DefaultListClass=""
 
-    // Note: Removed view screenshot and map description
     Begin Object Class=GUIContextMenu Name=oRCMenu
         ContextItems(0)="Vote for this Map"
+        ContextItems(1)="View Records"
         OnSelect=InternalOnClick
         StyleName="BTContextMenu"
         SelectionStyleName="BTListSelection"

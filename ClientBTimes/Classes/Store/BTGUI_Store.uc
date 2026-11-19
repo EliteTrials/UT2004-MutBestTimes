@@ -11,15 +11,12 @@ var automated GUIImage i_ItemIcon;
 var automated BTGUI_PreviewCanvas sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
 var automated GUIScrollTextBox eb_ItemDescription;
 var automated BTGUI_CategoryTreeListBox CategoriesListBox;
-var automated GUILabel SearchLabel, ItemsCountLabel;
+var automated GUILabel ItemsCountLabel;
 var automated GUIEditBox ItemsSearchBox;
 
 var() protected editinline BTClient_ClientReplication CRI;
-var protected bool bWaitingForResponse;
-var private bool bCategoriesBuilt;
 
 var private int lastSelectedItemIndex;
-var private transient int ItemsNum;
 
 event Free()
 {
@@ -27,6 +24,8 @@ event Free()
     {
         CRI.OnStoreItemReceived = none;
         CRI.OnStoreItemsCompleted = none;
+        CRI.OnStoreCategoriesCompleted = none;
+        CRI.OnStoreItemsStarted = none;
     }
     CRI = none;
     super.Free();
@@ -34,7 +33,6 @@ event Free()
 
 function PostInitPanel()
 {
-    bWaitingForResponse = false;
     ApplyButtonStyle(b_Buy);
     ApplyButtonStyle(b_Donate);
     ApplyButtonStyle(b_RedeemKey);
@@ -75,19 +73,16 @@ function ShowPanel( bool bShow )
         CurrencyDisplay.CRI = CRI;
         CRI.ServerRequestPlayerCurrency();
 
-        if (!CRI.bItemsTransferComplete && !CRI.bPlayerItemsRequestStarted) {
-            CRI.bPlayerItemsRequestStarted = true;
-            CRI.ServerRequestPlayerItems();
-        }
-
         lb_ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
         lb_ItemsListBox.List.OnChange = InternalOnItemSelected;
         lb_ItemsListBox.List.OnDblClick = InternalOnDblClick;
         lb_ItemsListBox.List.bAllowEmptyItems = true;
         CRI.OnStoreItemReceived = InternalOnStoreItemReceived;
         CRI.OnStoreItemsCompleted = LoadComplete;
+        CRI.OnStoreCategoriesCompleted = BuildCategoriesList;
+        CRI.OnStoreItemsStarted = UpdateItemsCount;
+        BuildCategoriesList();
         LoadData();
-        UpdateItemsCount();
     }
 }
 
@@ -95,31 +90,21 @@ protected function LoadData()
 {
     local string storeFilter;
 
-    // No need to request the items for this category, because we've got it cached!
     storeFilter = class'BTClient_Config'.static.FindSavedData().StoreFilter;
-    if( storeFilter == "" )
-    {
+    if (storeFilter == "") {
         storeFilter = "Other";
     }
 
-    if( LoadCachedCategory( storeFilter ) )
-    {
-        ItemsNum = CRI.Items.Length;
-        RefreshItemsList();
-        return;
-    }
-
-    if( !bWaitingForResponse )
-    {
-        CRI.Items.Length = 0;
+    if (!CRI.bStoreItemsPending && !(CRI.StoreItemsCategory ~= storeFilter)) {
         lb_ItemsListBox.List.Clear();
-        ItemsNum = 0;
-        UpdateItemsCount();
-
-        bWaitingForResponse = true;
-        DisableComponent( CategoriesListBox );
-        CRI.ServerRequestStoreItems( storeFilter );
+        lastSelectedItemIndex = -1;
     }
+
+    CRI.SelectStoreCategory(storeFilter);
+    if (CRI.bStoreItemsPending) {
+        DisableComponent(CategoriesListBox);
+    }
+    RefreshItemsList();
 }
 
 function InternalOnStoreItemReceived( int index )
@@ -135,78 +120,68 @@ function InternalOnStoreItemReceived( int index )
     UpdateItemsCount();
 }
 
-protected function LoadComplete()
+private function BuildCategoriesList()
 {
     local int i, selectedCategoryIndex;
-    local string storeFilter;
 
-    // Try again?
-    if( CRI.Categories.Length == 0 )
-    {
-        CRI.bReceivedCategories = false;
+    if (!CRI.bReceivedCategories || CategoriesListBox.List.Elements.Length > 0) {
+        return;
     }
 
-    if( !bCategoriesBuilt && CRI.Categories.Length > 0 )
-    {
-        selectedCategoryIndex = -1;
-        storeFilter = class'BTClient_Config'.static.FindSavedData().StoreFilter;
-        for( i = CRI.Categories.Length-1; i >= 0; -- i )
-        {
-            CategoriesListBox.List.AddItem( "   "$CRI.Categories[i].Name, CRI.Categories[i].Name,, true );
-            if( CRI.Categories[i].Name ~= storeFilter )
-            {
-                selectedCategoryIndex = CRI.Categories.Length - 1 - i;
-            }
-        }
-        if( selectedCategoryIndex != -1 )
-        {
-            CategoriesListBox.List.SetIndex( selectedCategoryIndex );
-        }
-        bCategoriesBuilt = true;
+    for (i = CRI.Categories.Length - 1; i >= 0; --i) {
+        CategoriesListBox.List.AddItem("   "$CRI.Categories[i].Name, CRI.Categories[i].Name,, true);
     }
-    bWaitingForResponse = false;
-    ItemsNum = CRI.Items.Length;
-    RefreshItemsList();
+    selectedCategoryIndex = CategoriesListBox.List.FindIndexByValue(CRI.StoreItemsCategory, true);
+    if (selectedCategoryIndex >= 0) {
+        CategoriesListBox.List.SetIndex(selectedCategoryIndex);
+    }
+}
 
-    EnableComponent( CategoriesListBox );
+protected function LoadComplete()
+{
+    if (lb_ItemsListBox.List.ItemCount == 0) {
+        ShowEmptyItemDetails();
+    }
+    UpdateItemsCount();
+    EnableComponent(CategoriesListBox);
 }
 
 protected function RefreshItemsList()
 {
-    local int i;
+    local int i, selectedItem;
+    local GUIVertImageList list;
 
-    if( CRI == none || lb_ItemsListBox == none || lb_ItemsListBox.List == none )
-    {
-        return;
-    }
-
-    lb_ItemsListBox.List.Clear();
-    for( i = 0; i < CRI.Items.Length; ++ i )
-    {
-        // The card renderer reads the item index from the list element.
+    list = lb_ItemsListBox.List;
+    selectedItem = list.GetItem();
+    list.Clear();
+    for (i = 0; i < CRI.Items.Length; ++i) {
         if (MatchesItemSearch(i)) {
-            lb_ItemsListBox.List.Add(Texture'itemChecked', i, 0);
+            list.Add(Texture'itemChecked', i, 0);
         }
     }
 
-    if (lb_ItemsListBox.List.Elements.Length > 0)
-    {
-        lb_ItemsListBox.List.SetIndex( 0 );
-    }
-    else
-    {
-        if (ItemsSearchBox != none && ItemsSearchBox.GetText() != "") {
-            sb_ItemBackground.Caption = "NO MATCHING ITEMS";
-        } else {
-            sb_ItemBackground.Caption = "NO ITEMS IN THIS CATEGORY";
-        }
-        eb_ItemDescription.MyScrollText.SetContent( "" );
-        eb_ItemDescription.MyScrollBar.AlignThumb();
-        eb_ItemDescription.MyScrollBar.UpdateGripPosition( 0 );
+    if (list.ItemCount > 0) {
+        list.SetIndex(Max(0, list.FindItem(selectedItem)));
+    } else {
+        ShowEmptyItemDetails();
     }
 
     lastSelectedItemIndex = -1;
     UpdateItemsCount();
+}
+
+private function ShowEmptyItemDetails()
+{
+    if (CRI.bStoreItemsPending) {
+        sb_ItemBackground.Caption = "LOADING ITEMS";
+    } else if (ItemsSearchBox.GetText() != "") {
+        sb_ItemBackground.Caption = "NO MATCHING ITEMS";
+    } else {
+        sb_ItemBackground.Caption = "NO ITEMS IN THIS CATEGORY";
+    }
+    eb_ItemDescription.MyScrollText.SetContent("");
+    eb_ItemDescription.MyScrollBar.AlignThumb();
+    eb_ItemDescription.MyScrollBar.UpdateGripPosition(0);
 }
 
 private function bool MatchesItemSearch(int itemIndex)
@@ -226,22 +201,25 @@ private function bool MatchesItemSearch(int itemIndex)
 
 private function UpdateItemsCount()
 {
-    local int totalCount, visibleCount;
+    local int visibleCount;
 
-    if (CRI != none) {
-        totalCount = CRI.Items.Length;
-    }
-    if (lb_ItemsListBox != none && lb_ItemsListBox.List != none) {
-        visibleCount = lb_ItemsListBox.List.Elements.Length;
-    }
-    if (ItemsCountLabel != none) {
-        ItemsCountLabel.Caption = string(visibleCount) @ "/" @ string(totalCount) @ "ITEMS";
+    visibleCount = lb_ItemsListBox.List.ItemCount;
+    if (CRI.bStoreItemsPending) {
+        if (CRI.StoreItemsTotal > 0) {
+            ItemsCountLabel.Caption = "LOADING" @ CRI.Items.Length @ "/" @ CRI.StoreItemsTotal @ "ITEMS";
+        } else {
+            ItemsCountLabel.Caption = "LOADING ITEMS...";
+        }
+    } else {
+        ItemsCountLabel.Caption = visibleCount @ "/" @ CRI.StoreItemsTotal @ "ITEMS";
     }
 }
 
 function InternalOnFilterChanged(GUIComponent sender)
 {
-    RefreshItemsList();
+    if (CRI != none) {
+        RefreshItemsList();
+    }
 }
 
 function bool InternalOnCategoryClicked( GUIComponent sender )
@@ -251,12 +229,11 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
 
     options = class'BTClient_Config'.static.FindSavedData();
     categoryName = CategoriesListBox.List.GetValue();
-    if( categoryName == "" || categoryName ~= options.StoreFilter )
+    if (CRI == none || CRI.bStoreItemsPending || categoryName == "" || categoryName ~= CRI.StoreItemsCategory)
     {
         return true;
     }
 
-    CacheCategory( options.StoreFilter );
     options.StoreFilter = categoryName;
     options.SaveConfig();
     LoadData();
@@ -378,43 +355,13 @@ private function BuyItemOnline( string itemName, string itemID )
     }
 }
 
-private function bool PlayerOwnsItem(string itemId)
-{
-    local int i;
-
-    if (CRI == none || !CRI.bItemsTransferComplete) {
-        return false;
-    }
-
-    for( i = 0; i < CRI.PlayerItems.Length; ++ i )
-    {
-        if( CRI.PlayerItems[i].ID ~= itemId )
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 function bool InternalOnDraw( Canvas C )
 {
     local int i;
 
     i = lb_ItemsListBox.List.GetItem();
-    if( i == -1 )
+    if (CRI == none || i < 0 || i >= CRI.Items.Length)
         return true;
-
-    if( i > CRI.Items.Length-1 )
-        return true;
-
-    // Update the list length dynamically
-    if( CRI.Items.Length != ItemsNum )
-    {
-        ItemsNum = CRI.Items.Length;
-        RefreshItemsList();
-        return true;
-    }
 
     if( i != lastSelectedItemIndex || lastSelectedItemIndex == -1 )
     {
@@ -469,7 +416,6 @@ private function RequestItemMeta( int itemIndex )
         CRI == none
         || itemIndex < 0
         || itemIndex >= CRI.Items.Length
-        || bWaitingForResponse
         || CRI.Items[itemIndex].bHasMeta
         || CRI.Items[itemIndex].bMetaRequested
     )
@@ -490,6 +436,7 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
 {
     local BTClient_ClientReplication.sStoreItemClient storeItem;
     local GUIVertImageList list;
+    local int listIndex;
     local float XL, YL, footerHeight, iconSize;
     local float oldClipX, oldClipY;
     local float ownedTextWidth, ownedTextHeight;
@@ -503,16 +450,15 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
         return;
     }
 
-    RequestItemMeta( Item );
-
     list = lb_ItemsListBox.List;
-    X += int((float(Item - list.Top) % float(list.NoVisibleCols))) * (W + list.HorzBorder);
-    Y += int((float(Item - list.Top) / float(list.NoVisibleCols) % float(list.NoVisibleRows))) * (H + list.VertBorder);
+    listIndex = list.FindItem(Item);
+    X += int((float(listIndex - list.Top) % float(list.NoVisibleCols))) * (W + list.HorzBorder);
+    Y += int((float(listIndex - list.Top) / float(list.NoVisibleCols) % float(list.NoVisibleRows))) * (H + list.VertBorder);
     W -= list.HorzBorder * list.NoVisibleCols;
     H -= list.VertBorder;
 
     storeItem = CRI.Items[Item];
-    bOwned = PlayerOwnsItem(storeItem.ID);
+    bOwned = storeItem.bOwned;
     rarityColor = class'BTGUI_PlayerInventory'.default.RarityColor[Min(int(storeItem.Rarity), 6)];
 
     oldClipX = C.ClipX;
@@ -711,43 +657,11 @@ function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, floa
     C.ClipY = oldClipY;
 }
 
-private function CacheCategory( string categoryName )
-{
-    local int i;
-
-    for( i = 0; i < CRI.Categories.Length; ++ i )
-    {
-        if( CRI.Categories[i].Name ~= categoryName )
-        {
-            CRI.Categories[i].CachedItems = CRI.Items;
-            break;
-        }
-    }
-}
-
-private function bool LoadCachedCategory( string categoryName )
-{
-    local int i;
-
-    for( i = 0; i < CRI.Categories.Length; ++ i )
-    {
-        if( CRI.Categories[i].Name ~= categoryName )
-        {
-            if( CRI.Categories[i].CachedItems.Length == 0 )
-                return false;
-
-            CRI.Items = CRI.Categories[i].CachedItems;
-            return true;
-        }
-    }
-    return false;
-}
-
 #include classes/BTColorHashUtil.uci
 
 defaultproperties
 {
-    WinWidth=0.600000
+    WinWidth=0.700000
     WinHeight=1.000000
     WinLeft=0.100000
     WinTop=0.100000
@@ -804,29 +718,16 @@ defaultproperties
     end object
     lb_ItemsListBox=oitemsListBox
 
-    Begin Object Class=GUILabel Name=oSearchLabel
-        Caption="Search"
-        TextColor=(R=218,G=231,B=244,A=255)
-        TextFont="UT2SmallFont"
-        WinWidth=0.060
-        WinHeight=0.045
-        WinLeft=0.245
-        WinTop=0.065
-        bBoundToParent=true
-        bScaleToParent=true
-    End Object
-    SearchLabel=oSearchLabel
-
-    Begin Object Class=GUIEditBox Name=oItemsSearchBox
+    Begin Object Class=BTGUI_SearchEditBox Name=oItemsSearchBox
         StyleName="BTEditBox"
         BorderOffsets(0)=8
         BorderOffsets(1)=3
         BorderOffsets(2)=6
         BorderOffsets(3)=3
         Hint="Search exchange items by name"
-        WinWidth=0.425
+        WinWidth=0.490
         WinHeight=0.045
-        WinLeft=0.310
+        WinLeft=0.245
         WinTop=0.065
         bBoundToParent=true
         bScaleToParent=true
@@ -872,7 +773,7 @@ defaultproperties
         WinHeight=0.94
         WinLeft=0.76
         WinTop=0.01
-        WinWidth=0.23
+        WinWidth=0.24
         bBoundToParent=true
         bScaleToParent=true
     End Object

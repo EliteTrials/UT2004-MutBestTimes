@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_VotingHandler extends xVotingHandler;
 
@@ -146,6 +146,7 @@ Function AddMapVoteReplicationInfo( PlayerController Player )
     }
 
     VRI.PlayerID = Player.PlayerReplicationInfo.PlayerID;
+    VRI.CRI = BT.GetRep(VRI.PlayerOwner);
     VRI.InjectMapNameData = InjectMapNameData;
     MVRI[MVRI.Length] = VRI;
 }
@@ -362,10 +363,9 @@ function LoadMapList()
     Loader.Destroy();
 }
 
-function string InjectMapNameData( VotingReplicationInfo VRI, int mapIndex )
+function string InjectMapNameData( BTClient_VRI VRI, int mapIndex, int requesterPlayerId )
 {
     local int recordIndex;
-    local string data;
 
     if( Level.bLevelChange || BT.RDat == none )
         return "";
@@ -376,16 +376,10 @@ function string InjectMapNameData( VotingReplicationInfo VRI, int mapIndex )
         return "";
     }
 
-    data $= "R:" $ BT.RDat.Rec[recordIndex].MapTier;
-    data $= " N:" $ BT.RDat.Rec[recordIndex].PSRL.Length;
-    if( BT.RDat.Rec[recordIndex].PSRL.Length > 0 )
-    {
-        data $= " T:" $ BT.RDat.Rec[recordIndex].PSRL[0].SRT;
-        data $= " P:" $ BT.PDat.Player[BT.RDat.Rec[recordIndex].PSRL[0].PLs-1].PLName;
-    }
-    return data;
+    return BT.RDat.FormatMapSummary(recordIndex, BT.PDat, requesterPlayerId);
 }
 
+// FIXME: Duplicate record lookup, should add this together with the map injecting event.
 function AddMapInfoFor( int mapIndex )
 {
     local int recordIndex;

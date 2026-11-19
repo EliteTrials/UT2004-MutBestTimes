@@ -78,6 +78,15 @@ delegate OnRequestRecordRanks( PlayerController requester, BTClient_ClientReplic
 delegate OnServerQuery(PlayerController requester, BTClient_ClientReplication CRI, string query, optional int requestId);
 delegate bool OnPlayerChangeLevel( Controller other, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel );
 
+delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
+
+delegate OnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry);
+
+delegate string OnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex)
+{
+    return "There are no selectable trials on this map.";
+}
+
 final function AddLevelReplication( BTClient_LevelReplication levelRep )
 {
     local BTClient_LevelReplication other;

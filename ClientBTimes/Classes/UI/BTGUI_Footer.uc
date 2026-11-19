@@ -17,10 +17,10 @@ defaultproperties
         bScaleToParent=true
         bBoundToParent=true
         FontScale=FNS_Small
-        TextColor=(R=255,G=255,B=255,A=255)
-        TextAlign=TXTA_Center
-        bTransparent=false
-        StyleName="BTFooter"
+        TextColor=(R=181,G=204,B=221,A=255)
+        TextAlign=TXTA_Left
+        TextFont="UT2SmallFont"
+        bTransparent=true
 	end object
 	FooterLabel=oFooterLabel
 }

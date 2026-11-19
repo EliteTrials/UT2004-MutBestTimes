@@ -5,6 +5,40 @@ var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton;
 
 var private string PlayerId, MapId;
 
+function bool InternalOnPreDrawLayout(Canvas C)
+{
+    local float x, y, width, height, buttonHeight, profileWidth, rowsHeight;
+    local int actionRows;
+    local bool bStackProfiles;
+
+    x = ActualLeft();
+    y = ActualTop();
+    width = ActualWidth();
+    height = ActualHeight();
+    if (width < 80 || height < 40) {
+        return false;
+    }
+
+    bStackProfiles = width < 260;
+    actionRows = 2 + int(bStackProfiles);
+    buttonHeight = FMin(FClamp(C.SizeY * 0.036, 24, 38), (height - actionRows * 6) / (actionRows + 1));
+    rowsHeight = LayoutRows(C, height - actionRows * (buttonHeight + 6));
+    y += rowsHeight + 6;
+
+    if (bStackProfiles) {
+        ViewMapButton.SetPosition(x, y, width, buttonHeight, true);
+        y += buttonHeight + 6;
+        ViewPlayerButton.SetPosition(x, y, width, buttonHeight, true);
+    } else {
+        profileWidth = (width - 6) * 0.5;
+        ViewMapButton.SetPosition(x, y, profileWidth, buttonHeight, true);
+        ViewPlayerButton.SetPosition(x + profileWidth + 6, y, profileWidth, buttonHeight, true);
+    }
+    ViewGhostButton.SetPosition(x, y + buttonHeight + 6, width, buttonHeight, true);
+
+    return false;
+}
+
 function ApplyData( BTQueryDataReplicationInfo queryRI )
 {
 	local BTRecordReplicationInfo myQueryRI;
@@ -65,9 +99,9 @@ function bool InternalOnClick( GUIComponent sender )
 
 defaultproperties
 {
-    RowsListHeight=0.78
+    OnPreDraw=InternalOnPreDrawLayout
 
-    DataRows(0)=(Caption="Objectives")
+    DataRows(0)=(Caption="Objectives Completed")
     DataRows(1)=(Caption="Average Dodge")
     DataRows(2)=(Caption="Best Dodge")
     DataRows(3)=(Caption="Worst Dodge")

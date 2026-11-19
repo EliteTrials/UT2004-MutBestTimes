@@ -20,7 +20,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Build Number // compile/test count, resets??
 //  Revision // quick fix
-const BTVersion                         = "4.3.0.127";
+const BTVersion                         = "4.3.0.161";
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -687,6 +687,7 @@ final function AchievementEarned( int playerSlot, name id )
         ach.Icon = AchievementsManager.GetCategoryIcon( ach.CatID );
     }
 
+    rep.ClientInvalidateAchievementSummary();
     rep.ClientAchievementAccomplished( ach.Title, ach.Icon, ach.Points, ach.EffectColor );
     rep.APoints = PDat.Player[playerSlot].PLAchiev;
 
@@ -726,6 +727,7 @@ final function PlayerEarnedTrophy( int playerSlot, BTChallenges.sChallenge chall
 
     PDat.AddTrophy( playerSlot, challenge.ID );
 
+    rep.ClientInvalidateAchievementSummary();
     rep.ClientTrophyEarned( challenge.Title );
     NotifyPlayers( PC,
      PC.GetHumanReadableName() @ "has earned the trophy" @ $0x60CB45 $ challenge.Title,
@@ -819,16 +821,34 @@ function InternalOnRequestAchievementCategories( PlayerController requester, BTC
 
 function InternalOnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID )
 {
+    SendAchievementCategoryData(CRI, catID);
+}
+
+private function InternalOnRequestAchievementSummary(BTClient_ClientReplication client)
+{
+    local int i;
+
+    for (i = 0; i < AchievementsManager.Categories.Length; ++i) {
+        SendAchievementCategoryData(client, AchievementsManager.Categories[i].ID, true);
+    }
+    client.ClientAchievementSummaryCompleted();
+}
+
+private function SendAchievementCategoryData(BTClient_ClientReplication CRI, string catID, optional bool bSummary)
+{
     local int i, j, achSlot;
     local BTAchievements.sAchievement ach;
+    local BTClient_ClientReplication.sAchievementCategoryProgress summary;
     local string trophyID;
     local string categoryIcon;
     local int progress;
 
-    categoryIcon = AchievementsManager.GetCategoryIcon(catID);
+    if (!bSummary) {
+        categoryIcon = AchievementsManager.GetCategoryIcon(catID);
+    }
 
     // Hardcoded support for legacy daily challenges.
-    if( catID == "cat_trophies" )
+    if( catID == "cat_trophies" && ChallengesManager != none )
     {
         for( i = 0; i < ChallengesManager.TodayChallenges.Length; ++ i )
         {
@@ -842,22 +862,27 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
                 }
             }
 
-            ach.Title = Repl( ChallengesManager.DailyChallenge.Title, "%MAPNAME%", ChallengesManager.TodayChallenges[i] );
-            ach.Description = Repl( ChallengesManager.DailyChallenge.Description, "%MAPNAME%", ChallengesManager.TodayChallenges[i] );
             ach.Points = ChallengesManager.DailyChallenge.Points;
-            ach.EffectColor = #0xFFFF00FF;
-            CRI.ClientSendAchievementState( ach.Title, ach.Description, categoryIcon, progress, 0, ach.Points, ach.EffectColor );
+            if (bSummary) {
+                AddAchievementToSummary(summary, progress, 0, ach.Points);
+            } else {
+                ach.Title = Repl(ChallengesManager.DailyChallenge.Title, "%MAPNAME%", ChallengesManager.TodayChallenges[i]);
+                ach.Description = Repl(ChallengesManager.DailyChallenge.Description, "%MAPNAME%", ChallengesManager.TodayChallenges[i]);
+                CRI.ClientSendAchievementState(ach.Title, ach.Description, categoryIcon, progress, 0, ach.Points, #0xFFFF00FF);
+            }
         }
     }
-    else if( catID == "cat_map" )
+    else if( catID == "cat_map" && ChallengesManager != none )
     {
         for( i = 0; i < ChallengesManager.Challenges.Length; ++ i )
         {
-            ach.Title = ChallengesManager.Challenges[i].Title;
-            ach.Description = ChallengesManager.Challenges[i].Description;
             ach.Points = ChallengesManager.Challenges[i].Points;
-            ach.EffectColor = #0xFF0000FF;
-            CRI.ClientSendAchievementState( ach.Title, ach.Description, categoryIcon, 0, 0, ach.Points, ach.EffectColor );
+            if (bSummary) {
+                AddAchievementToSummary(summary, 0, 0, ach.Points);
+            } else {
+                CRI.ClientSendAchievementState(ChallengesManager.Challenges[i].Title, ChallengesManager.Challenges[i].Description,
+                    categoryIcon, 0, 0, ach.Points, #0xFF0000FF);
+            }
         }
     }
 
@@ -876,6 +901,11 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
         }
         else achSlot = 0;
 
+        if (bSummary) {
+            AddAchievementToSummary(summary, Min(achSlot, ach.Count), ach.Count, ach.Points);
+            continue;
+        }
+
         if( ach.Icon == "" )
         {
             ach.Icon = categoryIcon;
@@ -892,7 +922,25 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
         );
     }
 
-    CRI.ClientAchievementStatesCompleted( catID );
+    if (bSummary) {
+        if (summary.Total > 0) {
+            summary.CategoryId = catID;
+            CRI.ClientReceiveAchievementSummary(summary);
+        }
+    } else {
+        CRI.ClientAchievementStatesCompleted(catID);
+    }
+}
+
+private function AddAchievementToSummary(out BTClient_ClientReplication.sAchievementCategoryProgress summary,
+    int progress, int count, int points)
+{
+    ++summary.Total;
+    summary.TotalPoints += Max(points, 0);
+    if (progress == -1 || (count > 0 && progress >= count)) {
+        ++summary.Completed;
+        summary.EarnedPoints += Max(points, 0);
+    }
 }
 
 final function SendTrophies( PlayerController requester )
@@ -941,7 +989,7 @@ final function SendItemMeta( PlayerController requester, string id )
 
     //Log( "SendItemMeta:Sending item data for id:" @ id );
 
-    Rep.ClientSendItemMeta( id, Store.Items[i].Desc, Store.Items[i].CachedIMG );
+    Rep.ClientSendItemMeta(id, Store.Items[i].Desc);
 }
 
 final function SendStoreItems( PlayerController requester, string filter )
@@ -955,7 +1003,7 @@ final function SendStoreItems( PlayerController requester, string filter )
         return;
 
     showAdminItems = IsAdmin( requester.PlayerReplicationInfo );
-    if( !Rep.bReceivedCategories || filter == "" )
+    if( !Rep.bReceivedCategories )
     {
         for( i = 0; i < Store.Categories.Length; ++ i )
         {
@@ -969,10 +1017,8 @@ final function SendStoreItems( PlayerController requester, string filter )
             );
         }
 
-        if( Level.NetMode != NM_Standalone )
-        {
-            Rep.bReceivedCategories = true;
-        }
+        Rep.bReceivedCategories = true;
+        Rep.ClientStoreCategoriesCompleted();
     }
 
     Spawn( class'BTItemsReplicator', self ).Initialize(
@@ -1004,23 +1050,12 @@ final function InternalOnRequestPlayerCurrency( PlayerController requester, BTCl
     CRI.BTPoints = PDat.Player[CRI.myPlayerSlot].LevelData.BTPoints;
 }
 
-final function InternalOnRequestCompetitorStats(BTClient_CompetitorStatsReplicationInfo StatsRep)
+final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
 {
-    local PlayerController requester;
-    local BTClient_ClientReplication CRI;
+    local BTClient_ClientReplication.sCompetitorStats stats;
     local int playerSlot;
 
-    if (StatsRep == none) {
-        return;
-    }
-
-    requester = PlayerController(StatsRep.Owner);
-    if (requester == none || !requester.bIsPlayer || PDat == none) {
-        return;
-    }
-
-    CRI = GetRep(requester);
-    if (CRI == none) {
+    if (CRI == none || PlayerController(CRI.Owner) == none || PDat == none || MRI == none) {
         return;
     }
 
@@ -1029,25 +1064,25 @@ final function InternalOnRequestCompetitorStats(BTClient_CompetitorStatsReplicat
         return;
     }
 
-    StatsRep.Stats.OverallRank = PDat.Player[playerSlot].PLARank;
-    StatsRep.Stats.RankedPlayersCount = MRI.RankedPlayersCount;
-    StatsRep.Stats.Rating = PDat.Player[playerSlot].PLPoints[0];
-    StatsRep.Stats.RankedRecords = PDat.Player[playerSlot].PLRankedRecords[0];
-    StatsRep.Stats.NumberOneRecords = PDat.Player[playerSlot].PLTopRecords[0];
-    StatsRep.Stats.PersonalRecords = PDat.Player[playerSlot].Records.Length;
-    StatsRep.Stats.SoloFinishes = PDat.Player[playerSlot].PLSF;
-    StatsRep.Stats.Objectives = PDat.Player[playerSlot].PLObjectives;
-    StatsRep.Stats.Hijacks = PDat.Player[playerSlot].PLHijacks;
-    StatsRep.Stats.RoundsPlayed = PDat.Player[playerSlot].Played;
-    StatsRep.Stats.Accolades = PDat.CountCompletedAchievements(self, playerSlot);
-    StatsRep.Stats.AccoladePoints = PDat.Player[playerSlot].PLAchiev;
-    StatsRep.Stats.Trophies = PDat.Player[playerSlot].Trophies.Length;
-    StatsRep.Stats.Level = PDat.GetLevel(playerSlot);
-    StatsRep.Stats.Experience = PDat.Player[playerSlot].LevelData.Experience;
-    StatsRep.Stats.Currency = PDat.Player[playerSlot].LevelData.BTPoints;
-    StatsRep.Stats.PlayHours = PDat.Player[playerSlot].PlayHours;
-    StatsRep.Stats.bReady = true;
-    StatsRep.NetUpdateTime = Level.TimeSeconds - 1;
+    stats.OverallRank = PDat.Player[playerSlot].PLARank;
+    stats.RankedPlayersCount = MRI.RankedPlayersCount;
+    stats.Rating = PDat.Player[playerSlot].PLPoints[0];
+    stats.RankedRecords = PDat.Player[playerSlot].PLRankedRecords[0];
+    stats.NumberOneRecords = PDat.Player[playerSlot].PLTopRecords[0];
+    stats.PersonalRecords = PDat.Player[playerSlot].Records.Length;
+    stats.SoloFinishes = PDat.Player[playerSlot].PLSF;
+    stats.Objectives = PDat.Player[playerSlot].PLObjectives;
+    stats.Hijacks = PDat.Player[playerSlot].PLHijacks;
+    stats.RoundsPlayed = PDat.Player[playerSlot].Played;
+    stats.Accolades = PDat.CountCompletedAchievements(self, playerSlot);
+    stats.AccoladePoints = PDat.Player[playerSlot].PLAchiev;
+    stats.Trophies = PDat.Player[playerSlot].Trophies.Length;
+    stats.Level = PDat.GetLevel(playerSlot);
+    stats.Experience = PDat.Player[playerSlot].LevelData.Experience;
+    stats.Currency = PDat.Player[playerSlot].LevelData.BTPoints;
+    stats.PlayHours = PDat.Player[playerSlot].PlayHours;
+    stats.bReady = true;
+    CRI.ClientReceiveCompetitorStats(stats);
 }
 
 final function InternalOnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter )
@@ -1131,12 +1166,66 @@ final function InternalOnRequestRecordRanks( PlayerController requester, BTClien
     replicator.Initialize( CRI.RecordsPRI, pageIndex, query );
 }
 
+final function bool IsTrialLevelLocked(
+    BTClient_LevelReplication levelRep,
+    int playerId,
+    optional out string prerequisite
+)
+{
+    local BTClient_LevelReplication prerequisiteLevel;
+
+    prerequisite = "";
+    if (levelRep == none || !levelRep.bRestrictAccess) {
+        return false;
+    }
+
+    for (prerequisiteLevel = MRI.BaseLevel; prerequisiteLevel != none;
+        prerequisiteLevel = prerequisiteLevel.NextLevel) {
+        if (prerequisiteLevel == levelRep || prerequisiteLevel.LockedLevel != levelRep) {
+            continue;
+        }
+        if (RDat.FindRecordSlot(prerequisiteLevel.MapIndex, playerId) != -1) {
+            prerequisite = "";
+            return false;
+        }
+        if (prerequisite == "") {
+            prerequisite = Level.Game.StripColor(prerequisiteLevel.GetLevelName());
+        }
+    }
+
+    return true;
+}
+
+private function InternalOnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry)
+{
+    local PlayerController player;
+    local BTClient_ClientReplication CRI;
+    local int recordIndex, requesterPlayerId;
+
+    if (Level.NetMode != NM_Standalone || Level.bLevelChange || RDat == none) {
+        return;
+    }
+
+    recordIndex = RDat.FindRecord(mapEntry.MapName);
+    if (recordIndex == -1) {
+        return;
+    }
+
+    player = Level.GetLocalPlayerController();
+    if (player != none && player.PlayerReplicationInfo != none) {
+        CRI = GetRep(player);
+        if (CRI != none) {
+            requesterPlayerId = CRI.PlayerId;
+        }
+    }
+    mapEntry.PlayCount = int(RDat.Rec[recordIndex].PlayHours*100.0);
+    mapEntry.MapName $= "$$" $ RDat.FormatMapSummary(recordIndex, PDat, requesterPlayerId);
+}
+
 final function bool InternalOnPlayerChangeLevel( Controller other,
     BTClient_ClientReplication CRI,
     BTClient_LevelReplication newLevel )
 {
-    local BTClient_LevelReplication myLevel;
-    local bool isRestricted;
     local array<string> inGhostIds;
 
     if (CRI == none)
@@ -1145,24 +1234,7 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
         return false;
     }
 
-    if( newLevel != none && newLevel.bRestrictAccess )
-    {
-        isRestricted = true;
-        for( myLevel = MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel )
-        {
-            if( myLevel == newLevel )
-                continue;
-
-            if( myLevel.LockedLevel == newLevel
-                && RDat.FindRecordSlot( myLevel.MapIndex, CRI.PlayerId ) != -1 )
-            {
-                isRestricted = false;
-                break;
-            }
-        }
-    }
-
-    if( isRestricted )
+    if (IsTrialLevelLocked(newLevel, CRI.PlayerId))
     {
         PlayerController(other).ClientMessage( "You cannot access"
             @ newLevel.GetLevelName()
@@ -1182,16 +1254,10 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     }
 
     ReplicateLevelState( CRI, newLevel );
-    if( newLevel != none )
+    if (newLevel != none && GhostManager != none && newLevel.IsActive)
     {
-        // Send a meessage "You are Attacck... err playing Level 1!"
-        // TODO: Use a localmessage announcement!
-        PlayerController(other).ClientMessage( "You are playing" @ newLevel.GetLevelName()$"!" );
-        if( newLevel.IsActive )
-        {
-            RDatManager.GetTopPlayerGhostIds( newLevel.MapIndex, inGhostIds );
-            GhostManager.SpawnGhosts( newLevel, inGhostIds );
-        }
+        RDatManager.GetTopPlayerGhostIds(newLevel.MapIndex, inGhostIds);
+        GhostManager.SpawnGhosts(newLevel, inGhostIds);
     }
     return true;
 }
@@ -1278,8 +1344,8 @@ final function InternalOnServerQuery(PlayerController requester, BTClient_Client
     {
         queryRI = Spawn(class'BTQueryDataReplicationInfo', requester);
         if (queryRI == none) {
-        return;
-    }
+            return;
+        }
         queryRI.ErrorText = "Use map:<name or ID>, player:<name or ID>, or both.";
     }
     queryRI.RequestId = requestId;
@@ -1546,6 +1612,9 @@ event PreBeginPlay()
     MRI.OnRequestRecordRanks = InternalOnRequestRecordRanks;
     MRI.OnServerQuery = InternalOnServerQuery;
     MRI.OnPlayerChangeLevel = InternalOnPlayerChangeLevel;
+    if (Level.NetMode == NM_Standalone) {
+        MRI.OnGetLocalMapStats = InternalOnGetLocalMapStats;
+    }
 
     // Dangerous code
     /*for( i = 0; i < Store.Items.Length; ++ i )
@@ -2773,6 +2842,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             j = 5 ** (float(int(params[0]))/(float(MinExchangeableTrophies)/2f));
             PDat.GiveCurrencyPoints( self, Rep.myPlayerSlot, j, true );
             PDat.Player[Rep.myPlayerSlot].Trophies.Remove( 0, int(params[0]) );
+            Rep.ClientInvalidateAchievementSummary();
 
             NotifyPlayers( sender,
               sender.GetHumanReadableName() @ class'HUD'.default.GoldColor $ "Exchanged" @ int(params[0]) @ "trophies for" @ j @ "Liandri Credits!",
@@ -3442,6 +3512,9 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                         }
                     }
                 }
+                foreach DynamicActors(class'BTClient_ClientReplication', Rep) {
+                    Rep.ClientInvalidateAchievementSummary();
+                }
                 SaveAll();
             }
             else
@@ -3450,6 +3523,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 if( Rep != None )
                 {
                     PDat.DeleteAchievementsStatus( Rep.myPlayerSlot );
+                    Rep.ClientInvalidateAchievementSummary();
                     Rep.ClientCleanText();
                     Rep.ClientSendText( "Your accolade progress has been reset!" );
                 }
@@ -3557,7 +3631,6 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
 {
     local int recordIndex;
-    local BTClient_LevelReplication recordLevel;
     local string ghostId, mapName;
     local bool hasGhost;
 
@@ -3568,7 +3641,6 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     }
 
     hasGhost = (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/* RFLAG_GHOST */) != 0;
-    recordLevel = GetObjectiveLevelByIndex( mapIndex );
     // Note: Notification must be instigated while we still have the record item.
     if( Notify != none )
     {
@@ -3582,15 +3654,6 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
         mapName = RDat.Rec[mapIndex].TMN;
         if (GhostManager.DeleteGhostsPackage( mapName, ghostId )) {
             // LOG?
-        }
-    }
-
-    if( recordLevel != none && recordIndex == 0 )
-    {
-        // Update the top record state but ensure that floating decimals are stripped away!
-        if( RDat.Rec[mapIndex].PSRL.Length > 0 )
-        {
-            recordLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
         }
     }
 
@@ -3608,8 +3671,76 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
             // Only notify an update to the erased record.
             UpdateLevelReplicationState( mapIndex, recordIndex + 1 );
         }
+    } else {
+        UpdateLevelReplicationState(mapIndex, recordIndex + 1);
     }
     return true;
+}
+
+private function SendTestLevelMessage(PlayerController sender, string command, array<string> params)
+{
+    local BTClient_ClientReplication rep;
+    local BTClient_LevelReplication testLevel;
+    local float testTime;
+    local string message, timeText;
+
+    rep = GetRep(sender);
+    if (rep == none || sender.PlayerReplicationInfo == none || MRI == none) {
+        sender.ClientMessage("BestTimes is still loading.");
+        return;
+    }
+
+    testLevel = rep.PlayingLevel;
+    if (testLevel == none) {
+        testLevel = MRI.MapLevel;
+    }
+    if (testLevel == none) {
+        testLevel = MRI.BaseLevel;
+    }
+    if (testLevel == none) {
+        sender.ClientMessage("No level is available to preview.");
+        return;
+    }
+
+    if (command == "testlevelunlocked") {
+        if (testLevel.LockedLevel != none) {
+            testLevel = testLevel.LockedLevel;
+        }
+        sender.ReceiveLocalizedMessage(class'BTLevelUnlockedMessage', 0,
+            sender.PlayerReplicationInfo, sender.PlayerReplicationInfo, testLevel);
+        return;
+    }
+
+    testTime = 25.42;
+    if (params.Length > 0) {
+        testTime = float(params[0]);
+        if (testTime <= 0.0) {
+            sender.ClientMessage("Enter a positive time in seconds, such as 25.42.");
+            return;
+        }
+    }
+
+    message = "%PLAYER% completed" @ class'HUD_Assault'.static.GetTeamColor(1)$testLevel.GetLevelName()$cEnd;
+    timeText = #0xFFFF00FF$TimeToStr(testTime)$cEnd;
+    switch (command) {
+        case "testrecordset":
+            ClientSendRecordMessage(sender, message @ "setting a new record of" @ timeText, 1, sender.PlayerReplicationInfo);
+            break;
+        case "testpersonalbest":
+            ClientSendRecordMessage(sender, message @ "in" @ timeText$", achieving best 2 out of 10",
+                1, sender.PlayerReplicationInfo, class'BTMedals'.static.GetRecordMedal(2, testTime, 0.0), 2);
+            break;
+        case "testrecordtied":
+            ClientSendRecordMessage(sender, message @ "in" @ timeText$", tying the record", 2, sender.PlayerReplicationInfo);
+            break;
+        case "testrecordmissed":
+            ClientSendRecordMessage(sender, message @ "in" @ timeText$", " $ cRed$"+"$TimeToStr(1.25)$cEnd,
+                0, sender.PlayerReplicationInfo);
+            break;
+        case "testlevelcompleted":
+            ClientSendRecordMessage(sender, message @ "in" @ timeText, 0, sender.PlayerReplicationInfo);
+            break;
+    }
 }
 
 final private function bool DeveloperExecuted( PlayerController sender, string command, optional array<string> params )
@@ -3619,6 +3750,15 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 
     switch( command )
     {
+        case "testlevelcompleted":
+        case "testlevelunlocked":
+        case "testrecordset":
+        case "testpersonalbest":
+        case "testrecordtied":
+        case "testrecordmissed":
+            SendTestLevelMessage(sender, command, params);
+            break;
+
         case "testachievementearned":
             rep = GetRep( sender );
             if( rep == none )
@@ -3867,11 +4007,6 @@ function Mutate( string MutateString, PlayerController Sender )
     if( MutateString == "BTClient_RequestTrophies" )
     {
         SendTrophies( Sender );
-        return;
-    }
-    else if( Left( MutateString, Len("BTClient_RequestStoreItems") ) == "BTClient_RequestStoreItems" )
-    {
-        SendStoreItems( Sender, Mid( MutateString, Len("BTClient_RequestStoreItems")+1 ) );
         return;
     }
     else if( Left( MutateString, Len("BTClient_RequestStoreItemMeta") ) == "BTClient_RequestStoreItemMeta" )
@@ -4315,7 +4450,7 @@ function ServerTraveling( string URL, bool bItems )
     FullLog( "*** ServerTraveling ***" );
     if( UsedSlot != -1 )
     {
-        RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastServerTravelTime)/60 / 60;
+        RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastServerTravelTime)/60.0 / 60.0;
     }
 
     for( c = Level.ControllerList; c != none; c = c.NextController )
@@ -4431,17 +4566,17 @@ function MatchStarting()
                         {
                             SetRoundTimeLimit( 0 );
                         }
-                        else if( MRI.MapLevel.TopTime < 60 )
+                        else if( MRI.MapLevel.TopTime < 60.00 )
                         {
                             SetRoundTimeLimit( 600*TimeScaling );
                         }
-                        else SetRoundTimeLimit( FMin(int(Round(MRI.MapLevel.TopTime)*10)*TimeScaling, 3600) );
+                        else SetRoundTimeLimit( FMin(int(Round(MRI.MapLevel.TopTime)*10)*TimeScaling, 3600.0) );
                     }
                 }
             }
             else
             {
-                SetRoundTimeLimit( CompetitiveTimeLimit*60*TimeScaling );
+                SetRoundTimeLimit( CompetitiveTimeLimit*60.00*TimeScaling );
                 AssaultGame.bMustJoinBeforeStart = true;
                 Level.Game.Broadcast( self, "Players are no longer allowed to join, until the end of the round!" );
             }
@@ -4765,7 +4900,13 @@ final function string ColourName( int playerSlot, Color nameColor )
     return nameColor $ %PDat.Player[playerSlot - 1].PLName @ Class'HUD'.Default.WhiteColor;
 }
 
-final function BroadcastFinishMessage( Controller instigator, string message, optional byte failure )
+final function BroadcastFinishMessage(
+    Controller instigator,
+    string message,
+    optional byte failure,
+    optional byte recordMedal,
+    optional int recordRank
+)
 {
     local Controller C;
 
@@ -4775,11 +4916,25 @@ final function BroadcastFinishMessage( Controller instigator, string message, op
         {
             continue;
         }
-        ClientSendRecordMessage( C, message, failure, instigator.PlayerReplicationInfo );
+        ClientSendRecordMessage(
+            C,
+            message,
+            failure,
+            instigator.PlayerReplicationInfo,
+            recordMedal,
+            recordRank
+        );
     }
 }
 
-final function ClientSendRecordMessage( Controller receiver, string message, int switch, PlayerReplicationInfo otherPRI )
+final function ClientSendRecordMessage(
+    Controller receiver,
+    string message,
+    int switch,
+    PlayerReplicationInfo otherPRI,
+    optional byte recordMedal,
+    optional int recordRank
+)
 {
     local BTClient_ClientReplication LRI;
 
@@ -4788,7 +4943,14 @@ final function ClientSendRecordMessage( Controller receiver, string message, int
     {
         return;
     }
-    LRI.ClientSendMessage( class'BTLevelCompletedMessage', message, switch, otherPRI );
+    LRI.ClientSendMessage(
+        class'BTLevelCompletedMessage',
+        message,
+        switch,
+        otherPRI,
+        recordMedal,
+        recordRank
+    );
 }
 
 final function ProcessGroupFinishAchievement( int playerSlot )
@@ -5059,6 +5221,7 @@ final private function bool SubmitPlayerTime(
     local bool wasHijacked, hasImprovised;
     local string finishMsg, finishTime;
     local int i, playerId, oldPLi, PLi, l, tmpSlot, playerIndex;
+    local byte recordMedal;
     local float score, finishDiff;
     local int numObjectives;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
@@ -5178,7 +5341,7 @@ final private function bool SubmitPlayerTime(
         SetSoloRecordTime( PC, mapIndex, PLi, playTime );
         CR.ClientSetPersonalTime( playTime );
 
-        if( GhostManager != none && playTime <= 1800 ) {
+        if( GhostManager != none && playTime <= 1800.00 ) {
             // FIXME: Set after saving's done?
             RDat.Rec[mapIndex].PSRL[PLi].Flags = RDat.Rec[mapIndex].PSRL[PLi].Flags | 0x08/* RFLAG_GHOST */;
             GhostManager.Saver.QueueGhost(
@@ -5197,6 +5360,12 @@ final private function bool SubmitPlayerTime(
 
             CR.SoloRank = PLi + 1;
         }
+
+        recordMedal = class'BTMedals'.static.GetRecordMedal(
+            PLi + 1,
+            playTime,
+            GetAverageRecordTime(mapIndex)
+        );
 
         // FIXME: point units have changed.
     	score = newSoloRecord.Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00;
@@ -5300,7 +5469,7 @@ final private function bool SubmitPlayerTime(
         else
         {
             // Improved
-            if( finishDiff != 0 )
+            if( finishDiff != 0.00 )
             {
                 finishMsg @= "in" @ #0xFFFF00FF$finishTime$cEnd$", "$cGreen$"+"$TimeToStr( finishDiff )$cEnd @ "achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
@@ -5308,7 +5477,7 @@ final private function bool SubmitPlayerTime(
             {
                 finishMsg @= "in" @ #0xFFFF00FF$finishTime$cEnd$", achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
-            BroadcastFinishMessage( PC, finishMsg, 1 );
+            BroadcastFinishMessage( PC, finishMsg, 1, recordMedal, PLi + 1 );
 
             if( CR.BTWage > 0 )
             {
@@ -5492,7 +5661,6 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
 {
     local BTServer_NotifyLogin NL;
     local BTClient_ClientReplication CR;
-    local BTClient_CompetitorStatsReplicationInfo StatsRep;
     local BTServer_NameUpdateDelay NUD;
     local int i;
 
@@ -5526,18 +5694,13 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
 
             CR.OnRequestAchievementCategories = InternalOnRequestAchievementCategories;
             CR.OnRequestAchievementsByCategory = InternalOnRequestAchievementsByCategory;
+            CR.OnRequestAchievementSummary = InternalOnRequestAchievementSummary;
+            CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
             CR.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
             PlayerReplicationInfo(Other).CustomReplicationInfo = CR;
-
-            StatsRep = Spawn(Class'BTClient_CompetitorStatsReplicationInfo', Other.Owner);
-            if (StatsRep != none) {
-                StatsRep.OnRequestStats = InternalOnRequestCompetitorStats;
-                StatsRep.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
-                PlayerReplicationInfo(Other).CustomReplicationInfo = StatsRep;
-            }
         }
         return true;
     }
@@ -6083,9 +6246,9 @@ private static function string TimeToStr( float Value )
 
     Seconds     =   Abs( Value );
     Minutes     =   int( Seconds ) / 60;
-    Seconds     -=  (Minutes * 60);
+    Seconds     -=  (Minutes * 60.00);
 
-    SecondString    = Eval( Seconds < 10, "0"$Seconds, string( Seconds ) );
+    SecondString    = Eval( Seconds < 10.00, "0"$Seconds, string( Seconds ) );
     if( Minutes == 0 )
     {
         if( Value < 0 )
@@ -6279,10 +6442,10 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
     }
 
     // Server love
-    if( PDat.Player[playerIndex].PlayHours >= 10 )
+    if( PDat.Player[playerIndex].PlayHours >= 10.00 )
     {
         PDatManager.ProgressAchievementByID( playerIndex, 'playtime_0' );
-        if( PDat.Player[playerIndex].PlayHours >= 1000 )
+        if( PDat.Player[playerIndex].PlayHours >= 1000.00 )
         {
             PDatManager.ProgressAchievementByID( playerIndex, 'playtime_1' );
         }
@@ -6473,6 +6636,10 @@ private function UpdateLevelReplicationState( int mapIndex, optional int recordR
     {
         myLevel.TopRanks = GetRecordTopHolders( mapIndex );
         myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
+        myLevel.TopTime = 0.00;
+        if (myLevel.NumRecords > 0) {
+            myLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+        }
     }
     for( C = Level.ControllerList; C != none; C = C.NextController )
     {
@@ -6530,6 +6697,12 @@ private function LoadData()
 
     RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
+}
+
+private function LockData()
+{
+    PDatManager.Lock();
+    RDatManager.Lock();
 }
 
 final function SaveRecords()
@@ -6899,7 +7072,7 @@ defaultproperties
     CompetitiveTimeLimit=5.0
     TimeScaling=1.0
     bGenerateBTWebsite=True
-    MaxItemsToReplicatePerTick=1
+    MaxItemsToReplicatePerTick=4
 
     LastRecords(0)="N/A"
     LastRecords(1)="N/A"

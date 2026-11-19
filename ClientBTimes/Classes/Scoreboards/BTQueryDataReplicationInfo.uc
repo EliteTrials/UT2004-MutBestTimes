@@ -32,7 +32,6 @@ simulated event Timer()
 
 simulated function RepReady()
 {
-	local BTGUI_RankingsMenu menu;
     local PlayerController localPC;
 
     localPC = Level.GetLocalPlayerController();
@@ -40,16 +39,9 @@ simulated function RepReady()
         return;
     }
 
-    menu = class'BTGUI_RankingsMenu'.static.GetMenu(localPC);
-	if( menu == none)
-	{
-		Warn("Received query replication data, but no menu was found");
+    if (!class'BTClient_RankingsPanel'.static.DeliverQueryResult(localPC, self)) {
         Abandon();
-        return;
-	}
-
-	// Log("RepReady" @ self, Name);
-	menu.PassQueryReceived( self );
+    }
 }
 
 // When the client is certain that this actor is no longer needed, it may request the server to destroy it!

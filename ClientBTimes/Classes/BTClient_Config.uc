@@ -6,7 +6,7 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 1.1;
+const CONFIG_VERSION = 1.5;
 
 var globalconfig float SavedWithVersion;
 
@@ -94,6 +94,19 @@ private static function PatchSavedData( BTClient_Config cfg )
     if (cfg.SavedWithVersion < 1.1) {
         cfg.ScreenFontSize = default.ScreenFontSize;
     }
+
+    // New achievement sound
+    if (cfg.SavedWithVersion < 1.3) {
+        cfg.AchievementSound = default.AchievementSound;
+    }
+
+    if (cfg.SavedWithVersion < 1.4) {
+        cfg.TrophySound = default.TrophySound;
+    }
+
+    if (cfg.SavedWithVersion < 1.5 && cfg.NewSound == Sound'GameSounds.UT2K3Fanfare03') {
+        cfg.NewSound = default.NewSound;
+    }
 }
 
 // Thanks to Gugi(ClanManager), used with permission.
@@ -133,6 +146,7 @@ final function ResetSavedData()
     bDisplayNew                     = default.bDisplayNew;
     FailSound                       = default.FailSound;
     NewSound                        = default.NewSound;
+    TrophySound                     = default.TrophySound;
     bBaseTimeLeftOnPersonal         = default.bBaseTimeLeftOnpersonal;
     bDisplayFullTime                = default.bDisplayFullTime;
     bProfesionalMode                = default.bProfesionalMode;
@@ -175,10 +189,10 @@ defaultproperties
     FailSound=Sound'GameSounds.LadderClosed'
 
     bDisplayNew=true
-    NewSound=Sound'GameSounds.UT2K3Fanfare03'
+    NewSound=Sound'Sounds.RecordMedalGold'
 
-    AchievementSound=Sound'GameSounds.UT2K3Fanfare08'
-    TrophySound=Sound'GameSounds.UT2K3Fanfare08'
+    AchievementSound=Sound'Sounds.AchievementUnlocked'
+    TrophySound=Sound'Sounds.TrophyEarned'
 
     CTable=(B=18,G=12,R=12,A=200)
     CGoldText=(R=241,G=241,B=21,A=255)
