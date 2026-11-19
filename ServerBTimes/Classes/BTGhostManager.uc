@@ -44,10 +44,6 @@ private function string GetPackageNameFor( string mapName, optional string ghost
 
 private function string FormatGhostName(string playerName)
 {
-    if (BT.bUseCompactGhostFormat) {
-        return "G-" $ playerName;
-    }
-
     return playerName $ GhostTag;
 }
 
