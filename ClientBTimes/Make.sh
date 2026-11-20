@@ -14,6 +14,7 @@ if [ -z "$version" ] || ! printf '%s\n' "$version" | grep -Eq '^[[:alnum:]]+$'; 
     echo "Invalid client package version in $version_file" >&2
     exit 1
 fi
+sh "$project_dir/../Scripts/Bump-BuildRevision.sh" "$project_dir/Classes/BTClient_Interaction.uc" BTClientBuildRevision
 # DO NOT CHANGE VX: make.ini and source references use this package name.
 compiled_package_name=${package_name}VX
 build_dir=$ut2004_dir/$compiled_package_name

@@ -18,9 +18,9 @@ class MutBestTimes extends Mutator
 // Macros
 //  Major Version // Major modification
 //  Minor Version  // minor new features
-//  Build Number // compile/test count, resets??
 //  Revision // quick fix
-const BTVersion                         = "4.3.0.161";
+const BTVersion                         = "5.0.0";
+const BTServerBuildRevision             = 197;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -6039,7 +6039,7 @@ private function CreateWebBTimes()
     local array<string> SS;
     local int Pos, i, j;
     local FileLog FF;
-    local string S, T;
+    local string S, T, versionString;
 
     if( Level.NetMode == NM_StandAlone )
         return;
@@ -6048,6 +6048,7 @@ private function CreateWebBTimes()
 
     T = chr( 34 );  // ""
     S = %Class'GameReplicationInfo'.default.ServerName;
+    versionString = GetBuildVersionString();
 
     // Main stuff...
     SS.Length = 6;
@@ -6173,7 +6174,7 @@ private function CreateWebBTimes()
     SS[Pos] =
     "<div id="$T$"d_Server"$T$" class="$T$"hidden"$T$" align="$T$"center"$T$"><table id="$T$"t_Server"$T$">"
     $"<tr><th><b>Name</b></th><th><b>Description</b></th></tr>"
-    $"<tr><td><p>Version</p></td><td><p>"$BTVersion$"</p></td><tr>"
+    $"<tr><td><p>Version</p></td><td><p>"$versionString$"</p></td><tr>"
     $"<tr><td><p>Authors</p></td><td><p>"$CREDITS$"</p></td><tr>"
     $"<tr><td><p>Registered Maps</p></td><td><p>"$RDat.Rec.Length$"</p></td><tr>"
     $"<tr><td><p>Registered Players</p></td><td><p>"$PDat.Player.Length$"</p></td><tr>";
@@ -6288,6 +6289,8 @@ function GetServerPlayers( out GameInfo.ServerResponseLine ServerState )
 
 function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
 {
+    local string versionString;
+
     if( CurMode != None )
     {
         CurMode.GetServerDetails( ServerState );
@@ -6295,7 +6298,8 @@ function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
 
     Super.GetServerDetails(ServerState);
 
-    Level.Game.AddServerDetail( ServerState, RulesGroup, "Version:"@BTVersion );
+    versionString = GetBuildVersionString();
+    Level.Game.AddServerDetail( ServerState, RulesGroup, "Version:"@versionString );
     if( ModeIsTrials() )
     {
         Level.Game.AddServerDetail( ServerState, RulesGroup, "Most Recent Record:"@LastRecords[MaxRecentRecords-1] );

@@ -5,6 +5,8 @@
 //==============================================================================
 class BTClient_Interaction extends Interaction;
 
+const BTClientBuildRevision = 9;
+
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
 #exec obj load file="Textures/CountryFlagsUT2K4.utx" package="ClientBTimesVX" group="CountryFlags"

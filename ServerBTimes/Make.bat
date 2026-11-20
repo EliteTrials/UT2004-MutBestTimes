@@ -27,7 +27,7 @@ if not exist "..\..\%packageName%\Classes" (
 )
 
 cd Classes
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Bump-BTVersion.ps1" "%project_dir%Classes\MutBestTimes.uc"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Bump-BuildRevision.ps1" "%project_dir%Classes\MutBestTimes.uc" "BTServerBuildRevision"
 if errorlevel 1 exit /b %errorlevel%
 
 for /r %%i in (*.uc, *.uci) do (
