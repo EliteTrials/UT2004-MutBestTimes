@@ -14,6 +14,7 @@ var automated moCheckBox
     cb_ShowGhostMarkerArrows,
     cb_FadeTextColors,
     cb_OIF,
+    cb_OTied,
     cb_OIN,
     cb_PT,
     cb_PTS,
@@ -28,6 +29,7 @@ var automated GUIEditBox
     eb_TickSound,
     eb_LastTickSound,
     eb_FailSound,
+    eb_TiedSound,
     eb_SucceedSound,
     eb_ToggleKey;
 
@@ -76,6 +78,7 @@ private function LoadBTConfig()
     cb_ShowGhostMarkerArrows.Checked(btConfig.bShowGhostMarkerArrows);
     cb_FadeTextColors.Checked( btConfig.bFadeTextColors );
     cb_OIF.Checked( btConfig.bDisplayFail );
+    cb_OTied.Checked(btConfig.bDisplayTied);
     cb_OIN.Checked( btConfig.bDisplayNew );
     cb_PT.Checked( btConfig.bBaseTimeLeftOnPersonal );
     cb_PTS.Checked( btConfig.bPlayTickSounds );
@@ -86,6 +89,7 @@ private function LoadBTConfig()
     eb_TickSound.SetText( string(btConfig.TickSound) );
     eb_LastTickSound.SetText( string(btConfig.LastTickSound) );
     eb_FailSound.SetText( string(btConfig.FailSound) );
+    eb_TiedSound.SetText(string(btConfig.TiedSound));
     eb_SucceedSound.SetText( string(btConfig.NewSound) );
     eb_ToggleKey.SetText( class'Interactions'.static.GetFriendlyName( btConfig.RankingTableKey ) );
 
@@ -107,6 +111,7 @@ private function SaveBTConfig()
     btConfig.bShowGhostMarkerArrows = cb_ShowGhostMarkerArrows.IsChecked();
     btConfig.bFadeTextColors = cb_FadeTextColors.IsChecked();
     btConfig.bDisplayFail = cb_OIF.IsChecked();
+    btConfig.bDisplayTied = cb_OTied.IsChecked();
     btConfig.bDisplayNew = cb_OIN.IsChecked();
     btConfig.bBaseTimeLeftOnPersonal = cb_PT.IsChecked();
     btConfig.bPlayTickSounds = cb_PTS.IsChecked();
@@ -116,6 +121,7 @@ private function SaveBTConfig()
     btConfig.TickSound = Sound(DynamicLoadObject( eb_TickSound.GetText(), Class'Sound', True ));
     btConfig.LastTickSound = Sound(DynamicLoadObject( eb_LastTickSound.GetText(), Class'Sound', True ));
     btConfig.FailSound = Sound(DynamicLoadObject( eb_FailSound.GetText(), Class'Sound', True ));
+    btConfig.TiedSound = Sound(DynamicLoadObject(eb_TiedSound.GetText(), Class'Sound', True));
     btConfig.NewSound = Sound(DynamicLoadObject( eb_SucceedSound.GetText(), Class'Sound', True ));
     btConfig.RankingTableKey = btConfig.static.ConvertToKey( eb_ToggleKey.GetText() );
     btConfig.bRenderPathTimers = cb_RenderPathTimers.IsChecked();
@@ -396,6 +402,31 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     eb_FailSound=FailSound
+
+    Begin Object class=moCheckBox name=OTied
+        WinTop=0.385
+        WinLeft=0.519
+        WinWidth=0.165
+        WinHeight=0.048125
+        Caption="Record Tied"
+        Hint="Tied record notifications will play a sound"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_OTied=OTied
+
+    Begin Object class=GUIEditBox name=TiedSound
+        bScaleToParent=True
+        bBoundToParent=True
+        WinTop=0.385
+        WinLeft=0.695
+        WinWidth=0.291
+        WinHeight=0.050000
+        FontScale=FNS_Small
+        Hint="Path to the sound to play when a record is tied"
+        OnChange=InternalOnChange
+    End Object
+    eb_TiedSound=TiedSound
 
     Begin Object class=moCheckBox name=OIN
         WinTop=0.325

@@ -51,7 +51,7 @@ copy /Y "Resources\DossierAccoladesIcon.tga" "..\..\%compiledPackageName%\Resour
 if errorlevel 1 exit /b 1
 copy /Y "Resources\AchievementUnlocked.wav" "..\..\%compiledPackageName%\Resources\AchievementUnlocked.wav" >NUL
 if errorlevel 1 exit /b 1
-for %%S in (RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned) do (
+for %%S in (LadderClosedRemastered RecordFailed RecordTied RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned) do (
     copy /Y "Resources\%%S.wav" "..\..\%compiledPackageName%\Resources\%%S.wav" >NUL
     if errorlevel 1 exit /b 1
 )

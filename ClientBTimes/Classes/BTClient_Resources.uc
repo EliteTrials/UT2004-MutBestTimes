@@ -1,7 +1,10 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_Resources extends Engine.Resource;
 
+
 #exec audio import file="Resources/AchievementUnlocked.wav" name="AchievementUnlocked" group="Sounds"
+#exec audio import file="Resources/RecordFailed.wav" name="RecordFailed" group="Sounds"
+#exec audio import file="Resources/RecordTied.wav" name="RecordTied" group="Sounds"
 #exec audio import file="Resources/RecordMedalSapphire.wav" name="RecordMedalSapphire" group="Sounds"
 #exec audio import file="Resources/RecordMedalIron.wav" name="RecordMedalIron" group="Sounds"
 #exec audio import file="Resources/RecordMedalCopper.wav" name="RecordMedalCopper" group="Sounds"
@@ -9,6 +12,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec audio import file="Resources/RecordMedalSilver.wav" name="RecordMedalSilver" group="Sounds"
 #exec audio import file="Resources/RecordMedalGold.wav" name="RecordMedalGold" group="Sounds"
 #exec audio import file="Resources/TrophyEarned.wav" name="TrophyEarned" group="Sounds"
+#exec audio import file="Resources/LadderClosedRemastered.wav" name="LadderClosedRemastered" group="Sounds"
 
 #exec texture import name=SpeedIcon file="Resources/SpeedIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=SpeedRunnerIcon file="Resources/SpeedRunnerIcon.tga" mips=off DXT=5 LODSet=5

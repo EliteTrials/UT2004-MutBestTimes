@@ -1,6 +1,10 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTLevelCompletedMessage extends BTClient_LocalMessage;
 
+const CHECKPOINT_RECAP = 3;
+
 var Color RecordStateColor[3];
+var Color CheckpointRecapColor;
 
 /** Returns color A as a color tag. */
 static final preoperator string $( Color A )
@@ -32,7 +36,25 @@ static function color GetColor(
     optional PlayerReplicationInfo MessageInstigator
     )
 {
+    if (RecordState == CHECKPOINT_RECAP) {
+        return default.CheckpointRecapColor;
+    }
     return default.RecordStateColor[RecordState];
+}
+
+final static function string ExtractCheckpointRecap(out string message)
+{
+    local int separator;
+    local string recap;
+
+    separator = InStr(message, Chr(10));
+    if (separator < 0) {
+        return "";
+    }
+
+    recap = Mid(message, separator + 1);
+    message = Left(message, separator);
+    return recap;
 }
 
 // Make a copy of the temporary ClientMessage
@@ -42,7 +64,12 @@ static function string GetString( optional int RecordState,
 {
     local string s;
 
-    s = Repl( super.GetString(RecordState, MessageReceiver, MessageInstigator, ReceiverClientReplication), "«", $static.GetColor( RecordState, MessageReceiver, MessageInstigator ) );
+    s = super.GetString(RecordState, MessageReceiver, MessageInstigator, ReceiverClientReplication);
+    if (RecordState == CHECKPOINT_RECAP) {
+        return s;
+    }
+
+    s = Repl(s, "«", $static.GetColor(RecordState, MessageReceiver, MessageInstigator));
     if( MessageInstigator == MessageReceiver )
         return Repl( s, "%PLAYER%", "You have" );
 
@@ -73,16 +100,15 @@ static function RenderComplexMessage(
     Canvas.ForcedAlpha = Canvas.DrawColor.A;
     Canvas.DrawTextClipped( MessageString, false );
 
-    iconSize = YL*2;
-    Canvas.SetPos( Canvas.CurX - iconSize - YL*0.33, Canvas.CurY + YL*0.5 - iconSize*0.5 );
-    Canvas.DrawColor = class'HUD'.default.WhiteColor;
-    if( RecordState == 1 )
-    {
-        Canvas.DrawTile( Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Single', iconSize, iconSize, 0, 0, 128, 128 );
-    }
-    else if( RecordState == 0 || RecordState == 2 )
-    {
-        Canvas.DrawTile( Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', iconSize, iconSize, 0, 0, 128, 128 );
+    if (RecordState != CHECKPOINT_RECAP) {
+        iconSize = YL*2.0;
+        Canvas.SetPos(Canvas.CurX - iconSize - YL*0.33, Canvas.CurY + YL*0.5 - iconSize*0.5);
+        Canvas.DrawColor = class'HUD'.default.WhiteColor;
+        if (RecordState == 1) {
+            Canvas.DrawTile(Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Single', iconSize, iconSize, 0, 0, 128, 128);
+        } else if (RecordState == 0 || RecordState == 2) {
+            Canvas.DrawTile(Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', iconSize, iconSize, 0, 0, 128, 128);
+        }
     }
     Canvas.ForcedAlpha = alpha;
     Canvas.bForceAlpha = false;
@@ -102,17 +128,27 @@ static simulated function ClientReceive(
     local float soundVolume;
     local byte recordMedal;
     local int recordRank;
+    local string completionText, checkpointRecap;
 
+    clientReplication = BTClient_ClientReplication(ReceiverClientReplication);
+    if (clientReplication != none) {
+        completionText = clientReplication.ClientMessage;
+        checkpointRecap = ExtractCheckpointRecap(completionText);
+        clientReplication.ClientMessage = completionText;
+    }
     super.ClientReceive( P, RecordState, MessageReceiver, MessageInstigator, ReceiverClientReplication );
+    if (checkpointRecap != "") {
+        clientReplication.ClientMessage = checkpointRecap;
+        super.ClientReceive(P, CHECKPOINT_RECAP, MessageReceiver, MessageInstigator, ReceiverClientReplication);
+        clientReplication.ClientMessage = completionText;
+    }
 
     options = class'BTClient_Config'.static.FindSavedData();
-    if( (RecordState == 0 || RecordState == 2) && options.bDisplayFail )
-    {
+    if (RecordState == 0 && options.bDisplayFail) {
         P.ClientPlaySound( options.FailSound, true, 2.0, SLOT_Talk );
-    }
-    else if( RecordState == 1 && options.bDisplayNew )
-    {
-        clientReplication = BTClient_ClientReplication(ReceiverClientReplication);
+    } else if (RecordState == 2 && options.bDisplayTied) {
+        P.ClientPlaySound(options.TiedSound, true, 2.0, SLOT_Talk);
+    } else if (RecordState == 1 && options.bDisplayNew) {
         if (clientReplication != none) {
             recordMedal = clientReplication.ClientMessageRecordMedal;
             recordRank = clientReplication.ClientMessageRecordRank;
@@ -165,6 +201,7 @@ defaultproperties
     bComplexString=True
 
     DrawColor=(R=255,G=255,B=255,A=255)
+    CheckpointRecapColor=(R=181,G=205,B=224,A=255)
 
     // Fail
     RecordStateColor(0)=(R=255,G=0,B=0,A=255)

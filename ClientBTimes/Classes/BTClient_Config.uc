@@ -6,7 +6,7 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 1.5;
+const CONFIG_VERSION = 1.7;
 
 var globalconfig float SavedWithVersion;
 
@@ -20,6 +20,7 @@ var() globalconfig
     bShowZoneActors,
     bFadeTextColors,
     bDisplayFail,
+    bDisplayTied,
     bDisplayNew,
     bBaseTimeLeftOnPersonal,
     bPlayTickSounds,
@@ -42,6 +43,7 @@ var() globalconfig
     TickSound,
     LastTickSound,
     FailSound,
+    TiedSound,
     NewSound,
     AchievementSound,
     TrophySound;
@@ -108,6 +110,15 @@ private static function PatchSavedData( BTClient_Config cfg )
     if (cfg.SavedWithVersion < 1.5 && cfg.NewSound == Sound'GameSounds.UT2K3Fanfare03') {
         cfg.NewSound = default.NewSound;
     }
+
+    if (cfg.SavedWithVersion < 1.6 && cfg.FailSound == Sound'GameSounds.LadderClosed') {
+        cfg.FailSound = default.FailSound;
+    }
+
+    if (cfg.SavedWithVersion < 1.7) {
+        cfg.bDisplayTied = default.bDisplayTied;
+        cfg.TiedSound = default.TiedSound;
+    }
 }
 
 // Thanks to Gugi(ClanManager), used with permission.
@@ -147,6 +158,8 @@ final function ResetSavedData()
     bDisplayFail                    = default.bDisplayFail;
     bDisplayNew                     = default.bDisplayNew;
     FailSound                       = default.FailSound;
+    bDisplayTied                    = default.bDisplayTied;
+    TiedSound                       = default.TiedSound;
     NewSound                        = default.NewSound;
     TrophySound                     = default.TrophySound;
     bBaseTimeLeftOnPersonal         = default.bBaseTimeLeftOnpersonal;
@@ -189,7 +202,10 @@ defaultproperties
     bDisplayPlayerExperience=true
 
     bDisplayFail=true
-    FailSound=Sound'GameSounds.LadderClosed'
+    FailSound=Sound'Sounds.RecordFailed'
+
+    bDisplayTied=true
+    TiedSound=Sound'Sounds.RecordTied'
 
     bDisplayNew=true
     NewSound=Sound'Sounds.RecordMedalGold'

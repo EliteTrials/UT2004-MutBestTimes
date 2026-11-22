@@ -408,6 +408,7 @@ final function int FindRecordMatch( string mapName )
     return -1;
 }
 
+// Basically FindRecordByPlayerId
 final function int FindRecordSlot( int mapIndex, int playerId )
 {
     local int i, j;
@@ -420,6 +421,20 @@ final function int FindRecordSlot( int mapIndex, int playerId )
     for( i = 0; i < j; ++ i )
     {
         if( Rec[mapIndex].PSRL[i].PLs == playerId )
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+final function int FindRecordByPlayerIndex( int mapIndex, int playerIndex )
+{
+    local int i;
+
+    for( i = 0; i < Rec[mapIndex].PSRL.Length; ++ i )
+    {
+        if( Rec[mapIndex].PSRL[i].PLs-1 == playerIndex )
         {
             return i;
         }

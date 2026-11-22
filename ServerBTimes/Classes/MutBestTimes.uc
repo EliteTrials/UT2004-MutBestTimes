@@ -1359,7 +1359,7 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
     if( playerIndex == -1 || mapIndex == -1 )
         return none;
 
-    recordIndex = GetRecordIndexByPlayer( mapIndex, playerIndex );
+    recordIndex = RDat.FindRecordByPlayerIndex( mapIndex, playerIndex );
     if( recordIndex == -1 )
         return none;
 
@@ -1417,20 +1417,6 @@ final function BTPlayerProfileReplicationInfo BuildPlayerProfileData( BTPlayerPr
     return profileData;
 }
 
-final function int GetRecordIndexByPlayer( int mapIndex, int playerIndex )
-{
-    local int i;
-
-    for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
-    {
-        if( RDat.Rec[mapIndex].PSRL[i].PLs-1 == playerIndex )
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
 final function bool ModeIsTrials()
 {
     return CurMode != none && CurMode.IsA('BTServer_TrialMode');
@@ -1450,11 +1436,6 @@ function DriverEnteredVehicle( Vehicle v, Pawn other )
     {
         Store.ModifyVehicle( other, v, PDat, GetRep( v.Controller ) );
     }
-}
-
-final function bool ValidatePlayerStart( Controller player, PlayerStart s )
-{
-    return CurMode.ModeValidatePlayerStart( player, s );
 }
 
 /** Reset Time, add ranked stuff, handle client spawn and checkpoints! */
@@ -2524,7 +2505,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             }
 
             s = Locs( params[1] );
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
                 for( C = Level.ControllerList; C != none; C = C.NextController )
@@ -2544,7 +2525,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                             PDat.Player[Rep.myPlayerSlot].Inventory.TrailerSettings.TrailerColor[1] = class'HUD'.default.WhiteColor;
                         }
 
-                        PDatManager.GiveItem( Rep, s );
+                        PDatManager.GiveItem( Rep, Store.Items[i].ID );
                         SendSucceedMessage( sender, "Gave item" @ Store.Items[i].Name @ "to" @ C.PlayerReplicationInfo.PlayerName );
                         SendSucceedMessage( PlayerController(C), "You received item" @ Store.Items[i].Name @ "from" @ sender.PlayerReplicationInfo.PlayerName );
                         break;
@@ -2578,7 +2559,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             }
 
             s = Locs( params[1] );
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
                 for( C = Level.ControllerList; C != none; C = C.NextController )
@@ -2591,9 +2572,9 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                             break;
                         }
 
-                        if( PDat.HasItem( Rep.myPlayerSlot, s ) )
+                        if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[i].ID) )
                         {
-                            PDatManager.RemoveItem( Rep, s );
+                            PDatManager.RemoveItem( Rep, Store.Items[i].ID );
                             SendSucceedMessage( sender, "Removed item" @ Store.Items[i].Name @ "from" @ C.PlayerReplicationInfo.PlayerName );
                             SendSucceedMessage( PlayerController(C), sender.PlayerReplicationInfo.PlayerName @ "removed your item" @ Store.Items[i].Name );
                         }
@@ -2624,7 +2605,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 break;
 
             s = Locs( params[0] );
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
                 if( !Store.CanBuyItem( sender, Rep, i, s ) )
@@ -2671,10 +2652,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 break;
 
             s = Locs( params[0] );
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
-                if( PDat.HasItem( Rep.myPlayerSlot, s ) )
+                if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[i].ID) )
                 {
                     if( Store.Items[i].Access >= Free && !IsAdmin( sender.PlayerReplicationInfo ) )
                     {
@@ -2688,7 +2669,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                         break;
                     }
 
-                    PDatManager.RemoveItem( Rep, s );
+                    PDatManager.RemoveItem( Rep, Store.Items[i].ID );
                     if( Store.Items[i].Access == Buy && Store.Items[i].Cost > 0 )
                     {
                         PDat.GiveCurrencyPoints( self, Rep.myPlayerSlot, Store.GetResalePrice( i ), true );
@@ -2713,10 +2694,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 break;
 
             s = Locs( params[0] );
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
-                if( PDat.HasItem( Rep.myPlayerSlot, s ) )
+                if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[i].ID) )
                 {
                     if( Store.Items[i].bPassive )
                     {
@@ -2728,6 +2709,9 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 {
                     break;
                 }
+            }
+            if (i >= 0) {
+                s = Store.Items[i].ID;
             }
             PDatManager.RemoveItem( Rep, s );
             break;
@@ -3682,7 +3666,14 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
     timeText = #0xFFFF00FF$TimeToStr(testTime)$cEnd;
     switch (command) {
         case "testrecordset":
-            ClientSendRecordMessage(sender, message @ "setting a new record of" @ timeText, 1, sender.PlayerReplicationInfo);
+            ClientSendRecordMessage(
+                sender,
+                message @ "setting a new record of" @ timeText,
+                1,
+                sender.PlayerReplicationInfo,
+                class'BTMedals'.static.GetRecordMedal(1, testTime, 0.0),
+                1
+            );
             break;
         case "testpersonalbest":
             ClientSendRecordMessage(sender, message @ "in" @ timeText$", achieving best 2 out of 10",
