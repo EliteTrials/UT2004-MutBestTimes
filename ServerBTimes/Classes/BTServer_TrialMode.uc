@@ -48,6 +48,7 @@ private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int 
             entry.Title = entry.RecordName;
         }
         entry.bCanEnter = CanEnterTrialLevel(levelRep);
+        entry.bCanResumeCheckpoint = CheckPointHandler != none && CheckPointHandler.HasSavedCheckpoint(CRI, levelRep);
         entry.bLocked = IsTrialLevelLocked(levelRep, CRI.PlayerId, entry.Prerequisite);
         recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
         entry.PersonalRank = recordIndex + 1;
@@ -63,6 +64,7 @@ private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int 
         if (rowIndex >= CRI.SentLevelMenuEntries.Length || previous.MapIndex != entry.MapIndex
             || previous.RecordName != entry.RecordName || previous.Title != entry.Title
             || previous.bCanEnter != entry.bCanEnter || previous.bLocked != entry.bLocked
+            || previous.bCanResumeCheckpoint != entry.bCanResumeCheckpoint
             || previous.Prerequisite != entry.Prerequisite || previous.PersonalRank != entry.PersonalRank
             || previous.PersonalTime != entry.PersonalTime) {
             CRI.SentLevelMenuEntries[rowIndex] = entry;
@@ -145,33 +147,22 @@ function bool ModeValidatePlayerStart( Controller player, PlayerStart start )
 
 function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication CRI )
 {
-    local int i;
-
     super.ModeModifyPlayer( other, c, CRI );
-    other.SetCollision( true, false, false );
 
-    //other.GiveWeapon( string(class'BTClient_SpawnWeapon') );
-    i = GetClientSpawnIndex( c );
-    if( i != -1 )
-    {
-        PimpClientSpawn( i, other );
-        CRI.ClientSpawnPawn = other;
-    }
-    else
-    {
-        // Keys are lost after a dead!, except not if your're using a CheckPoint!
-        if( bKeyMap && ASPlayerReplicationInfo(other.PlayerReplicationInfo) != none && !other.LastStartSpot.IsA( CheckPointNavigationClass.Name ) )
-        {
-            ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = 0;
-            ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = 0;
+    other.SetCollision(CheckPointHandler == none || !CheckPointHandler.IsCheckpointPractice(c), false, false);
+    if (CheckPointHandler != none) {
+        if (CheckPointHandler.ApplyCheckpointSpawn(other, CRI) || CheckPointHandler.IsRestoringCheckpoint(c)) {
+            return;
         }
+        CheckPointHandler.ClearStaleStart(c, other.LastStartSpot);
+        CheckPointHandler.RefreshCheckpointAvailability(CRI, other);
     }
-}
 
-function PostRestartRound()
-{
-    super.PostRestartRound();
-    ClearClientStarts();
+    if (bKeyMap && ASPlayerReplicationInfo(other.PlayerReplicationInfo) != none
+        && BTServer_CheckPointNavigation(other.LastStartSpot) == none) {
+        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = 0;
+        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = 0;
+    }
 }
 
 function PlayerMadeRecord( PlayerController player, int rankSlot, int rankUps )
@@ -256,33 +247,19 @@ function float GetItemDropChance( BTClient_ClientReplication LRI, int itemIndex,
     return dropChance;
 }
 
-function bool ChatCommandExecuted( PlayerController sender, string command, string value )
+function bool ChatCommandExecuted(PlayerController sender, string command, string value)
 {
-    local bool bmissed;
-
-    switch( command )
-    {
+    switch (command) {
         case "cp":
-            Mutate( "clientspawn", sender );
-            break;
-
         case "setcp":
-            Mutate( "setclientspawn", sender );
-            break;
-
         case "nocp":
-            Mutate( "deleteclientspawn", sender );
-            break;
-
-        default:
-            bmissed = true;
+            if (CheckPointHandler != none) {
+                return CheckPointHandler.HandleChatCommand(sender, command, value);
+            }
             break;
     }
 
-    if( !bmissed )
-        return true;
-
-    return super.ChatCommandExecuted( sender, command, value );
+    return super.ChatCommandExecuted(sender, command, value);
 }
 
 defaultproperties

@@ -33,7 +33,7 @@ function ModePostBeginPlay()
             if( Tr.bNoDelete || Tr.bStatic )
                 continue;
 
-            B = Spawn( Class'BTServer_ForceTeamRespawn' );
+            B = Spawn( Class'BTServer_ForceTeamRespawn', Outer );
             B.Tag = Tr.Tag;
             Tr.Destroy();
             continue;

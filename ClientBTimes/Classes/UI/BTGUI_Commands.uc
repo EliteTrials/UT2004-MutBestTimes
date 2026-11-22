@@ -157,24 +157,24 @@ defaultproperties
     b_ShowBadRecords=oShowBadRecords
 
     Begin Object class=GUIButton name=oSetClientSpawn
-        Caption="Set Client Spawn"
+        Caption="Set Checkpoint"
         WinTop=0.19
         WinLeft=0.0
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Sets you a new client spawn point at your present position"
+        Hint="Sets a new checkpoint at your current position"
     End Object
     b_SetClientSpawn=oSetClientSpawn
 
     Begin Object class=GUIButton name=oDeleteClientSpawn
-        Caption="Delete Client Spawn"
+        Caption="Clear Checkpoint"
         WinTop=0.19
         WinLeft=0.26
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Deletes your client spawn point"
+        Hint="Clears your active checkpoint"
     End Object
     b_DeleteClientSpawn=oDeleteClientSpawn
 

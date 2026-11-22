@@ -12,12 +12,18 @@ Event Trigger( Actor Other, Pawn EventInstigator )
     if ( Role < Role_Authority || !Level.Game.IsA('ASGameInfo') )
         return;
 
+    // Clear all set checkpoints to prevent players from respawning back in order to cheat nearby objectives after a forced respawn.
+    if (MutBestTimes(Owner).CheckPointHandler != none) {
+        MutBestTimes(Owner).CheckPointHandler.ClearAssaultSpawnAreaCheckpoints();
+    }
+
     for ( C = Level.ControllerList; C != None; C = C.NextController )
     {
         if ( (C.PlayerReplicationInfo != None) && !C.PlayerReplicationInfo.bOnlySpectator )
         {
             if( C.Pawn.IsA('BTClient_Ghost') )
                 continue;
+
 
             if( Vehicle(C.Pawn) != None )
                 Vehicle(C.Pawn).KDriverLeave( true );

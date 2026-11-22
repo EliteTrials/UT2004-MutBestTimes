@@ -271,7 +271,7 @@ defaultproperties
     Achievements(5)=(Title="TechChallenge whore",ID=map_1,Count=50,CatID="cat_map",Type=FinishTech,Description="Complete any TechChallenge map 50 times",Points=2,EffectColor=(R=255,G=165,A=255))
     Achievements(6)=(Title="Another fan",ID=map_2,CatID="cat_map",Description="Set a record on Eliot'sTrial of 4 minutes or less",Points=10,EffectColor=(R=255,G=165,A=255))
     Achievements(7)=(Title="What's a Checkpoint?",ID=checkpoint_1,CatID="cat_trials",Type=CheckpointUses,Count=10,Description="Reach 10 Checkpoints",Points=1,EffectColor=(G=128,B=128,A=255))
-    Achievements(8)=(Title="Epic failer",ID=clientspawn_1,CatID="cat_trials",Description="Set a 'Client Spawn' by using 'SetClientSpawn'",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(8)=(Title="Epic failer",ID=clientspawn_1,CatID="cat_trials",Description="Set a checkpoint with !cp",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(9)=(Title="Jani maps hater",ID=jani_1,CatID="cat_trials",Description="Insult a jani's map while playing one",Points=1,EffectColor=(G=128,B=128,A=255))    // Done
     Achievements(10)=(Title="Group lover",ID=mode_1,CatID="cat_trials",Description="Complete a Group map",Points=5,EffectColor=(G=128,B=128,A=255))    // Done
     Achievements(11)=(Title="I like it Regular",ID=mode_2,CatID="cat_trials",Description="Complete a Regular map",Points=2,EffectColor=(G=128,B=128,A=255)) // Done
@@ -287,7 +287,7 @@ defaultproperties
     Achievements(21)=(Title="Lucky lucker",ID=tie_0,CatID="cat_records",Type=Tied,Count=5,Description="Tie a record on a Solo map 5 times",Points=5,EffectColor=(B=255,A=255))
     Achievements(22)=(Title="Ghoster",ID=ghost_0,CatID="cat_trials",Description="Get your first ghost",Points=5,EffectColor=(G=128,B=128,A=255))
     Achievements(23)=(Title="I'm no muffin",ID=points_0,CatID="cat_records",Description="Earn 20 points from one record",Points=2,EffectColor=(B=255,A=255))
-    Achievements(24)=(Title="Loner",ID=holiday_0,CatID="cat_trials",Description="Spawn on a 'Client Spawn' on a BestTimes holiday",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(24)=(Title="Loner",ID=holiday_0,CatID="cat_trials",Description="Spawn at a checkpoint during a BestTimes holiday",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(25)=(Title="Robin Hood",ID=records_0,CatID="cat_records",Type=StealRecord,Count=50,Description="Steal 50 first place records not owned by you",Points=20,EffectColor=(B=255,A=255))
     Achievements(26)=(Title="Who's bad?",ID=map_3,CatID="cat_map",Description="Set a record on Blood On The Floor",Points=10,EffectColor=(R=255,G=165,A=255))
     Achievements(27)=(Title="Classic lovelist",ID=map_5,CatID="cat_map",Description="Set a record on a RoomTrials map of 4 minutes or less",Points=5,EffectColor=(R=255,G=165,A=255))

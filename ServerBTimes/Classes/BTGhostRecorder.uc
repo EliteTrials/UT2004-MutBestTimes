@@ -8,6 +8,7 @@ var string GhostId;
 var private Controller Player;
 var float RelativeStartTime;
 var array<BTGhostData.sMovesDataType> Frames;
+var array<Actor.EPhysics> FramePhysics;
 var float FramesPerSecond;
 
 event PreBeginPlay()
@@ -19,6 +20,7 @@ final function StartGhostCapturing( float fps )
 {
     // Cleanup any previously captured moves.
     Frames.Length = 0;
+    FramePhysics.Length = 0;
     FramesPerSecond = fps;
     SetTimer( 1.0f/FramesPerSecond, true );
     Timer();
@@ -29,6 +31,14 @@ final function StopGhostCapturing()
     SetTimer( 0.0, false );
 }
 
+final function ResumeGhostCapturing(float fps)
+{
+    FramesPerSecond = fps;
+    if (FramesPerSecond > 0.0) {
+        SetTimer(1.0/FramesPerSecond, true);
+    }
+}
+
 protected final function CaptureGhostFrame()
 {
     local int nextFrame;
@@ -36,14 +46,13 @@ protected final function CaptureGhostFrame()
 
     p = Player.Pawn;
     nextFrame = Frames.Length;
+    if (p == none && nextFrame == 0) {
+        return;
+    }
     Frames.Length = nextFrame + 1;
+    FramePhysics.Length = nextFrame + 1;
     if( p == none )
     {
-        if( nextFrame == 0 )
-        {
-            Frames[nextFrame].P = p.Location;
-            Frames[nextFrame].R = MiniRot( Player.Rotation );
-        }
         // No health, invisible ghost!
         Frames[nextFrame].H = 0;
         return;
@@ -54,6 +63,7 @@ protected final function CaptureGhostFrame()
     Frames[nextFrame].V = p.Velocity;
     Frames[nextFrame].A = p.Acceleration;
     Frames[nextFrame].R = MiniRot( Player.Rotation );
+    FramePhysics[nextFrame] = p.Physics;
 }
 
 // Save the current movement of ImitatedPlayer every Timer event

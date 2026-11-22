@@ -29,6 +29,7 @@ var() globalconfig
     bNoTrailers,
     bRenderPathTimers,
     bRenderPathTimerIndex,
+    bShowGhostMarkerArrows,
     bDisplaySpeed,
     bDisplaySpeedZUnit,
     bDisplayFireRate,
@@ -141,6 +142,7 @@ final function ResetSavedData()
     LastTickSound                   = default.LastTickSound;
     bUseAltTimer                    = default.bUseAltTimer;
     bShowZoneActors                 = default.bShowZoneActors;
+    bShowGhostMarkerArrows          = default.bShowGhostMarkerArrows;
     bFadeTextColors                 = default.bFadeTextColors;
     bDisplayFail                    = default.bDisplayFail;
     bDisplayNew                     = default.bDisplayNew;
@@ -176,6 +178,7 @@ defaultproperties
     bBaseTimeLeftOnPersonal=false
     bUseAltTimer=False
     bShowZoneActors=False
+    bShowGhostMarkerArrows=True
     bFadeTextColors=true
     bDisplayFullTime=false
     bRenderPathTimers=true

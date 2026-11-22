@@ -8,7 +8,7 @@ var private automated GUILabel CountLabel, EmptyLabel;
 var private automated GUIEditBox SearchBox;
 var private automated BTGUI_ComboBox StatusFilter;
 var private automated GUIImage DetailsCanvas;
-var private automated GUIButton ResetButton, PlayButton, RecordsButton, HubButton;
+var private automated GUIButton ResetButton, PlayButton, ResumeButton, RecordsButton, HubButton;
 
 var private array<BTClient_ClientReplication.sLevelMenuEntry> Levels, IncomingLevels;
 var private BTClient_ClientReplication CRI;
@@ -27,7 +27,7 @@ event InitComponent(GUIController controller, GUIComponent owner)
 
     super.InitComponent(controller, owner);
 
-    class'BTClient_Interaction'.static.ApplyCompactScrollBar(LevelsListBox.MyScrollBar, controller);
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(LevelsListBox.MyScrollBar, controller);
     list = LevelsListBox.List;
     list.OnDrawItem = InternalOnDrawLevel;
     list.OnChange = InternalOnLevelChanged;
@@ -108,6 +108,31 @@ private function float LayoutActions(float X, float bottom, float width, float h
     local GUIButton actions[3];
     local int i, count;
     local float top, buttonWidth;
+
+    if (ResumeButton.bVisible) {
+        top = bottom - height;
+        if (RecordsButton.bVisible || HubButton.bVisible) {
+            buttonWidth = width;
+            if (RecordsButton.bVisible && HubButton.bVisible) {
+                buttonWidth = (width - gap) * 0.5;
+            }
+            if (RecordsButton.bVisible) {
+                RecordsButton.SetPosition(X, top, buttonWidth, height, true);
+            }
+            if (HubButton.bVisible) {
+                HubButton.SetPosition(X + width - buttonWidth, top, buttonWidth, height, true);
+            }
+            top -= height + gap;
+        }
+
+        buttonWidth = width;
+        if (PlayButton.bVisible) {
+            buttonWidth = (width - gap) * 0.5;
+            PlayButton.SetPosition(X + buttonWidth + gap, top, buttonWidth, height, true);
+        }
+        ResumeButton.SetPosition(X, top, buttonWidth, height, true);
+        return top;
+    }
 
     if (PlayButton.bVisible) {
         actions[count++] = PlayButton;
@@ -604,7 +629,7 @@ private function vector GetPreviewLocation(Actor camera)
 
 private function UpdateActions()
 {
-    local bool bHasSelection, bCanChangeLevel, bShowPlay, bShowRecords;
+    local bool bHasSelection, bCanChangeLevel, bShowPlay, bShowRecords, bShowResume;
     local PlayerController player;
     local PlayerReplicationInfo PRI;
 
@@ -620,9 +645,18 @@ private function UpdateActions()
         bShowPlay = PRI != none && !bSpectating && Levels[SelectedLevel].bCanEnter
             && !Levels[SelectedLevel].bLocked && Levels[SelectedLevel].MapIndex != CurrentMapIndex;
         bShowRecords = Levels[SelectedLevel].RecordName != "";
+        if (PRI != none && !bSpectating && !Levels[SelectedLevel].bLocked) {
+            if (Levels[SelectedLevel].MapIndex == CurrentMapIndex) {
+                bShowResume = CRI != none && CRI.bCanResumeCheckpoint;
+            } else {
+                bShowResume = bShowPlay && Levels[SelectedLevel].bCanResumeCheckpoint;
+            }
+        }
     }
 
     SetActionState(PlayButton, bShowPlay, bCanChangeLevel);
+    SetActionState(ResumeButton, bShowResume,
+        bCanChangeLevel && player != none && player.Pawn != none && player.Pawn.Health > 0);
     SetActionState(RecordsButton, bShowRecords, PendingSelectionId == 0);
     SetActionState(HubButton, bInTrial && !bSpectating, bCanChangeLevel && PRI != none);
 }
@@ -650,6 +684,17 @@ function bool InternalOnPlayLevel(GUIComponent sender)
     return true;
 }
 
+function bool InternalOnResumeLevel(GUIComponent sender)
+{
+    RefreshCurrentLevel();
+    UpdateActions();
+    if (ResumeButton.bVisible && ResumeButton.MenuState != MSAT_Disabled) {
+        SelectTrialLevel(Levels[SelectedLevel].MapIndex, "Resuming checkpoint...", true);
+    }
+
+    return true;
+}
+
 function bool InternalOnReturnToHub(GUIComponent sender)
 {
     RefreshCurrentLevel();
@@ -661,13 +706,13 @@ function bool InternalOnReturnToHub(GUIComponent sender)
     return true;
 }
 
-private function SelectTrialLevel(int mapIndex, string message)
+private function SelectTrialLevel(int mapIndex, string message, optional bool bResumeCheckpoint)
 {
     SelectionStatus = message;
     PendingSelectionId = ++CRI.LevelMenuRequestSerial;
     SelectionDeadline = PlayerOwner().Level.TimeSeconds + 8.0;
     UpdateActions();
-    CRI.ServerSelectTrialLevel(PendingSelectionId, mapIndex);
+    CRI.ServerSelectTrialLevel(PendingSelectionId, mapIndex, bResumeCheckpoint);
 }
 
 private function InternalOnSelectionResult(int requestId, string errorText)
@@ -678,8 +723,8 @@ private function InternalOnSelectionResult(int requestId, string errorText)
 
     PendingSelectionId = 0;
     SelectionStatus = errorText;
-    if (errorText == "" && bBrowsing && Controller.ActivePage == PageOwner) {
-        Controller.CloseMenu(false);
+    if (errorText == "" && Controller != none) {
+        Controller.CloseAll(false, true);
         return;
     }
 
@@ -1253,6 +1298,22 @@ defaultproperties
         OnClick=InternalOnPlayLevel
     End Object
     PlayButton=oPlayButton
+
+    Begin Object Class=GUIButton Name=oResumeButton
+        Caption="Resume"
+        Hint="Resume the saved checkpoint for this level."
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        bVisible=false
+        WinLeft=0.615
+        WinTop=0.767
+        WinWidth=0.353
+        WinHeight=0.071
+        TabOrder=7
+        OnClick=InternalOnResumeLevel
+    End Object
+    ResumeButton=oResumeButton
 
     Begin Object Class=GUIButton Name=oRecordsButton
         Caption="View Records"

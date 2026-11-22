@@ -24,7 +24,7 @@ function InitPlayerReplicationInfo()
     PlayerReplicationInfo.bReadyToPlay = true;
 }
 
-function Pawn CreateGhostPawn( BTGhostData data, optional int frameIndex )
+function Pawn CreateGhostPawn(BTGhostData data, int frameIndex, vector spawnOffset)
 {
     local Vector initialLocation;
     local Rotator initialRotation;
@@ -35,7 +35,7 @@ function Pawn CreateGhostPawn( BTGhostData data, optional int frameIndex )
         Warn( "Tried to create a new pawn for ghost, but this Controller already posseses a pawn!" );
         return Pawn;
     }
-    data.GetFrame( frameIndex, initialLocation, initialRotation );
+    data.GetFrame(frameIndex, initialLocation, initialRotation, spawnOffset);
     Pawn = Spawn( default.PawnClass,,, initialLocation, initialRotation );
     if( Pawn == none )
     {
@@ -51,6 +51,10 @@ function Pawn CreateGhostPawn( BTGhostData data, optional int frameIndex )
 
 function Possess( Pawn p )
 {
+    if (p == none) {
+        return;
+    }
+
     // Ensure that any remotely created pawn gets the axe. e.g. GameInfo.RestartPlayer
     if( GhostPawn != none && GhostPawn != p && p == Pawn )
     {
@@ -62,9 +66,7 @@ function Possess( Pawn p )
     // FIXME: Should be handled inside the Pawn class.
     xPawn(p).Setup( class'xUtil'.static.FindPlayerRecord( PlayerReplicationInfo.CharacterName ) );
 
-    if( p != none )
-        p.SetCollision( false, false, false );
-
+    p.SetCollision(false, false, false);
     super.Possess( p );
 }
 

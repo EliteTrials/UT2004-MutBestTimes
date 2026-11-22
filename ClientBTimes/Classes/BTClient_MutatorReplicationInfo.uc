@@ -82,7 +82,7 @@ delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
 
 delegate OnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry);
 
-delegate string OnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex)
+delegate string OnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex, bool bResumeCheckpoint)
 {
     return "There are no selectable trials on this map.";
 }

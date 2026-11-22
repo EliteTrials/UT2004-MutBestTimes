@@ -1,0 +1,42 @@
+//=============================================================================
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
+//=============================================================================
+class BTCheckpointReplicationInfo extends ReplicationInfo
+    notplaceable;
+
+const CheckpointHistoryRadius=96;
+
+var bool bCheckpointHasLocation;
+var bool bCheckpointHistoryEnabled;
+var vector CheckpointLocation;
+var int CheckpointUses;
+var int CheckpointNumber;
+var bool bCheckpointPractice;
+var bool bCheckpointWillRespawn;
+
+replication
+{
+    reliable if (bNetOwner || (Level.ReplicationViewer != none
+        && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
+        && Level.ReplicationViewTarget == PlayerController(Owner).Pawn))
+        bCheckpointHasLocation, bCheckpointHistoryEnabled, CheckpointLocation,
+        CheckpointUses, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn;
+}
+
+final simulated function bool IsNearCheckpointHistory(Pawn playerPawn)
+{
+    return bCheckpointHistoryEnabled && IsNearCheckpoint(playerPawn);
+}
+
+final simulated function bool IsNearCheckpoint(Pawn playerPawn)
+{
+    return bCheckpointHasLocation && playerPawn != none && playerPawn.Health > 0
+        && playerPawn.Controller == Owner
+        && VSize(playerPawn.Location - CheckpointLocation) <= CheckpointHistoryRadius;
+}
+
+defaultproperties
+{
+    bAlwaysRelevant=True
+    NetUpdateFrequency=2.0
+}

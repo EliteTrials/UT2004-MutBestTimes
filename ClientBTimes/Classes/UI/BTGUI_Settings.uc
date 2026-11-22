@@ -11,6 +11,7 @@ var automated GUIButton
 var automated moCheckBox
     cb_UseAltTimer,
     cb_ShowZoneActors,
+    cb_ShowGhostMarkerArrows,
     cb_FadeTextColors,
     cb_OIF,
     cb_OIN,
@@ -72,6 +73,7 @@ private function LoadBTConfig()
     btConfig = class'BTClient_Config'.static.FindSavedData();
     cb_UseAltTimer.Checked( btConfig.bUseAltTimer );
     cb_ShowZoneActors.Checked( btConfig.bShowZoneActors );
+    cb_ShowGhostMarkerArrows.Checked(btConfig.bShowGhostMarkerArrows);
     cb_FadeTextColors.Checked( btConfig.bFadeTextColors );
     cb_OIF.Checked( btConfig.bDisplayFail );
     cb_OIN.Checked( btConfig.bDisplayNew );
@@ -102,6 +104,7 @@ private function SaveBTConfig()
     btConfig = class'BTClient_Config'.static.FindSavedData();
     btConfig.bUseAltTimer = cb_UseAltTimer.IsChecked();
     btConfig.bShowZoneActors = cb_ShowZoneActors.IsChecked();
+    btConfig.bShowGhostMarkerArrows = cb_ShowGhostMarkerArrows.IsChecked();
     btConfig.bFadeTextColors = cb_FadeTextColors.IsChecked();
     btConfig.bDisplayFail = cb_OIF.IsChecked();
     btConfig.bDisplayNew = cb_OIN.IsChecked();
@@ -133,7 +136,7 @@ defaultproperties
         WinLeft=0.000
         WinTop=0.01
         WinWidth=0.495
-        WinHeight=0.490
+        WinHeight=0.550
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
@@ -211,8 +214,20 @@ defaultproperties
     End Object
     cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
 
-    Begin Object class=moCheckBox name=DisplayFireRate
+    Begin Object class=moCheckBox name=ShowGhostMarkerArrows
         WinTop=0.445
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.048125
+        Caption="Draw Path Timer Directional Arrows"
+        Hint="Show the direction of travel above ghost path timers"
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_ShowGhostMarkerArrows=ShowGhostMarkerArrows
+
+    Begin Object class=moCheckBox name=DisplayFireRate
+        WinTop=0.505
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
@@ -226,16 +241,16 @@ defaultproperties
     Begin Object Class=BTGUI_PreviewCanvas Name=oDisplayHeading
         Caption="DISPLAY"
         WinLeft=0.000
-        WinTop=0.510
+        WinTop=0.570
         WinWidth=0.495
-        WinHeight=0.315
+        WinHeight=0.295
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     DisplayHeading=oDisplayHeading
 
     Begin Object class=moCheckBox name=ShowZoneActors
-        WinTop=0.575
+        WinTop=0.635
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
@@ -247,7 +262,7 @@ defaultproperties
     cb_ShowZoneActors=ShowZoneActors
 
     Begin Object class=moCheckBox name=DisplaySpeed
-        WinTop=0.635
+        WinTop=0.695
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
@@ -259,7 +274,7 @@ defaultproperties
     cb_DisplaySpeed=DisplaySpeed
 
     Begin Object class=moCheckBox name=DisplaySpeedZUnit
-        WinTop=0.695
+        WinTop=0.755
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
@@ -271,7 +286,7 @@ defaultproperties
     cb_DisplaySpeedZUnit=DisplaySpeedZUnit
 
     Begin Object class=moCheckBox name=DisplayPlayerExperience
-        WinTop=0.755
+        WinTop=0.815
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
@@ -412,7 +427,7 @@ defaultproperties
         WinLeft=0.505
         WinTop=0.510
         WinWidth=0.495
-        WinHeight=0.315
+        WinHeight=0.355
         RenderWeight=0.05
         bAcceptsInput=false
     End Object

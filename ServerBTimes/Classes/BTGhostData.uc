@@ -1,10 +1,14 @@
 //=============================================================================
-// Copyright 2005 - 2016 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
 //=============================================================================
 class BTGhostData extends Object;
 
-const Version = 4;
+// Data structure changelog:
+//      Version 5:
+//          Added FramePhysics
+const Version = 5;
 
+// Old compression for .ini saving
 struct sTinyRot
 {
     var byte
@@ -12,6 +16,7 @@ struct sTinyRot
         P;                                                                      // Pitch
 };
 
+// old data structure, backward compatible when it was still stored using a .ini layout, so hence the layout is COMPACT.
 struct sMovesDataType
 {
     var Vector
@@ -24,6 +29,8 @@ struct sMovesDataType
 };
 
 var array<sMovesDataType> MO;
+// Kept separate so saved movement structs from older packages retain their layout.
+var array<Actor.EPhysics> FramePhysics;
 var int UsedGhostFPS;
 
 /** What version this object was saved in. */
@@ -35,7 +42,6 @@ var string PLID;
 /** The amount of time after the start of the game that this ghost began to record. */
 var float RelativeStartTime;
 
-var transient vector RelativeSpawnOffset;
 var transient rotator RelativeSpawnDir;
 var transient bool bIsDirty;
 
@@ -47,17 +53,17 @@ final function vector GetStartLocation()
     return MO[0].P;
 }
 
-final function GetFrame( int frameIndex, out Vector p, out Rotator r )
+final function GetFrame(int frameIndex, out vector location, out rotator rotation, vector spawnOffset)
 {
-    p = MO[frameIndex].P + RelativeSpawnOffset;
-    r = TinyRotToRot( MO[frameIndex].R );
+    location = MO[frameIndex].P + spawnOffset;
+    rotation = TinyRotToRot( MO[frameIndex].R );
 }
 
 /**
  * Plays the next movement for Ghost.
  * Returns true if more moves are available.
  */
-final function bool PerformNextMove( out int nextMove, Pawn p )
+final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector spawnOffset)
 {
     if( MO.Length == 0 )
         nextMove = 0;
@@ -65,22 +71,23 @@ final function bool PerformNextMove( out int nextMove, Pawn p )
     if( nextMove >= MO.Length )
         return false;
 
-    if( p != none )
+    if( p.Health != MO[nextMove].H )
     {
-        if( p.Health != MO[nextMove].H )
-        {
-            p.Health = MO[nextMove].H;
-            p.bHidden = p.Health <= 0;
-        }
-
-        // Pawns don't use pitch!
-        p.SetLocation( MO[nextMove].P + RelativeSpawnOffset );
-        p.SetRotation( TinyRotToRot( MO[nextMove].R, true ) );
-        p.SetViewRotation( TinyRotToRot( MO[nextMove].R ) );
-        p.Velocity = MO[nextMove].V;
-        p.Acceleration = MO[nextMove].A;
-        p.NetUpdateTime = p.Level.TimeSeconds - 1;
+        p.Health = MO[nextMove].H;
+        p.bHidden = p.Health <= 0;
     }
+
+    // Pawns don't use pitch!
+    p.SetLocation( MO[nextMove].P + spawnOffset );
+    p.SetRotation( TinyRotToRot( MO[nextMove].R, true ) );
+    p.SetViewRotation( TinyRotToRot(MO[nextMove].R) );
+    p.Velocity = MO[nextMove].V;
+    if (p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
+        p.SetPhysics(PHYS_Falling);
+    }
+    p.Acceleration = MO[nextMove].A;
+    p.NetUpdateTime = p.Level.TimeSeconds - 1;
+
     return !(++ nextMove >= MO.Length);
 }
 

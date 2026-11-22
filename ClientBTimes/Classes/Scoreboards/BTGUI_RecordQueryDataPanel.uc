@@ -1,7 +1,7 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecordQueryDataPanel extends BTGUI_QueryDataPanel;
 
-var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton;
+var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton, WatchGhostButton;
 
 var private string PlayerId, MapId;
 
@@ -20,7 +20,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
     }
 
     bStackProfiles = width < 260;
-    actionRows = 2 + int(bStackProfiles);
+    actionRows = 2 + 2*int(bStackProfiles);
     buttonHeight = FMin(FClamp(C.SizeY * 0.036, 24, 38), (height - actionRows * 6) / (actionRows + 1));
     rowsHeight = LayoutRows(C, height - actionRows * (buttonHeight + 6));
     y += rowsHeight + 6;
@@ -29,12 +29,17 @@ function bool InternalOnPreDrawLayout(Canvas C)
         ViewMapButton.SetPosition(x, y, width, buttonHeight, true);
         y += buttonHeight + 6;
         ViewPlayerButton.SetPosition(x, y, width, buttonHeight, true);
+        y += buttonHeight + 6;
+        ViewGhostButton.SetPosition(x, y, width, buttonHeight, true);
+        WatchGhostButton.SetPosition(x, y + buttonHeight + 6, width, buttonHeight, true);
     } else {
         profileWidth = (width - 6) * 0.5;
         ViewMapButton.SetPosition(x, y, profileWidth, buttonHeight, true);
         ViewPlayerButton.SetPosition(x + profileWidth + 6, y, profileWidth, buttonHeight, true);
+        y += buttonHeight + 6;
+        ViewGhostButton.SetPosition(x, y, profileWidth, buttonHeight, true);
+        WatchGhostButton.SetPosition(x + profileWidth + 6, y, profileWidth, buttonHeight, true);
     }
-    ViewGhostButton.SetPosition(x, y + buttonHeight + 6, width, buttonHeight, true);
 
     return false;
 }
@@ -66,9 +71,13 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
         DataRows[6].Value = "N/A";
     }
 
-    if( myQueryRI.GhostId > 0 && myQueryRI.bIsCurrentMap )
+    if (myQueryRI.GhostId > 0 && myQueryRI.bIsCurrentMap) {
         ViewGhostButton.EnableMe();
-    else ViewGhostButton.DisableMe();
+        WatchGhostButton.EnableMe();
+    } else {
+        ViewGhostButton.DisableMe();
+        WatchGhostButton.DisableMe();
+    }
 
     PlayerId = myQueryRI.PlayerId;
     MapId = myQueryRI.MapId;
@@ -92,6 +101,12 @@ function bool InternalOnClick( GUIComponent sender )
 
         case ViewGhostButton:
             PlayerOwner().ConsoleCommand("mutate recordghost" @ MapId @ PlayerId);
+            Controller.CloseAll(false, true);
+            return true;
+
+        case WatchGhostButton:
+            PlayerOwner().ConsoleCommand("mutate watchrecordghost" @ MapId @ PlayerId);
+            Controller.CloseAll(false, true);
             return true;
     }
     return false;
@@ -140,8 +155,16 @@ defaultproperties
         WinLeft=0.51
         FontScale=FNS_Small
         StyleName="BTButton"
-        Caption="Spawn Ghost"
+        Caption="Race Ghost"
         OnClick=InternalOnClick
     end object
     ViewGhostButton=oViewGhostButton
+
+    Begin Object Class=GUIButton Name=oWatchGhostButton
+        FontScale=FNS_Small
+        StyleName="BTButton"
+        Caption="Watch Ghost"
+        OnClick=InternalOnClick
+    End Object
+    WatchGhostButton=oWatchGhostButton
 }

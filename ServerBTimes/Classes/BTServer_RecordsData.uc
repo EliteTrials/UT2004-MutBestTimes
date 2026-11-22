@@ -519,8 +519,8 @@ final function bool PlayerLikeMap( int recordSlot, int playerSlot )
     return true;
 }
 
-{
 final function bool PlayerDislikeMap( int recordSlot, int playerSlot )
+{
     local int i;
 
     for( i = 0; i < Rec[recordSlot].Dislikers.Length; ++ i )

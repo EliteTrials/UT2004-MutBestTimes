@@ -8,11 +8,10 @@ class MutBestTimes extends Mutator
     dependson(BTServer_RecordsData)
     dependson(BTAchievements)
     dependson(BTChallenges)
-    dependson(BTActivateKey)
-    dependson(BTServer_CheckPoint);
+    dependson(BTActivateKey);
 
 // We need this in order to retrieve the members of a group and their completed set of tasks.
-#exec obj load file="TrialGroup.u"
+// #exec obj load file="TrialGroup.u"
 
 //==============================================================================
 // Macros
@@ -51,18 +50,6 @@ struct KeepScoreSE                                                              
         ClientFlesh;
 };
 
-struct sClientSpawn                                                             // structure holding a player his own playerstart
-{
-    var BTServer_ClientStartPoint
-        PStart;
-
-    var int TeamIndex;
-    var PlayerController
-        PC;
-
-    var BTServer_CheckPoint.sPawnStats SavedStats;
-};
-
 struct sCmdInfo
 {
     var string Cmd;
@@ -76,11 +63,8 @@ struct sRacer
     var Controller Stalker;
 };
 
-var const class<BTServer_ClientStartPoint>          ClientStartPointClass;
 var const class<BTClient_TrailerInfo>               TrailerInfoClass;
 var const class<BTClient_RankTrailer>               RankTrailerClass;
-var const class<BTServer_CheckPointNavigation>      CheckPointNavigationClass;
-var const class<BTServer_CheckPoint>                CheckPointHandlerClass;
 var const class<BTServer_HttpNotificator>           NotifyClass;
 
 var array<GameObjective>                            Objectives;                 // An array containig all objectives for ClientSpawn performance
@@ -89,12 +73,13 @@ var array<Triggers>                                 Triggers;                   
 var BTRanks                                         Ranks;
 var private array<KeepScoreSE>                      KeepScoreTable;             // Backed up score from leaving players.
 
-var array<sClientSpawn>                             ClientPlayerStarts;         // Current playerstarts in the current map, cleaned when user performs 'DeleteClientSpawn' or when server travels or on QuickStart
 var private const array<sCmdInfo>                   Commands;
 var const array<int>                                ObjectiveLevels;
 var const array<class<BTServer_Mode> >              TrialModes;
 var array<sRacer>                                   Racers;
-var BTServer_CheckPoint                             CheckPointHandler;
+
+// Checkpoints or ClientSpawns are considered disabled if this is set to none.
+var BTCheckpointHandler                             CheckPointHandler;
 
 struct sTrailerInfo
 {
@@ -381,27 +366,18 @@ final function bool IsTrials()
     return ASGameInfo(Level.Game) != none;
 }
 
-final function bool IsClientSpawnPlayer( Pawn other )
-{
-    local BTClient_ClientReplication CRI;
-
-    CRI = GetRep( other.Controller );
-    return other != none && CRI != none && CRI.ClientSpawnPawn == other
-        // Checkpoint players use the same system, so make sure we don't consider them as ClientSpawn users.
-        && !(other.LastStartSpot != none && other.LastStartSpot.IsA( CheckPointNavigationClass.Name ));
-}
-
 final function NotifyObjectiveAccomplished( PlayerController PC, float score )
 {
     local int playerSlot;
     local BTClient_ClientReplication CRI;
 
     CRI = GetRep( PC );
-    if( CRI == none )
+    if (CRI == none || (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(PC)))
         return;
 
     playerSlot = CRI.myPlayerSlot;
-    if( playerSlot != -1 && (PC.Pawn != none && !IsClientSpawnPlayer( PC.Pawn )) )
+    if (playerSlot != -1 && PC.Pawn != none
+        && (CheckPointHandler == none || !CheckPointHandler.IsClientSpawnPlayer(PC.Pawn)))
     {
         ++ PDat.Player[playerSlot].PLObjectives;
         if( PDat.Player[playerSlot].PLObjectives >= 10000 )
@@ -614,11 +590,6 @@ final function NotifyLevelDown( int playerSlot, int BTLevel )
         @ "You also lost" @ class'HUD'.default.RedColor $ PointsPerLevel * BTLevel @ class'HUD'.default.WhiteColor $ " Liandri Credits!" );
 }
 
-final function NotifyCheckPointChange( Controller C )
-{
-    PDatManager.ProgressAchievementByType( GetRep( C ).myPlayerSlot, 'CheckpointUses', 1 );
-}
-
 final function NotifyAchievementPointsEarned( int playerSlot, int amount )
 {
 
@@ -779,11 +750,6 @@ final function ProcessEliotAchievement( PlayerReplicationInfo PRI )
     PDatManager.ProgressAchievementByID( GetRep( Controller(PRI.Owner) ).myPlayerSlot, 'eliot_0' );
 }
 
-
-final function ProcessClientSpawnAchievement( PlayerController PC )
-{
-    PDatManager.ProgressAchievementByID( GetRep( PC ).myPlayerSlot, 'clientspawn_1' );
-}
 
 final function ProcessMap2Achievement( int playerSlot )
 {
@@ -1243,14 +1209,20 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
         return false;
     }
 
-    DeleteClientSpawn( other, true );
-    if( CheckPointHandler != none )
-    {
-        CheckPointHandler.RemoveSavedCheckPoint( other );
+    if (CheckPointHandler != none) {
+        CheckPointHandler.SavePlayerCheckpoint(other);
+        if (CRI.PlayingLevel != newLevel) {
+            CheckPointHandler.ClearPractice(other);
+        }
+
     }
     if( GhostManager != none )
     {
         GhostManager.KillGhostFor( other );
+        if (CRI.PlayingLevel != newLevel) {
+            // The caller assigns PlayingLevel after this callback returns.
+            GhostManager.RemoveEmptyLevelGhosts(CRI.PlayingLevel, other);
+        }
     }
 
     ReplicateLevelState( CRI, newLevel );
@@ -1259,6 +1231,7 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
         RDatManager.GetTopPlayerGhostIds(newLevel.MapIndex, inGhostIds);
         GhostManager.SpawnGhosts(newLevel, inGhostIds);
     }
+
     return true;
 }
 
@@ -1487,7 +1460,7 @@ final function bool ValidatePlayerStart( Controller player, PlayerStart s )
 /** Reset Time, add ranked stuff, handle client spawn and checkpoints! */
 function ModifyPlayer( Pawn other )
 {
-    local int i;
+    local int i, playerSlot;
     local BTClient_ClientReplication CRI;
     local bool bTrailerRegistered;
 
@@ -1500,21 +1473,28 @@ function ModifyPlayer( Pawn other )
         return;
     }
     CRI = GetRep( other.Controller );
-    if( CRI == none || CRI.myPawn == other )
-    {
-        // We have already modified this player.
+    if (CRI == none) {
         return;
     }
 
-    // Sometimes a player may have spawned before being fully initialized(i.e. CRI myPlayerSlot).
-    if( CRI.myPlayerSlot == -1 )
-    {
-        CRI.myPlayerSlot = FindPlayerSlot( PlayerController(other.Controller).GetPlayerIDHash() );
+    if (CRI.myPawn == other) {
+        return;
+    }
+
+    if (CRI.myPlayerSlot == -1) {
+        playerSlot = FindPlayerSlot(PlayerController(other.Controller).GetPlayerIDHash());
+        if (playerSlot > 0) {
+            CRI.myPlayerSlot = playerSlot - 1;
+        }
     }
 
     CRI.SpawnPing = other.PlayerReplicationInfo.Ping;
     CRI.myPawn = other;
     CRI.NetUpdateTime = Level.TimeSeconds - 1;
+    if (CheckPointHandler != none
+    && !CheckPointHandler.IsRestoringCheckpoint(other.Controller)) {
+        CheckPointHandler.ApplyPendingUseReset(other.Controller);
+    }
     CurMode.ModeModifyPlayer( other, other.Controller, CRI );
     if( Store != none )
     {
@@ -1568,6 +1548,16 @@ function ModifyPlayer( Pawn other )
             }
         }
     }
+    if (CheckPointHandler != none &&
+        CheckPointHandler.IsCheckpointPractice(other.Controller)
+    && !CheckPointHandler.IsRestoringCheckpoint(other.Controller)) {
+        CheckPointHandler.ApplyPracticeToPawn(other, CRI.ClientSpawnPawn == other);
+    }
+}
+
+final function string GetBuildVersionString()
+{
+    return BTVersion $ "+" $ string(BTServerBuildRevision);
 }
 
 event PreBeginPlay()
@@ -1714,6 +1704,7 @@ event PostBeginPlay()
     local BroadcastHandler Bch;
 
     super.PostBeginPlay();
+    CheckPointHandler = Spawn(Class'BTCheckpointHandler', self);
     CurMode.ModePostBeginPlay();
 
     if( NotifyClass.default.Host != "" )
@@ -1782,17 +1773,6 @@ final function ProcessSirDickyAchievement( Pawn instigator )
 
     // SirDicky
     PDatManager.ProgressAchievementByID( CRI.myPlayerSlot, 'sirdicky' );
-}
-
-final function ResetCheckPoint( PlayerController PC )
-{
-    if( CheckPointHandler == None )
-        return;
-
-    if( CheckPointHandler.RemoveSavedCheckPoint( PC ) )
-    {
-        PC.ClientMessage( "'Checkpoint' Reset" );
-    }
 }
 
 // Return an array with info(i.e Record Time) about the requested map
@@ -2335,46 +2315,24 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             Class'BTServer_VotingCommands'.static.VoteMap( sender, params[0] );
             break;
 
-        // Short for toggling clientspawn!
         case "clientspawn":
-            i = GetClientSpawnIndex( sender );
-            if( i == -1 )
-            {
-                Mutate( "setclientspawn", sender );
-            }
-            else
-            {
-                Mutate( "deleteclientspawn", sender );
+            if (CheckPointHandler != none) {
+                CheckPointHandler.HandleClientCommand(sender, command);
             }
             break;
 
+        case "setcheckpoint":
         case "setclientspawn": case "createclientspawn": case "makeclientspawn":
-            if( !ModeIsTrials() )
-            {
-                break;
+            if (CheckPointHandler != none) {
+                CheckPointHandler.HandleClientCommand(sender, "setcheckpoint");
             }
-
-            if( IsValidClientSpawnLocation( sender ) )
-            {
-                SendErrorMessage( sender, lzCS_NoPawn );
-                break;
-            }
-
-            if( CurMode.CanSetClientSpawn( sender ) )
-                CreateClientSpawn( sender );
-            else SendErrorMessage( sender, lzCS_NotEnabled );
             break;
 
+        case "removecheckpoint":
         case "deleteclientspawn": case "removeclientspawn": case "killclientspawn":
-            if( bQuickStart )
-            {
-                SendErrorMessage( sender, lzCS_NoQuickStartDelete );
-                break;
+            if (CheckPointHandler != none) {
+                CheckPointHandler.HandleClientCommand(sender, "removecheckpoint");
             }
-
-            if( CurMode.CanSetClientSpawn( sender ) )
-                DeleteClientSpawn( sender );
-            else SendErrorMessage( sender, lzCS_NotEnabled );
             break;
 
         case "settitle":
@@ -4045,13 +4003,13 @@ function Mutate( string MutateString, PlayerController Sender )
         }
         else if( MutateString ~= "ExitServer" )
         {
-            SaveAll();
+            SaveAll(true, true);
             ConsoleCommand( "Exit" );
             return;
         }
         else if( MutateString ~= "ForceSave" )
         {
-            SaveAll();
+            SaveAll(true);
             return;
         }
     }
@@ -4092,217 +4050,6 @@ final function SendErrorMessage( PlayerController PC, coerce string errorMsg )
 final function SendSucceedMessage( PlayerController PC, coerce string succeedMsg )
 {
     PC.ClientMessage( Class'HUD'.default.GoldColor $ succeedMsg );
-}
-
-private function bool IsValidClientSpawnLocation( PlayerController sender )
-{
-    if( bQuickStart )
-        return false;
-
-    return sender.Pawn == None
-        || sender.Pawn.Physics != PHYS_Walking
-        || (sender.Pawn.Base != none && Mover(sender.Pawn.Base) != none);
-}
-
-final function bool ClientSpawnCanCompleteMap()
-{
-    return bSoloMap && bClientSpawnPlayersCanCompleteMap;
-}
-
-// Creates a clientspawn for PlayerController
-final function CreateClientSpawn( PlayerController Sender )                         // Eliot
-{
-    local int i, j;
-    local vector v;
-    local float d;
-    local PlayerStart oldSpawn;
-
-    // Secure code...
-    j = Objectives.Length;
-    for( i = 0; i < j; ++ i )
-    {
-        if( Objectives[i] != None && Objectives[i].bActive )
-        {
-            v = (Sender.Pawn.Location - Objectives[i].Location);
-            v.Z = 0;
-            d = VSize( v );
-            if( d <= (Objectives[i].CollisionRadius + Sender.Pawn.CollisionRadius)*1.2 )
-            {
-                SendErrorMessage( Sender, lzCS_NotAllowed );
-                return;
-            }
-        }
-    }
-
-    if( bTriggersKillClientSpawnPlayers || bAlwaysKillClientSpawnPlayersNearTriggers )
-    {
-        j = Triggers.Length;
-        for( i = 0; i < j; ++ i )
-        {
-            if( Triggers[i] != None && Triggers[i].bBlockNonZeroExtentTraces )
-            {
-                v = (Sender.Pawn.Location - Triggers[i].Location);
-                v.Z = 0;
-                d = VSize( v );
-                if( d <= (Triggers[i].CollisionRadius + Sender.Pawn.CollisionRadius)*1.2 )
-                {
-                    SendErrorMessage( Sender, lzCS_NotAllowed );
-                    return;
-                }
-            }
-        }
-    }
-
-    // Adding code...
-    j = ClientPlayerStarts.Length;
-    if( j > 0 )
-    {
-        for( i = 0; i < j; ++ i )
-        {
-            // found, destroy, add new
-            if
-            (
-                ClientPlayerStarts[i].PC == Sender
-                &&
-                ClientPlayerStarts[i].PStart != None
-            )
-            {
-                oldSpawn = ClientPlayerStarts[i].PStart;
-                ClientPlayerStarts[i].PStart = Spawn( ClientStartPointClass, Sender,, Sender.ViewTarget.Location, Sender.Rotation );
-                if( ClientPlayerStarts[i].PStart == None )
-                {
-                    SendErrorMessage( Sender, lzCS_Failed );
-                    return;
-                }
-
-                if( oldSpawn != none )
-                {
-                    oldSpawn.Destroy();
-                }
-
-                ClientPlayerStarts[i].TeamIndex = Sender.Pawn.GetTeamNum();
-                CheckPointHandlerClass.static.CapturePlayerState( sender.Pawn, none, ClientPlayerStarts[i].SavedStats );
-                SendSucceedMessage( Sender, lzCS_Set );
-                return;
-            }
-        }
-    }
-
-    // not found, create new one
-    ClientPlayerStarts.Length = j + 1;
-    ClientPlayerStarts[j].PC = Sender;
-    ClientPlayerStarts[j].PStart = Spawn( ClientStartPointClass, Sender,, Sender.ViewTarget.Location, Sender.Rotation );
-    if( ClientPlayerStarts[j].PStart == None )
-    {
-        SendErrorMessage( Sender, lzCS_Failed );
-        ClientPlayerStarts.Remove( j, 1 );
-        return;
-    }
-    ClientPlayerStarts[j].TeamIndex = Sender.Pawn.GetTeamNum();
-    CheckPointHandlerClass.static.CapturePlayerState( sender.Pawn, none, ClientPlayerStarts[j].SavedStats );
-
-    if( ClientSpawnCanCompleteMap() )
-    {
-        SendSucceedMessage( Sender, lzCS_AllowComplete );
-    }
-    else
-    {
-        if( bTriggersKillClientSpawnPlayers || bAlwaysKillClientSpawnPlayersNearTriggers )
-        {
-            SendErrorMessage( Sender, lzCS_ObjAndTrigger );
-        }
-        else
-        {
-            SendErrorMessage( Sender, lzCS_Obj );
-        }
-    }
-    SendSucceedMessage( Sender, lzCS_Set );
-
-    ProcessClientSpawnAchievement( Sender );
-}
-
-// Deletes clientspawn of PlayerController
-final function DeleteClientSpawn( Controller sender, optional bool noMessage )                         // Eliot
-{
-    local int i;
-
-    i = GetClientSpawnIndex( sender );
-    if( i != -1 )
-    {
-        if( !noMessage && PlayerController(sender) != none )
-        {
-            SendSucceedMessage( PlayerController(sender), lzCS_Deleted );
-        }
-        if( ClientPlayerStarts[i].PStart != none )
-        {
-            ClientPlayerStarts[i].PStart.Destroy();
-        }
-        ClientPlayerStarts.Remove( i, 1 );
-    }
-}
-
-final function int GetClientSpawnIndex( Controller C )
-{
-    local int i;
-
-    for( i = 0; i < ClientPlayerStarts.Length; ++ i )
-    {
-        if( ClientPlayerStarts[i].PC == C )
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
-final function FindClientSpawn( Controller C, out NavigationPoint S )
-{
-    local int i;
-
-    if( C == None || C.IsA('Bot') )
-        return;
-
-    i = GetClientSpawnIndex( C );
-    if( i != -1 && C.PlayerReplicationInfo.Team.TeamIndex == ClientPlayerStarts[i].TeamIndex )
-    {
-        S = ClientPlayerStarts[i].PStart;
-    }
-}
-
-final function PimpClientSpawn( int index, Pawn other )
-{
-    local BTServer_ClientSpawnInfo CS;
-
-    if( ClientPlayerStarts[index].PStart == None )
-    {
-        return;
-    }
-
-    CheckPointHandlerClass.static.ApplyPlayerState( other, ClientPlayerStarts[index].SavedStats );
-    if( !ClientSpawnCanCompleteMap() )
-    {
-        other.bCanUse = false;                                  // Cannot use Actors
-        other.SetCollision( true, false, false );               // Cannot Block
-        other.bBlockZeroExtentTraces = false;                   // Cannot Block
-        other.bBlockNonZeroExtentTraces = false;                // Cannot Block
-
-        // Avoid this user from touching any objectives!.
-        CS = Spawn( class'BTServer_ClientSpawnInfo', other );
-        if( CS != none )
-            CS.M = self;
-    }
-}
-
-final function ClearClientStarts()
-{
-    local int i;
-
-    for( i = 0; i < ClientPlayerStarts.Length; ++ i )
-    {
-        if( ClientPlayerStarts[i].PStart != None )
-            ClientPlayerStarts[i].PStart.Destroy();
-    }
-    ClientPlayerStarts.Length = 0;
 }
 
 /** Enables the Competitive Mode if allowed. */
@@ -4410,6 +4157,9 @@ final function Revoted()
         CR = GetRep( C );
         if( CR != none )
         {
+            if (CheckPointHandler != none) {
+                CheckPointHandler.SavePlayerCheckpoint(C);
+            }
             ++ PDat.Player[CR.myPlayerSlot].Played;
         }
     }
@@ -4433,8 +4183,9 @@ final function Revoted()
             AssaultGame.CurrentMatineeScene.Destroy();
     }
 
-    // Client actors destroy themself
-    ClientPlayerStarts.Length = 0;
+    if (CheckPointHandler != none) {
+        CheckPointHandler.Reset();
+    }
 
     if (GhostManager != none) {
         GhostManager.Saver.EndRecording();
@@ -4457,6 +4208,9 @@ function ServerTraveling( string URL, bool bItems )
     {
         if( PlayerController(c) != none && c.bIsPlayer )
         {
+            if (CheckPointHandler != none) {
+                CheckPointHandler.SavePlayerCheckpoint(c);
+            }
             ProcessPlayerLogout( c );
         }
     }
@@ -4464,7 +4218,8 @@ function ServerTraveling( string URL, bool bItems )
     LastServerTravelTime = Level.TimeSeconds;
 
     // Map is switching, save everything!
-    SaveAll();
+    SaveAll(true, true);
+    LockData();
     Free();
 
     super.ServerTraveling( URL, bItems );
@@ -4653,6 +4408,10 @@ final function ObjectiveCompleted( PlayerReplicationInfo PRI, float score )
 {
     local BTClient_ClientReplication CR;
 
+    if (PRI == none || (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(Controller(PRI.Owner)))) {
+        return;
+    }
+
     if( !bSoloMap )
     {
         CR = GetRep( Controller(PRI.Owner) );
@@ -4780,11 +4539,20 @@ function Trigger( Actor Other, Pawn EventInstigator )
     if( myLevel == none )
         myLevel = MRI.MapLevel;
 
-    // Extra protection against 'Client Spawn' players using/touching a objective
-    if( !ClientSpawnCanCompleteMap() && IsClientSpawnPlayer( EventInstigator ) )
-    {
+    if (CheckPointHandler != none &&
+        CheckPointHandler.IsCheckpointPractice(EventInstigator.Controller)) {
+        if (myLevel != none && GameObjective(Other) != none) {
+            myLevel.ResetObjective();
+        }
+        return;
+    }
+
+    // Extra protection against a restricted checkpoint pawn completing an objective.
+    if (CheckPointHandler != none && CheckPointHandler.IsRestrictedCheckpointPawn(EventInstigator)) {
         EventInstigator.Destroy();
-        myLevel.ResetObjective();
+        if (myLevel != none) {
+            myLevel.ResetObjective();
+        }
         return;
     }
 
@@ -5218,8 +4986,10 @@ final private function bool SubmitPlayerTime(
     optional int xp,
     optional out byte bNewTopRecord )
 {
-    local bool wasHijacked, hasImprovised;
-    local string finishMsg, finishTime;
+    local bool wasHijacked, hasImprovised, bUsedPersonalCheckpoint;
+    local string finishMsg, finishTime, coloredFinishTime, checkpointRecap;
+    local int checkpoints, checkpointRespawns;
+    local Color finishTimeColor;
     local int i, playerId, oldPLi, PLi, l, tmpSlot, playerIndex;
     local byte recordMedal;
     local float score, finishDiff;
@@ -5227,11 +4997,35 @@ final private function bool SubmitPlayerTime(
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
 
+    if (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(PC)) {
+        return false;
+    }
+
     FullLog( "Processing record for player" @ PC.GetHumanReadableName() @ playTime @ myLevel.GetFullName( CurrentMapName ) );
 
     // macro to playerslot.
     mapIndex = myLevel.MapIndex;
     finishTime = TimeToStr( playTime );
+    finishTimeColor = cGold;
+    if (CheckPointHandler != none) {
+        bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(PC.Pawn);
+        if (bUsedPersonalCheckpoint) {
+            finishTimeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        }
+
+        CheckPointHandler.GetCompletionCounts(CR, checkpoints, checkpointRespawns);
+        if (checkpointRespawns > 0) {
+            checkpointRecap = Chr(10) $ "Finished with" @ checkpoints @ "checkpoint";
+            if (checkpoints != 1) {
+                checkpointRecap $= "s";
+            }
+            checkpointRecap @= "and" @ checkpointRespawns @ "respawn";
+            if (checkpointRespawns != 1) {
+                checkpointRecap $= "s";
+            }
+        }
+    }
+    coloredFinishTime = finishTimeColor $ finishTime $ cEnd;
     finishMsg = "%PLAYER% completed" @ class'HUD_Assault'.static.GetTeamColor( 1 )$myLevel.GetLevelName()$cEnd;
 
     playerIndex = CR.myPlayerSlot;
@@ -5269,8 +5063,8 @@ final private function bool SubmitPlayerTime(
             // Tie?
             if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) == playTime )
             {
-                finishMsg @= "with a tie to" @ #0xFFFF00FF$finishTime;
-                BroadcastFinishMessage( PC, finishMsg, 2 );
+                finishMsg @= "with a tie to" @ coloredFinishTime;
+                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 2);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5278,8 +5072,8 @@ final private function bool SubmitPlayerTime(
             // Tie #1 time?
             else if( GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ) == playTime )
             {
-                finishMsg @= "with a record tie to" @ #0xFFFF00FF$finishTime;
-                BroadcastFinishMessage( PC, finishMsg, 2 );
+                finishMsg @= "with a record tie to" @ coloredFinishTime;
+                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 2);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5287,8 +5081,8 @@ final private function bool SubmitPlayerTime(
             // Failed record
             else
             {
-                finishMsg @= "in" @ #0xFFFF00FF$finishTime$cEnd$", "$cRed$TimeToStr( finishDiff );
-                BroadcastFinishMessage( PC, finishMsg, 0 );
+                finishMsg @= "in" @ coloredFinishTime $ ", " $ cRed $ TimeToStr(finishDiff);
+                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 0);
 
                 if( CR.BTWage > 0 )
                 {
@@ -5319,12 +5113,14 @@ final private function bool SubmitPlayerTime(
         // Remove player's old time.
         oldPLi = PLi;
         newSoloRecord = RDat.Rec[mapIndex].PSRL[PLi];
+        // This time has its own recording. The saver sets the flag after the package is written.
+        newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
         newSoloRecord.SRD[0] = Level.Day;
         newSoloRecord.SRD[1] = Level.Month;
         newSoloRecord.SRD[2] = Level.Year;
         newSoloRecord.ExtraPoints = xp;
         newSoloRecord.ObjectivesCount = numObjectives;
-        if( IsClientSpawnPlayer( PC.Pawn ) )
+        if (bUsedPersonalCheckpoint)
         {
             newSoloRecord.Flags = newSoloRecord.Flags | 0x01/**RFLAG_CP*/;
         }
@@ -5341,14 +5137,8 @@ final private function bool SubmitPlayerTime(
         SetSoloRecordTime( PC, mapIndex, PLi, playTime );
         CR.ClientSetPersonalTime( playTime );
 
-        if( GhostManager != none && playTime <= 1800.00 ) {
-            // FIXME: Set after saving's done?
-            RDat.Rec[mapIndex].PSRL[PLi].Flags = RDat.Rec[mapIndex].PSRL[PLi].Flags | 0x08/* RFLAG_GHOST */;
-            GhostManager.Saver.QueueGhost(
-                PC,
-                CR.myPlayerSlot,
-                myLevel.GetFullName( CurrentMapName )
-            );
+        if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
+            GhostManager.Saver.QueueGhost(PC, playerIndex, mapIndex, playTime);
         }
 
         if( Ranks != none )
@@ -5399,7 +5189,7 @@ final private function bool SubmitPlayerTime(
             if( myLevel.TopTime != 0 ) // Faster!
             {
                 finishDiff = (myLevel.TopTime - playTime);
-                finishMsg @= "with a new record time of" @ #0xFFFF00FF$finishTime$cEnd$", +" $ cGreen$TimeToStr( finishDiff );
+                finishMsg @= "with a new record time of" @ coloredFinishTime $ ", +" $ cGreen $ TimeToStr(finishDiff);
 
                 if( finishDiff <= 0.10f )
                     BroadcastAnnouncement( AnnouncementRecordImprovedVeryClose );
@@ -5442,7 +5232,7 @@ final private function bool SubmitPlayerTime(
             else    // 1st time record
             {
                 RDat.Rec[mapIndex].TMFailures = 0;
-                finishMsg @= "setting a first time record of" @ #0xFFFF00FF$finishTime;
+                finishMsg @= "setting a first time record of" @ coloredFinishTime;
                 BroadcastAnnouncement( AnnouncementRecordSet );
             }
 
@@ -5458,12 +5248,16 @@ final private function bool SubmitPlayerTime(
                 MRI.MapBestTime = myLevel.TopTime;
                 MRI.RecordState = RS_Succeed;
                 MRI.PointsReward = string(score);
-                UpdateEndMsg( Repl( finishMsg, "%PLAYER% completed", "Completed" ) );
+                UpdateEndMsg(Repl(Repl(finishMsg, "%PLAYER% completed", "Completed"), cEnd, $cGold) $ checkpointRecap);
+                if (CheckPointHandler != none) {
+
+                    CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
+                }
                 return true;
             }
             else
             {
-                BroadcastFinishMessage( PC, finishMsg, 1 );
+                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1);
             }
         }
         else
@@ -5471,13 +5265,13 @@ final private function bool SubmitPlayerTime(
             // Improved
             if( finishDiff != 0.00 )
             {
-                finishMsg @= "in" @ #0xFFFF00FF$finishTime$cEnd$", "$cGreen$"+"$TimeToStr( finishDiff )$cEnd @ "achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
+                finishMsg @= "in" @ coloredFinishTime $ ", " $ cGreen$"+"$TimeToStr( finishDiff )$cEnd @ "achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
             else
             {
-                finishMsg @= "in" @ #0xFFFF00FF$finishTime$cEnd$", achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
+                finishMsg @= "in" @ coloredFinishTime $ ", achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
-            BroadcastFinishMessage( PC, finishMsg, 1, recordMedal, PLi + 1 );
+            BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, recordMedal, PLi + 1);
 
             if( CR.BTWage > 0 )
             {
@@ -5493,10 +5287,10 @@ final private function bool SubmitPlayerTime(
         }
     }
 
-    DeleteClientSpawn( PC, true );
     if( CheckPointHandler != none )
     {
-        CheckPointHandler.RemoveSavedCheckPoint( PC );
+
+        CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
     }
     return hasImprovised;
 }
@@ -5820,7 +5614,21 @@ final function ProcessPlayerLogout( Controller player )
 function NotifyLogout( Controller Exiting )
 {
     local int i;
+    local BTClient_ClientReplication client;
 
+    if (CheckPointHandler != none && Exiting != none && PlayerController(Exiting) != none) {
+        CheckPointHandler.SavePlayerCheckpoint(Exiting, true);
+        CheckPointHandler.ClearPractice(Exiting);
+        CheckPointHandler.ClearStaleStart(Exiting);
+
+        CheckPointHandler.FlushSavedCheckpoints();
+    }
+    if (GhostManager != none && Exiting != none && !Level.bLevelChange) {
+        client = class'BTClient_ClientReplication'.static.GetCRI(Exiting.PlayerReplicationInfo);
+        if (client != none) {
+            GhostManager.RemoveEmptyLevelGhosts(client.PlayingLevel, Exiting);
+        }
+    }
     super.NotifyLogout( exiting );
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
         && Exiting.bIsPlayer && !Exiting.PlayerReplicationInfo.bBot )
@@ -5856,7 +5664,7 @@ function NotifyLogout( Controller Exiting )
 
     if( Level.NetMode == NM_Standalone )
     {
-        SaveAll();
+        SaveAll(true);
     }
 }
 
@@ -6440,6 +6248,9 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
 
     CRI.myPlayerSlot = playerIndex;
     CRI.PlayerId = playerIndex + 1;
+    if (CheckPointHandler != none) {
+        CheckPointHandler.InitializeClient(CRI, PC.Pawn);
+    }
     if( !bSoloMap )
     {
         CRI.ClientMatchStarting( Level.TimeSeconds );
@@ -6629,7 +6440,7 @@ final function string MaskToDate( int date )
     return FixedDate$"/"$Right( year, 2 );
 }
 
-private function UpdateLevelReplicationState( int mapIndex, optional int recordRank )
+final function UpdateLevelReplicationState(int mapIndex, optional int recordRank)
 {
     local Controller C;
     local BTClient_ClientReplication rep;
@@ -6677,7 +6488,7 @@ private function UpdateLevelReplicationState( int mapIndex, optional int recordR
     }
 }
 
-private function float GetAverageRecordTime( int recordSlot )
+final function float GetAverageRecordTime(int recordSlot)
 {
     local int i;
     local float mean;
@@ -6719,14 +6530,18 @@ final function SavePlayers()
     PDatManager.Save();
 }
 
-final function SaveAll()
+final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap)
 {
+    if (CheckPointHandler != none) {
+        CheckPointHandler.FlushSavedCheckpoints(bDrainRecordings);
+    }
+
+    if (bDrainRecordings && GhostManager != none && GhostManager.Saver != none) {
+        GhostManager.Saver.FlushSaveQueue(bLeavingMap);
+    }
+
     SaveRecords();
     SavePlayers();
-
-    if (GhostManager != none) {
-        GhostManager.SaveDirtyPackages();
-    }
 }
 
 private function bool MergeRecordsData( string uvxFileName )
@@ -7001,11 +6816,8 @@ defaultproperties
     AnnouncementRecordFailed=Denied
     AnnouncementRecordAlmost=Totalled
 
-    CheckPointHandlerClass=class'BTServer_CheckPoint'
-    CheckPointNavigationClass=class'BTServer_CheckPointNavigation'
     TrailerInfoClass=class'BTClient_TrailerInfo'
     RankTrailerClass=class'BTClient_RankTrailer'
-    ClientStartPointClass=class'BTServer_ClientStartPoint'
     NotifyClass=class'BTServer_HttpNotificator'
 
     lzMapName="Map Name"
@@ -7020,17 +6832,17 @@ defaultproperties
 
     lzRandomPick="Random Picks"
 
-    lzCS_Set="'Client Spawn' set"
-    lzCS_Deleted="'Client Spawn' deleted"
-    lzCS_NotAllowed="Sorry! You cannot create a 'Client Spawn' nearby objectives, or certain triggers!"
-    lzCS_Failed="Failed to set a 'Client Spawn' here. Please try move a little and try again"
-    lzCS_ObjAndTrigger="You cannot interact with any objectives nor triggers while using a 'Client Spawn'"
-    lzCS_Obj="You cannot interact with any objectives while using a 'Client Spawn'"
-    lzCS_AllowComplete="You can complete the current map with a 'Client Spawn'"
-    lzCS_NoPawn="Sorry you cannot set a 'Client Spawn' in this situation!"
-    lzCS_NotEnabled="Sorry 'Client Spawn' is disabled for this trials mode"
-    lzCS_NoQuickStartDelete="Sorry you cannot delete your 'Client Spawn' when quickstart is in progress"
-    lzClientSpawn="Client Spawn"
+    lzCS_Set="Checkpoint set"
+    lzCS_Deleted="Checkpoint cleared"
+    lzCS_NotAllowed="You cannot set a checkpoint near objectives or certain triggers."
+    lzCS_Failed="Could not set a checkpoint here. Try a nearby location."
+    lzCS_ObjAndTrigger="You cannot interact with objectives or triggers while using a checkpoint."
+    lzCS_Obj="You cannot interact with objectives while using a checkpoint."
+    lzCS_AllowComplete="You can complete this map from a checkpoint."
+    lzCS_NoPawn="You cannot set a checkpoint right now."
+    lzCS_NotEnabled="Checkpoint use is disabled for this trials mode."
+    lzCS_NoQuickStartDelete="You cannot clear your checkpoint while quick start is in progress."
+    lzClientSpawn="Checkpoint"
 
     RecordsDataFileName="BestTimes_RecordsData"
 
@@ -7054,8 +6866,9 @@ defaultproperties
     TrialModes(3)=Class'BTServer_GroupMode'
     TrialModes(4)=Class'BTServer_SoloMode'
 
-    bTriggersKillClientSpawnPlayers=True
-    bClientSpawnPlayersCanCompleteMap=False
+    bDontEndGameOnRecord=true
+    bTriggersKillClientSpawnPlayers=False
+    bClientSpawnPlayersCanCompleteMap=True
     bNoRandomSpawnLocation=True
     bShowRankings=True
     bAddGhostTimerPaths=true
@@ -7136,8 +6949,8 @@ defaultproperties
     ConfigurableProperties(2)=(Property=BoolProperty'bDontEndGameOnRecord',Description="Don't End the Game on Record",AccessLevel=255,Weight=1,Hint="If Checked: The game will not end when a player sets a new record. bSpawnGhost must be disabled!")
     ConfigurableProperties(3)=(Property=BoolProperty'bEnhancedTime',Description="Dynamic RoundTime Limit",Weight=1,Hint="If Checked: BestTimes will adjust the RoundTimeLimit of Assault based on the record time.")
     ConfigurableProperties(4)=(Property=BoolProperty'bDisableForceRespawn',Description="Disable Instant Respawning",Weight=1,Hint="If Checked: BestTimes will not respawn dying players instantly.")
-    ConfigurableProperties(5)=(Property=BoolProperty'bTriggersKillClientSpawnPlayers',Description="Triggers Should Kill ClientSpawn Players",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will kill people coming near a trigger if using a 'Client Spawn'.")
-    ConfigurableProperties(6)=(Property=BoolProperty'bClientSpawnPlayersCanCompleteMap',Description="Allow ClientSpawn to Complete Map",AccessLevel=255,Weight=1,Hint="If Checked: Players with a ClientSpawn will be able to complete solo maps.")
+    ConfigurableProperties(5)=(Property=BoolProperty'bTriggersKillClientSpawnPlayers',Description="Kill Checkpoint Users Near Triggers",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will kill players using checkpoints who approach a trigger.")
+    ConfigurableProperties(6)=(Property=BoolProperty'bClientSpawnPlayersCanCompleteMap',Description="Allow Checkpoint Users to Finish Maps",AccessLevel=255,Weight=1,Hint="If Checked: Players using checkpoints may finish solo maps.")
     ConfigurableProperties(7)=(Property=BoolProperty'bAddGhostTimerPaths',Description="Generate Ghost Time Paths",Weight=1,Hint="Whether to spawn ghost markers.")
     ConfigurableProperties(8)=(Property=IntProperty'GhostPlaybackFPS',Description="Ghost Recording Framerate",AccessLevel=255,Weight=1,Rules="2;1:25",Hint="Amount of frames recorded every second (DON'T SET THIS HIGH).")
     ConfigurableProperties(9)=(Property=IntProperty'MaxRankedPlayers',Description="Maximum Rankable Players",Weight=1,Rules="2;5:30",Hint="Amount of players to show in the ranking table and top records list.")

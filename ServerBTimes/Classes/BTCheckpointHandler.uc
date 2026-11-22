@@ -1,0 +1,2045 @@
+//=============================================================================
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
+//=============================================================================
+class BTCheckpointHandler extends Info
+    notplaceable
+    dependson(BTCheckpointData);
+
+const GHOST_DRAFT_OBJECT = "GhostDraft";
+const GHOST_DRAFT_COPY_BATCH = 512;
+const MAX_CHECKPOINT_HISTORY = 32;
+
+struct sLevelCheckpoint
+{
+    var Controller Player;
+    var BTServer_CheckPointNavigation Start;
+    var Actor Source;
+    var string PlayerGuid, LevelName;
+    var int TeamIndex;
+    var BTCheckpointData.CheckpointState State;
+    var bool bRestoreTimeline;
+    var bool bSpawnApplied;
+    var int SavedRunIndex;
+};
+
+struct PendingGhostDraft
+{
+    var int SavedIndex, PlayerIndex, MapIndex;
+    var int FrameCount, CopiedFrames, SaveAttempts;
+    var BTGhostRecorder Recorder;
+    var BTGhostDataDraft Data;
+    var string PackageName;
+    var BTCheckpointData.SavedCheckpoint PreviousRun;
+};
+
+var() const class<LocalMessage> CheckpointSetMessageClass;
+
+var private MutBestTimes BT;
+
+/**
+ * Active set checkpoints in a level, either by player or by a map placed trigger.
+ * Player set checkpoint made times will be marked; but a map placed checkpoint made time will be treated as normal.
+ */
+var private array<sLevelCheckpoint> Active;
+
+var private array<Controller> PendingUseReset;
+var private array<Controller> PracticePlayers;
+var private Controller RestoringPlayer;
+
+var private BTCheckpointData Storage;
+var private string CheckpointsDataPackageName;
+var private bool bDirty;
+var private array<PendingGhostDraft> GhostDraftQueue;
+var private array<string> RetiredGhostDrafts;
+
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
+
+// Tag must be set at runtime.
+event PostBeginPlay()
+{
+    BT = MutBestTimes(Owner);
+    if (BTServer_SoloMode(BT.CurMode) != none) {
+        // Hack for map placed checkpoints
+        // PhysicsVolume->Event => Tag
+        Tag = 'BTimes_SoloCheckPointVolume';
+    }
+}
+
+// Someone entered a map-placed checkpoint!
+event Trigger(Actor other, Pawn pawn)
+{
+    local int index;
+
+    if (pawn == none || other == none
+        || PlayerController(pawn.Controller) == none
+        || ASGameInfo(Level.Game) == none) {
+        return;
+    }
+
+    // Already set? Then don't produce a message.
+    index = FindActive(pawn.Controller);
+    if (index >= 0 && Active[index].Source == other) {
+        return;
+    }
+
+    SetMapCheckpoint(pawn.Controller, other);
+}
+
+// Clear checkpoints on new round.
+event Reset()
+{
+    local Controller player;
+    local BTClient_ClientReplication client;
+
+    while (Active.Length > 0) {
+        if (Active[0].Player != none) {
+            DetachCheckpoint(Active[0].Player);
+        } else {
+            Active.Remove(0, 1);
+        }
+    }
+
+    for (player = Level.ControllerList; player != none; player = player.NextController) {
+        if (PlayerController(player) != none && player.PlayerReplicationInfo != none) {
+            ClearPractice(player);
+            client = BT.GetRep(player);
+            if (client != none) {
+                client.ClientSpawnPawn = none;
+                client.bCheckpointCleared = false;
+                client.NetUpdateTime = Level.TimeSeconds - 1;
+            }
+        }
+    }
+    PendingUseReset.Length = 0;
+}
+
+final function InitializeClient(BTClient_ClientReplication client, Pawn pawn)
+{
+    client.OnRequestCheckpointHistory = SendCheckpointHistory;
+    client.OnRestoreCheckpointHistory = RestoreCheckpointHistory;
+    client.OnClearCheckpoint = ClearCheckpointFromMenu;
+    client.OnResumeCheckpoint = ResumeSavedCheckpoint;
+    RefreshCheckpointAvailability(client, pawn);
+}
+
+final function ClearAssaultSpawnAreaCheckpoints()
+{
+    local Controller player;
+    local BTClient_ClientReplication client;
+    local bool bKeepRunState;
+
+    if (BT.bSoloMap || BT.bGroupMap || !BT.ModeIsTrials() || ASGameInfo(Level.Game) == none) {
+        return;
+    }
+
+    while (Active.Length > 0) {
+        player = Active[0].Player;
+        if (player == none) {
+            Active.Remove(0, 1);
+        } else {
+            client = BT.GetRep(player);
+            // A relocated checkpoint pawn keeps its restrictions until a fresh spawn.
+            bKeepRunState = IsCheckpointPractice(player) || (client != none && player.Pawn != none
+                && client.ClientSpawnPawn == player.Pawn);
+            DetachCheckpoint(player, bKeepRunState);
+            if (client != none) {
+                client.bCheckpointCleared = true;
+                client.NetUpdateTime = Level.TimeSeconds - 1;
+            }
+        }
+    }
+}
+
+final function HandleClientCommand(PlayerController player, string command)
+{
+    if (command == "clientspawn") {
+        command = "setcheckpoint";
+        if (HasCommandCheckpoint(player)) {
+            command = "removecheckpoint";
+        }
+    }
+
+    if (command == "setcheckpoint") {
+        if (BT.ModeIsTrials()) {
+            SetPersonalCheckpointCommand(player);
+        }
+    } else if (command == "removecheckpoint") {
+        if (BT.bQuickStart) {
+            BT.SendErrorMessage(player, BT.lzCS_NoQuickStartDelete);
+        } else {
+            ResetCheckpoint(player);
+        }
+    }
+}
+
+final function bool HandleChatCommand(PlayerController player, string command, string value)
+{
+    local string resumeError;
+
+    if (command == "cp" && value ~= "resume") {
+        if (!SupportsCheckpointHistory()) {
+            BT.SendErrorMessage(player, "Saved checkpoint resume is unavailable in this trials mode.");
+        } else {
+            resumeError = ResumeSavedCheckpoint(player);
+            if (resumeError != "") {
+                BT.SendErrorMessage(player, resumeError);
+            }
+        }
+    } else if (command == "nocp") {
+        HandleClientCommand(player, "removecheckpoint");
+    } else if (command == "cp" && value ~= "ghost") {
+        if (BTServer_SoloMode(BT.CurMode) != none && !BT.bQuickStart && BT.CurMode.CanSetClientSpawn(player)) {
+            SetPersonalCheckpoint(player, true);
+        } else {
+            BT.SendErrorMessage(player, BT.lzCS_NotEnabled);
+        }
+    } else if (command == "cp" && value == "") {
+        HandleClientCommand(player, "clientspawn");
+    } else if (value == "" || value ~= "set") {
+        HandleClientCommand(player, "setcheckpoint");
+    } else {
+        BT.SendErrorMessage(player, "Use !cp, !cp set, !cp ghost, !cp resume, or !nocp.");
+    }
+
+    return true;
+}
+
+private function SetPersonalCheckpointCommand(PlayerController player)
+{
+    if (CanSetPersonalCheckpoint(player)) {
+        SetPersonalCheckpoint(player, false);
+    }
+}
+
+final function ResetCheckpoint(PlayerController player)
+{
+    if (ClearPlayerCheckpoint(player)) {
+        player.ClientMessage("'Checkpoint' Reset");
+    }
+}
+
+private function ProgressPersonalCheckpointAchievement(PlayerController player)
+{
+    local BTClient_ClientReplication client;
+
+    client = BT.GetRep(player);
+    if (client != none && client.myPlayerSlot >= 0) {
+        BT.PDatManager.ProgressAchievementByID(client.myPlayerSlot, 'clientspawn_1');
+    }
+}
+
+final function bool IsClientSpawnPlayer( Pawn other )
+{
+    local BTClient_ClientReplication CRI;
+    local BTServer_CheckPointNavigation checkpoint;
+
+    if (other == none || other.Controller == none || other.Controller.PlayerReplicationInfo == none) {
+        return false;
+    }
+
+    CRI = BT.GetRep( other.Controller );
+    checkpoint = BTServer_CheckPointNavigation(other.LastStartSpot);
+    return CRI != none && CRI.ClientSpawnPawn == other
+        && (checkpoint == none || checkpoint.bPlayerSet);
+}
+
+final function GetCompletionCounts(BTClient_ClientReplication client, out int checkpoints, out int respawns)
+{
+    local Controller player;
+    local int index;
+
+    player = Controller(client.Owner);
+    if (player == none || client.ClientSpawnPawn == none || client.ClientSpawnPawn != player.Pawn) {
+        return;
+    }
+
+    index = FindActive(player);
+    if (HasActiveCheckpoint(index)) {
+        checkpoints = Active[index].State.FirstSnapshotId + Active[index].State.History.Length;
+        respawns = Active[index].State.Uses;
+    } else if (client.bCheckpointCleared && client.CPRI != none) {
+        checkpoints = client.CPRI.CheckpointNumber;
+        respawns = client.CPRI.CheckpointUses;
+    }
+}
+
+private function bool IsCheckpointPlacementBlocked(PlayerController player)
+{
+    return BT.bQuickStart
+        || player.Pawn == none
+        || player.Pawn.Health <= 0
+        || player.Pawn.Physics != PHYS_Walking
+        || Mover(player.Pawn.Base) != none;
+}
+
+private function bool SupportsCheckpointHistory()
+{
+    return BT.bSoloMap && !BT.bGroupMap;
+}
+
+private function bool PlayerSetCheckpointCanCompleteMap()
+{
+    return BT.bSoloMap && BT.bClientSpawnPlayersCanCompleteMap;
+}
+
+final function bool IsRestrictedCheckpointPawn(Pawn pawn)
+{
+    return pawn != none && (IsCheckpointPractice(pawn.Controller)
+        || (!PlayerSetCheckpointCanCompleteMap() && IsClientSpawnPlayer(pawn)));
+}
+
+private function bool CanSetPersonalCheckpoint(PlayerController player)
+{
+    if (!BT.CurMode.CanSetClientSpawn(player)) {
+        BT.SendErrorMessage(player, BT.lzCS_NotEnabled);
+        return false;
+    }
+
+    if (IsCheckpointPlacementBlocked(player)) {
+        BT.SendErrorMessage(player, BT.lzCS_NoPawn);
+        return false;
+    }
+
+    return CanPlaceClientSpawn(player);
+}
+
+private function bool CanPlaceClientSpawn(PlayerController Sender)
+{
+    local int i, j;
+    local vector v;
+    local float d;
+
+    // Secure code...
+    j = BT.Objectives.Length;
+    for( i = 0; i < j; ++ i )
+    {
+        if( BT.Objectives[i] != None && BT.Objectives[i].bActive )
+        {
+            v = (Sender.Pawn.Location - BT.Objectives[i].Location);
+            v.Z = 0;
+            d = VSize( v );
+            if( d <= (BT.Objectives[i].CollisionRadius + Sender.Pawn.CollisionRadius)*1.2 )
+            {
+                BT.SendErrorMessage( Sender, BT.lzCS_NotAllowed );
+                return false;
+            }
+        }
+    }
+
+    if( BT.bTriggersKillClientSpawnPlayers || BT.bAlwaysKillClientSpawnPlayersNearTriggers )
+    {
+        j = BT.Triggers.Length;
+        for( i = 0; i < j; ++ i )
+        {
+            if( BT.Triggers[i] != None && BT.Triggers[i].bBlockNonZeroExtentTraces )
+            {
+                v = (Sender.Pawn.Location - BT.Triggers[i].Location);
+                v.Z = 0;
+                d = VSize( v );
+                if( d <= (BT.Triggers[i].CollisionRadius + Sender.Pawn.CollisionRadius)*1.2 )
+                {
+                    BT.SendErrorMessage( Sender, BT.lzCS_NotAllowed );
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+private function string GetPlayerLevelName(BTClient_ClientReplication client)
+{
+    local BTClient_LevelReplication activeLevel;
+
+    activeLevel = client.PlayingLevel;
+    if (activeLevel == none) {
+        activeLevel = BT.MRI.MapLevel;
+    }
+
+    if (activeLevel == none) {
+        if (BT.MRI.BaseLevel == none) {
+            return BT.CurrentMapName;
+        }
+        return "";
+    }
+
+    return activeLevel.GetFullName(BT.CurrentMapName);
+}
+
+private function string GetPlayerGuid(BTClient_ClientReplication client)
+{
+    if (client == none || BT.PDat == none || client.myPlayerSlot < 0 || client.myPlayerSlot >= BT.PDat.Player.Length) {
+        return "";
+    }
+
+    return BT.PDat.Player[client.myPlayerSlot].PLID;
+}
+
+private function bool LoadStorage(optional bool bCreate)
+{
+    if (!SupportsCheckpointHistory()) {
+        return false;
+    }
+
+    if (CheckpointsDataPackageName == "") {
+        CheckpointsDataPackageName = "BTCheckpoints_"$BT.CurrentMapName;
+        Storage = Level.Game.LoadDataObject(class'BTCheckpointData', "Checkpoints", CheckpointsDataPackageName);
+    }
+
+    if (Storage == none && bCreate) {
+        Storage = Level.Game.CreateDataObject(class'BTCheckpointData', "Checkpoints", CheckpointsDataPackageName);
+    }
+
+    return Storage != none;
+}
+
+private function int FindSavedRun(string guid, string levelName)
+{
+    local int i;
+
+    if (guid == "" || levelName == "" || !LoadStorage()) {
+        return -1;
+    }
+
+    for (i = 0; i < Storage.SavedRuns.Length; ++i) {
+        if (Storage.SavedRuns[i].PlayerGuid == guid &&
+            Storage.SavedRuns[i].LevelName == levelName) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+private function int FindOrCreateSavedRun(string guid, string levelName)
+{
+    local int index;
+
+    index = FindSavedRun(guid, levelName);
+    if (index < 0) {
+        for (index = 0; index < Storage.SavedRuns.Length; ++index) {
+            if (Storage.SavedRuns[index].PlayerGuid == "") {
+                break;
+            }
+        }
+        if (index == Storage.SavedRuns.Length) {
+            Storage.SavedRuns.Length = index + 1;
+        }
+        Storage.SavedRuns[index].PlayerGuid = guid;
+        Storage.SavedRuns[index].LevelName = levelName;
+    }
+
+    return index;
+}
+
+private function int FindActive(Controller player)
+{
+    local int i;
+
+    if (player == none) {
+        return -1;
+    }
+
+    for (i = 0; i < Active.Length; ++i) {
+        if (Active[i].Player == player) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+private function bool HasActiveCheckpoint(int index)
+{
+    return index >= 0
+        && Active[index].State.Current >= 0
+        && Active[index].State.Current < Active[index].State.History.Length;
+}
+
+private function int FindOrCreateActive(Controller player, string levelName)
+{
+    local int index;
+    local sLevelCheckpoint checkpoint;
+
+    index = FindActive(player);
+    if (index >= 0) {
+        return index;
+    }
+
+    checkpoint.Player = player;
+    checkpoint.LevelName = levelName;
+    checkpoint.TeamIndex = -1;
+    if (player.PlayerReplicationInfo != none &&
+        player.PlayerReplicationInfo.Team != none) {
+        checkpoint.TeamIndex = player.PlayerReplicationInfo.Team.TeamIndex;
+    }
+    checkpoint.State.Current = -1;
+    checkpoint.SavedRunIndex = -1;
+    index = Active.Length;
+    Active[index] = checkpoint;
+    return index;
+}
+
+private function BTCheckpointReplicationInfo GetOrCreateCheckpointReplicationInfo(BTClient_ClientReplication client)
+{
+    local PlayerController player;
+
+    if (client == none) {
+        return none;
+    }
+
+    if (client.CPRI == none) {
+        player = PlayerController(client.Owner);
+
+        client.CPRI = BT.Spawn(class'BTCheckpointReplicationInfo', player);
+    }
+
+    return client.CPRI;
+}
+
+final function bool IsCheckpointPractice(Controller player)
+{
+    local int i;
+
+    if (player == none) {
+        return false;
+    }
+
+    for (i = 0; i < PracticePlayers.Length; ++i) {
+        if (PracticePlayers[i] == player) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+final function ClearPractice(Controller player)
+{
+    local int i;
+    local BTClient_ClientReplication client;
+
+    for (i = PracticePlayers.Length - 1; i >= 0; --i) {
+        if (PracticePlayers[i] == player || PracticePlayers[i] == none) {
+            PracticePlayers.Remove(i, 1);
+        }
+    }
+    if (player != none && player.PlayerReplicationInfo != none) {
+        client = BT.GetRep(player);
+        if (client != none) {
+            DestroyCheckpointReplicationInfo(client);
+            SetCheckpointResumeAvailable(client, false);
+        }
+    }
+}
+
+private function DestroyCheckpointReplicationInfo(BTClient_ClientReplication client)
+{
+    local BTCheckpointReplicationInfo checkpointInfo;
+
+    if (client == none || client.CPRI == none) {
+        return;
+    }
+
+    checkpointInfo = client.CPRI;
+    client.CPRI = none;
+    client.NetUpdateTime = Level.TimeSeconds - 1;
+    checkpointInfo.Destroy();
+}
+
+private function NotifyCheckpointStateChanged(BTClient_ClientReplication client, BTCheckpointReplicationInfo checkpointInfo)
+{
+    checkpointInfo.NetUpdateTime = Level.TimeSeconds - 1;
+    client.NetUpdateTime = Level.TimeSeconds - 1;
+}
+
+private function ClearCheckpointLocation(BTClient_ClientReplication client)
+{
+    if (client != none && client.CPRI != none) {
+        client.CPRI.bCheckpointHasLocation = false;
+        NotifyCheckpointStateChanged(client, client.CPRI);
+    }
+}
+
+private function ClearPendingUseReset(Controller player)
+{
+    local int i;
+
+    for (i = PendingUseReset.Length - 1; i >= 0; --i) {
+        if (PendingUseReset[i] == player) {
+            PendingUseReset.Remove(i, 1);
+        }
+    }
+}
+
+final function ApplyPendingUseReset(Controller player)
+{
+    local BTClient_ClientReplication client;
+    local int i;
+
+    for (i = 0; i < PendingUseReset.Length; ++i) {
+        if (PendingUseReset[i] == player) {
+            PendingUseReset.Remove(i, 1);
+
+            client = BT.GetRep(player);
+            if (client != none) {
+                ClearPractice(player);
+                client.ClientSpawnPawn = none;
+                client.bCheckpointCleared = false;
+                client.NetUpdateTime = Level.TimeSeconds - 1;
+            }
+
+            return;
+        }
+    }
+}
+
+private function DetachCheckpoint(Controller player, optional bool bDelayUseResetUntilRespawn)
+{
+    local int i, index;
+    local BTServer_CheckPointNavigation start;
+    local BTClient_ClientReplication client;
+    local BTCheckpointReplicationInfo checkpointInfo;
+
+    index = FindActive(player);
+    if (index >= 0) {
+        start = Active[index].Start;
+        // Keep the last start around while the pawn still refers to it for run eligibility.
+        if (start != none && (player.Pawn == none || player.Pawn.LastStartSpot != start)) {
+            start.Destroy();
+        }
+
+        Active.Remove(index, 1);
+    }
+
+    if (player == none || player.PlayerReplicationInfo == none) {
+        ClearPendingUseReset(player);
+        return;
+    }
+
+    if (bDelayUseResetUntilRespawn) {
+        for (i = 0; i < PendingUseReset.Length; ++i) {
+            if (PendingUseReset[i] == player) {
+                break;
+            }
+        }
+        if (i == PendingUseReset.Length) {
+            PendingUseReset[PendingUseReset.Length] = player;
+        }
+    } else {
+        ClearPendingUseReset(player);
+    }
+
+    client = BT.GetRep(player);
+    if (client == none || client.CPRI == none) {
+        return;
+    }
+
+    checkpointInfo = client.CPRI;
+    if (!bDelayUseResetUntilRespawn) {
+        if (!IsCheckpointPractice(player)) {
+            DestroyCheckpointReplicationInfo(client);
+            return;
+        }
+        checkpointInfo.CheckpointNumber = 0;
+    }
+
+    checkpointInfo.bCheckpointWillRespawn = false;
+    checkpointInfo.bCheckpointHasLocation = false;
+    NotifyCheckpointStateChanged(client, checkpointInfo);
+}
+
+final function ClearStaleStart(Controller player, optional NavigationPoint currentStart)
+{
+    local BTServer_CheckPointNavigation start;
+    local int index;
+
+    if (PlayerController(player) != none && !IsRestoringCheckpoint(player)) {
+        index = FindActive(player);
+        foreach DynamicActors(Class'BTServer_CheckPointNavigation', start) {
+            if (start.Owner == player && start != currentStart
+                && (index < 0 || Active[index].Start != start)) {
+                start.Destroy();
+            }
+        }
+    }
+}
+
+final function bool RemoveSavedCheckPoint(
+    Controller player,
+    optional bool bDelayUseResetUntilRespawn,
+    optional bool bRequireActive)
+{
+    local int savedIndex, activeIndex;
+    local BTClient_ClientReplication client;
+
+    if (player == none || player.PlayerReplicationInfo == none) {
+        DetachCheckpoint(player, bDelayUseResetUntilRespawn);
+        return false;
+    }
+
+    client = BT.GetRep(player);
+    activeIndex = FindActive(player);
+    if (client == none || (bRequireActive && !HasActiveCheckpoint(activeIndex))) {
+        return false;
+    }
+    savedIndex = FindSavedRun(GetPlayerGuid(client), GetPlayerLevelName(client));
+    if (activeIndex < 0 && savedIndex < 0) {
+        return false;
+    }
+    if (savedIndex >= 0) {
+        // Keep the slot stable for pending restores on other connections.
+        ClearGhostDraft(savedIndex);
+        Storage.SavedRuns[savedIndex].PlayerGuid = "";
+        Storage.SavedRuns[savedIndex].LevelName = "";
+        Storage.SavedRuns[savedIndex].State.History.Length = 0;
+        bDirty = true;
+        if (TimerRate <= 0.0) {
+            SetTimer(0.2, true);
+        }
+    }
+
+    DetachCheckpoint(player, bDelayUseResetUntilRespawn);
+    SetCheckpointResumeAvailable(client, false);
+    return activeIndex >= 0 || savedIndex >= 0;
+}
+
+final function bool ClearPlayerCheckpoint(PlayerController player)
+{
+    local BTClient_ClientReplication client;
+    local Pawn oldPawn;
+    local bool bResetRun, bCleared;
+
+    client = BT.GetRep(player);
+    if (client == none) {
+        return false;
+    }
+
+    oldPawn = player.Pawn;
+    bResetRun = IsCheckpointPractice(player)
+        || (!PlayerSetCheckpointCanCompleteMap() && IsClientSpawnPlayer(oldPawn));
+    bCleared = RemoveSavedCheckpoint(player, true);
+    if (!bCleared) {
+        if (!bResetRun) {
+            return false;
+        }
+        DetachCheckpoint(player, true);
+    }
+
+    client.bCheckpointCleared = true;
+    client.NetUpdateTime = Level.TimeSeconds - 1;
+    FlushSavedCheckpoints();
+
+    // Start a fresh run before lifting any restrictions from a checkpoint pawn.
+    if (bResetRun && oldPawn != none && oldPawn.Health > 0) {
+        Level.Game.RestartPlayer(player);
+        if (player.Pawn != none && player.Pawn != oldPawn) {
+            oldPawn.Destroy();
+        } else {
+            if (player.Pawn == none && !oldPawn.bDeleteMe) {
+                player.Possess(oldPawn);
+            }
+            player.ClientMessage("Respawn to start a fresh run without checkpoint restrictions.");
+        }
+    }
+    return true;
+}
+
+final function bool HasCommandCheckpoint(Controller player)
+{
+    local int index;
+
+    index = FindActive(player);
+    return HasActiveCheckpoint(index) && Active[index].State.History[Active[index].State.Current].bPlayerSet;
+}
+
+private function bool SetMapCheckpoint(Controller player, Actor checkpointSource)
+{
+    local BTClient_ClientReplication client;
+
+    // Players with a 'Client Spawn' and defenders should not be able to set checkpoints
+    client = BT.GetRep(player);
+    if (client == none || IsClientSpawnPlayer(player.Pawn) || IsCheckpointPractice(player)) {
+        return false;
+    }
+
+    if (CaptureCheckpoint(PlayerController(player), client, checkpointSource, false)) {
+        Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass, 0, player.PlayerReplicationInfo);
+    } else {
+        xPawn(player.Pawn).ClientMessage( "'CheckPoint' Denied" );
+        return false;
+    }
+
+    return true;
+}
+
+final function bool SetPersonalCheckpoint(PlayerController player, bool bGhost)
+{
+    local BTClient_ClientReplication client;
+
+    if (player.Pawn == none
+        || player.Pawn.Health <= 0
+        || player.PlayerReplicationInfo == none
+        || player.PlayerReplicationInfo.bOnlySpectator) {
+        return false;
+    }
+
+    client = BT.GetRep(player);
+    if (client == none || GetPlayerLevelName(client) == "") {
+        player.ClientMessage("Choose a level before setting a checkpoint.");
+        return false;
+    }
+
+    if (!CaptureCheckpoint(player, client, none, bGhost)) {
+        if (bGhost) {
+            player.ClientMessage("No ghost marker is available in this level.");
+        } else {
+            BT.SendErrorMessage(player, BT.lzCS_Failed);
+        }
+
+        return false;
+    }
+
+    if (bGhost) {
+        BT.SendSucceedMessage(player, "Ghost checkpoint set. This run is practice only.");
+    } else {
+        BT.SendSucceedMessage(player, BT.lzCS_Set);
+
+        if (PlayerSetCheckpointCanCompleteMap()) {
+            BT.SendSucceedMessage(player, BT.lzCS_AllowComplete);
+        } else if (BT.bTriggersKillClientSpawnPlayers || BT.bAlwaysKillClientSpawnPlayersNearTriggers) {
+            BT.SendErrorMessage(player, BT.lzCS_ObjAndTrigger);
+        } else {
+            BT.SendErrorMessage(player, BT.lzCS_Obj);
+        }
+
+        if (!IsCheckpointPractice(player)) {
+            ProgressPersonalCheckpointAchievement(player);
+        }
+    }
+
+    return true;
+}
+
+private function bool CaptureCheckpoint(
+    PlayerController player,
+    BTClient_ClientReplication client,
+    Actor source,
+    bool bGhost)
+{
+    local BTCheckpointData.CheckpointSnapshot snapshot;
+    local BTCheckpointReplicationInfo checkpointInfo;
+    local BTGhostRecorder recorder;
+    local string levelName;
+    local int index, health, snapshotLimit;
+    local bool bKeepHistory;
+
+    levelName = GetPlayerLevelName(client);
+    if (levelName == "") {
+        return false;
+    }
+
+    CapturePlayerState(player.Pawn, source, snapshot);
+    if (bGhost) {
+        if (BT.GhostManager == none || !BT.GhostManager.FindClosestGhostMarker(player, levelName, snapshot.Location,
+            snapshot.Rotation, snapshot.Velocity, snapshot.Acceleration, snapshot.Physics, health, snapshot.ElapsedTime)) {
+            return false;
+        }
+        snapshot.Health = Max(health, 1);
+        snapshot.bGhostCheckpoint = true;
+    } else {
+        snapshot.ElapsedTime = FMax(0, Level.TimeSeconds - client.LastSpawnTime);
+    }
+
+    snapshot.bPlayerSet = source == none;
+    if (source != none) {
+        snapshot.UseLimit = int(source.GetPropertyText("CheckPointUses"));
+    }
+
+    bKeepHistory = SupportsCheckpointHistory();
+    if (bKeepHistory && BT.GhostManager != none && BT.GhostManager.Saver != none) {
+        recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
+        if (recorder != none) {
+            snapshot.RecordedFrameCount = recorder.Frames.Length;
+        }
+    }
+
+    index = FindActive(player);
+    if (index >= 0 && Active[index].LevelName != levelName) {
+        DetachCheckpoint(player);
+    }
+    checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+    if (checkpointInfo == none) {
+        return false;
+    }
+
+    ClearPendingUseReset(player);
+    index = FindOrCreateActive(player, levelName);
+    if (client.bCheckpointCleared && client.ClientSpawnPawn == player.Pawn) {
+        // Clearing an eligible checkpoint can leave the same timed run in progress.
+        Active[index].State.FirstSnapshotId = checkpointInfo.CheckpointNumber;
+        Active[index].State.Uses = checkpointInfo.CheckpointUses;
+    }
+    Active[index].Source = source;
+    Active[index].PlayerGuid = GetPlayerGuid(client);
+    Active[index].TeamIndex = -1;
+    if (player.PlayerReplicationInfo != none && player.PlayerReplicationInfo.Team != none) {
+        Active[index].TeamIndex = player.PlayerReplicationInfo.Team.TeamIndex;
+    }
+    snapshotLimit = 1;
+    if (bKeepHistory) {
+        snapshotLimit = MAX_CHECKPOINT_HISTORY;
+    }
+    if (Active[index].State.History.Length >= snapshotLimit) {
+        Active[index].State.History.Remove(0, 1);
+        ++Active[index].State.FirstSnapshotId;
+    }
+    Active[index].State.Current = Active[index].State.History.Length;
+    Active[index].State.History[Active[index].State.Current] = snapshot;
+    Active[index].State.CurrentUses = 0;
+    SetCheckpointResumeAvailable(client, false);
+    client.bCheckpointCleared = false;
+
+    checkpointInfo.bCheckpointHistoryEnabled = bKeepHistory;
+    checkpointInfo.bCheckpointHasLocation = true;
+    checkpointInfo.CheckpointLocation = snapshot.Location;
+    checkpointInfo.bCheckpointWillRespawn = true;
+    checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);
+
+    if (bGhost) {
+        EnterPractice(player, checkpointInfo);
+        ApplyPracticeToPawn(player.Pawn);
+    }
+    NotifyCheckpointStateChanged(client, checkpointInfo);
+
+    if (source != none && !IsCheckpointPractice(player)) {
+        BT.PDatManager.ProgressAchievementByType(client.myPlayerSlot, 'CheckpointUses', 1);
+    }
+
+    return true;
+}
+
+final function NavigationPoint FindCheckpointStart(Controller player)
+{
+    local int index;
+    local BTCheckpointData.CheckpointSnapshot snapshot;
+    local BTServer_CheckPointNavigation start;
+    local NavigationPoint safeStart;
+    local vector spawnLocation;
+    local BTClient_ClientReplication client;
+
+    client = BT.GetRep(player);
+    if (client == none) {
+        return none;
+    }
+    index = FindActive(player);
+    if (index < 0) {
+        index = ReattachRoundCheckpoint(client);
+    }
+    if (!CanUseActiveCheckpoint(index, client)) {
+        return none;
+    }
+
+    snapshot = Active[index].State.History[Active[index].State.Current];
+    spawnLocation = snapshot.Location;
+    if (IsCheckpointPractice(player) || Active[index].State.bPractice || snapshot.bGhostCheckpoint) {
+        // Spawn at a regular trial start, then move the restricted pawn to its snapshot.
+        safeStart = FindPracticeStart(player);
+        if (safeStart == none) {
+            return none;
+        }
+
+        spawnLocation = safeStart.Location;
+    }
+    Active[index].bSpawnApplied = false;
+
+    start = Active[index].Start;
+    if (start == none) {
+        start = Spawn(Class'BTServer_CheckPointNavigation', player,, spawnLocation, snapshot.Rotation);
+        Active[index].Start = start;
+    } else {
+        start.SetRotation(snapshot.Rotation);
+        if (!start.SetLocation(spawnLocation)) {
+            return none;
+        }
+    }
+
+    if (start != none) {
+        start.bPlayerSet = snapshot.bPlayerSet;
+    }
+
+    return start;
+}
+
+private function bool CanUseActiveCheckpoint(int index, BTClient_ClientReplication client)
+{
+    local Controller player;
+    local int useLimit;
+
+    if (!HasActiveCheckpoint(index) || Active[index].LevelName != GetPlayerLevelName(client)) {
+        return false;
+    }
+
+    player = Controller(client.Owner);
+    if (player == none) {
+        return false;
+    }
+    if (Active[index].TeamIndex >= 0 && (player.PlayerReplicationInfo == none
+        || player.PlayerReplicationInfo.Team == none
+        || player.PlayerReplicationInfo.Team.TeamIndex != Active[index].TeamIndex)) {
+        return false;
+    }
+
+    useLimit = Active[index].State.History[Active[index].State.Current].UseLimit;
+    return useLimit <= 0 || Active[index].State.CurrentUses < useLimit;
+}
+
+private function NavigationPoint FindPracticeStart(Controller player)
+{
+    local NavigationPoint point;
+    local PlayerStart start;
+
+    for (point = Level.NavigationPointList; point != none; point = point.NextNavigationPoint) {
+        start = PlayerStart(point);
+        if (start != none
+            && BTServer_CheckPointNavigation(start) == none
+            && BT.CurMode.ModeValidatePlayerStart(player, start)) {
+            return start;
+        }
+    }
+
+    return none;
+}
+
+final function bool IsRestoringCheckpoint(Controller player)
+{
+    return player != none && RestoringPlayer == player;
+}
+
+private function int GetSnapshotId(int index, int snapshotIndex)
+{
+    return Active[index].State.FirstSnapshotId + snapshotIndex + 1;
+}
+
+final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication client)
+{
+    local int index, savedIndex;
+    local BTCheckpointData.CheckpointSnapshot snapshot;
+    local PlayerController player;
+    local BTCheckpointReplicationInfo checkpointInfo;
+    local bool bPractice, bHasDraft;
+    local BTGhostRecorder recorder;
+
+    player = PlayerController(pawn.Controller);
+    index = FindActive(player);
+    if (player == none
+        || client == none
+        || !HasActiveCheckpoint(index)
+        || Active[index].Start == none
+        || pawn.LastStartSpot != Active[index].Start) {
+        if (client != none && !IsRestoringCheckpoint(player)) {
+            client.ClientSpawnPawn = none;
+            ClearCheckpointLocation(client);
+        }
+        return false;
+    }
+
+    snapshot = Active[index].State.History[Active[index].State.Current];
+    bPractice = IsCheckpointPractice(player) || Active[index].State.bPractice || snapshot.bGhostCheckpoint;
+    if (bPractice) {
+        BlockCheckpointInteractions(pawn);
+        if (!pawn.SetLocation(snapshot.Location)) {
+            return false;
+        }
+
+        Active[index].Start.SetLocation(pawn.Location);
+        pawn.Anchor = Active[index].Start;
+        player.ClientSetLocation(pawn.Location, snapshot.Rotation);
+    }
+
+    checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+    if (checkpointInfo == none) {
+        return false;
+    }
+
+    client.ClientSpawnPawn = pawn;
+    if (snapshot.bPlayerSet && !bPractice && !PlayerSetCheckpointCanCompleteMap()) {
+        BlockCheckpointInteractions(pawn, true);
+    }
+    ApplyPlayerState(pawn, snapshot, SupportsCheckpointHistory());
+    if (bPractice) {
+        EnterPractice(player, checkpointInfo);
+    }
+    ClearPendingUseReset(player);
+    Active[index].bSpawnApplied = true;
+    SetCheckpointResumeAvailable(client, false);
+    client.bCheckpointCleared = false;
+    checkpointInfo.bCheckpointHistoryEnabled = SupportsCheckpointHistory();
+    checkpointInfo.bCheckpointHasLocation = true;
+    checkpointInfo.CheckpointLocation = pawn.Location;
+    checkpointInfo.bCheckpointWillRespawn = false;
+    ++Active[index].State.Uses;
+    ++Active[index].State.CurrentUses;
+    checkpointInfo.CheckpointUses = Active[index].State.Uses;
+    checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);
+    NotifyCheckpointStateChanged(client, checkpointInfo);
+
+    if (snapshot.bGhostCheckpoint || Active[index].bRestoreTimeline) {
+        client.RestoreCheckpointTimer(snapshot.ElapsedTime);
+    }
+
+    if (Active[index].bRestoreTimeline) {
+        savedIndex = Active[index].SavedRunIndex;
+        if (BT.GhostManager != none && BT.GhostManager.Saver != none) {
+            if (savedIndex >= 0 && Storage != none && savedIndex < Storage.SavedRuns.Length) {
+                bHasDraft = ResumeGhostDraft(player, savedIndex, snapshot.RecordedFrameCount);
+            } else {
+                recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
+                if (snapshot.RecordedFrameCount >= 0 && recorder != none
+                    && recorder.Frames.Length >= snapshot.RecordedFrameCount) {
+                    BT.GhostManager.Saver.RewindPlayerRecording(player, snapshot.RecordedFrameCount);
+                    bHasDraft = true;
+                } else {
+                    DiscardPlayerRecording(player);
+                }
+            }
+        }
+        if (bHasDraft) {
+            InvalidateHistoryFrames(index, snapshot.RecordedFrameCount);
+        } else {
+            InvalidateHistoryFrames(index, -1);
+        }
+        Active[index].bRestoreTimeline = false;
+        Active[index].SavedRunIndex = -1;
+    }
+
+    return true;
+}
+
+private function InvalidateHistoryFrames(int index, int frameCount)
+{
+    local int i;
+
+    for (i = 0; i < Active[index].State.History.Length; ++i) {
+        if (Active[index].State.History[i].RecordedFrameCount > frameCount) {
+            Active[index].State.History[i].RecordedFrameCount = -1;
+        }
+    }
+}
+
+final function InvalidateCheckpointRecording(Controller player)
+{
+    local int index;
+
+    index = FindActive(player);
+    if (SupportsCheckpointHistory() && HasActiveCheckpoint(index)) {
+        InvalidateHistoryFrames(index, -1);
+    }
+}
+
+private function bool CanOpenHistory(BTClient_ClientReplication client)
+{
+    local PlayerController player;
+    local int index;
+
+    if (!SupportsCheckpointHistory() || client.CPRI == none) {
+        return false;
+    }
+
+    player = PlayerController(client.Owner);
+    if (player == none) {
+        return false;
+    }
+
+    if (!client.CPRI.IsNearCheckpointHistory(player.Pawn)) {
+        return false;
+    }
+
+    index = FindActive(player);
+    return HasActiveCheckpoint(index) && Active[index].LevelName == GetPlayerLevelName(client);
+}
+
+final function string SendCheckpointHistory(BTClient_ClientReplication client, int requestId)
+{
+    local PlayerController player;
+    local int index, i, savedIndex;
+    local string label, errorText;
+
+    player = PlayerController(client.Owner);
+    if (player != none && client.IsAtCheckpointResumeSpawn(player.Pawn)) {
+        savedIndex = FindSavedRun(GetPlayerGuid(client), GetPlayerLevelName(client));
+        errorText = GetCheckpointResumeError(player, savedIndex);
+        if (errorText != "") {
+            return errorText;
+        }
+
+        i = Storage.SavedRuns[savedIndex].State.Current;
+        client.ClientCheckpointHistoryEntry(requestId, 0, Storage.SavedRuns[savedIndex].State.History[i].ElapsedTime, false, "Saved checkpoint");
+        return "";
+    }
+
+    if (CanOpenHistory(client)) {
+        index = FindActive(player);
+        for (i = 0; i < Active[index].State.History.Length; ++i) {
+            label = "Checkpoint" @ GetSnapshotId(index, i);
+            if (Active[index].State.History[i].bGhostCheckpoint) {
+                label @= "(ghost)";
+            }
+
+            client.ClientCheckpointHistoryEntry(requestId, GetSnapshotId(index, i), Active[index].State.History[i].ElapsedTime, i == Active[index].State.Current, label);
+        }
+        return "";
+    }
+
+    return "No checkpoint is available here.";
+}
+
+final function string ClearCheckpointFromMenu(BTClient_ClientReplication client)
+{
+    local PlayerController player;
+
+    player = PlayerController(client.Owner);
+    if (player == none || (!CanOpenHistory(client) && !client.IsAtCheckpointResumeSpawn(player.Pawn))) {
+        return "Return to your checkpoint or level start to clear it.";
+    }
+    if (BT.bQuickStart || Level.Game.bGameEnded) {
+        return "Checkpoints cannot be cleared in this match state.";
+    }
+    if (!ClearPlayerCheckpoint(player)) {
+        return "There is no checkpoint to clear.";
+    }
+
+    return "";
+}
+
+final function string RestoreCheckpointHistory(BTClient_ClientReplication client, int snapshotId)
+{
+    local PlayerController player;
+    local int index, previous, previousUses;
+    local bool bPreviousPractice;
+
+    if (!CanOpenHistory(client)) {
+        return "Return to your checkpoint to restore an earlier one.";
+    }
+
+    player = PlayerController(client.Owner);
+    index = FindActive(player);
+    snapshotId -= Active[index].State.FirstSnapshotId + 1;
+    previous = Active[index].State.Current;
+    if (snapshotId < 0 || snapshotId >= Active[index].State.History.Length || snapshotId == previous) {
+        return "That checkpoint is unavailable.";
+    }
+
+    previousUses = Active[index].State.CurrentUses;
+    bPreviousPractice = Active[index].State.bPractice;
+    Active[index].State.Current = snapshotId;
+    Active[index].State.CurrentUses = 0;
+    Active[index].State.bPractice = true;
+    Active[index].bRestoreTimeline = true;
+
+    if (!RestartFromCheckpoint(player)) {
+        Active[index].State.Current = previous;
+        Active[index].State.CurrentUses = previousUses;
+        Active[index].State.bPractice = bPreviousPractice;
+        Active[index].bRestoreTimeline = false;
+        return "Could not respawn at that checkpoint.";
+    }
+
+    Active[index].Source = none;
+    return "";
+}
+
+private function EnterPractice(Controller player, BTCheckpointReplicationInfo checkpointInfo)
+{
+    if (!IsCheckpointPractice(player)) {
+        PracticePlayers[PracticePlayers.Length] = player;
+    }
+
+    checkpointInfo.bCheckpointPractice = true;
+}
+
+final function ApplyPracticeToPawn(Pawn pawn, optional bool bInteractionsBlocked, optional Pawn oldPawn)
+{
+    local Projectile shot;
+
+    if (!bInteractionsBlocked) {
+        BlockCheckpointInteractions(pawn);
+    }
+    pawn.bNoWeaponFiring = false;
+
+    if (pawn.Weapon != none) {
+        pawn.Weapon.ImmediateStopFire();
+    }
+    foreach DynamicActors(class'Projectile', shot) {
+        if (shot.Instigator == pawn || (oldPawn != none && shot.Instigator == oldPawn)) {
+            shot.Destroy();
+        }
+    }
+}
+
+private function BlockCheckpointInteractions(Pawn pawn, optional bool bAddTriggerSafety)
+{
+    local BTServer_ClientSpawnInfo triggerSafety;
+
+    pawn.bCanUse = false;
+    // Stock destroyable objectives scale damage from the pawn without calling GameRules.NetDamage.
+    pawn.DamageScaling = 0.0;
+    pawn.bBlockZeroExtentTraces = false;
+    pawn.bBlockNonZeroExtentTraces = false;
+    if (pawn.bCollideActors || pawn.bBlockActors || pawn.bBlockPlayers) {
+        pawn.SetCollision(false, false, false);
+    }
+
+    if (bAddTriggerSafety) {
+        triggerSafety = Spawn(class'BTServer_ClientSpawnInfo', pawn);
+        if (triggerSafety != none) {
+            triggerSafety.BT = BT;
+        }
+    }
+}
+
+private function bool RestartFromCheckpoint(PlayerController player)
+{
+    local Pawn oldPawn;
+    local BTServer_CheckPointNavigation oldStart;
+    local NavigationPoint oldControllerStart;
+    local BTClient_ClientReplication client;
+    local byte oldSpawnPing;
+    local bool bOldCollideActors, bOldBlockActors, bOldBlockPlayers;
+    local int index;
+
+    index = FindActive(player);
+    if (!HasActiveCheckpoint(index)) {
+        return false;
+    }
+
+    Active[index].bSpawnApplied = false;
+    oldStart = Active[index].Start;
+    Active[index].Start = none;
+    oldControllerStart = player.StartSpot;
+    oldPawn = player.Pawn;
+    client = BT.GetRep(player);
+    oldSpawnPing = client.SpawnPing;
+    if (oldPawn != none) {
+        bOldCollideActors = oldPawn.bCollideActors;
+        bOldBlockActors = oldPawn.bBlockActors;
+        bOldBlockPlayers = oldPawn.bBlockPlayers;
+        oldPawn.SetCollision(false, false, false);
+    }
+
+    RestoringPlayer = player;
+    Level.Game.RestartPlayer(player);
+    RestoringPlayer = none;
+    if (player.Pawn == none || player.Pawn == oldPawn || !Active[index].bSpawnApplied) {
+        player.StartSpot = oldControllerStart;
+        if (player.Pawn != none && player.Pawn != oldPawn) {
+            player.Pawn.Destroy();
+        }
+        if (oldPawn != none && !oldPawn.bDeleteMe) {
+            oldPawn.SetCollision(bOldCollideActors, bOldBlockActors, bOldBlockPlayers);
+            player.Pawn = oldPawn;
+            player.Possess(oldPawn);
+        }
+        client.myPawn = player.Pawn;
+        client.SpawnPing = oldSpawnPing;
+        client.NetUpdateTime = Level.TimeSeconds - 1;
+        if (Active[index].Start != none) {
+            Active[index].Start.Destroy();
+        }
+        Active[index].Start = oldStart;
+        return false;
+    }
+
+    if (IsCheckpointPractice(player)) {
+        ApplyPracticeToPawn(player.Pawn, true, oldPawn);
+    }
+    if (oldPawn != none && !oldPawn.bDeleteMe) {
+        oldPawn.Destroy();
+    }
+    if (oldStart != none) {
+        oldStart.Destroy();
+    }
+
+    return true;
+}
+
+final function string ResumeSavedCheckpoint(PlayerController player)
+{
+    local BTClient_ClientReplication client;
+    local int index, savedIndex, current, firstSnapshot;
+    local string resumeError;
+
+    if (player.Pawn == none || player.Pawn.Health <= 0 || player.PlayerReplicationInfo == none
+        || player.PlayerReplicationInfo.bOnlySpectator) {
+        return "Spawn in the saved level before resuming your checkpoint.";
+    }
+
+    client = BT.GetRep(player);
+    if (client == none || GetPlayerLevelName(client) == "") {
+        return "Enter the saved level before resuming your checkpoint.";
+    }
+    if (HasActiveCheckpoint(FindActive(player))) {
+        return "You already have an active checkpoint.";
+    }
+    savedIndex = FindSavedRun(GetPlayerGuid(client), GetPlayerLevelName(client));
+    resumeError = GetCheckpointResumeError(player, savedIndex);
+    if (resumeError != "") {
+        return resumeError;
+    }
+    current = Storage.SavedRuns[savedIndex].State.Current;
+
+    index = FindOrCreateActive(player, GetPlayerLevelName(client));
+    Active[index].State = Storage.SavedRuns[savedIndex].State;
+    Active[index].bRestoreTimeline = true;
+    Active[index].SavedRunIndex = savedIndex;
+    Active[index].State.bPractice = Active[index].State.bPractice || IsCheckpointPractice(player)
+        || Active[index].State.History[current].bGhostCheckpoint;
+    if (Active[index].State.History.Length > MAX_CHECKPOINT_HISTORY) {
+        firstSnapshot = Min(current, Active[index].State.History.Length - MAX_CHECKPOINT_HISTORY);
+        Active[index].State.History.Remove(0, firstSnapshot);
+        Active[index].State.History.Length = MAX_CHECKPOINT_HISTORY;
+        Active[index].State.FirstSnapshotId += firstSnapshot;
+        Active[index].State.Current -= firstSnapshot;
+    }
+
+    if (!RestartFromCheckpoint(player)) {
+        Active.Remove(index, 1);
+        return "The checkpoint was found, but you could not respawn there.";
+    }
+
+    return "";
+}
+
+private function string GetCheckpointResumeError(PlayerController player, int savedIndex, optional bool bCheckingAvailability)
+{
+    local int current;
+
+    if (!SupportsCheckpointHistory() || BT.IsCompetitiveModeActive() || Level.Game.bGameEnded
+        || (BT.bQuickStart && !bCheckingAvailability)) {
+        return "Checkpoints cannot be resumed in this match state.";
+    }
+    if (savedIndex < 0) {
+        return "No saved checkpoint was found for this level.";
+    }
+    current = Storage.SavedRuns[savedIndex].State.Current;
+    if (current < 0 || current >= Storage.SavedRuns[savedIndex].State.History.Length) {
+        return "This saved checkpoint has no valid snapshot.";
+    }
+    if (Storage.SavedRuns[savedIndex].State.History[current].bPlayerSet && !BT.CurMode.CanSetClientSpawn(player)) {
+        return "Checkpoint use is disabled for this trials mode.";
+    }
+    if (Storage.SavedRuns[savedIndex].State.History[current].UseLimit > 0
+        && Storage.SavedRuns[savedIndex].State.CurrentUses >= Storage.SavedRuns[savedIndex].State.History[current].UseLimit) {
+        return "This saved checkpoint has reached its use limit.";
+    }
+    return "";
+}
+
+final function bool HasSavedCheckpoint(BTClient_ClientReplication client, BTClient_LevelReplication levelRep)
+{
+    if (!SupportsCheckpointHistory() || client == none || levelRep == none || PlayerController(client.Owner) == none) {
+        return false;
+    }
+
+    return GetCheckpointResumeError(PlayerController(client.Owner),
+        FindSavedRun(GetPlayerGuid(client), levelRep.GetFullName(BT.CurrentMapName)), true) == "";
+}
+
+final function RefreshCheckpointAvailability(BTClient_ClientReplication client, Pawn pawn)
+{
+    local BTClient_LevelReplication levelRep;
+    local BTCheckpointReplicationInfo checkpointInfo;
+    local NavigationPoint start;
+    local int index;
+
+    if (!SupportsCheckpointHistory()) {
+        index = FindActive(Controller(client.Owner));
+        if (index < 0) {
+            index = ReattachRoundCheckpoint(client);
+        }
+        if (CanUseActiveCheckpoint(index, client) && (pawn == none || client.ClientSpawnPawn != pawn)) {
+            checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+            if (checkpointInfo != none) {
+                checkpointInfo.bCheckpointHasLocation = true;
+                checkpointInfo.CheckpointLocation = Active[index].State.History[Active[index].State.Current].Location;
+                checkpointInfo.bCheckpointWillRespawn = true;
+                checkpointInfo.CheckpointUses = Active[index].State.Uses;
+                checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);
+                NotifyCheckpointStateChanged(client, checkpointInfo);
+            }
+        }
+        return;
+    }
+
+    levelRep = client.PlayingLevel;
+    if (levelRep == none) {
+        levelRep = BT.MRI.MapLevel;
+    }
+    if (pawn != none && pawn.LastStartSpot != none
+        && BTServer_CheckPointNavigation(pawn.LastStartSpot) == none) {
+        start = pawn.LastStartSpot;
+    }
+    SetCheckpointResumeAvailable(client, start != none && !HasActiveCheckpoint(FindActive(Controller(client.Owner)))
+        && HasSavedCheckpoint(client, levelRep), start);
+}
+
+private function SetCheckpointResumeAvailable(BTClient_ClientReplication client, bool bAvailable, optional NavigationPoint start)
+{
+    if (client.bCanResumeCheckpoint == bAvailable && (!bAvailable || client.CheckpointResumeStart == start.Location)) {
+        return;
+    }
+
+    client.bCanResumeCheckpoint = bAvailable;
+    if (bAvailable) {
+        client.CheckpointResumeStart = start.Location;
+    }
+    client.NetUpdateTime = Level.TimeSeconds - 1;
+}
+
+final function SavePlayerCheckpoint(Controller player, optional bool bKeepForReconnect)
+{
+    local int index;
+
+    index = FindActive(player);
+    if (HasActiveCheckpoint(index)) {
+        if (SupportsCheckpointHistory()) {
+            if (player.PlayerReplicationInfo != none) {
+                SaveActiveCheckpoint(player, index);
+            }
+        } else if (bKeepForReconnect && Active[index].PlayerGuid != "") {
+            // The round reset discards these snapshots along with the connected players' checkpoints.
+            Active[index].State.bPractice = IsCheckpointPractice(player);
+            if (Active[index].Start != none) {
+                Active[index].Start.Destroy();
+                Active[index].Start = none;
+            }
+            Active[index].Player = none;
+            ClearPendingUseReset(player);
+            return;
+        }
+    }
+    DetachCheckpoint(player);
+}
+
+private function int ReattachRoundCheckpoint(BTClient_ClientReplication client)
+{
+    local PlayerController player;
+    local string guid;
+    local int i, playerSlot;
+
+    if (SupportsCheckpointHistory()) {
+        return -1;
+    }
+    player = PlayerController(client.Owner);
+    if (player == none) {
+        return -1;
+    }
+    guid = GetPlayerGuid(client);
+    if (guid == "" && client.myPlayerSlot < 0 && BT.PDat != none) {
+        // FindPlayerStart can run before the login callback initializes the client slot.
+        playerSlot = BT.FindPlayerSlot(player.GetPlayerIDHash());
+        if (playerSlot > 0) {
+            guid = BT.PDat.Player[playerSlot - 1].PLID;
+        }
+    }
+    if (guid == "") {
+        return -1;
+    }
+
+    for (i = 0; i < Active.Length; ++i) {
+        if (Active[i].Player == none && Active[i].PlayerGuid == guid && CanUseActiveCheckpoint(i, client)) {
+            Active[i].Player = player;
+            return i;
+        }
+    }
+    return -1;
+}
+
+private function SaveActiveCheckpoint(Controller player, int index)
+{
+    local BTClient_ClientReplication client;
+    local string guid, levelName;
+    local int savedIndex, frameCount;
+
+    client = BT.GetRep(player);
+    guid = GetPlayerGuid(client);
+    levelName = Active[index].LevelName;
+    if (guid == "" || levelName == "" || !LoadStorage(true)) {
+        return;
+    }
+
+    savedIndex = FindOrCreateSavedRun(guid, levelName);
+    frameCount = Active[index].State.History[Active[index].State.Current].RecordedFrameCount;
+    if (frameCount <= 0) {
+        CancelPendingGhostDraft(savedIndex, false);
+        RetireGhostDraft(savedIndex);
+    } else if (!QueueGhostDraft(player, savedIndex, client.myPlayerSlot, frameCount)
+        && (Storage.SavedRuns[savedIndex].DraftPackageName != "" || FindPendingGhostDraft(savedIndex) >= 0)) {
+        return;
+    }
+
+    Storage.SavedRuns[savedIndex].State = Active[index].State;
+    Storage.SavedRuns[savedIndex].State.bPractice = IsCheckpointPractice(player);
+    bDirty = true;
+    if (TimerRate <= 0.0 || (GhostDraftQueue.Length > 0 && TimerRate > 0.2)) {
+        SetTimer(0.2, true);
+    }
+}
+
+private function bool QueueGhostDraft(Controller player, int savedIndex, int playerIndex, int frameCount)
+{
+    local int mapIndex, index;
+    local BTGhostRecorder recorder;
+
+    if (BT.GhostManager == none || BT.GhostManager.Saver == none || BT.RDat == none) {
+        return false;
+    }
+    mapIndex = BT.RDat.FindRecord(Storage.SavedRuns[savedIndex].LevelName);
+    if (mapIndex < 0) {
+        return false;
+    }
+    recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
+    if (recorder == none || recorder.Frames.Length < frameCount) {
+        return false;
+    }
+
+    recorder = BT.GhostManager.Saver.TakePlayerRecorder(player);
+    // Keep the frozen recording alive after its original controller disconnects or starts a new run.
+    recorder.SetOwner(self);
+    CancelPendingGhostDraft(savedIndex, true);
+    index = GhostDraftQueue.Length;
+    GhostDraftQueue.Length = index + 1;
+    GhostDraftQueue[index].SavedIndex = savedIndex;
+    GhostDraftQueue[index].PlayerIndex = playerIndex;
+    GhostDraftQueue[index].MapIndex = mapIndex;
+    GhostDraftQueue[index].Recorder = recorder;
+    GhostDraftQueue[index].FrameCount = frameCount;
+    GhostDraftQueue[index].PreviousRun = Storage.SavedRuns[savedIndex];
+    return true;
+}
+
+private function string AllocateGhostDraftPackage(int playerIndex, int mapIndex, string previousPackage)
+{
+    local Manifest manifest;
+    local int i, suffix;
+    local string stem, candidate;
+
+    stem = "BTGhostDraft_" $ playerIndex $ "_" $ mapIndex;
+    candidate = stem;
+    manifest = Level.Game.GetSavedGames();
+    // Replacements keep the prior package intact until the checkpoint points at the new one.
+    while (true) {
+        if (candidate != previousPackage) {
+            if (manifest == none) {
+                return candidate;
+            }
+            for (i = 0; i < manifest.ManifestEntries.Length; ++i) {
+                if (manifest.ManifestEntries[i] ~= candidate || manifest.ManifestEntries[i] ~= (candidate $ ".uvx")) {
+                    break;
+                }
+            }
+            if (i == manifest.ManifestEntries.Length) {
+                return candidate;
+            }
+        }
+        ++suffix;
+        candidate = stem $ "_" $ suffix;
+    }
+}
+
+private function ClearGhostDraft(int savedIndex)
+{
+    CancelPendingGhostDraft(savedIndex, false);
+    RetireGhostDraft(savedIndex);
+}
+
+private function CancelPendingGhostDraft(int savedIndex, bool bRestorePrevious)
+{
+    local int i;
+
+    i = FindPendingGhostDraft(savedIndex);
+    if (i >= 0) {
+        if (bRestorePrevious && GhostDraftQueue[i].PreviousRun.DraftPackageName != "") {
+            Storage.SavedRuns[savedIndex] = GhostDraftQueue[i].PreviousRun;
+        }
+        ReleaseGhostDraftJob(i);
+    }
+}
+
+private function int FindPendingGhostDraft(int savedIndex)
+{
+    local int i;
+
+    for (i = 0; i < GhostDraftQueue.Length; ++i) {
+        if (GhostDraftQueue[i].SavedIndex == savedIndex) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+private function RetireGhostDraft(int savedIndex)
+{
+    local string draftPackage;
+
+    draftPackage = Storage.SavedRuns[savedIndex].DraftPackageName;
+    if (draftPackage != "") {
+        RetiredGhostDrafts[RetiredGhostDrafts.Length] = draftPackage;
+        Storage.SavedRuns[savedIndex].DraftPackageName = "";
+    }
+}
+
+private function ReleaseGhostDraftJob(int index)
+{
+    if (GhostDraftQueue[index].Recorder != none) {
+        GhostDraftQueue[index].Recorder.Destroy();
+    }
+    GhostDraftQueue.Remove(index, 1);
+}
+
+private function FailGhostDraftSave()
+{
+    local int savedIndex;
+
+    if (++GhostDraftQueue[0].SaveAttempts < 3) {
+        return;
+    }
+
+    savedIndex = GhostDraftQueue[0].SavedIndex;
+    CancelPendingGhostDraft(savedIndex, true);
+}
+
+private function ProcessGhostDraft(bool bDrain)
+{
+    local BTGhostDataDraft data;
+    local BTGhostRecorder recorder;
+    local string draftPackage;
+    local int savedIndex, firstFrame, lastFrame, frameCount, i;
+
+    savedIndex = GhostDraftQueue[0].SavedIndex;
+    recorder = GhostDraftQueue[0].Recorder;
+    frameCount = GhostDraftQueue[0].FrameCount;
+    if (recorder == none || frameCount == 0) {
+        CancelPendingGhostDraft(savedIndex, true);
+        return;
+    }
+
+    data = GhostDraftQueue[0].Data;
+    draftPackage = GhostDraftQueue[0].PackageName;
+    if (data == none) {
+        draftPackage = AllocateGhostDraftPackage(GhostDraftQueue[0].PlayerIndex, GhostDraftQueue[0].MapIndex,
+            Storage.SavedRuns[savedIndex].DraftPackageName);
+        data = Level.Game.CreateDataObject(class'BTGhostDataDraft', GHOST_DRAFT_OBJECT, draftPackage);
+        if (data == none) {
+            Warn("Could not create ghost draft package" @ draftPackage);
+            FailGhostDraftSave();
+            return;
+        }
+
+        data.Draft.PlayerGuid = Storage.SavedRuns[savedIndex].PlayerGuid;
+        data.Draft.MapName = Storage.SavedRuns[savedIndex].LevelName;
+        data.Draft.FramesPerSecond = recorder.FramesPerSecond;
+        GhostDraftQueue[0].Data = data;
+        GhostDraftQueue[0].PackageName = draftPackage;
+    }
+
+    firstFrame = GhostDraftQueue[0].CopiedFrames;
+    if (bDrain && firstFrame < frameCount) {
+        data.Draft.Frames = recorder.Frames;
+        data.Draft.Frames.Length = frameCount;
+        data.Draft.FramePhysics = recorder.FramePhysics;
+        data.Draft.FramePhysics.Length = Min(frameCount, recorder.FramePhysics.Length);
+        GhostDraftQueue[0].CopiedFrames = frameCount;
+    } else if (firstFrame < frameCount) {
+        lastFrame = Min(firstFrame + GHOST_DRAFT_COPY_BATCH, frameCount);
+        data.Draft.Frames.Length = lastFrame;
+        data.Draft.FramePhysics.Length = Min(lastFrame, recorder.FramePhysics.Length);
+        for (i = firstFrame; i < lastFrame; ++i) {
+            data.Draft.Frames[i] = recorder.Frames[i];
+            if (i < data.Draft.FramePhysics.Length) {
+                data.Draft.FramePhysics[i] = recorder.FramePhysics[i];
+            }
+        }
+        GhostDraftQueue[0].CopiedFrames = lastFrame;
+        // Serialize on a later timer tick, apart from the last batch of frame copies.
+        return;
+    }
+
+    if (Level.Game.SavePackage(draftPackage)) {
+        RetireGhostDraft(savedIndex);
+        Storage.SavedRuns[savedIndex].DraftPackageName = draftPackage;
+        bDirty = true;
+        ReleaseGhostDraftJob(0);
+    } else {
+        Warn("Could not save ghost draft package" @ draftPackage);
+        FailGhostDraftSave();
+    }
+}
+
+private function bool ResumeGhostDraft(PlayerController player, int savedIndex, int expectedFrames)
+{
+    local BTGhostDataDraft data;
+    local BTGhostRecorder recorder;
+    local string draftPackage;
+    local int i;
+
+    if (expectedFrames < 0) {
+        DiscardPlayerRecording(player);
+        return false;
+    }
+    if (expectedFrames == 0) {
+        BT.GhostManager.Saver.RewindPlayerRecording(player, 0);
+        return true;
+    }
+
+    i = FindPendingGhostDraft(savedIndex);
+    if (i >= 0) {
+        recorder = GhostDraftQueue[i].Recorder;
+        if (recorder != none && GhostDraftQueue[i].FrameCount >= expectedFrames) {
+            BT.GhostManager.Saver.ResumePlayerRecording(player, recorder.Frames, recorder.FramePhysics, recorder.FramesPerSecond, expectedFrames);
+            return true;
+        }
+    } else {
+        draftPackage = Storage.SavedRuns[savedIndex].DraftPackageName;
+        if (draftPackage != "") {
+            data = Level.Game.LoadDataObject(class'BTGhostDataDraft', GHOST_DRAFT_OBJECT, draftPackage);
+            if (data != none && data.Draft.PlayerGuid == Storage.SavedRuns[savedIndex].PlayerGuid
+                && data.Draft.MapName == Storage.SavedRuns[savedIndex].LevelName
+                && data.Draft.Frames.Length >= expectedFrames) {
+                BT.GhostManager.Saver.ResumePlayerRecording(player, data.Draft.Frames, data.Draft.FramePhysics, data.Draft.FramesPerSecond, expectedFrames);
+                return true;
+            }
+        }
+    }
+
+    // A recording started here would omit the first part of the run.
+    DiscardPlayerRecording(player);
+    player.ClientMessage("Checkpoint restored. This run has no ghost recording because its draft is missing or incomplete.");
+    return false;
+}
+
+private function DiscardPlayerRecording(Controller player)
+{
+    local BTGhostRecorder recorder;
+
+    recorder = BT.GhostManager.Saver.TakePlayerRecorder(player);
+    if (recorder != none) {
+        recorder.Destroy();
+    }
+}
+
+event Timer()
+{
+    if (GhostDraftQueue.Length > 0) {
+        ProcessGhostDraft(false);
+    }
+    if (GhostDraftQueue.Length == 0) {
+        FlushSavedCheckpoints();
+        if (!bDirty) {
+            SetTimer(0.0, false);
+        } else if (TimerRate < 2.0) {
+            SetTimer(2.0, true);
+        }
+    }
+}
+
+final function FlushSavedCheckpoints(optional bool bDrainGhostDrafts)
+{
+    local int i;
+
+    if (bDrainGhostDrafts) {
+        // Map travel cannot leave actor-owned recording jobs behind.
+        while (GhostDraftQueue.Length > 0) {
+            ProcessGhostDraft(true);
+        }
+    }
+    if (GhostDraftQueue.Length > 0 || !bDirty || Storage == none) {
+        return;
+    }
+    if (!Level.Game.SavePackage(CheckpointsDataPackageName)) {
+        Warn("Could not save checkpoints for" @ BT.CurrentMapName);
+        return;
+    }
+
+    bDirty = false;
+    for (i = 0; i < RetiredGhostDrafts.Length; ++i) {
+        Level.Game.DeletePackage(RetiredGhostDrafts[i]);
+    }
+    RetiredGhostDrafts.Length = 0;
+}
+
+static function CapturePlayerState(Pawn pawn, Actor destination, out BTCheckpointData.CheckpointSnapshot snapshot)
+{
+    local Inventory item;
+    local Weapon weapon;
+    local Volume remoteLocation;
+    local ASPlayerReplicationInfo assaultPRI;
+
+    snapshot.Health = pawn.Health;
+    snapshot.Shield = pawn.ShieldStrength;
+    snapshot.Weapons.Length = 0;
+    snapshot.PrimaryAmmo.Length = 0;
+    snapshot.SecondaryAmmo.Length = 0;
+    snapshot.Keys.Length = 0;
+    snapshot.KeyClass = none;
+    snapshot.SelectedWeapon = none;
+    if (pawn.Weapon != none) {
+        snapshot.SelectedWeapon = pawn.Weapon.Class;
+    }
+
+    for (item = pawn.Inventory; item != none; item = item.Inventory) {
+        weapon = Weapon(item);
+        if (weapon != none) {
+            snapshot.Weapons[snapshot.Weapons.Length] = weapon.Class;
+            snapshot.PrimaryAmmo[snapshot.PrimaryAmmo.Length] = weapon.AmmoAmount(0);
+            snapshot.SecondaryAmmo[snapshot.SecondaryAmmo.Length] = weapon.AmmoAmount(1);
+        } else if (IsCheckpointKey(item)) {
+            snapshot.KeyClass = item.Class;
+            snapshot.Keys[snapshot.Keys.Length] = item.GetPropertyText("KeyName");
+        }
+    }
+
+    assaultPRI = ASPlayerReplicationInfo(pawn.PlayerReplicationInfo);
+    if (assaultPRI != none) {
+        snapshot.Objectives = assaultPRI.DisabledObjectivesCount;
+        snapshot.FinalObjective = assaultPRI.DisabledFinalObjective;
+    }
+
+    snapshot.Location = pawn.Location;
+    snapshot.Rotation = pawn.Rotation;
+    if (pawn.Controller != none) {
+        snapshot.Rotation = pawn.Controller.Rotation;
+    }
+    snapshot.Velocity = pawn.Velocity;
+    snapshot.Acceleration = pawn.Acceleration;
+    snapshot.Physics = pawn.Physics;
+    remoteLocation = Volume(destination);
+    if (remoteLocation != none && remoteLocation.AssociatedActor != none) {
+        snapshot.Location = remoteLocation.AssociatedActor.Location;
+        snapshot.Rotation = remoteLocation.AssociatedActor.Rotation;
+    }
+}
+
+static function ApplyPlayerState(Pawn pawn, out BTCheckpointData.CheckpointSnapshot snapshot, bool bRestoreObjectiveProgress)
+{
+    local bool couldThrow;
+    local int i;
+    local class<Weapon> weaponClass;
+    local class<Inventory> keyClass;
+    local Weapon weapon;
+    local Inventory savedKey;
+    local ASPlayerReplicationInfo assaultPRI;
+
+    pawn.Health = Max(snapshot.Health, 1);
+    pawn.ShieldStrength = snapshot.Shield;
+
+    RemoveUnsavedEquipment(pawn, snapshot);
+
+    for (i = 0; i < snapshot.Weapons.Length; ++i) {
+        weaponClass = snapshot.Weapons[i];
+        if (weaponClass == none) {
+            continue;
+        }
+
+        couldThrow = weaponClass.default.bCanThrow;
+        weaponClass.default.bCanThrow = false;
+        pawn.GiveWeapon(string(weaponClass));
+        weaponClass.default.bCanThrow = couldThrow;
+
+        weapon = Weapon(pawn.FindInventoryType(weaponClass));
+        if (weapon != none && i < snapshot.PrimaryAmmo.Length && i < snapshot.SecondaryAmmo.Length) {
+            RestoreAmmo(weapon, 0, snapshot.PrimaryAmmo[i]);
+            if (weapon.AmmoClass[1] != weapon.AmmoClass[0]) {
+                RestoreAmmo(weapon, 1, snapshot.SecondaryAmmo[i]);
+            }
+        }
+    }
+
+    keyClass = snapshot.KeyClass;
+    if (keyClass != none) {
+        for (i = 0; i < snapshot.Keys.Length; ++i) {
+            savedKey = pawn.Spawn(keyClass, pawn);
+            if (savedKey != none) {
+                savedKey.SetPropertyText("KeyName", snapshot.Keys[i]);
+                pawn.AddInventory(savedKey);
+            }
+        }
+    }
+
+    if (bRestoreObjectiveProgress) {
+        assaultPRI = ASPlayerReplicationInfo(pawn.PlayerReplicationInfo);
+        if (assaultPRI != none) {
+            assaultPRI.DisabledObjectivesCount = snapshot.Objectives;
+            assaultPRI.DisabledFinalObjective = snapshot.FinalObjective;
+        }
+    }
+
+    if (snapshot.bGhostCheckpoint) {
+        pawn.SetPhysics(snapshot.Physics);
+        pawn.Velocity = snapshot.Velocity;
+        pawn.Acceleration = snapshot.Acceleration;
+
+        if (PlayerController(pawn.Controller) != none) {
+            pawn.Controller.SetRotation(snapshot.Rotation);
+            PlayerController(pawn.Controller).ClientSetRotation(snapshot.Rotation);
+        }
+    }
+
+    if (snapshot.SelectedWeapon != none && pawn.Controller != none && pawn.FindInventoryType(snapshot.SelectedWeapon) != none) {
+        pawn.Controller.ClientSetWeapon(snapshot.SelectedWeapon);
+    }
+}
+
+private static function bool IsCheckpointKey(Inventory item)
+{
+    return item.IsA('LCAKeyInventory') || item.IsA('LCA_KeyInventory');
+}
+
+private static function RemoveUnsavedEquipment(Pawn pawn, out BTCheckpointData.CheckpointSnapshot snapshot)
+{
+    local Inventory item, nextItem;
+    local int i;
+
+    for (item = pawn.Inventory; item != none; item = nextItem) {
+        nextItem = item.Inventory;
+        if (Weapon(item) != none) {
+            for (i = 0; i < snapshot.Weapons.Length; ++i) {
+                if (item.Class == snapshot.Weapons[i]) {
+                    break;
+                }
+            }
+            if (i < snapshot.Weapons.Length) {
+                continue;
+            }
+        } else if (!IsCheckpointKey(item)) {
+            continue;
+        }
+        if (item == pawn.PendingWeapon) {
+            pawn.PendingWeapon = none;
+        }
+        // A weapon can also destroy ammo items and unlink them from the list.
+        if (item.Destroy()) {
+            nextItem = pawn.Inventory;
+        }
+    }
+}
+
+private static function RestoreAmmo(Weapon weapon, int mode, int amount)
+{
+    local int difference;
+
+    difference = amount - weapon.AmmoAmount(mode);
+    if (difference < 0) {
+        weapon.ConsumeAmmo(mode, -difference, true);
+    } else if (difference > 0) {
+        weapon.AddAmmo(difference, mode);
+    }
+}
+
+defaultproperties
+{
+    CheckpointSetMessageClass=class'BTClient_CheckPointSetMessage'
+}

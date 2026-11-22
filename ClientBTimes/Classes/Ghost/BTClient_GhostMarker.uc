@@ -23,8 +23,9 @@ defaultproperties
     bReplicateMovement=true
     bNetInitialRotation=true
     NetUpdateFrequency=1
-    NetPriority=0.5
+    NetPriority=0.1
 	bOnlyDirtyReplication=true
+    CullDistance=1024
 
     bBlockZeroExtentTraces=false
     bBlockNonZeroExtentTraces=false

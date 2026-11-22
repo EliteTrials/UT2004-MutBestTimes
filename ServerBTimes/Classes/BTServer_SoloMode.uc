@@ -36,7 +36,7 @@ protected function InitializeMode()
             bKeyMap = true;
             MRI.bKeyMap = true;
         }
-        else if( Objectives[i].IsA('TriggeredObjective') && !ClientSpawnCanCompleteMap() )
+        else if (Objectives[i].IsA('TriggeredObjective') && !bClientSpawnPlayersCanCompleteMap)
         {
             bAlwaysKillClientSpawnPlayersNearTriggers = true;
         }
@@ -55,7 +55,7 @@ protected function bool CanEnterTrialLevel(BTClient_LevelReplication levelRep)
         && levelRep.HasPlayerStart();
 }
 
-private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex)
+private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex, bool bResumeCheckpoint)
 {
     local PlayerController player;
     local BTClient_LevelReplication levelRep;
@@ -66,11 +66,27 @@ private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CR
         return "Join the match to play a level.";
     }
 
+    if (bResumeCheckpoint) {
+        if (CheckPointHandler == none || bQuickStart || IsCompetitiveModeActive() || Level.Game.bGameEnded) {
+            return "Checkpoints cannot be resumed in this match state.";
+        }
+        levelRep = CRI.PlayingLevel;
+        if (levelRep == none) {
+            levelRep = MRI.MapLevel;
+        }
+        if (levelRep != none && levelRep.MapIndex == mapIndex) {
+            return CheckPointHandler.ResumeSavedCheckpoint(player);
+        }
+        if (player.Pawn == none || player.Pawn.Health <= 0) {
+            return "Spawn before resuming your checkpoint.";
+        }
+    }
+
     if (Objectives.Length < 2 || MRI.MapLevel != none || Level.Game.bGameEnded) {
         return "Level selection is unavailable in this match.";
     }
 
-    if (mapIndex == -1) {
+    if (mapIndex == -1 && !bResumeCheckpoint) {
         if (CRI.PlayingLevel == none) {
             return "You are already in the hub.";
         }
@@ -98,8 +114,14 @@ private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CR
 
         return "This level is locked.";
     }
+    if (bResumeCheckpoint && !CheckPointHandler.HasSavedCheckpoint(CRI, levelRep)) {
+        return "No resumable checkpoint was found for this level.";
+    }
     if (!levelRep.PlayerEnterLevel(CRI)) {
         return "Could not enter this level.";
+    }
+    if (bResumeCheckpoint) {
+        return CheckPointHandler.ResumeSavedCheckpoint(player);
     }
 
     return "";
@@ -185,15 +207,6 @@ private function AddHubLevelPods()
     }
 }
 
-function ModePostBeginPlay()
-{
-    super.ModePostBeginPlay();
-    if( CheckPointHandlerClass != none )
-    {
-        CheckPointHandler = Spawn( CheckPointHandlerClass, Outer );
-    }
-}
-
 function ModeMatchStarting()
 {
     super.ModeMatchStarting();
@@ -216,7 +229,9 @@ function bool ClientExecuted( PlayerController sender, string command, array<str
             {
                 break;
             }
-            ResetCheckPoint( sender );
+            if (CheckPointHandler != none) {
+                CheckPointHandler.ResetCheckpoint(sender);
+            }
             break;
 
         case "gotolevel":
@@ -227,11 +242,24 @@ function bool ClientExecuted( PlayerController sender, string command, array<str
             break;
 
         case "recordghost":
+        case "watchrecordghost":
+            if (GhostManager == none) {
+                return false;
+            }
+
             if (params.Length != 2) {
                 SendErrorMessage(sender, "Please specify a map ID and player ID for the ghost.");
                 return true;
             }
-            return CmdRecordGhost(sender, int(params[0]), int(params[1]));
+            return CmdRecordGhost(sender, int(params[0]), int(params[1]), command == "watchrecordghost");
+
+        case "stopghostwatch":
+            if (GhostManager == none) {
+                return false;
+            }
+
+            GhostManager.KillGhostFor(sender, true);
+            return true;
 
         default:
             bmissed = true;
@@ -257,7 +285,7 @@ function bool ChatCommandExecuted( PlayerController sender, string command, stri
             return CmdLevel( sender, value );
 
         case "ghost":
-            return CmdGhost( sender, value );
+            return CmdGhostChat(sender, value);
     }
     return super.ChatCommandExecuted( sender, command, value );
 }
@@ -293,7 +321,7 @@ private function bool CmdLevel( PlayerController sender, string value )
     return true;
 }
 
-private function bool CmdRecordGhost(PlayerController sender, int mapId, int playerId)
+private function bool CmdRecordGhost(PlayerController sender, int mapId, int playerId, bool bWatchReplay)
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication activeLevel;
@@ -327,82 +355,208 @@ private function bool CmdRecordGhost(PlayerController sender, int mapId, int pla
     }
 
     // Resolve the rank on the server immediately before using the existing ghost command.
-    return CmdGhost(sender, string(recordIndex + 1));
+    return CmdGhost(sender, string(recordIndex + 1), bWatchReplay);
 }
 
-private function bool CmdGhost( PlayerController sender, string value )
+private function bool CmdGhostChat(PlayerController sender, string value)
 {
-    local BTClient_ClientReplication CRI;
-    local BTClient_LevelReplication myLevel;
-    local string ghostId;
-    local int mapIndex, recordIndex;
-    local bool isSpectating;
-    local BTGhostPlayback playback;
+    local array<string> arguments;
+    local string ranks;
+    local int i;
+    local bool bWatchReplay;
 
-    if( GhostManager == none )
-        return false;
-
-    if( RDat.Rec[UsedSlot].TMGhostDisabled )
-    {
-        SendErrorMessage( sender, "Sorry! Ghosts are disabled for this map!, try again at another time." );
-        return true;
-    }
-
-    if( value == "" )
-    {
-        if( GhostManager.KillGhostFor( sender ) )
-        {
-            SendSucceedMessage( sender, "Your ghost has been deactivated!" );
-            return true;
+    Split(Repl(value, Chr(9), " "), " ", arguments);
+    for (i = 0; i < arguments.Length; ++i) {
+        if (arguments[i] ~= "watch") {
+            bWatchReplay = true;
+        } else if (arguments[i] != "") {
+            ranks @= arguments[i];
         }
     }
 
-    CRI = GetRep( sender );
-    if( CRI.PlayingLevel != none )
-        myLevel = CRI.PlayingLevel;
-    else if( MRI.MapLevel != none )
-        myLevel = MRI.MapLevel;
+    if (bWatchReplay && GhostManager != none && GhostManager.KillGhostFor(sender, true)) {
+        SendSucceedMessage(sender, "Ghost playback stopped.");
+        return true;
+    }
 
-    if( myLevel == none )
-    {
-        SendErrorMessage( sender, "Please select a level using \"!level <name>\" and try again." );
+    return CmdGhost(sender, ranks, bWatchReplay);
+}
+
+private function int ParseGhostRank(string token)
+{
+    local int i, digit;
+
+    while (Left(token, 1) == " ") {
+        token = Mid(token, 1);
+    }
+    while (Right(token, 1) == " ") {
+        token = Left(token, Len(token) - 1);
+    }
+    if (Len(token) > 9) {
+        return 0;
+    }
+    for (i = 0; i < Len(token); ++i) {
+        digit = Asc(Mid(token, i, 1));
+        if (digit < 48 || digit > 57) {
+            return 0;
+        }
+    }
+    return int(token);
+}
+
+private function bool CmdGhost(PlayerController sender, string value, optional bool bWatchReplay)
+{
+    local BTClient_ClientReplication CRI;
+    local BTClient_LevelReplication myLevel;
+    local string token, ghostId;
+    local int mapIndex, recordIndex, playerSlot, comma, i, ranksRead;
+    local bool isSpectating, bLimitGhosts, bPersonalBest;
+    local vector summonLocation;
+    local BTGhostPlayback playback;
+    local array<string> ghostIds;
+    local array<int> ghostRecordIndices;
+
+    if (GhostManager == none || sender == none || sender.PlayerReplicationInfo == none) {
+        return false;
+    }
+
+    bPersonalBest = value == "";
+    if (bPersonalBest && !bWatchReplay && GhostManager.KillGhostFor(sender)) {
+        SendSucceedMessage(sender, "Ghost playback stopped.");
+        return true;
+    }
+
+    if (RDat.Rec[UsedSlot].TMGhostDisabled) {
+        SendErrorMessage(sender, "Ghosts are disabled for this map.");
+        return true;
+    }
+
+    CRI = GetRep(sender);
+    myLevel = MRI.MapLevel;
+    if (CRI != none && CRI.PlayingLevel != none) {
+        myLevel = CRI.PlayingLevel;
+    }
+    if (myLevel == none || myLevel.MapIndex < 0 || myLevel.MapIndex >= RDat.Rec.Length) {
+        SendErrorMessage(sender, "Choose a level before racing or watching ghosts.");
         return true;
     }
 
     mapIndex = myLevel.MapIndex;
+    if (bPersonalBest) {
+        if (CRI != none && CRI.myPlayerSlot >= 0) {
+            recordIndex = RDat.FindRecordSlot(mapIndex, CRI.myPlayerSlot + 1);
+            if (recordIndex >= 0 && (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0) {
+                value = string(recordIndex + 1);
+            }
+        }
+        if (value == "") {
+            SendErrorMessage(sender, "No personal best ghost is available for this level.");
+            return true;
+        }
+    }
+    isSpectating = sender.PlayerReplicationInfo.bIsSpectator || sender.PlayerReplicationInfo.bOnlySpectator;
+    bLimitGhosts = Level.NetMode != NM_StandAlone && !sender.PlayerReplicationInfo.bAdmin;
 
-    if( int(value) <= 0 )
-    {
-        SendErrorMessage( sender, "Please specify a rank starting at 1, e.g. !ghost 1" );
+    while (true) {
+        comma = InStr(value, ",");
+        token = value;
+        if (comma != -1) {
+            token = Left(value, comma);
+        }
+
+        if (bLimitGhosts && ++ranksRead > 5) {
+            SendErrorMessage(sender, "You can play up to five ghost recordings at once.");
+            return true;
+        }
+
+        recordIndex = ParseGhostRank(token) - 1;
+        if (recordIndex < 0) {
+            SendErrorMessage(sender, "Use !ghost 1,2,3 to race or !ghost 1,2,3 watch to watch.");
+            return true;
+        }
+
+        if (recordIndex >= RDat.Rec[mapIndex].PSRL.Length
+            || (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08 /* RFLAG_GHOST */) == 0) {
+            SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
+            return true;
+        }
+
+        playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+        if (playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+            SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
+            return true;
+        }
+
+        ghostId = PDat.Player[playerSlot].PLID;
+        for (i = 0; i < ghostIds.Length; ++i) {
+            if (ghostIds[i] == ghostId) {
+                break;
+            }
+        }
+
+        if (ghostId != "" && i == ghostIds.Length) {
+            ghostIds[i] = ghostId;
+            ghostRecordIndices[i] = recordIndex;
+        }
+
+        if (comma == -1) {
+            break;
+        }
+
+        value = Mid(value, comma + 1);
+    }
+
+    if (ghostIds.Length == 0) {
+        SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");
         return true;
     }
 
-    recordIndex = int(value) - 1;
-
-    if (recordIndex >= RDat.Rec[mapIndex].PSRL.Length
-        || (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/*RFLAG_GHOST*/) == 0)
-    {
-        SendErrorMessage( sender, "Couldn't find a ghost with the rank that you are looking for! Try another rank!" );
+    summonLocation = sender.Location;
+    if (sender.Pawn != none) {
+        summonLocation = sender.Pawn.Location;
+    }
+    playback = GhostManager.SetCustomGhostsFor(
+        RDat.Rec[mapIndex].TMN, mapIndex, ghostIds,
+        sender, true,
+        summonLocation,
+        bPersonalBest, bWatchReplay
+    );
+    if (playback == none) {
+        SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");
         return true;
     }
 
-    ghostId = PDat.Player[RDat.Rec[mapIndex].PSRL[recordIndex].PLs-1].PLID;
-    GhostManager.KillGhostFor( sender ); // kill any previously owned ghosts.
+    if (CRI != none) {
+        for (i = 0; i < ghostRecordIndices.Length; ++i) {
+            recordIndex = ghostRecordIndices[i];
+            playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            CRI.ClientAddGhostSpectatorRecord(recordIndex + 1,
+                PDat.Player[playerSlot].PLName,
+                RDat.Rec[mapIndex].PSRL[recordIndex].SRT,
+                PDat.Player[playerSlot].IpCountry,
+                bPersonalBest
+            );
+        }
+    }
 
-    playback = GhostManager.SpawnCustomGhostFor( RDat.Rec[mapIndex].TMN, ghostId, sender );
-    if (playback != none) {
-        isSpectating = sender.PlayerReplicationInfo.bIsSpectator || sender.PlayerReplicationInfo.bOnlySpectator;
-        if (isSpectating) {
-            sender.SetViewTarget(playback.Controller.Pawn);
-            sender.ClientSetViewTarget(playback.Controller.Pawn);
-            SendSucceedMessage( sender, "You're now watching" @ playback.GhostName$"!");
+    if (bWatchReplay) {
+        SendSucceedMessage(sender, "Watching" @ playback.GhostName $ ". Click or type !ghost watch to return.");
+    } else if (isSpectating) {
+        if (playback.Controller == none || playback.Controller.Pawn == none) {
+            SendErrorMessage(sender, "The ghost could not be spectated yet.");
+            return true;
         }
-        else {
-            SendSucceedMessage( sender, "Your ghost is ready and will start playing when you respawn. Type !ghost at any time to stop it.");
-        }
+
+        sender.SetViewTarget(playback.Controller.Pawn);
+        sender.ClientSetViewTarget(playback.Controller.Pawn);
+        SendSucceedMessage(sender, "You're now watching" @ playback.GhostName $ "!");
     } else {
-        SendErrorMessage( sender, "Your ghost couldn't be spawned!" );
+        SendSucceedMessage(sender, "Racing"
+            @ ghostIds.Length
+            @ Eval(ghostIds.Length == 1, "ghost.", "ghosts.")
+            @ "Type !ghost to stop.");
     }
+
     return true;
 }
 
@@ -420,9 +574,12 @@ function bool ModeValidatePlayerStart( Controller player, PlayerStart start )
 
 function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication CRI )
 {
-    local int i, checkPointIndex;
+    local int i;
     local TeamInfo attackingTeam;
 
+    if (GhostManager != none) {
+        GhostManager.KillGhostFor(c, true);
+    }
     super.ModeModifyPlayer( other, c, CRI );
     // Disable all collision for players that have yet to choose a level.
     // Todo: (optimize)Apply when player changes level.
@@ -439,19 +596,15 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
         }
     }
 
-    /**
-     * @Todo    Instead of restart recording, delete the few last saved moves
-     * @Todo    Don't let the timer keep counting, instead remove what has counted since the last dead
-     */
-    if( other.LastStartSpot.IsA( CheckPointNavigationClass.Name )
-        && CheckPointHandler.HasSavedCheckPoint( c, checkPointIndex ) )
-    {
-        CheckPointHandler.ApplyPlayerState( other, CheckPointHandler.SavedCheckPoints[checkPointIndex].SavedStats );
-        CRI.ClientSpawnPawn = other; // re-use the ClientSpawn feature for this :), with this the timer won't restart for spectators.
+    if (CRI.ClientSpawnPawn == other) {
+        if (GhostManager != none && !RDat.Rec[UsedSlot].TMGhostDisabled) {
+            GhostManager.RestartGhostFor(c, true, other.Location);
+        }
     }
-    // Check if a clientspawn is registered, not if we spawned on one, because we don't want to reset the time if a player switches team while having a clientspawn!
-    else if( GetClientSpawnIndex( c ) == -1 /**!IsClientSpawnPlayer( other )*/ )
-    {
+    else if (CheckPointHandler == none || !CheckPointHandler.IsRestoringCheckpoint(c)) {
+        if (CheckPointHandler != none) {
+            CheckPointHandler.InvalidateCheckpointRecording(c);
+        }
         // Start timer
         CRI.PlayerSpawned();
         if( GhostManager != none && (CRI.PlayingLevel != none || MRI.MapLevel != none) )

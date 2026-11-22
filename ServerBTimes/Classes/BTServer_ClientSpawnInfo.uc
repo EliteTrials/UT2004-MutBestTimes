@@ -3,7 +3,7 @@
 //=============================================================================
 class BTServer_ClientSpawnInfo extends Info;
 
-var MutBestTimes M;
+var MutBestTimes BT;
 
 // Don't notify mutators, no need and happens too much because players die so often
 event PreBeginPlay();
@@ -14,13 +14,12 @@ event Tick( float dt )
     local Triggers T;
     local int i, j;
 
-    if( xPawn(Owner) == None )
-    {
+    if (xPawn(Owner) == none || BT == none) {
         Destroy();
         return;
     }
 
-    j = M.Objectives.Length;
+    j = BT.Objectives.Length;
     for( i = 0; i < j; ++ i )
     {
         if( xPawn(Owner) == None )  // Secure
@@ -29,22 +28,22 @@ event Tick( float dt )
             return;
         }
 
-        Obj = M.Objectives[i];
+        Obj = BT.Objectives[i];
         if( Obj != None && Obj.bActive )
         {
             if( VSize( Owner.Location - Obj.Location ) <= (Obj.CollisionRadius + Owner.CollisionRadius)*1.2
             && Obj.Location.Z - Owner.Location.Z <= (Obj.CollisionHeight + Owner.CollisionHeight)*1.2 )
             {
-                xPawn(Owner).ClientMessage( "You were killed by this Objective. Delete your 'Client Spawn' to continue" );
+                xPawn(Owner).ClientMessage( "You were killed by this Objective. Clear your checkpoint to continue" );
                 xPawn(Owner).Suicide();
-                break;
+                return;
             }
         }
     }
 
-    if( M.bTriggersKillClientSpawnPlayers || M.bAlwaysKillClientSpawnPlayersNearTriggers )
+    if( BT.bTriggersKillClientSpawnPlayers || BT.bAlwaysKillClientSpawnPlayersNearTriggers )
     {
-        j = M.Triggers.Length;
+        j = BT.Triggers.Length;
         for( i = 0; i < j; ++ i )
         {
             if( xPawn(Owner) == None )  // Secure
@@ -53,13 +52,13 @@ event Tick( float dt )
                 return;
             }
 
-            T = M.Triggers[i];
+            T = BT.Triggers[i];
             if( T != None && T.bBlockNonZeroExtentTraces )
             {
                 if( VSize( Owner.Location - T.Location ) <= (T.CollisionRadius + Owner.CollisionRadius)*1.2
                 && T.Location.Z - Owner.Location.Z <= (T.CollisionHeight + Owner.CollisionHeight)*1.2 )
                 {
-                    xPawn(Owner).ClientMessage( "You were killed by this Trigger. Delete your 'Client Spawn' to continue" );
+                    xPawn(Owner).ClientMessage( "You were killed by this Trigger. Clear your checkpoint to continue" );
                     xPawn(Owner).Suicide();
                     break;
                 }

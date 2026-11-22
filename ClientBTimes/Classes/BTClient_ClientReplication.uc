@@ -205,13 +205,31 @@ struct sLevelMenuEntry
     var string Title, RecordName, Prerequisite, TopHolders;
     var int RecordCount, PersonalRank;
     var float TopTime, PersonalTime;
-    var bool bCanEnter, bLocked;
+    var bool bCanEnter, bLocked, bCanResumeCheckpoint;
 };
 
 var transient int LevelMenuRequestSerial;
 var transient array<sLevelMenuEntry> CachedLevelMenuEntries, SentLevelMenuEntries;
 var transient GUIComponent LevelMenuView;
 var private transient float NextLevelMenuRequestTime, NextLevelSelectionTime;
+
+var bool bCanResumeCheckpoint;
+var vector CheckpointResumeStart;
+
+var transient GUIComponent CheckpointHistoryView;
+var transient int CheckpointHistoryRequestSerial;
+var private transient float NextCheckpointHistoryRequestTime, NextCheckpointRestoreTime;
+
+struct sGhostSpectatorRecord
+{
+    var int Rank;
+    var string PlayerName;
+    var float RecordTime;
+    var Texture CountryFlag;
+    var bool bPersonalBest;
+};
+
+var transient array<sGhostSpectatorRecord> GhostSpectatorRecords;
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -244,7 +262,9 @@ const CFCHECKPOINT      = 0x00000004;
 var private int ClientFlags;
 
 var Pawn ProhibitedCappingPawn;
+var BTCheckpointReplicationInfo CPRI;
 var Pawn ClientSpawnPawn;
+var bool bCheckpointCleared;
 
 /** This player team's index, @MRI.Teams. */
 var int EventTeamIndex;
@@ -282,19 +302,23 @@ var transient int ClientMessageRecordRank;
 
 replication
 {
+    /**should only be replicated to spectators!*/
     reliable if( bNetDirty )
-        myPawn, ClientSpawnPawn/**should only be replicated to spectators!*/,
+        myPawn, ClientSpawnPawn, bCheckpointCleared,
         PersonalTime, Rank, ClientFlags, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
         SpawnPing,
         PlayingLevel/**should only be replicated to spectators!*/;
 
+    reliable if (bNetDirty)
+        CPRI;
+
     reliable if( bNetInitial )
         CountryCode;
 
     reliable if( bNetOwner )
-        bAllowDodgePerk, ProhibitedCappingPawn, JoinServerTime, PlayerId;
+        bAllowDodgePerk, ProhibitedCappingPawn, JoinServerTime, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart;
 
     reliable if( !bNetOwner && bNetInitial )
         InitServerSpawnTime;
@@ -319,6 +343,9 @@ replication
 
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
+        ClientOpenCheckpointMenu, ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete,
+        ClientCheckpointActionResult, RestoreCheckpointTimer,
+        ClientClearGhostSpectatorRecords, ClientAddGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
@@ -334,7 +361,8 @@ replication
         ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
         ServerPerformQuery,
-        ServerRequestLevelMenu, ServerSelectTrialLevel;
+        ServerRequestLevelMenu, ServerSelectTrialLevel,
+        ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
 }
 
 static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
@@ -362,6 +390,11 @@ delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplic
 
 delegate OnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
 
+delegate string OnResumeCheckpoint(PlayerController player);
+delegate string OnRequestCheckpointHistory(BTClient_ClientReplication client, int requestId);
+delegate string OnClearCheckpoint(BTClient_ClientReplication client);
+delegate string OnRestoreCheckpointHistory(BTClient_ClientReplication client, int snapshotId);
+
 // UI hooks
 delegate OnClientNotify( string message, byte ranksId );
 
@@ -382,6 +415,10 @@ delegate OnStoreItemsStarted();
 
 delegate OnLevelMenuReady(int requestId, bool bReceived);
 delegate OnLevelSelectionResult(int requestId, string errorText);
+
+delegate OnCheckpointHistoryEntry(int requestId, int snapshotId, float elapsed, bool bCurrent, string label);
+delegate OnCheckpointHistoryComplete(int requestId, string errorText, bool bRetry);
+delegate OnCheckpointActionResult(int requestId, string errorText);
 
 simulated event PostBeginPlay()
 {
@@ -559,6 +596,12 @@ function ClientSetPersonalTime( float CPT )
 simulated function ClientSpawned()
 {
     LastSpawnTime = Level.TimeSeconds + GetPingCompensationInTime();
+}
+
+final simulated function RestoreCheckpointTimer(float elapsed)
+{
+    LastSpawnTime = Level.TimeSeconds - FMax(0, elapsed);
+    InitServerSpawnTime = LastSpawnTime;
 }
 
 simulated function ClientSendConsoleMessage( coerce string Msg )
@@ -1056,7 +1099,7 @@ final function ServerRequestLevelMenu(int requestId)
 }
 
 // The hub is represented by map index -1.
-final function ServerSelectTrialLevel(int requestId, int mapIndex)
+final function ServerSelectTrialLevel(int requestId, int mapIndex, optional bool bResumeCheckpoint)
 {
     if (requestId <= 0 || PlayerController(Owner) == none) {
         return;
@@ -1067,7 +1110,123 @@ final function ServerSelectTrialLevel(int requestId, int mapIndex)
     }
 
     NextLevelSelectionTime = Level.TimeSeconds + 0.5;
-    ClientLevelSelectionResult(requestId, MRI.OnSelectTrialLevel(self, mapIndex));
+    ClientLevelSelectionResult(requestId, MRI.OnSelectTrialLevel(self, mapIndex, bResumeCheckpoint));
+}
+
+simulated final function bool IsAtCheckpointResumeSpawn(Pawn playerPawn)
+{
+    return bCanResumeCheckpoint && playerPawn != none && playerPawn.Health > 0
+        && playerPawn.Controller == Owner
+        && VSize(playerPawn.Location - CheckpointResumeStart) <= 96.0;
+}
+
+simulated final function ClientOpenCheckpointMenu()
+{
+    local PlayerController player;
+    local GUIController menus;
+
+    player = PlayerController(Owner);
+    if (CheckpointHistoryView != none || player == none || player.Player == none) {
+        return;
+    }
+
+    menus = GUIController(player.Player.GUIController);
+    if (menus != none) {
+        menus.OpenMenu(string(class'BTGUI_CheckpointHistory'));
+    }
+}
+
+final function ServerRequestCheckpointHistory(int requestId)
+{
+    if (requestId <= 0 || PlayerController(Owner) == none) {
+        return;
+    }
+    if (Level.TimeSeconds < NextCheckpointHistoryRequestTime) {
+        ClientCheckpointHistoryComplete(requestId, "", true);
+        return;
+    }
+
+    NextCheckpointHistoryRequestTime = Level.TimeSeconds + 0.5;
+    ClientCheckpointHistoryComplete(requestId, OnRequestCheckpointHistory(self, requestId));
+}
+
+private function bool BeginCheckpointMenuAction(int requestId)
+{
+    if (requestId <= 0 || PlayerController(Owner) == none) {
+        return false;
+    }
+    if (Level.TimeSeconds < NextCheckpointRestoreTime) {
+        ClientCheckpointActionResult(requestId, "Please wait before trying again.");
+        return false;
+    }
+
+    NextCheckpointRestoreTime = Level.TimeSeconds + 0.5;
+    return true;
+}
+
+final function ServerRestoreCheckpointHistory(int requestId, int snapshotId)
+{
+    local PlayerController player;
+
+    if (!BeginCheckpointMenuAction(requestId)) {
+        return;
+    }
+
+    if (snapshotId == 0) {
+        player = PlayerController(Owner);
+        if (!IsAtCheckpointResumeSpawn(player.Pawn)) {
+            ClientCheckpointActionResult(requestId, "Return to the level start to restore your saved checkpoint.");
+            return;
+        }
+        ClientCheckpointActionResult(requestId, OnResumeCheckpoint(player));
+    } else {
+        ClientCheckpointActionResult(requestId, OnRestoreCheckpointHistory(self, snapshotId));
+    }
+}
+
+final function ServerClearCheckpoint(int requestId)
+{
+    if (BeginCheckpointMenuAction(requestId)) {
+        ClientCheckpointActionResult(requestId, OnClearCheckpoint(self));
+    }
+}
+
+simulated final function ClientClearGhostSpectatorRecords()
+{
+    GhostSpectatorRecords.Length = 0;
+}
+
+simulated final function ClientAddGhostSpectatorRecord(
+    int rank,
+    string playerName,
+    float recordTime,
+    string countryCode,
+    bool bPersonalBest)
+{
+    local int index;
+
+    index = GhostSpectatorRecords.Length;
+    GhostSpectatorRecords.Length = index + 1;
+    GhostSpectatorRecords[index].Rank = rank;
+    GhostSpectatorRecords[index].PlayerName = playerName;
+    GhostSpectatorRecords[index].RecordTime = recordTime;
+    GhostSpectatorRecords[index].CountryFlag = class'BTClient_Resources'.static.LoadCountryFlag(countryCode);
+    GhostSpectatorRecords[index].bPersonalBest = bPersonalBest;
+}
+
+simulated final function ClientCheckpointHistoryEntry(int requestId, int snapshotId, float elapsed, bool bCurrent, string label)
+{
+    OnCheckpointHistoryEntry(requestId, snapshotId, elapsed, bCurrent, label);
+}
+
+simulated final function ClientCheckpointHistoryComplete(int requestId, string errorText, optional bool bRetry)
+{
+    OnCheckpointHistoryComplete(requestId, errorText, bRetry);
+}
+
+simulated final function ClientCheckpointActionResult(int requestId, string errorText)
+{
+    OnCheckpointActionResult(requestId, errorText);
 }
 
 simulated final function ClientReceiveLevelMenuEntry(int requestId, sLevelMenuEntry entry)
@@ -1131,6 +1290,11 @@ event Tick( float deltaTime )
 simulated event Destroyed()
 {
     local int i;
+
+    if (Role == ROLE_Authority && CPRI != none) {
+        CPRI.Destroy();
+        CPRI = none;
+    }
 
     super.Destroyed();
     for( i = 0 ; i < arraycount(Rankings); ++ i )

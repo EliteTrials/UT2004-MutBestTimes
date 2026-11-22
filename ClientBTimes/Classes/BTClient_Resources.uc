@@ -74,6 +74,21 @@ var const Texture CompetitorLockerIcon;
 // Shares ERecordMedal's order without depending on the server enum; zero means no medal.
 var const Texture MedalIcons[8];
 
+static final function GetCountryFlagSize(float fontHeight, out float flagWidth, out float flagHeight)
+{
+    flagHeight = FMax(1.0, fontHeight*0.8 - 2.0);
+    flagWidth = flagHeight*1.25;
+}
+
+static final function Texture LoadCountryFlag(string countryCode)
+{
+    if (countryCode == "") {
+        return none;
+    }
+
+    return Texture(DynamicLoadObject(class'BTClient_Resources'.Outer.Name $ "." $ countryCode, class'Texture', true));
+}
+
 static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale)
 {
     if (ResolutionScale <= 0) {
