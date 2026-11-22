@@ -16,7 +16,6 @@ struct sPlayerRank
 
 var() array<sPlayerRank> PlayerRanks;
 
-var editconst int CurrentPageIndex;
 var() const byte RanksId;
 var transient bool bPagePending, bAllRanksReceived;
 
@@ -43,28 +42,16 @@ delegate OnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo so
 delegate OnPlayerRankUpdated( int index, BTGUI_PlayerRankingsReplicationInfo source );
 delegate OnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll );
 
-simulated function QueryPlayerRanks( int pageIndex )
+simulated function QueryNextPlayerRanks(int rowCount)
 {
-	CRI.ServerRequestPlayerRanks( pageIndex, RanksId );
-}
-
-simulated function QueryNextPlayerRanks()
-{
-    if (bPagePending || bAllRanksReceived) {
-        return;
-    }
-
     bPagePending = true;
-    QueryPlayerRanks(++CurrentPageIndex);
+    CRI.ServerRequestPlayerRanks(PlayerRanks.Length, RanksId, rowCount);
 }
 
 simulated function ClientCleanPlayerRanks()
 {
     PlayerRanks.Length = 0;
     bAllRanksReceived = false;
-    if (!bPagePending) {
-        CurrentPageIndex = -1;
-    }
 }
 
 simulated function ClientDonePlayerRanks( optional bool bAll )
@@ -88,6 +75,5 @@ simulated function ClientUpdatePlayerRank( sPlayerRank playerRank, byte index )
 
 defaultproperties
 {
-	CurrentPageIndex=-1
 	RanksId=0
 }

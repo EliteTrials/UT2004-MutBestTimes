@@ -73,7 +73,7 @@ replication
 }
 
 /** Queries the server for the all time, quarterly or daily player ranks. */
-delegate OnRequestPlayerRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, byte ranksId );
+delegate OnRequestPlayerRanks(PlayerController requester, BTClient_ClientReplication CRI, int firstRank, byte ranksId, int rowCount);
 delegate OnRequestRecordRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, string mapName );
 delegate OnServerQuery(PlayerController requester, BTClient_ClientReplication CRI, string query, optional int requestId);
 delegate bool OnPlayerChangeLevel( Controller other, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel );

@@ -99,8 +99,27 @@ private function Connect()
 
     CRI.RankingsView = self;
     Tabs.SetVisibility(true);
-    PlayersScoreboard.Connect(CRI);
+    InternalOnRankingsTabChanged(Tabs);
     RecordsScoreboard.Connect(CRI);
+}
+
+private function bool IsPlayersTabActive()
+{
+    return bVisible && Controller != none && PageOwner != none && Controller.ActivePage == PageOwner
+        && Tabs.ActiveTab != none && Tabs.ActiveTab.MyPanel == PlayersScoreboard;
+}
+
+private function InternalOnRankingsTabChanged(GUIComponent sender)
+{
+    if (CRI == none || CRI.RankingsView != self) {
+        return;
+    }
+
+    if (IsPlayersTabActive()) {
+        PlayersScoreboard.Connect(CRI);
+    } else {
+        PlayersScoreboard.Disconnect(CRI);
+    }
 }
 
 private function Disconnect()
@@ -117,7 +136,9 @@ private function Disconnect()
 
 function ReplicationReady(BTGUI_ScoreboardReplicationInfo source)
 {
-    PlayersScoreboard.RepReady(source);
+    if (IsPlayersTabActive()) {
+        PlayersScoreboard.RepReady(source);
+    }
     RecordsScoreboard.RepReady(source);
 }
 
@@ -234,6 +255,7 @@ defaultproperties
         RenderWeight=0.25
         TabHeight=0.045
         bDockPanels=true
+        OnChange=InternalOnRankingsTabChanged
     End Object
     Tabs=oRankPages
 

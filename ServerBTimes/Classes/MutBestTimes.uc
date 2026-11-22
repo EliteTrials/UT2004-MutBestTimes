@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 271;
+const BTServerBuildRevision             = 272;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1067,7 +1067,7 @@ final function InternalOnRequestPlayerRanks( PlayerController requester, BTClien
         return;
     }
 
-    if( !bShowRankings )
+    if (!bShowRankings || ranksId >= ArrayCount(CRI.Rankings) || firstRank < -1)
         return;
 
     // Initialize the correct replication channel.
@@ -1091,11 +1091,13 @@ final function InternalOnRequestPlayerRanks( PlayerController requester, BTClien
         CRI.Rankings[ranksId] = Spawn( repClass, requester );
     }
 
-    if( pageIndex == -1 )
+    if (firstRank == -1 || CRI.Rankings[ranksId] == none)
         return;
 
     replicator = Spawn( class'BTStatsReplicator', self );
-    replicator.Initialize( CRI, pageIndex, ranksId );
+    if (replicator != none) {
+        replicator.Initialize(CRI, firstRank, ranksId, rowCount);
+    }
 }
 
 final function InternalOnRequestRecordRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, string query )

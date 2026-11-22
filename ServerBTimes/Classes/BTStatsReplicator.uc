@@ -8,12 +8,12 @@ var private BTServer_RecordsData RecordsSource;
 var private BTServer_PlayersData PlayersSource;
 
 var private int CurrentIndex;
-var private int NumItemsToSkip, NumItemsToReplicate, MaxItemsToReplicate;
+var private int NumItemsToSkip, NumItemsToReplicate;
 var private bool bLastPage;
 
 var private BTRanksList RanksList;
 
-final function Initialize( BTClient_ClientReplication CRI, int queriedPageIndex, byte queriedRanksId )
+final function Initialize(BTClient_ClientReplication CRI, int firstRank, byte queriedRanksId, int rowCount)
 {
     local MutBestTimes BT;
     local int numItems;
@@ -39,15 +39,8 @@ final function Initialize( BTClient_ClientReplication CRI, int queriedPageIndex,
     }
 
     numItems = RanksList.Items.Length;
-    if( numItems == 0 )
-    {
-        Client.ClientDonePlayerRanks( true );
-        Destroy();
-        return;
-    }
-    MaxItemsToReplicate = BT.MaxRankedPlayers;
-    NumItemsToSkip = queriedPageIndex*MaxItemsToReplicate;
-    NumItemsToReplicate = Min( numItems - NumItemsToSkip, MaxItemsToReplicate );
+    NumItemsToSkip = Min(firstRank, numItems);
+    NumItemsToReplicate = Min(numItems - NumItemsToSkip, Clamp(rowCount, 1, BT.MaxRankedPlayers));
     bLastPage = NumItemsToSkip + NumItemsToReplicate >= numItems;
 }
 

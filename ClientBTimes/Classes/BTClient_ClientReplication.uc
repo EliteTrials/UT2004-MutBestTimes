@@ -708,9 +708,9 @@ final simulated function ClientReceiveCompetitorStats(sCompetitorStats stats)
     CompetitorStats = stats;
 }
 
-final function ServerRequestPlayerRanks( int pageIndex, optional byte ranksId )
+final function ServerRequestPlayerRanks(int firstRank, byte ranksId, optional int rowCount)
 {
-    MRI.OnRequestPlayerRanks( PlayerController(Owner), self, pageIndex, ranksId );
+    MRI.OnRequestPlayerRanks(PlayerController(Owner), self, firstRank, ranksId, rowCount);
 }
 
 final function ServerRequestRecordRanks( int pageIndex, optional string query )
