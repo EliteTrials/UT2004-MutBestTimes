@@ -28,11 +28,56 @@
             "problemMatcher": []
         },
         {
-            "label": "Play ServerBTimes",
+            "label": "Play Solo BestTimes",
             "type": "shell",
             "options": {"cwd": "${workspaceFolder}/Scripts/"},
             "windows": {
-                "command": "${workspaceFolder}/Scripts/play.bat"
+                "command": "${workspaceFolder}/Scripts/PlaySolo.bat"
+            },
+            "args": [
+                {
+                    "quoting": "weak",
+                    "value": "STR-TechChallenge-01-C"
+                }
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Play Group BestTimes",
+            "type": "shell",
+            "options": {"cwd": "${workspaceFolder}/Scripts/"},
+            "windows": {
+                "command": "${workspaceFolder}/Scripts/PlayGroup.bat"
+            },
+            "args": [
+                {
+                    "quoting": "weak",
+                    "value": "GTR-Yoke"
+                }
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Play Regular BestTimes",
+            "type": "shell",
+            "options": {"cwd": "${workspaceFolder}/Scripts/"},
+            "windows": {
+                "command": "${workspaceFolder}/Scripts/PlayRegular.bat"
+            },
+            "args": [
+                {
+                    "quoting": "weak",
+                    "value": "RTR-AbaddonTrials-v1"
+                }
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Play Hub BestTimes",
+            "type": "shell",
+            "options": {"cwd": "${workspaceFolder}/Scripts/"},
+            "windows": {
+                "command": "${workspaceFolder}/Scripts/PlaySolo.bat"
             },
             "args": [
                 {
