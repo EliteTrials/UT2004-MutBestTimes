@@ -3935,7 +3935,6 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 // Check if the player typed one of our console commands
 function Mutate( string MutateString, PlayerController Sender )
 {
-    local BTServer_TeamPlayerStart X;
     local array<string> ss, ss2;
     local BTServer_NameUpdateDelay NUD;
 
@@ -3970,32 +3969,7 @@ function Mutate( string MutateString, PlayerController Sender )
     // Admin Commands!
     if( IsAdmin( Sender.PlayerReplicationInfo ) )
     {
-        if( Left(MutateString,8)~="AddStart" )                             // .:..:
-        {
-            if( Mid(MutateString,9)=="1" )
-            {
-                Level.Game.BroadcastHandler.Broadcast(Self,"A Defender playerstart has been spawned.");
-                if( Sender.Pawn!=None )
-                    Spawn(class'BTServer_TeamPlayerStart',,,Sender.Pawn.Location,Sender.Rotation).MyTeam = 1;
-                else Spawn(class'BTServer_TeamPlayerStart',,,Sender.Location,Sender.Rotation).MyTeam = 1;
-            }
-            else
-            {
-                Level.Game.BroadcastHandler.Broadcast(Self,"An Attacker playerstart has been spawned.");
-                if( Sender.Pawn!=None )
-                    Spawn(class'BTServer_TeamPlayerStart',,,Sender.Pawn.Location,Sender.Rotation);
-                else Spawn(class'BTServer_TeamPlayerStart',,,Sender.Location,Sender.Rotation);
-            }
-            return;
-        }
-        else if( MutateString~="RemoveStarts" )                                 // .:..:
-        {
-            ForEach DynamicActors(class'BTServer_TeamPlayerStart',X)
-                X.Destroy();
-            Level.Game.BroadcastHandler.Broadcast(Self,"All added playerstarts have been deleted.");
-            return;
-        }
-        else if( MutateString ~= "ExitServer" )
+        if( MutateString ~= "ExitServer" )
         {
             SaveAll(true, true);
             ConsoleCommand( "Exit" );

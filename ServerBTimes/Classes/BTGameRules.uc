@@ -311,9 +311,6 @@ function NavigationPoint FindPlayerStart( Controller Player, optional byte InTea
 {
     local PlayerStart S;
     local NavigationPoint CS;
-    local BTServer_TeamPlayerStart X;
-    local array<BTServer_TeamPlayerStart> AVS;
-    local int i;
 
     if (Player != none && Player.PlayerReplicationInfo != none && BT.ModeIsTrials())
     {
@@ -323,20 +320,6 @@ function NavigationPoint FindPlayerStart( Controller Player, optional byte InTea
                 return CS;
             }
         }
-        if (Player.PlayerReplicationInfo.Team != none && ASGameInfo(Level.Game) != none)
-        {
-            foreach DynamicActors( class'BTServer_TeamPlayerStart', X )
-            {
-                if( X.MyTeam == Player.PlayerReplicationInfo.Team.TeamIndex )
-                {
-                    AVS.Length = i+1;
-                    AVS[i++] = X;
-                }
-            }
-            if( i > 0 )
-                return AVS[Rand(i)];
-        }
-
 
         if (BT.bNoRandomSpawnLocation || BT.bSoloMap) // A selected start does not require a team assignment.
         {
