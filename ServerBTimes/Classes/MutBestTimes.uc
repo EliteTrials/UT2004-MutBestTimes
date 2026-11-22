@@ -5372,10 +5372,10 @@ final function array<BTStructs.sPlayerReference> GetBestPlayers()               
             &&
             C.PlayerReplicationInfo != None
             &&
-            !C.PlayerReplicationInfo.bIsSpectator
-            &&
-            !C.PlayerReplicationInfo.bOnlySpectator
-            &&
+            // !C.PlayerReplicationInfo.bIsSpectator
+            // &&
+            // !C.PlayerReplicationInfo.bOnlySpectator
+            // &&
             (
             ASPlayerReplicationInfo(C.PlayerReplicationInfo).DisabledObjectivesCount > 0
             ||
