@@ -5,7 +5,7 @@
 //==============================================================================
 class BTClient_Interaction extends Interaction;
 
-const BTClientBuildRevision = 125;
+const BTClientBuildRevision = 144;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"

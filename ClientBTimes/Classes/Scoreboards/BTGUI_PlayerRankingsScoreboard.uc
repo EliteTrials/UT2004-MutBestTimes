@@ -121,20 +121,20 @@ private function UpdatePlayerRanksStatus(BTGUI_PlayerRankingsReplicationInfo sou
     resultCount = source.PlayerRanks.Length;
     if (source.bPagePending) {
         if (resultCount == 0) {
-            Footer.SetText("Searching players...");
+            Footer.SetText("Searching ranked players...");
         } else {
-            Footer.SetText("Loading more players...");
+            Footer.SetText("Loading more ranked players...");
         }
     } else if (source.bAllRanksReceived) {
         if (resultCount == 0) {
-            Footer.SetText("No players found for this ranking.");
+            Footer.SetText("No ranked players found for this ranking.");
         } else if (resultCount == 1) {
-            Footer.SetText("1 player");
+            Footer.SetText("1 ranked player");
         } else {
-            Footer.SetText(resultCount @ "players");
+            Footer.SetText(resultCount @ "ranked players");
         }
     } else {
-        Footer.SetText(string(resultCount) $ "+ players | Scroll for more");
+        Footer.SetText(string(resultCount) $ "+ ranked players; scroll for more");
     }
 }
 

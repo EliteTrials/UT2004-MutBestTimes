@@ -385,25 +385,37 @@ private function SyncRecordQuery(BTGUI_RecordRankingsReplicationInfo source)
 private function UpdateRecordRanksStatus(BTGUI_RecordRankingsReplicationInfo source)
 {
     local int resultCount;
-    local string resultNoun, statusText;
+    local string resultNoun, queryText, statusText;
 
     resultCount = source.RecordRanks.Length;
     resultNoun = GetResultNoun(source.RecordsSource);
+    queryText = source.RecordsQuery;
+    if (RankingsCombo != none && RankingsCombo.GetText() != "") {
+        queryText = RankingsCombo.GetText();
+    }
     if (source.bPagePending) {
         SourceCombo.DisableMe();
         RankingsCombo.DisableMe();
         if (resultCount == 0) {
-            Footer.SetText("Searching" @ resultNoun @ "...");
+            statusText = "Searching" @ resultNoun;
         } else {
-            Footer.SetText("Loading more" @ resultNoun @ "...");
+            statusText = "Loading more" @ resultNoun;
         }
+        if (queryText != "") {
+            statusText = statusText @ "for" @ queryText;
+        }
+        Footer.SetText(statusText @ "...");
         return;
     }
 
     SourceCombo.EnableMe();
     RankingsCombo.EnableMe();
     if (source.bAllRanksReceived && resultCount == 0) {
-        Footer.SetText("No" @ resultNoun @ "found for this query!");
+        statusText = "No" @ resultNoun @ "found";
+        if (queryText != "") {
+            statusText = statusText @ "for" @ queryText;
+        }
+        Footer.SetText(statusText $ ".");
     } else if (source.bAllRanksReceived) {
         statusText = resultCount @ resultNoun;
         if (resultCount == 1) {
@@ -412,9 +424,16 @@ private function UpdateRecordRanksStatus(BTGUI_RecordRankingsReplicationInfo sou
             else
                 statusText = "1 record";
         }
-        Footer.SetText(statusText);
+        statusText = statusText @ "found";
+        if (queryText != "") {
+            statusText = statusText @ "for" @ queryText;
+        }
+        Footer.SetText(statusText $ ".");
     } else {
         statusText = (string(resultCount) $ "+") @ resultNoun;
+        if (queryText != "") {
+            statusText = statusText @ "for" @ queryText;
+        }
         if (RankingsListBox.MyScrollBar.bVisible)
             statusText = statusText $ "; scroll for more";
         else

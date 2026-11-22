@@ -137,7 +137,7 @@ final static function string FormatTrialLevelTitle(string title)
     return "Level" @ Mid(title, 5);
 }
 
-final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float W, float H, bool bSelected)
+final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float W, float H, bool bSelected, optional bool bHideAccent)
 {
     local Color rowColor, accentColor, separatorColor;
 
@@ -161,13 +161,15 @@ final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float 
     C.DrawColor = rowColor;
     C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
 
-    accentColor.R = 28;
-    accentColor.G = 114;
-    accentColor.B = 144;
-    accentColor.A = 255;
-    C.DrawColor = accentColor;
-    C.SetPos(X, Y + 3);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H - 6, 0, 0, 1, 1);
+    if (!bHideAccent) {
+        accentColor.R = 28;
+        accentColor.G = 114;
+        accentColor.B = 144;
+        accentColor.A = 255;
+        C.DrawColor = accentColor;
+        C.SetPos(X, Y + 3);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H - 6, 0, 0, 1, 1);
+    }
     if (bSelected) {
         class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
     }

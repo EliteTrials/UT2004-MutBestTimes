@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 272;
+const BTServerBuildRevision             = 284;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1056,7 +1056,12 @@ final function InternalOnRequestStoreItems( PlayerController requester, BTClient
     SendStoreItems( requester, filter );
 }
 
-final function InternalOnRequestPlayerRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, byte ranksId )
+final function InternalOnRequestPlayerRanks(
+    PlayerController requester,
+    BTClient_ClientReplication CRI,
+    int firstRank,
+    byte ranksId,
+    int rowCount)
 {
     local BTStatsReplicator replicator;
     local class<BTGUI_PlayerRankingsReplicationInfo> repClass;
@@ -1336,6 +1341,7 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
         return none;
 
     mapData.MapId = mapId;
+    mapData.MapName = RDat.Rec[mapIndex].TMN;
     mapData.AverageRecordTime = GetAverageRecordTime( mapIndex );
     mapData.CompletedCount = RDat.Rec[mapIndex].TMFinish;
     mapData.HijackedCount = RDat.Rec[mapIndex].TMHijacks;
@@ -1367,6 +1373,15 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
 
     recordData.PlayerId = string(playerIndex + 1);
     recordData.MapId = string(mapIndex + 1);
+    recordData.PlayerName = PDat.Player[playerIndex].PLName;
+    recordData.MapName = RDat.Rec[mapIndex].TMN;
+    recordData.RecordRank = recordIndex + 1;
+    recordData.RecordTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+    recordData.RecordDate = RDat.DateToCompactDate(
+        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2],
+        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1],
+        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[0]
+    );
     if ((RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0/*RFLAG_GHOST*/) {
         recordData.GhostId = recordIndex + 1;
 
@@ -1402,6 +1417,7 @@ final function BTPlayerProfileReplicationInfo BuildPlayerProfileData( BTPlayerPr
         return none;
 
     profileData.PlayerId = playerId;
+    profileData.PlayerName = PDat.Player[playerIndex].PLName;
     profileData.CountryCode = PDat.Player[playerIndex].IpCountry;
     profileData.RegisterDate = PDat.Player[playerIndex].RegisterDate;
     profileData.LastPlayedDate = PDat.Player[playerIndex].LastPlayedDate;
@@ -1850,7 +1866,7 @@ final function QueryPlayerRecords( int playerSlot, out array<string> records )
         mapIndex = PDat.Player[playerSlot].RankedRecords[i] >> 16;
         recordIndex = PDat.Player[playerSlot].RankedRecords[i] & 0x0000FFFF;
 
-        records[records.Length] = "#"
+        records[records.Length] = "Rank"
             @ recordIndex+1
             @ "-"
             @ Class'BTClient_Interaction'.default.TimePrimaryColor
@@ -1970,7 +1986,7 @@ final function GetBadRecords( PlayerController PC, out array<string> records, ou
                     {
                         rank = "0"$rank;
                     }
-                    records[records.Length] = "#" @ rank @ "-" @ cDarkGray$TimeToStr(RDat.Rec[CurRec].PSRL[CurPos].SRT) @ cWhite$"-" @ RDat.Rec[CurRec].TMN;
+                    records[records.Length] = "Rank" @ rank @ "-" @ cDarkGray$TimeToStr(RDat.Rec[CurRec].PSRL[CurPos].SRT) @ cWhite$"-" @ RDat.Rec[CurRec].TMN;
                     ++ NumBad;
                 }
                 break;

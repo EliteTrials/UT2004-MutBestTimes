@@ -23,12 +23,16 @@ var() editconstarray array<struct sMetaDataRow{
 var automated GUIMultiColumnListBox RowsListBox;
 
 delegate OnQueryRequest( string newQuery );
+delegate OnQueryPlayerRecords(string playerId);
+delegate OnQueryMapRecords(string mapId);
 
 event Free()
 {
     super.Free();
     RowsListBox.List.Clear();
     OnQueryRequest = none;
+    OnQueryPlayerRecords = none;
+    OnQueryMapRecords = none;
 }
 
 event InitComponent( GUIController myController, GUIComponent myOwner )
@@ -100,7 +104,7 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     oldDrawColor = C.DrawColor;
     C.Style = 1;
 
-    class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected);
+    class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected, true);
 
     MenuState = MSAT_Blurry;
     DrawStyle = RowsListBox.List.Style;

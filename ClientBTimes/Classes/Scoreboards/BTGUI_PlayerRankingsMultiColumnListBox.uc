@@ -62,7 +62,7 @@ final function SwitchRankings( byte newRanksId, BTGUI_PlayerRankingsReplicationI
 defaultproperties
 {
     DefaultListClass="" // Manually initialized in InitComponent.
-    ColumnHeadings(0)="#"
+    ColumnHeadings(0)="Rank"
     ColumnHeadings(1)="Player"
     ColumnHeadings(2)="Rating"
     ColumnHeadings(3)="Stars"

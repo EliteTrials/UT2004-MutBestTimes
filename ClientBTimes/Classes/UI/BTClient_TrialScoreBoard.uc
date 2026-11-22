@@ -390,9 +390,8 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     playerNameX = NX;
     if( CRI != none && CRI.CountryCode != "" )
     {
-        if( CRI.CountryFlag == none || CRI.CountryFlagCode != CRI.CountryCode )
+        if( CRI.CountryFlag == none )
         {
-            CRI.CountryFlagCode = CRI.CountryCode;
             CRI.CountryFlag = Texture(DynamicLoadObject(
                 Class.Outer.Name$"."$CRI.CountryCode,
                 class'Texture',

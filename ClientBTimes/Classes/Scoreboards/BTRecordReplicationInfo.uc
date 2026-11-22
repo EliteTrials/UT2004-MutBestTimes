@@ -1,8 +1,9 @@
 class BTRecordReplicationInfo extends BTQueryDataReplicationInfo;
 
-var string PlayerId, MapId;
+var string PlayerId, MapId, PlayerName, MapName;
 
-var int Completed;
+var int RecordRank, RecordDate, Completed;
+var float RecordTime;
 var float AverageDodgeTiming, BestDodgeTiming, WorstDodgeTiming;
 var int GhostId;
 var bool bIsCurrentMap;
@@ -13,7 +14,8 @@ var bool bRequesterHasRecord, bRequesterRecordUsedCheckpoint;
 replication
 {
     reliable if (bNetInitial)
-        PlayerId, MapId,
+        PlayerId, MapId, PlayerName, MapName,
+        RecordRank, RecordTime, RecordDate,
         Completed,
         AverageDodgeTiming, BestDodgeTiming, WorstDodgeTiming,
         GhostId,

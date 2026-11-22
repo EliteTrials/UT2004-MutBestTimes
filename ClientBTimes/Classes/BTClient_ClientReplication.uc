@@ -240,7 +240,6 @@ var bool bIsPremiumMember;
 
 var string CountryCode;
 var transient Texture CountryFlag;
-var transient string CountryFlagCode;
 
 var Color PreferedColor;
 

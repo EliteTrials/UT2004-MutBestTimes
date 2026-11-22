@@ -4,6 +4,7 @@ class BTGUI_RecordRankingsMultiColumnList extends GUIMultiColumnList;
 var array<BTGUI_RecordRankingsReplicationInfo.sRecordRank> Ranks;
 
 var transient BTClient_ClientReplication CRI;
+var private GUIToolTip RecordIconToolTip;
 var protected transient bool
     bItemIsSelected,
     bItemIsOwner,
@@ -31,6 +32,104 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
+    SetTooltip(RecordIconToolTip);
+}
+
+private function string GetHoveredRecordIconHint()
+{
+    local BTGUI_RecordRankingsReplicationInfo recordsPRI;
+    local BTClient_ClientReplication myCRI;
+    local int rowIndex, sortItem, flags;
+    local float cellLeft, cellWidth, iconRight, iconLeft, smallIconSize, largeIconSize;
+
+    if (!IsInClientBounds()) {
+        return "";
+    }
+
+    myCRI = CRI;
+    if (myCRI == none) {
+        myCRI = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    }
+    if (myCRI == none || myCRI.RecordsPRI == none) {
+        return "";
+    }
+
+    rowIndex = CalculateIndex(true);
+    if (rowIndex < 0 || rowIndex >= SortData.Length) {
+        return "";
+    }
+
+    sortItem = SortData[rowIndex].SortItem;
+    recordsPRI = myCRI.RecordsPRI;
+    if (sortItem < 0 || sortItem >= recordsPRI.RecordRanks.Length) {
+        return "";
+    }
+
+    GetCellLeftWidth(3, cellLeft, cellWidth);
+    iconRight = cellLeft + cellWidth - 2;
+    smallIconSize = FMax(0.0, ItemHeight - 8);
+    largeIconSize = FMax(0.0, ItemHeight - 2);
+    flags = recordsPRI.RecordRanks[sortItem].Flags;
+
+    if ((flags & 0x10) != 0) {
+        iconLeft = iconRight - smallIconSize;
+        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
+            return "You have a record on this map";
+        }
+        iconRight -= largeIconSize + 2;
+    }
+    if ((flags & 0x04) != 0) {
+        iconLeft = iconRight - largeIconSize;
+        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
+            return "Fastest record on this map";
+        }
+        iconRight -= largeIconSize + 2;
+    }
+    if ((flags & 0x01) != 0) {
+        iconLeft = iconRight - smallIconSize;
+        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
+            return "Time set using a checkpoint";
+        }
+        iconRight -= largeIconSize + 2;
+    }
+    if ((flags & 0x08) != 0) {
+        iconLeft = iconRight - smallIconSize;
+        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
+            return "Ghost replay available";
+        }
+    }
+
+    return "";
+}
+
+private function GUIToolTip BeginRecordIconTooltip()
+{
+    local string hint;
+
+    hint = GetHoveredRecordIconHint();
+    if (hint == "") {
+        return none;
+    }
+
+    SetToolTipText(hint);
+    return ToolTip.EnterArea();
+}
+
+private function bool UpdateRecordIconTooltip(GUIComponent sender)
+{
+    local string hint;
+
+    hint = GetHoveredRecordIconHint();
+    if (hint == "") {
+        if (Controller.MouseOver == ToolTip) {
+            ToolTip.LeaveArea();
+        }
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != hint) {
+        SetToolTipText(hint);
+        Controller.MouseOver = ToolTip.EnterArea();
+    }
+
+    return false;
 }
 
 event InitializeColumns(Canvas C)
@@ -389,17 +488,24 @@ defaultproperties
     SortColumn=3
     SortDescending=false
     ExpandLastColumn=true
-    InitColumnPerc(0)=0.065
+    InitColumnPerc(0)=0.080
     InitColumnPerc(1)=0.125
-    InitColumnPerc(2)=0.335
+    InitColumnPerc(2)=0.330
     InitColumnPerc(3)=0.315
-    InitColumnPerc(4)=0.15
-    ColumnHeadingHints(0)="Record rank; Achieved by setting a better time."
+    InitColumnPerc(4)=0.14
+    ColumnHeadingHints(0)="Position on the map for this time; Rank 1 is the fastest."
     ColumnHeadingHints(1)="Performance Rating. Based on the players performance relative to that of other players, and the map's rated difficulty. The performance is hidden and represented as (performance*best/10.00)."
     ColumnHeadingHints(2)="Name"
-    ColumnHeadingHints(3)="The player's record time."
+    ColumnHeadingHints(3)="Record time. Icons: ghost = replay available; disc = checkpoint used; medal = fastest time; check = your record on this map."
     ColumnHeadingHints(4)="The date when the player did set this record time. In the following order Day/Month/Year."
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
+
+    Begin Object Class=GUIToolTip Name=oRecordIconToolTip
+        bMultiLine=true
+    End Object
+    RecordIconToolTip=oRecordIconToolTip
+    OnBeginTooltip=BeginRecordIconTooltip
+    OnHover=UpdateRecordIconTooltip
 }

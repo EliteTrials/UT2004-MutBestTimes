@@ -1,15 +1,16 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_QueryPanel extends GUIPanel;
 
-var private automated BTGUI_PreviewCanvas PanelBackground;
-var automated GUIEditBox QueryBox;
 var private automated BTGUI_QueryDataPanel EmptyDataPanel;
 var private BTGUI_QueryDataPanel DataPanel;
 var automated GUILabel StatusLabel;
+var private string CurrentQuery;
 var private int PendingRequestId;
 var private bool bShowQueryStatus, bWaitingForQuery;
 
 delegate OnQueryReceived( BTQueryDataReplicationInfo queryRI );
+delegate OnQueryPlayerRecords(string playerId);
+delegate OnQueryMapRecords(string mapId);
 
 event Free()
 {
@@ -17,6 +18,7 @@ event Free()
     bWaitingForQuery = false;
     PendingRequestId = 0;
     bShowQueryStatus = false;
+    CurrentQuery = "";
     if (StatusLabel != none) {
         StatusLabel.Caption = "";
     }
@@ -34,21 +36,19 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
 
 function bool InternalOnPreDrawLayout(Canvas C)
 {
-    local float x, y, width, controlHeight, statusHeight, statusTop, dataTop;
+    local float x, y, width, statusHeight, statusTop, dataTop;
 
-    x = ActualLeft() + 12;
-    y = ActualTop() + PanelBackground.HeaderHeight + 12;
-    width = ActualWidth() - 24;
-    controlHeight = FClamp(C.SizeY * 0.036, 26, 40);
+    x = ActualLeft();
+    y = ActualTop();
+    width = ActualWidth();
     statusHeight = FClamp(C.SizeY * 0.027, 20, 30);
-    statusTop = ActualTop() + ActualHeight() - statusHeight - 12;
-    dataTop = y + controlHeight + 8;
+    statusTop = ActualTop() + ActualHeight() - statusHeight - 8;
+    dataTop = y;
     if (width < 90 || statusTop - dataTop < 12) {
         return false;
     }
 
-    QueryBox.SetPosition(x, y, width, controlHeight, true);
-    StatusLabel.SetPosition(x, statusTop, width, statusHeight, true);
+    StatusLabel.SetPosition(x + 8, statusTop, width - 16, statusHeight, true);
     if (DataPanel != none) {
         DataPanel.SetPosition(x, dataTop, width, statusTop - dataTop - 8, true);
     }
@@ -85,15 +85,11 @@ private function ClearQueryStatus()
     }
 }
 
-function InternalOnQueryChange( GUIComponent sender )
-{
-    DoQuery(GetQuery());
-}
-
 function DoQuery( string query )
 {
     local BTClient_ClientReplication CRI;
 
+    CurrentQuery = query;
     KillTimer();
     bWaitingForQuery = false;
     PendingRequestId = 0;
@@ -189,6 +185,8 @@ final function SwitchDataPanel( BTQueryDataReplicationInfo queryRI )
     newDataPanel.bScaleToParent = oldDataPanel.bScaleToParent;
     newDataPanel.bBoundToParent = oldDataPanel.bBoundToParent;
     newDataPanel.OnQueryRequest = InternalOnQueryRequest;
+    newDataPanel.OnQueryPlayerRecords = InternalOnQueryPlayerRecords;
+    newDataPanel.OnQueryMapRecords = InternalOnQueryMapRecords;
     newDataPanel.ApplyData(queryRI);
 
     oldDataPanel.SetVisibility(false);
@@ -202,56 +200,37 @@ final function SwitchDataPanel( BTQueryDataReplicationInfo queryRI )
     queryRI.Abandon();
 }
 
+private function InternalOnQueryPlayerRecords(string playerId)
+{
+    OnQueryPlayerRecords(playerId);
+}
+
+private function InternalOnQueryMapRecords(string mapId)
+{
+    OnQueryMapRecords(mapId);
+}
+
 final function string GetQuery()
 {
-	return QueryBox.GetText();
+    return CurrentQuery;
 }
 
 final function SetQuery( coerce string query )
 {
-    if (QueryBox.GetText() == query) {
-        DoQuery(query);
-    } else {
-        QueryBox.SetText(query);
-    }
+    DoQuery(query);
 }
 
 defaultproperties
 {
-	OnQueryReceived=InternalOnQueryReceived
+    OnQueryReceived=InternalOnQueryReceived
     OnTimer=InternalOnQueryTimeout
     OnPreDraw=InternalOnPreDrawLayout
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oPanelBackground
-        Caption="DETAILS"
-        WinWidth=1
-        WinHeight=1
-        bAcceptsInput=false
-    End Object
-    PanelBackground=oPanelBackground
-
-    begin object Class=BTGUI_SearchEditBox name=oQueryBox
-        WinTop=0.06
-        WinHeight=0.06
-        WinWidth=0.94
-        WinLeft=0.03
-        bScaleToParent=True
-        bBoundToParent=True
-        OnChange=InternalOnQueryChange
-        StyleName="BTEditBox"
-        BorderOffsets(0)=8
-        BorderOffsets(1)=3
-        BorderOffsets(2)=6
-        BorderOffsets(3)=3
-        FontScale=FNS_Small
-    end object
-    QueryBox=oQueryBox
-
     Begin Object class=BTGUI_QueryDataPanel name=oQueryDataPanel
-        WinWidth=0.94
-        WinHeight=0.785
-        WinTop=0.140
-        WinLeft=0.03
+        WinWidth=1.0
+        WinHeight=1.0
+        WinTop=0.0
+        WinLeft=0.0
         bScaleToParent=True
         bBoundToParent=True
     End Object
@@ -265,10 +244,10 @@ defaultproperties
         TextFont="UT2SmallFont"
         bMultiLine=false
         bTransparent=true
-        WinWidth=0.94
+        WinWidth=0.98
         WinHeight=0.045
         WinTop=0.945
-        WinLeft=0.03
+        WinLeft=0.01
         bScaleToParent=true
         bBoundToParent=true
     End Object

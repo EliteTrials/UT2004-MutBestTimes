@@ -65,7 +65,7 @@ defaultproperties
     EraseRecordName="Erase Record"
 
     DefaultListClass="" // Manually initialized in InitComponent.
-    ColumnHeadings(0)="#"
+    ColumnHeadings(0)="Rank"
     ColumnHeadings(1)="Rating"
     ColumnHeadings(2)="Player"
     ColumnHeadings(3)="Time"

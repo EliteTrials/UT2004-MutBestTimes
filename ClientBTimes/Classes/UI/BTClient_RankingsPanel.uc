@@ -163,6 +163,11 @@ private function InternalOnQueryMap(coerce string mapId)
     }
 }
 
+private function InternalOnQueryMapRecords(string mapId)
+{
+    ShowMapRecords(mapId);
+}
+
 private function InternalOnQueryPlayerRecord(coerce string mapId, coerce string playerId)
 {
     if (mapId != "" && playerId != "") {
@@ -277,6 +282,8 @@ defaultproperties
         WinHeight=0.940
         WinTop=0.010
         WinLeft=0.650
+        OnQueryPlayerRecords=InternalOnQueryPlayerRecords
+        OnQueryMapRecords=InternalOnQueryMapRecords
     End Object
     QueryPanel=oQueryPanel
 }

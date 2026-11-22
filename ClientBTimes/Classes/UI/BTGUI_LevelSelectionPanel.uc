@@ -1019,7 +1019,7 @@ function bool InternalOnDrawDetails(Canvas C)
             holderText = "Record set";
         }
         if (entry.PersonalRank > 0) {
-            rankText = "#" $ entry.PersonalRank @ "of" @ entry.RecordCount;
+            rankText = "Rank" @ entry.PersonalRank @ "of" @ entry.RecordCount;
         } else if (entry.RecordCount == 1) {
             rankText = "1 recorded time";
         } else if (entry.RecordCount > 1) {
