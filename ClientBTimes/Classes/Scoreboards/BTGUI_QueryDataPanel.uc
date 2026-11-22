@@ -40,7 +40,7 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     CreateDataRows();
 
     RowsListBox.Style = Controller.GetStyle( "BTHUD", FontScale );
-    class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, myController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
 }
 
 function bool InternalOnPreDrawLayout(Canvas C)

@@ -309,7 +309,7 @@ replication
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
         SpawnPing,
-        PlayingLevel/**should only be replicated to spectators!*/;
+        PlayingLevel;
 
     reliable if (bNetDirty)
         CPRI;
@@ -369,6 +369,9 @@ static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 {
     local LinkedReplicationInfo LRI;
 
+    if (PRI == none) {
+        return none;
+    }
     for( LRI = PRI.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
     {
         if( BTClient_ClientReplication(LRI) != none )

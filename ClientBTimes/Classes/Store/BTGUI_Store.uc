@@ -6,7 +6,7 @@ class BTGUI_Store extends BTGUI_TabBase;
 var automated GUIImage Stats;
 var automated BTGUI_CurrencyDisplay CurrencyDisplay;
 var automated GUIVertImageListBox lb_ItemsListBox;
-var automated GUIButton b_Buy, b_Donate, b_RedeemKey;
+var automated GUIButton b_Buy, b_RedeemKey;
 var automated GUIImage i_ItemIcon;
 var automated BTGUI_PreviewCanvas sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
 var automated GUIScrollTextBox eb_ItemDescription;
@@ -34,18 +34,17 @@ event Free()
 function PostInitPanel()
 {
     ApplyButtonStyle(b_Buy);
-    ApplyButtonStyle(b_Donate);
     ApplyButtonStyle(b_RedeemKey);
 
-    class'BTClient_Interaction'.static.ApplyCompactScrollBar(
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
         lb_ItemsListBox.MyScrollBar,
         Controller
     );
-    class'BTClient_Interaction'.static.ApplyCompactScrollBar(
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
         CategoriesListBox.MyScrollBar,
         Controller
     );
-    class'BTClient_Interaction'.static.ApplyCompactScrollBar(
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
         eb_ItemDescription.MyScrollBar,
         Controller
     );
@@ -296,14 +295,7 @@ private function bool BuySelectedItem()
         {
             // 2 = Admin, 4 = Private
             if( CRI.Items[i].Access == 2 || CRI.Items[i].Access == 4 )
-            {
-                if( PlayerOwner().Level.NetMode == NM_Client )
-                {
-                    Log( "Attempt to donate for an item in progress!" );
-                    BuyItemOnline( Repl( CRI.Items[i].Name, " ", "_" ), CRI.Items[i].ID );
-                    return false;
-                }
-            }
+                return false;
             else if( CRI.Items[i].Cost > CRI.BTPoints )
                 return false;
         }
@@ -322,11 +314,6 @@ function bool InternalOnClick( GUIComponent Sender )
     {
         return BuySelectedItem();
     }
-    else if( Sender == b_Donate )
-    {
-        BuyItemOnline( "ItemDonation", "ItemRequest" );
-        return true;
-    }
     else if( Sender == b_RedeemKey )
     {
         Controller.OpenMenu(string(class'BTGUI_ActivateKeyDialog'));
@@ -339,20 +326,6 @@ function bool InternalOnClick( GUIComponent Sender )
     }
 
     return false;
-}
-
-private function BuyItemOnline( string itemName, string itemID )
-{
-    if( !PlatformIs64Bit() )
-    {
-        PlayerOwner().ConsoleCommand( "Minimize" );
-        PlayerOwner().ConsoleCommand( "open http://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name="$itemName$"&item_number="$itemID$"&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted" );
-    }
-    else
-    {
-        PlayerOwner().ConsoleCommand( "open http://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name="$itemName$"&item_number="$itemID$"&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted" );
-        PlayerOwner().ClientMessage( "Please use CTRL+V in your browser URL bar to donate!" );
-    }
 }
 
 function bool InternalOnDraw( Canvas C )
@@ -817,18 +790,6 @@ defaultproperties
     End Object
     b_RedeemKey=oRedeemKey
 
-    begin object Class=GUIButton Name=oDonate
-        Caption="Donate"
-        StyleName="BTButton"
-        WinLeft=0.88
-        WinTop=0.855
-        WinWidth=0.10
-        WinHeight=0.06
-        OnClick=InternalOnClick
-        Hint="Here you can donate to the admins who are working vigorously to update and add new things to the store to show appreciation for all the new things the server has. You can also make requests for personal items if you have made a donation. ÿIf you want to donate make sure you ALERT an admin who can verify it."
-    end object
-    b_Donate=oDonate
-
     begin object Class=GUIButton Name=oBuy
         Caption="Buy"
         StyleName="BTButton"
@@ -837,7 +798,7 @@ defaultproperties
         WinWidth=0.10
         WinHeight=0.06
         OnClick=InternalOnClick
-        Hint="Buy the selected item"
+        Hint="Buy this item"
     end object
     b_Buy=oBuy
 }

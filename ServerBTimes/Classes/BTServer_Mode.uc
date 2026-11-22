@@ -324,8 +324,4 @@ defaultproperties
     ConfigClass=class'BTServer_ModeConfig'
 
     ExperienceBonus=0
-
-    // ChatMacros(0)=(Name="ts",Command="prot",Prot="TeamSpeak",Value="212.187.247.41:9103")
-    // ChatMacros(1)=(Name="xfirestatus",Command="prot",Value="xfire:status?text=%Input%")
-    ChatMacros(0)=(Name="donate",Command="prot",Prot="http",Value="www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name=%Input%&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted")
 }

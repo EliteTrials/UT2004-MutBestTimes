@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 197;
+const BTServerBuildRevision             = 271;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1548,7 +1548,7 @@ event PreBeginPlay()
     local GameObjective Obj;
 
     FullLog( "====================================" );
-    FullLog( string(Name) @ BTVersion @ CREDITS );
+    FullLog( string(Name) @ GetBuildVersionString() @ CREDITS );
     // Make sure 'self' is not in ServerPckages!
     FullLog( "Checking ServerPackages for ServerBTimes.u" );
     if( IsInServerPackages() )
@@ -1662,15 +1662,6 @@ final function string GetRecordTopHolders( int mapIndex )
         }
 
         s $= PDat.Player[RDat.Rec[mapIndex].PSRL[i].PLs-1].PLNAME;
-        if( RDat.Rec[mapIndex].PSRL[i].ObjectivesCount > 0 )
-        {
-            s
-                $= "["
-                    $ class'HUD'.default.GoldColor $ RDat.Rec[mapIndex].PSRL[i].ObjectivesCount
-                    $ class'HUD'.default.WhiteColor
-                $ "]"
-            ;
-        }
     }
     return s;
 }
@@ -1772,21 +1763,21 @@ final function GetMapInfo( string MapName, out array<string> MapInfo )
         {
             MapInfo[MapInfo.Length] = lzMapName$": "$RDat.Rec[i].TMN$"."$i+1 @ "- Played Hours:" $ int(RDat.Rec[i].PlayHours);
             MapInfo[MapInfo.Length] = lzFinished$": "$RDat.Rec[i].TMFinish @ "-" @ lzHijacks$":"$RDat.Rec[i].TMHijacks @ "-" @ lzFailures$":"$RDat.Rec[i].TMFailures;
-            MapInfo[MapInfo.Length] = "Average Time: "$cDarkGray$TimeToStr(GetAverageRecordTime( i ));
+            MapInfo[MapInfo.Length] = "Average Time: "$Class'BTClient_Interaction'.default.TimePrimaryColor$TimeToStr(GetAverageRecordTime( i ));
 
             // Add the all 3 top records info
             // Check whether its a solo map
             if( RDat.Rec[i].PSRL.Length > 0 )
             {
-                MapInfo[MapInfo.Length] = lzRecordTime$": "$cDarkGray$TimeToStr( RDat.Rec[i].PSRL[0].SRT );
+                MapInfo[MapInfo.Length] = lzRecordTime$": "$Class'BTClient_Interaction'.default.TimePrimaryColor$TimeToStr( RDat.Rec[i].PSRL[0].SRT );
                 MapInfo[MapInfo.Length] = lzRecordAuthor$": "$PDat.Player[RDat.Rec[i].PSRL[0].PLs-1].PLNAME;
                 if( RDat.Rec[i].PSRL.Length > 1 )
                 {
-                    MapInfo[MapInfo.Length] = lzRecordTime$": "$cDarkGray$TimeToStr( RDat.Rec[i].PSRL[1].SRT );
+                    MapInfo[MapInfo.Length] = lzRecordTime$": "$Class'BTClient_Interaction'.default.TimePrimaryColor$TimeToStr( RDat.Rec[i].PSRL[1].SRT );
                     MapInfo[MapInfo.Length] = lzRecordAuthor$": "$PDat.Player[RDat.Rec[i].PSRL[1].PLs-1].PLNAME;
                     if( RDat.Rec[i].PSRL.Length > 2 )
                     {
-                        MapInfo[MapInfo.Length] = lzRecordTime$": "$cDarkGray$TimeToStr( RDat.Rec[i].PSRL[2].SRT );
+                        MapInfo[MapInfo.Length] = lzRecordTime$": "$Class'BTClient_Interaction'.default.TimePrimaryColor$TimeToStr( RDat.Rec[i].PSRL[2].SRT );
                         MapInfo[MapInfo.Length] = lzRecordAuthor$": "$PDat.Player[RDat.Rec[i].PSRL[2].PLs-1].PLNAME;
 
                         if( RDat.Rec[i].PSRL.Length > 3 )
@@ -1860,7 +1851,8 @@ final function QueryPlayerRecords( int playerSlot, out array<string> records )
         records[records.Length] = "#"
             @ recordIndex+1
             @ "-"
-            @ cDarkGray$RDat.Rec[mapIndex].PSRL[recordIndex].Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00
+            @ Class'BTClient_Interaction'.default.TimePrimaryColor
+            $ RDat.Rec[mapIndex].PSRL[recordIndex].Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00
             @ TimeToStr(RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
             @ cWhite$"-"
             @ Eval( RDat.Rec[mapIndex].bIgnoreStats, cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
@@ -1888,7 +1880,10 @@ final function GetObsoleteRecords( PlayerController PC, out array<string> record
 
         if( RDat.Rec[i].PSRL.Length > 0 )
         {
-            records[records.Length] = cDarkGray$TimeToStr(RDat.Rec[i].PSRL[0].SRT) @ cWhite$"-" @ RDat.Rec[i].TMN @ "set by" @ PDat.Player[RDat.Rec[i].PSRL[0].PLs-1].PLName;
+            records[records.Length] = Class'BTClient_Interaction'.default.TimePrimaryColor
+                $ TimeToStr(RDat.Rec[i].PSRL[0].SRT) @ cWhite
+                $ "-" @ RDat.Rec[i].TMN
+                @ "set by" @ PDat.Player[RDat.Rec[i].PSRL[0].PLs-1].PLName;
         }
         else
         {
@@ -1934,7 +1929,9 @@ final function GetMissingRecords( PlayerController PC, out array<string> records
             if( !bFound )
             {
                 ++ NumMissing;
-                records[records.Length] = cDarkGray$TimeToStr(RDat.Rec[CurRec].PSRL[0].SRT) @ cWhite$"-" @ RDat.Rec[CurRec].TMN;
+                records[records.Length] = Class'BTClient_Interaction'.default.TimePrimaryColor
+                    $ TimeToStr(RDat.Rec[CurRec].PSRL[0].SRT) @ cWhite
+                    $ "-" @ RDat.Rec[CurRec].TMN;
             }
         }
     }
@@ -2728,7 +2725,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 break;
             }
 
-            i = Store.FindItemByID( s );
+            i = Store.FindItemByID(s);
             if( i != -1 )
             {
                 PDatManager.ToggleItem( Rep.myPlayerSlot, Store.Items[i].ID );
@@ -2927,7 +2924,7 @@ final function KeyVerified( BTActivateKey handler )
     {
         // Key was generated for the purpose of giving items!
         case "item":
-            itemStoreSlot = Store.FindItemByID( handler.Serial.Code );
+            itemStoreSlot = Store.FindItemByID(handler.Serial.Code);
             if( itemStoreSlot == -1 )
             {
                 SendKeyActivationFeedback( handler.Requester, "This key's reward is not available on this server." );
@@ -2935,7 +2932,7 @@ final function KeyVerified( BTActivateKey handler )
                 break;
             }
 
-            if( PDat.HasItem( Rep.myPlayerSlot, handler.Serial.Code ) )
+            if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[itemStoreSlot].ID) )
             {
                 SendKeyActivationFeedback( handler.Requester, "You already own this key's reward." );
                 handler.Destroy();
@@ -3030,19 +3027,19 @@ private final function bool ConsumeKey( BTActivateKey handler, out string failur
     {
         // Key was generated for the purpose of giving items!
         case "item":
-            itemStoreSlot = Store.FindItemByID( handler.Serial.Code );
+            itemStoreSlot = Store.FindItemByID(handler.Serial.Code);
             if( itemStoreSlot == -1 )
             {
                 failureMessage = "The reward is not available on this server.";
                 return false;
             }
 
-            if( PDat.HasItem( Rep.myPlayerSlot, handler.Serial.Code ) )
+            if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[itemStoreSlot].ID) )
             {
                 failureMessage = "You already own this reward.";
                 return false;
             }
-            PDatManager.GiveItem( Rep, handler.Serial.Code );
+            PDatManager.GiveItem(Rep, Store.Items[itemStoreSlot].ID);
             break;
 
         case "curr":
@@ -3676,14 +3673,20 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
             );
             break;
         case "testpersonalbest":
-            ClientSendRecordMessage(sender, message @ "in" @ timeText$", achieving best 2 out of 10",
+            ClientSendRecordMessage(sender, message @ "in"
+                @ timeText$", achieving best 2 out of 10",
                 1, sender.PlayerReplicationInfo, class'BTMedals'.static.GetRecordMedal(2, testTime, 0.0), 2);
             break;
         case "testrecordtied":
-            ClientSendRecordMessage(sender, message @ "in" @ timeText$", tying the record", 2, sender.PlayerReplicationInfo);
+            ClientSendRecordMessage(sender, message @ "in"
+                @ timeText$", tying the record", 2, sender.PlayerReplicationInfo);
             break;
         case "testrecordmissed":
-            ClientSendRecordMessage(sender, message @ "in" @ timeText$", " $ cRed$"+"$TimeToStr(1.25)$cEnd,
+            ClientSendRecordMessage(sender, message @ "in"
+                @ timeText
+                $", "
+                $ Class'BTClient_Interaction'.default.TimeNegativeColor
+                $ Class'BTClient_Interaction'.static.FormatTimeInverted(-1.25)$cEnd,
                 0, sender.PlayerReplicationInfo);
             break;
         case "testlevelcompleted":
@@ -4547,7 +4550,8 @@ function Trigger( Actor Other, Pawn EventInstigator )
         return;
     }
 
-    if( EventInstigator.Controller == None || EventInstigator.Controller.PlayerReplicationInfo == None )
+    if( EventInstigator.Controller == None ||
+        EventInstigator.Controller.PlayerReplicationInfo == None )
     {
         FullLog( "RoundEnd::PC or PC.PlayerReplicationInfo is none!" );
         return;
@@ -4997,7 +5001,7 @@ final private function bool SubmitPlayerTime(
     // macro to playerslot.
     mapIndex = myLevel.MapIndex;
     finishTime = TimeToStr( playTime );
-    finishTimeColor = cGold;
+    finishTimeColor = Class'BTClient_Interaction'.default.TimePrimaryColor;
     if (CheckPointHandler != none) {
         bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(PC.Pawn);
         if (bUsedPersonalCheckpoint) {
@@ -5072,7 +5076,10 @@ final private function bool SubmitPlayerTime(
             // Failed record
             else
             {
-                finishMsg @= "in" @ coloredFinishTime $ ", " $ cRed $ TimeToStr(finishDiff);
+                finishMsg @= "in" @ coloredFinishTime
+                    $ ", "
+                    $ Class'BTClient_Interaction'.default.TimeNegativeColor
+                    $ Class'BTClient_Interaction'.static.FormatTimeInverted(finishDiff);
                 BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 0);
 
                 if( CR.BTWage > 0 )
@@ -5171,7 +5178,7 @@ final private function bool SubmitPlayerTime(
             PDatManager.ProgressAchievementByID( playerIndex, 'points_0' );
         }
 
-        AddRecentSetRecordToPlayer( playerIndex, myLevel.GetFullName( CurrentMapName ) @ cDarkGray$finishTime );
+        AddRecentSetRecordToPlayer( playerIndex, myLevel.GetFullName( CurrentMapName ) @ Class'BTClient_Interaction'.default.TimePrimaryColor$finishTime );
         if( PLi == 0 ) // This is the best one of all...
         {
             bNewTopRecord = 1;
@@ -5180,7 +5187,11 @@ final private function bool SubmitPlayerTime(
             if( myLevel.TopTime != 0 ) // Faster!
             {
                 finishDiff = (myLevel.TopTime - playTime);
-                finishMsg @= "with a new record time of" @ coloredFinishTime $ ", +" $ cGreen $ TimeToStr(finishDiff);
+                finishMsg @= "with a new record time of"
+                    @ coloredFinishTime
+                    $ ", "
+                    $ Class'BTClient_Interaction'.default.TimeCheckColor
+                    $ Class'BTClient_Interaction'.static.FormatTimeInverted(finishDiff);
 
                 if( finishDiff <= 0.10f )
                     BroadcastAnnouncement( AnnouncementRecordImprovedVeryClose );
@@ -5199,8 +5210,10 @@ final private function bool SubmitPlayerTime(
 
                     tmpSlot = RDat.Rec[mapIndex].PSRL[1].PLs-1;
                     PDat.Player[tmpSlot].RecentLostRecords[PDat.Player[tmpSlot].RecentLostRecords.Length] =
-                        $cGold$TimeToStr( finishDiff )$cWhite
-                        @ myLevel.GetFullName( CurrentMapName ) @ "by" @ myLevel.TopRanks;
+                        $ Class'BTClient_Interaction'.default.TimeCheckColor
+                        $ Class'BTClient_Interaction'.static.FormatTimeInverted( finishDiff ) $ cWhite
+                        @ myLevel.GetFullName( CurrentMapName )
+                        @ "by" @ myLevel.TopRanks;
 
                     RDat.Rec[mapIndex].TMFailures = 0;
                     ++ RDat.Rec[mapIndex].TMHijacks;    // Amount of times this record has been hijacked.
@@ -5239,7 +5252,7 @@ final private function bool SubmitPlayerTime(
                 MRI.MapBestTime = myLevel.TopTime;
                 MRI.RecordState = RS_Succeed;
                 MRI.PointsReward = string(score);
-                UpdateEndMsg(Repl(Repl(finishMsg, "%PLAYER% completed", "Completed"), cEnd, $cGold) $ checkpointRecap);
+                UpdateEndMsg(Repl(Repl(finishMsg, "%PLAYER% completed", "Completed"), cEnd, $Class'BTClient_Interaction'.default.TimePrimaryColor) $ checkpointRecap);
                 if (CheckPointHandler != none) {
 
                     CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
@@ -5256,11 +5269,22 @@ final private function bool SubmitPlayerTime(
             // Improved
             if( finishDiff != 0.00 )
             {
-                finishMsg @= "in" @ coloredFinishTime $ ", " $ cGreen$"+"$TimeToStr( finishDiff )$cEnd @ "achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
+                finishMsg @= "in" @ coloredFinishTime
+                    $ ", "
+                    $ Class'BTClient_Interaction'.default.TimePositiveColor
+                    $ Class'BTClient_Interaction'.static.FormatTimeInverted( finishDiff )$cEnd
+                    @ "achieving best"
+                    @ #0xFFFF00FF$(PLi+1)$cEnd
+                    @ "out of"
+                    @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
             else
             {
-                finishMsg @= "in" @ coloredFinishTime $ ", achieving best" @ #0xFFFF00FF$(PLi+1)$cEnd @ "out of" @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
+                finishMsg @= "in" @ coloredFinishTime
+                    $ ", achieving best"
+                    @ #0xFFFF00FF$(PLi+1)$cEnd
+                    @ "out of"
+                    @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
             BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, recordMedal, PLi + 1);
 
@@ -5322,7 +5346,9 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     {
         MRI.RecordState = RS_Failure;
         UpdateEndMsg( "Failed to beat the record, over by "
-            $ TimeToStr( playTime - myLevel.TopTime )
+            $ Class'BTClient_Interaction'.default.TimeNegativeColor
+            $ Class'BTClient_Interaction'.static.FormatTimeInverted( playTime - myLevel.TopTime )
+            $ cEnd
             $ ", time " $ TimeToStr( playTime )
         );
         if( playTime < (myLevel.TopTime+90) )
@@ -5343,8 +5369,10 @@ final function NotifyNewRecord( int playerSlot, int mapIndex, float playTime )
         bRecentRecordsUpdated = True;
     }
     LastRecords[MaxRecentRecords - 1] = RDat.Rec[mapIndex].TMN
-        @ cDarkGray$TimeToStr( playTime )$cWhite
-        @ "by" @ Class'HUD'.Default.GoldColor $ GetRecordTopHolders( mapIndex );
+        @ Class'BTClient_Interaction'.default.TimePrimaryColor
+        $ TimeToStr( playTime )$cWhite
+        @ "by" @ Class'HUD'.Default.GoldColor
+        $ GetRecordTopHolders( mapIndex );
     if( bGenerateBTWebsite )
     {
         bUpdateWebOnNextMap = True;
@@ -5717,6 +5745,10 @@ final function int FindPlayerSlot( string ClientID )
 {
     local int i, j;
 
+    if (ClientID == "") {
+        return -1;
+    }
+
     j = PDat.Player.Length;
     for( i = 0; i < j; ++ i )
     {
@@ -5744,7 +5776,6 @@ final function int FastFindPlayerSlot( PlayerController PC )
 // bUpdateScoreboard only set this to true after the BTClient_ClientReplication is initialized!
 final function UpdatePlayerStand( PlayerController PC, int playerIndex, Optional bool bUpdateScoreboard )
 {
-    local LinkedReplicationInfo LRI;
     local string s;
 
     if( PC == None || PC.PlayerReplicationInfo == None || MessagingSpectator(PC) != None )

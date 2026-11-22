@@ -88,8 +88,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.TextSize( C, MenuState, "M", xl, yl, FontScale );
     if( Rankings.PlayerRanks[sortItem].CountryCode != "" )
     {
-        yl = yl*0.8 - 2.0;
-        xl = 10f/8f*yl;
+        class'BTClient_Resources'.static.GetCountryFlagSize(yl, xl, yl);
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( Rankings.PlayerRanks[sortItem].CountryFlag == none )
         {
@@ -122,11 +121,11 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if (value > 0) {
         changeText = FormatPointsChange(value);
         changeColor = #0x6EBE91E6;
-        changeIcon = class'BTClient_Resources'.default.RatingChangeUpIcon;
+        changeIcon = class'BTClient_Resources'.default.RatingChangeDownIcon; // inverted
     } else if (value < 0) {
         changeText = FormatPointsChange(value);
         changeColor = #0xCD7A7EE6;
-        changeIcon = class'BTClient_Resources'.default.RatingChangeDownIcon;
+        changeIcon = class'BTClient_Resources'.default.RatingChangeUpIcon; // inverted
     }
 
     if (value != 0) {

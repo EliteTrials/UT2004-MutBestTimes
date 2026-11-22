@@ -69,7 +69,7 @@ private function ApplyCompetitorButtonStyle(GUIComponent component, GUIButton ta
     gripButton = GUIGripButtonBase(component);
     scrollBar = GUIScrollBarBase(component);
     if (scrollBar != none) {
-        class'BTClient_Interaction'.static.ApplyCompactScrollBar(scrollBar, Controller);
+        class'BTStaticUtils'.static.ApplyCompactScrollBar(scrollBar, Controller);
     }
 
     button = GUIButton(component);

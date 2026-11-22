@@ -29,17 +29,17 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
         "Top Players",
         string(class'BTGUI_PlayerRankingsScoreboard'),
         PlayersScoreboard,
-        "View the highest ranked players"
+        "View the highest-ranked players"
     );
     Tabs.AddTab(
         "Top Records",
         string(class'BTGUI_RecordRankingsScoreboard'),
         RecordsScoreboard,
-        "View the fastest map records",
+        "View the fastest times on each map",
         true
     );
 
-    class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, myController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
 }
 
 event Closed(GUIComponent sender, bool bCancelled)
@@ -56,7 +56,7 @@ function LevelChanged()
 
 function bool InternalOnPreDraw(Canvas C)
 {
-    Tabs.TabHeight = FClamp(C.SizeY * 0.036, 27, 40);
+    Tabs.TabHeight = FClamp(C.SizeY * 0.036, 35, 50);
     Tabs.SetPosition(
         TableFrame.ActualLeft() + 12, TableFrame.ActualTop() + 12,
         TableFrame.ActualWidth() - 24, TableFrame.ActualHeight() - 24, true

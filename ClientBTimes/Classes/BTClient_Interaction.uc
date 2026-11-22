@@ -5,7 +5,7 @@
 //==============================================================================
 class BTClient_Interaction extends Interaction;
 
-const BTClientBuildRevision = 9;
+const BTClientBuildRevision = 125;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -41,12 +41,12 @@ var private array<Pickup> KeyPickupsList;
 var private Color
     WidgetTileColor;
 
-var private Color
+var Color
     PositiveColor,
     NegativeColor,
     CheckColor;
 
-var private Color
+var Color
     TimePositiveColor,
     TimeNegativeColor,
     TimeCheckColor,
@@ -534,89 +534,21 @@ exec function ShowLevelsMenu()
     GUIController(ViewportOwner.Actor.Player.GUIController).OpenMenu(string(class'BTGUI_LevelMenu'));
 }
 
-static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
-{
-    local GUIMultiComponent multiComponent;
-    local int i;
-
-    if (component == none) {
-        return;
-    }
-
-    ApplyCompactScrollBar(GUIScrollBarBase(component), controller);
-
-    multiComponent = GUIMultiComponent(component);
-    if (multiComponent != none) {
-        for (i = 0; i < multiComponent.Controls.Length; ++i) {
-            ApplyCompactScrollBars(multiComponent.Controls[i], controller);
-        }
-    }
-}
-
-static function ApplyCompactScrollBar(GUIScrollBarBase scrollBar, GUIController controller)
-{
-    local GUIVertScrollButton upButton, downButton;
-    local GUIGripButtonBase gripButton;
-    local GUIScrollZoneBase scrollZone;
-    local float widthReduction;
-
-    if (scrollBar == none || scrollBar.Orientation != ORIENT_Vertical) {
-        return;
-    }
-
-    if (scrollBar.WinWidth > 0.014) {
-        widthReduction = scrollBar.WinWidth - 0.014;
-        scrollBar.WinLeft += widthReduction;
-        scrollBar.WinWidth = 0.014;
-    }
-
-    if (controller == none) {
-        return;
-    }
-
-    controller.RegisterStyle(class'BTClient_STY_ScrollGrip', true);
-    controller.RegisterStyle(class'BTClient_STY_ScrollZone', true);
-    controller.RegisterStyle(class'BTClient_STY_VertUpButton', true);
-    controller.RegisterStyle(class'BTClient_STY_VertDownButton', true);
-
-    gripButton = scrollBar.MyGripButton;
-    if (gripButton != none) {
-        gripButton.StyleName = "BTVertGrip";
-        gripButton.Style = controller.GetStyle(gripButton.StyleName, gripButton.FontScale);
-    }
-
-    scrollZone = scrollBar.MyScrollZone;
-    if (scrollZone != none) {
-        scrollZone.StyleName = "BTScrollZone";
-        scrollZone.Style = controller.GetStyle(scrollZone.StyleName, scrollZone.FontScale);
-    }
-
-    upButton = GUIVertScrollButton(scrollBar.MyDecreaseButton);
-    if (upButton != none) {
-        upButton.StyleName = "BTVertUpButton";
-        upButton.Style = controller.GetStyle(upButton.StyleName, upButton.FontScale);
-        upButton.Graphic = none;
-        upButton.ImageIndex = -1;
-    }
-
-    downButton = GUIVertScrollButton(scrollBar.MyIncreaseButton);
-    if (downButton != none) {
-        downButton.StyleName = "BTVertDownButton";
-        downButton.Style = controller.GetStyle(downButton.StyleName, downButton.FontScale);
-        downButton.Graphic = none;
-        downButton.ImageIndex = -1;
-    }
-}
-
 event Tick( float DeltaTime )
 {
     local xPawn p;
-    local LinkedReplicationInfo LRI;
     local BTClient_LevelReplication lastActiveLevel;
 
     // Wait for replication
     if( ViewportOwner.Actor.PlayerReplicationInfo != none )
     {
+        if( !bMenuModified )
+            ModifyMenu();
+
+        if (ViewportOwner.Actor.VoteReplicationInfo != none) {
+            ReplaceVotingMenu();
+        }
+
         if( BTConfig != none && (BTConfig.bProfesionalMode || bPromodeWasPerformed) )
         {
             foreach ViewportOwner.Actor.DynamicActors( class'xPawn', p )
@@ -658,33 +590,22 @@ event Tick( float DeltaTime )
         // See if client is spectating someone!
         SpectatedClient = none;
         P = xPawn(ViewportOwner.Actor.ViewTarget);
-        if( p != none && p != ViewportOwner.Actor.Pawn )
+        if( p != none && p != ViewportOwner.Actor.Pawn && p.PlayerReplicationInfo != none)
         {
-            if( p != none && p.PlayerReplicationInfo != none )
-            {
-                for( LRI = p.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-                {
-                    if( BTClient_ClientReplication(LRI) != none )
-                    {
-                        SpectatedClient = BTClient_ClientReplication(LRI);
-                        break;
-                    }
-                }
-            }
+            SpectatedClient = Class'BTClient_ClientReplication'.static.GetCRI(p.PlayerReplicationInfo);
         }
 
         // Look for our ClientReplication object
         if( MRI.CR == none )
         {
-            for( LRI = ViewportOwner.Actor.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-            {
-                if( BTClient_ClientReplication(LRI) != none )
-                {
-                    MRI.CR = BTClient_ClientReplication(LRI);
-                    MRI.CR.MRI = MRI;
-                    break;
-                }
-            }
+            MRI.CR = Class'BTClient_ClientReplication'.static.GetCRI(ViewportOwner.Actor.PlayerReplicationInfo);
+            MRI.CR.MRI = MRI;
+        }
+
+        // Receiving server state...
+        if (MRI.CR == none)
+        {
+            return;
         }
 
         // Not spectating anyone, assign to myself!
@@ -693,18 +614,12 @@ event Tick( float DeltaTime )
             SpectatedClient = MRI.CR;
         }
 
-        if (MRI != none)
+        if( MRI.CR.bAllowDodgePerk )
         {
-            if( MRI.CR.bAllowDodgePerk )
-            {
-                PerformDodgePerk();
-            }
-
-            if (true)
-            {
-                PerformShootPerk();
-            }
+            PerformDodgePerk();
         }
+
+        PerformShootPerk();
 
         SpectatedClient.LastPawn = p;
 
@@ -733,11 +648,6 @@ event Tick( float DeltaTime )
             HUD_Assault(myHUD).CurrentObjective = none;
         }
     }
-
-    if( !bMenuModified )
-        ModifyMenu();
-
-    ReplaceVotingMenu();
 
     /* Speed Timer */
     if( bTestRun && !bPauseTest )
@@ -962,6 +872,9 @@ exec function UpdateToggleKey()
 final function ObjectsInitialized( BTClient_MutatorReplicationInfo mutRep )
 {
     local Pickup Key;
+
+    // Process reset keys before other local interactions without replacing their player binds.
+    SetFocus();
 
     MRI = mutRep;
     myHUD = ViewportOwner.Actor.myHUD;
@@ -2050,15 +1963,7 @@ private function RenderTitle( Canvas C, PlayerController player )
 
         if( Dist < (player.TeamBeaconPlayerInfoMaxDist * 0.4f) )
         {
-            // Looks for the CRI of this Pawn
-            foreach player.DynamicActors( Class'BTClient_ClientReplication', CRI )
-            {
-                if( CRI.myPawn == P )
-                {
-                    break;
-                }
-            }
-
+            CRI = Class'BTClient_ClientReplication'.static.GetCRI(P.PlayerReplicationInfo);
             if( CRI == None )
             {
                 continue;
@@ -2512,14 +2417,18 @@ function PreRender( Canvas C )
     TimeCheckColor = GetFadingColor(CheckColor);
 }
 
-private function RenderRewardNotices(Canvas C, BTClient_ClientReplication client)
+private function RenderRewardNotices(Canvas C)
 {
     local int i, visibleCount;
     local float now, y, width, height, lifetime, oldX, oldY;
+    local float oldOrgX, oldOrgY, oldClipX, oldClipY;
+    local float noticeX, noticeY, noticeWidth, noticeHeight, bottomMargin, stackHeight;
     local Info eventInfo;
     local BTAchievementEventInfo achievement;
     local BTTrophyEventInfo trophy;
+    local BTClient_ClientReplication client;
 
+    client = MRI.CR;
     if (client == none || client.RewardNotices.Length == 0) {
         return;
     }
@@ -2537,11 +2446,35 @@ private function RenderRewardNotices(Canvas C, BTClient_ClientReplication client
             ++i;
         }
     }
+    if (client.RewardNotices.Length == 0) {
+        return;
+    }
 
-    visibleCount = Min(client.RewardNotices.Length, Clamp(int(C.ClipY*0.55/140), 1, 3));
-    y = FMax(16, C.ClipY*0.18);
+    noticeX = C.ClipX*0.62;
+    noticeY = C.ClipY*0.36;
+    noticeWidth = C.ClipX*0.36;
+    noticeHeight = C.ClipY*0.61;
+    bottomMargin = C.ClipY*0.05;
+    visibleCount = Min(client.RewardNotices.Length, Clamp(int((noticeHeight - bottomMargin)/140), 1, 3));
+    stackHeight = (visibleCount - 1)*8;
+    for (i = 0; i < visibleCount; ++i) {
+        if (BTTrophyEventInfo(client.RewardNotices[i].EventInfo) != none) {
+            stackHeight += 104;
+        } else {
+            stackHeight += 132;
+        }
+    }
+
     oldX = C.CurX;
     oldY = C.CurY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    C.SetOrigin(oldOrgX + noticeX, oldOrgY + noticeY);
+    C.SetClip(noticeWidth, noticeHeight);
+    y = noticeHeight - bottomMargin - stackHeight;
+
     for (i = 0; i < visibleCount; ++i) {
         eventInfo = client.RewardNotices[i].EventInfo;
         achievement = BTAchievementEventInfo(eventInfo);
@@ -2564,6 +2497,9 @@ private function RenderRewardNotices(Canvas C, BTClient_ClientReplication client
         }
         y += height + 8;
     }
+
+    C.SetOrigin(oldOrgX, oldOrgY);
+    C.SetClip(oldClipX, oldClipY);
     C.SetPos(oldX, oldY);
 }
 
@@ -2708,6 +2644,8 @@ function PostRender( Canvas C )
     local PlayerController player;
     local bool bShowRecordArea;
     local float ghostRecordsY, recordWidth;
+    local float completionY, recapOffset;
+    local vector completionSize;
 
     player = ViewportOwner.Actor;
     if( player.myHUD.bShowScoreBoard
@@ -2717,7 +2655,6 @@ function PostRender( Canvas C )
         return;
 
     C.Font = GetScreenFont( C );
-    RenderRewardNotices(C, MRI.CR);
     if( myHUD != none ) {
         for( i = 0; i < myHUD.Overlays.Length; ++ i ) {
             if( myHUD.Overlays[i] == none ) {
@@ -2740,9 +2677,11 @@ function PostRender( Canvas C )
         }
     }
 
-    RenderTitle( C, player );
     if( MRI.CR == none )
         return;
+
+    RenderTitle( C, player );
+    RenderRewardNotices(C);
 
     // COMPETITIVE HUD
     if( MRI.bCompetitiveMode )
@@ -3212,7 +3151,7 @@ private function float DrawRecordWidget(Canvas C, out float recordWidth)
 
         // Record Timer
         // DRAWS: Time Left: TIMELEFT/BESTTIME
-        timeLeftF = FormatTime( DrawnTimer );
+        timeLeftF = FormatTimeInverted( DrawnTimer );
         bestTimeF = FormatTime( ActiveLevel.TopTime );
 
         recordLabel = RecordTimeLeftMsg $ " ";
@@ -3277,7 +3216,7 @@ private function float DrawRecordWidget(Canvas C, out float recordWidth)
         {
             DrawnTimer = MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime);
         }
-        s = FormatTime( DrawnTimer );
+        s = FormatTimeInverted( DrawnTimer );
         C.StrLen( RecordTimeElapsed $ " " $ s, width, height );
         width = FMax( width, minWidth );
         recordWidth = width;
@@ -3413,6 +3352,16 @@ private function DrawRecordTimeWithBackground(Canvas C, string Text, Color TextC
     C.Font = oldFont;
 }
 
+/** Formats the time inverted like in other racing games. e.g. a negative time is presented as +01.00 and vice versa. */
+static final function string FormatTimeInverted(float time, optional bool forceFull)
+{
+    if (time >= 0.0) {
+        return "-" $ FormatTime(time, forceFull);
+    }
+
+    return "+" $ FormatTime(-time, forceFull);
+}
+
 /** Formats the given time in seconds.deci_centi.
     Outputs:[-][00:00:]00.00 */
 static final function string FormatTime( float time, optional bool forceFull )                          // Based upon epic's Time Format code
@@ -3421,7 +3370,7 @@ static final function string FormatTime( float time, optional bool forceFull )  
     local int minutes, hours;
     local float seconds;
 
-    seconds = Abs(int(time*100)/100.f);
+    seconds = Abs(int(time*100.0)/100.0);
     minutes = int(seconds) / 60;
     hours   = minutes / 60;
     seconds = seconds - (minutes * 60);
@@ -3507,7 +3456,7 @@ static final function string FormatTimeCompact( float time, optional bool filter
     local int minutes, hours;
     local float seconds;
 
-    seconds = Abs(int(time*100)/100.f);
+    seconds = Abs(int(time*100.0)/100.0);
     minutes = int(seconds) / 60;
     hours   = minutes / 60;
     seconds = seconds - (minutes * 60);
@@ -3572,8 +3521,14 @@ defaultproperties
     WidgetTileColor=(B=18,G=12,R=12,A=255)
 
     PositiveColor=(R=25,G=204,B=25,A=255)
+    TimePositiveColor=(R=25,G=204,B=25,A=255)
+
     NegativeColor=(R=204,G=25,B=25,A=255)
+    TimeNegativeColor=(R=204,G=25,B=25,A=255)
+
     CheckColor=(R=99,G=80,B=223,A=255)
+    TimeCheckColor=(R=99,G=80,B=223,A=255)
+
     TimeTickColor=(R=255,G=255,B=0,A=255)
     TimePrimaryColor=(R=204,G=204,B=25,A=255)
 

@@ -3,6 +3,80 @@
 //==============================================================================
 class BTStaticUtils extends Object;
 
+final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
+{
+    local GUIMultiComponent multiComponent;
+    local int i;
+
+    if (component == none) {
+        return;
+    }
+
+    ApplyCompactScrollBar(GUIScrollBarBase(component), controller);
+
+    multiComponent = GUIMultiComponent(component);
+    if (multiComponent != none) {
+        for (i = 0; i < multiComponent.Controls.Length; ++i) {
+            ApplyCompactScrollBars(multiComponent.Controls[i], controller);
+        }
+    }
+}
+
+final static function ApplyCompactScrollBar(GUIScrollBarBase scrollBar, GUIController controller)
+{
+    local GUIVertScrollButton upButton, downButton;
+    local GUIGripButtonBase gripButton;
+    local GUIScrollZoneBase scrollZone;
+    local float widthReduction;
+
+    if (scrollBar == none || scrollBar.Orientation != ORIENT_Vertical) {
+        return;
+    }
+
+    if (scrollBar.WinWidth > 0.014) {
+        widthReduction = scrollBar.WinWidth - 0.014;
+        scrollBar.WinLeft += widthReduction;
+        scrollBar.WinWidth = 0.014;
+    }
+
+    if (controller == none) {
+        return;
+    }
+
+    controller.RegisterStyle(class'BTClient_STY_ScrollGrip', true);
+    controller.RegisterStyle(class'BTClient_STY_ScrollZone', true);
+    controller.RegisterStyle(class'BTClient_STY_VertUpButton', true);
+    controller.RegisterStyle(class'BTClient_STY_VertDownButton', true);
+
+    gripButton = scrollBar.MyGripButton;
+    if (gripButton != none) {
+        gripButton.StyleName = "BTVertGrip";
+        gripButton.Style = controller.GetStyle(gripButton.StyleName, gripButton.FontScale);
+    }
+
+    scrollZone = scrollBar.MyScrollZone;
+    if (scrollZone != none) {
+        scrollZone.StyleName = "BTScrollZone";
+        scrollZone.Style = controller.GetStyle(scrollZone.StyleName, scrollZone.FontScale);
+    }
+
+    upButton = GUIVertScrollButton(scrollBar.MyDecreaseButton);
+    if (upButton != none) {
+        upButton.StyleName = "BTVertUpButton";
+        upButton.Style = controller.GetStyle(upButton.StyleName, upButton.FontScale);
+        upButton.Graphic = none;
+        upButton.ImageIndex = -1;
+    }
+
+    downButton = GUIVertScrollButton(scrollBar.MyIncreaseButton);
+    if (downButton != none) {
+        downButton.StyleName = "BTVertDownButton";
+        downButton.Style = controller.GetStyle(downButton.StyleName, downButton.FontScale);
+        downButton.Graphic = none;
+        downButton.ImageIndex = -1;
+    }
+}
+
 final static function DrawEditBoxPlaceholder(Canvas C, GUIEditBox editBox, string caption)
 {
     local float oldX, oldY, oldYL, width;
@@ -157,7 +231,7 @@ final static function string FitMessageText(Canvas C, string text, float width, 
         return "";
     }
 
-    C.StrLen(text, textWidth, textHeight);
+    C.StrLen(Class'GameInfo'.static.StripColor(text), textWidth, textHeight);
     if (textWidth <= width && !bAppendEllipsis) {
         return text;
     }

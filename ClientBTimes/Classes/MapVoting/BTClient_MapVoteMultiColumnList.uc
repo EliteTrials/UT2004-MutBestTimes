@@ -554,7 +554,7 @@ defaultproperties
 
     ColumnHeadings(0)="Hours"
     ColumnHeadings(1)="Map Name"
-    ColumnHeadings(2)="Records"
+    ColumnHeadings(2)="Ranked"
     ColumnHeadings(3)="Best Time"
     ColumnHeadings(4)="Set By"
 	ColumnHeadings(5)="Tier"
@@ -562,7 +562,7 @@ defaultproperties
 
 	ColumnHeadingHints(0)="Number of hours this map has been played for."
     ColumnHeadingHints(1)="Map Name."
-    ColumnHeadingHints(2)="Number of records this map has."
+    ColumnHeadingHints(2)="Ranked personal bests that players have set."
     ColumnHeadingHints(3)="Best time record on this map."
     ColumnHeadingHints(4)="Best time set by."
     ColumnHeadingHints(5)="Difficulty rating of this map."

@@ -35,7 +35,7 @@ function InitComponent( GUIController MyController, GUIComponent MyOwner )
         t_WindowTitle.MouseCursorIndex = HeaderMouseCursorIndex;
     }
     AddSystemMenu();
-    class'BTClient_Interaction'.static.ApplyCompactScrollBars(self, MyController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(self, MyController);
 
     // Turn pause off if currently paused (stops replication)
     if (!bLocalMaps && player != none && player.Level.Pauser != none) {

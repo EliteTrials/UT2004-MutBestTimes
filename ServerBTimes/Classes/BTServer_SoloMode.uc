@@ -620,19 +620,16 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
         }
 
         // Enable waging for this run.
-        if( CRI != none )
+        if( CRI.bWantsToWage )
         {
-            if( CRI.bWantsToWage )
-            {
-                CRI.BTWage = CRI.AmountToWage;
-                SendSucceedMessage( PlayerController(c), "You are now wagering " $ CRI.BTWage $ " Liandri Credits. You will lose this amount if you die, or earn triple your wager if you beat your personal best or the top time!" );
+            CRI.BTWage = CRI.AmountToWage;
+            SendSucceedMessage( PlayerController(c), "You are now wagering " $ CRI.BTWage $ " Liandri Credits. You will lose this amount if you die, or earn triple your wager if you beat your personal best or the top time!" );
 
-                CRI.bWantsToWage = false;
-            }
-            else if( CRI.AmountToWage == 0 )
-            {
-                CRI.BTWage = 0;
-            }
+            CRI.bWantsToWage = false;
+        }
+        else if( CRI.AmountToWage == 0 )
+        {
+            CRI.BTWage = 0;
         }
     }
 

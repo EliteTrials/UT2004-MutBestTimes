@@ -196,20 +196,38 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         );
     }
 
-    if (recordsPRI.RecordsSource ~= "Map" && sortItem > 0) {
-        deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
-        if (deltaTime > 0) {
-            deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
-            deltaWidth = timeWidth - xl - 4;
-            if (deltaWidth > 0) {
-                class'BTClient_Interaction'.static.DrawRecordTimeText(
-                    C,
-                    CellLeft + xl + 4,
-                    Y + (H - yl)*0.5,
-                    deltaText,
-                    #0xE78383FF,
-                    deltaWidth
-                );
+    if (recordsPRI.RecordsSource == "Map") {
+        if (sortItem > 0) {
+            deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
+            if (deltaTime > 0) {
+                deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
+                deltaWidth = timeWidth - xl - 4;
+                if (deltaWidth > 0) {
+                    class'BTClient_Interaction'.static.DrawRecordTimeText(
+                        C,
+                        CellLeft + xl + 4,
+                        Y + (H - yl)*0.5,
+                        deltaText,
+                        #0xE78383FF,
+                        deltaWidth
+                    );
+                }
+            }
+        } else if (sortItem == 0 && recordsPRI.RecordRanks.Length > 1) {
+            deltaTime = recordsPRI.RecordRanks[1].Time - recordsPRI.RecordRanks[0].Time;
+            if (deltaTime > 0) {
+                deltaText = "(-"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
+                deltaWidth = timeWidth - xl - 4;
+                if (deltaWidth > 0) {
+                    class'BTClient_Interaction'.static.DrawRecordTimeText(
+                        C,
+                        CellLeft + xl + 4,
+                        Y + (H - yl)*0.5,
+                        deltaText,
+                        #0x8383E7FF,
+                        deltaWidth
+                    );
+                }
             }
         }
     }

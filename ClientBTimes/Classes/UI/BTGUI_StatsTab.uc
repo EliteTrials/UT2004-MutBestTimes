@@ -29,7 +29,7 @@ function PostInitPanel()
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
     super.InitComponent( InController, InOwner );
-    class'BTClient_Interaction'.static.ApplyCompactScrollBars(Summary, InController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(Summary, InController);
     Summary.MyScrollText.NewText = SummaryText;
     Summary.MyScrollBar.AlignThumb();
     Summary.MyScrollBar.UpdateGripPosition( 0 );
