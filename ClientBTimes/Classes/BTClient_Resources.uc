@@ -59,11 +59,26 @@ class BTClient_Resources extends Engine.Resource;
 #exec font import file="Resources/BTTimerFont10.bmp" name=BTTimerFont10
 #exec font import file="Resources/BTTimerFont12.bmp" name=BTTimerFont12
 #exec font import file="Resources/BTTimerFont14.bmp" name=BTTimerFont14
+#exec font import file="Resources/BTTimerFont17.bmp" name=BTTimerFont17
+#exec font import file="Resources/BTTimerFont21.bmp" name=BTTimerFont21
+#exec font import file="Resources/BTTimerFont24.bmp" name=BTTimerFont24
+#exec font import file="Resources/BTTimerFont29.bmp" name=BTTimerFont29
+#exec font import file="Resources/BTTimerFont37.bmp" name=BTTimerFont37
+#exec font import file="Resources/BTTimerFontBold8.bmp" name=BTTimerFontBold8
+#exec font import file="Resources/BTTimerFontBold10.bmp" name=BTTimerFontBold10
+#exec font import file="Resources/BTTimerFontBold12.bmp" name=BTTimerFontBold12
+#exec font import file="Resources/BTTimerFontBold14.bmp" name=BTTimerFontBold14
+#exec font import file="Resources/BTTimerFontBold17.bmp" name=BTTimerFontBold17
+#exec font import file="Resources/BTTimerFontBold21.bmp" name=BTTimerFontBold21
+#exec font import file="Resources/BTTimerFontBold24.bmp" name=BTTimerFontBold24
+#exec font import file="Resources/BTTimerFontBold29.bmp" name=BTTimerFontBold29
+#exec font import file="Resources/BTTimerFontBold37.bmp" name=BTTimerFontBold37
 
 // Styling
 
 var const Color CheckpointDiscColor;
 var const GUIFont RecordTimeFont;
+var const GUIFont RecordTimeBoldFont;
 var const Sound AchievementUnlockedSound;
 var const Sound RecordMedalSounds[8];
 var const Texture RatingChangeUpIcon;
@@ -166,6 +181,9 @@ static final function Font GetRecordTimeFont(Canvas C, optional float Resolution
 
     // Keep the timer slightly larger than the HUD's body font at the default setting.
     fontIndex = Max(0, GetScreenFontIndex(C, ResolutionScale) - 1);
+    if (bBold) {
+        return default.RecordTimeBoldFont.LoadFont(fontIndex);
+    }
     return default.RecordTimeFont.LoadFont(fontIndex);
 }
 
@@ -174,8 +192,12 @@ defaultproperties
     begin object name=oRecordTimeFont class=BTClient_TimerFont
     end object
 
+    begin object name=oRecordTimeBoldFont class=BTClient_TimerFontBold
+    end object
+
     CheckpointDiscColor=(R=203,G=48,B=79,A=255)
     RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
+    RecordTimeBoldFont=BTClient_TimerFontBold'oRecordTimeBoldFont'
     AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'
     RecordMedalSounds(0)=none
     RecordMedalSounds(1)=Sound'Sounds.RecordMedalSapphire'
