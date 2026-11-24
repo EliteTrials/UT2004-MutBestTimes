@@ -93,12 +93,47 @@ static final function Texture LoadCountryFlag(string countryCode)
     return Texture(DynamicLoadObject(class'BTClient_Resources'.Outer.Name $ "." $ countryCode, class'Texture', true));
 }
 
-static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale)
+static final function int GetScreenFontIndex(Canvas C, optional float ResolutionScale)
 {
+    local int fontIndex;
+    local float scaledWidth;
+
+    if (ResolutionScale <= 0.0) {
+        ResolutionScale = 1.0;
+    }
+
+    fontIndex = 7 - class'BTClient_Config'.static.FindSavedData().ScreenFontSize;
+    scaledWidth = C.ClipX*ResolutionScale;
+    if (scaledWidth < 640.0) {
+        ++ fontIndex;
+    }
+    if (scaledWidth < 800.0) {
+        ++ fontIndex;
+    }
+    if (scaledWidth < 1024.0) {
+        ++ fontIndex;
+    }
+    if (scaledWidth < 1280.0) {
+        ++ fontIndex;
+    }
+    if (scaledWidth < 1600.0) {
+        ++ fontIndex;
+    }
+
+    return Min(8, fontIndex);
+}
+
+static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale, optional bool bBold)
+{
+    local int fontIndex;
+
     if (ResolutionScale <= 0) {
         ResolutionScale = 0.80;
     }
-    return default.RecordTimeFont.GetFont(int(C.SizeX * ResolutionScale));
+
+    // Keep the timer slightly larger than the HUD's body font at the default setting.
+    fontIndex = Max(0, GetScreenFontIndex(C, ResolutionScale) - 1);
+    return default.RecordTimeFont.LoadFont(fontIndex);
 }
 
 defaultproperties

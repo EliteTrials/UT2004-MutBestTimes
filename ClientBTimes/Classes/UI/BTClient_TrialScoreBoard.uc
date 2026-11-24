@@ -1,8 +1,9 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_TrialScoreBoard extends ScoreBoard;
 
+const ColumnTextInset = 4;
+
 var() const string
-    Header_Rank,
     Header_Name,
     Header_Objectives,
     Header_Score,
@@ -38,7 +39,6 @@ var protected float YOffset,
                 DX, DXL,
                 TX, TXL,
                 PX, ETX, HX,
-                LX, LXL,
                 OTHERX, OTHERXL;
 
 var protected array<PlayerReplicationInfo> SortedPlayers, SortedSpectators;
@@ -203,13 +203,8 @@ simulated function UpdateScoreBoard(Canvas C)
 
     // Pre-Header
 
-    // Calc Level
-    HX = XClipOffset+4;   // 4 = table offset, 2 = text X offset
-    LX = HX;
-    C.StrLen( Header_Rank, LXL, YL );    // Level Width
-
     // Calc Name
-    HX += 8+LXL;
+    HX = XClipOffset + 4;
     NX = HX;
     C.StrLen( "WWWWWWWWWWWWWWWWWWWW", NXL, YL );    // Name Width
 
@@ -244,16 +239,12 @@ simulated function UpdateScoreBoard(Canvas C)
         OTHERX = 0;
     }
 
-    C.SetPos( LX, TY );
-    BTInterClass.static.DrawHeaderTile( C, LX, TY, LXL+4, YL );
-    BTInterClass.static.DrawHeaderText( C, LX, TY, Header_Rank );
-
     // Draw Players Info Header
     C.SetPos( NX, TY );
     BTInterClass.static.DrawHeaderTile( C, NX, TY, NXL+4, YL );
     BTInterClass.static.DrawHeaderText( C, NX, TY, Header_Name );
 
-    C.SetPos( NX, TY+YL+2 );
+    C.SetPos(NX + ColumnTextInset, TY + YL + 2);
     C.DrawColor = SecondaryColor;
     C.DrawText( "Region" );
 
@@ -261,7 +252,7 @@ simulated function UpdateScoreBoard(Canvas C)
     BTInterClass.static.DrawHeaderTile( C, OX, TY, OXL+4, YL );
     BTInterClass.static.DrawHeaderText( C, OX, TY, class'ScoreBoardDeathMatch'.default.PointsText );
 
-    C.SetPos( OX, TY+YL+2 );
+    C.SetPos(OX + ColumnTextInset, TY + YL + 2);
     C.DrawColor = SecondaryColor;
     C.DrawText( "Objectives" );
 
@@ -273,7 +264,7 @@ simulated function UpdateScoreBoard(Canvas C)
     BTInterClass.static.DrawHeaderTile( C, TX, TY, TXL+4, YL );
     BTInterClass.static.DrawHeaderText( C, TX, TY, Header_ElapsedTime );
 
-    C.SetPos( TX, TY+YL+2 );
+    C.SetPos(TX + ColumnTextInset, TY + YL + 2);
     C.DrawColor = SecondaryColor;
     C.DrawText( SubHeader_Time );
 
@@ -387,7 +378,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     // </BACKGROUND>
 
     // Draw Player Name
-    playerNameX = NX;
+    playerNameX = NX + ColumnTextInset;
     if( CRI != none && CRI.CountryCode != "" )
     {
         if( CRI.CountryFlag == none )
@@ -405,13 +396,13 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( CRI.CountryFlag != none )
         {
-            C.SetPos( NX, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5 );
+            C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5);
             C.DrawTile( CRI.CountryFlag, countryFlagWidth, countryFlagHeight, 1, 0, 15, 10 );
         }
         else
         {
             countryCode = Left( CRI.CountryCode, 3 );
-            C.SetPos( NX, rowTextY );
+            C.SetPos(NX + ColumnTextInset, rowTextY);
             C.DrawText( countryCode );
             C.StrLen( countryCode, countryFlagWidth, countryFlagHeight );
         }
@@ -423,7 +414,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     C.DrawText( Class'UTComp_PRIMock'.static.GetColoredName(player) );
 
     // Draw Player Region
-    C.SetPos( NX, rowTextY+rowSegmentHeight );
+    C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
     s = "";
     if( player.bAdmin )
     {
@@ -449,18 +440,10 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     s $= player.GetLocationName();
     C.DrawText( s );
 
-    // Draw Rank
-    if( CRI != none )
-    {
-        C.SetPos( LX+4, rowTextY );
-        C.DrawColor = TextColor;
-        C.DrawText( Eval(CRI.Rank != 0, CRI.Rank, "N/A"), true );
-    }
-
     // Draw Score
     if( !isSpectator )
     {
-        C.SetPos( OX, rowTextY );
+        C.SetPos(OX + ColumnTextInset, rowTextY);
         C.DrawColor = TextColor;
         C.DrawText( string(Min( int(player.Score), 9999 )), true );
 
@@ -469,12 +452,12 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
             OSize = rowSegmentHeight*1.5f;
 
             // Draw Objectives
-            C.SetPos( OX, rowTextY - (OSize - rowSegmentHeight)*0.5f + rowSegmentHeight );
+            C.SetPos(OX + ColumnTextInset, rowTextY - (OSize - rowSegmentHeight)*0.5f + rowSegmentHeight);
             C.DrawTile( Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', OSize-4, OSize-4, 0.0, 0.0, 128, 128 );
 
             s = string(ASPlayerReplicationInfo(player).DisabledObjectivesCount+ASPlayerReplicationInfo(player).DisabledFinalObjective);
             C.StrLen( s, XL, YL );
-            C.SetPos( OX + OSize*0.5-XL*0.5, rowTextY + rowSegmentHeight-1 );
+            C.SetPos(OX + ColumnTextInset + OSize*0.5 - XL*0.5, rowTextY + rowSegmentHeight - 1);
             C.DrawColor = HUDClass.default.GoldColor;
             C.DrawText( s );
         }
@@ -483,7 +466,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     if( !isSpectator )
     {
         // Draw Deaths
-        C.SetPos( DX, rowTextY );
+        C.SetPos(DX + ColumnTextInset, rowTextY);
         C.DrawColor = TextColor;
         C.DrawText( string(int(player.Deaths)) );
     }
@@ -493,17 +476,17 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     {
         BTInterClass.static.DrawRecordTimeText(
             C,
-            TX,
+            TX + ColumnTextInset,
             rowTextY+rowSegmentHeight,
             class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ),
-            SecondaryColor
+            class'BTClient_Ghost'.default.PersonalBestPulseColor
         );
     }
 
     if( (GRI.ElapsedTime > 0 && GRI.Winner == none) || SavedElapsedTime == 0 )
         SavedElapsedTime = GRI.ElapsedTime;
 
-    C.SetPos( TX, rowTextY+2 );
+    C.SetPos(TX + ColumnTextInset, rowTextY + 2);
     C.DrawColor = TextColor;
     C.DrawText( class'BTClient_Interaction'.static.StrlNoMS( Max( 0, SavedElapsedTime-player.StartTime ) ) );
 
@@ -584,11 +567,10 @@ defaultproperties
     Header_Spectators="Spectators"
     Header_Players="Players"
 
-    Header_Rank="RANK"
     Header_Name="NAME"
     Header_ElapsedTime="TIME"
 
-    SubHeader_Time="Record"
+    SubHeader_Time="Personal Best"
 
     HUDClass=class'HudBase'
     BTInterClass=class'BTClient_Interaction'

@@ -3,9 +3,10 @@
 //
 // This class handles the widgets on the HUD, the F12 tables and any interaction with BTimes.
 //==============================================================================
-class BTClient_Interaction extends Interaction;
+class BTClient_Interaction extends Interaction
+    dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 144;
+const BTClientBuildRevision = 194;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -14,12 +15,6 @@ const BTClientBuildRevision = 144;
 // Besides i'm not gonna write them for all languages anyway?
 var private const
     string
-    RecordTimeMsg,
-    RecordHolderMsg,
-    RecordTimeLeftMsg,
-    RecordEmptyMsg,
-    RecordHubMsg,
-    RecordTimeElapsed,
     RankingHideMsg;
 
 var private string
@@ -71,7 +66,18 @@ var private float
     LastTime,
     DrawnTimer;
 
-var private bool bTimerPaused, bSoundTicking;
+var private bool bTimerPaused;
+var private float ElapsedTimer;
+var private BTClient_LevelReplication ElapsedTimerLevel;
+var private BTClient_ClientReplication ElapsedTimerClient;
+
+struct sHUDRecordFlag
+{
+    var string CountryCode;
+    var Texture Flag;
+};
+
+var private array<sHUDRecordFlag> HUDRecordFlags;
 
 var private const Texture BackgroundTexture;
 var private const TexRotator MarkerArrow;
@@ -353,13 +359,6 @@ exec function Race( string playerName )
 exec function ToggleRanking()
 {
     ViewPortOwner.GUIController.OpenMenu( string(class'BTGUI_RankingsMenu') );
-}
-
-exec function SpeedRun()
-{
-    BTConfig.bUseAltTimer = !BTConfig.bUseAltTimer;
-    SendConsoleMessage( "SpeedRun:"$BTConfig.bUseAltTimer );
-    BTConfig.SaveConfig();
 }
 
 private function bool TryStopGhostWatch()
@@ -1788,22 +1787,14 @@ private function UpdateLevelUseKey(PlayerController player, float now)
 }
 
 // Adapted code from HUD.uc->GetConsoleFont
-final static function Font GetScreenFont( Canvas C )
+final static function int GetFontSize(Canvas C)
 {
-    local int FontSize;
+    return class'BTClient_Resources'.static.GetScreenFontIndex(C);
+}
 
-    FontSize = 7 - class'BTClient_Config'.static.FindSavedData().ScreenFontSize;
-    if( C.ClipX < 640 )
-        ++ FontSize;
-    if( C.ClipX < 800 )
-        ++ FontSize;
-    if( C.ClipX < 1024 )
-        ++ FontSize;
-    if( C.ClipX < 1280 )
-        ++ FontSize;
-    if( C.ClipX < 1600 )
-        ++ FontSize;
-    return class'HUDBase'.static.LoadFontStatic( Min( 8, FontSize ) );
+final static function Font GetScreenFont(Canvas C)
+{
+    return class'HUDBase'.static.LoadFontStatic(GetFontSize(C));
 }
 
 private function RenderPathTimers(Canvas C, PlayerController player)
@@ -2412,9 +2403,9 @@ private function RenderFooter( Canvas C )
 
 function PreRender( Canvas C )
 {
-    TimePositiveColor = GetFadingColor(PositiveColor);
-    TimeNegativeColor = GetFadingColor(NegativeColor);
-    TimeCheckColor = GetFadingColor(CheckColor);
+    TimePositiveColor = GetFadingColor(default.TimePositiveColor);
+    TimeNegativeColor = GetFadingColor(default.TimeNegativeColor);
+    TimeCheckColor = GetFadingColor(default.TimeCheckColor);
 }
 
 private function RenderRewardNotices(Canvas C)
@@ -2503,22 +2494,20 @@ private function RenderRewardNotices(Canvas C)
     C.SetPos(oldX, oldY);
 }
 
-private function RenderGhostSpectatorRecords(Canvas C, PlayerController player, float y, float recordWidth)
+private function DrawGhostSpectatorRecordsWidget(Canvas C, PlayerController player, float y, float recordWidth)
 {
     local BTClient_Ghost ghost;
     local BTClient_ClientReplication client;
     local int i, rank;
-    local string rankText, playerName, timeText;
+    local string playerName;
     local float recordTime;
     local Texture countryFlag;
-    local float flagSpace, flagHeight, flagWidth;
-    local float ghostIconSize, ghostIconX;
-    local float x, width, height, rankWidth, nameWidth, textHeight, timeWidth, timeHeight;
-    local float personalBestTime, labelWidth, labelHeight;
+    local BTClient_LevelReplication.sLevelPlayerRecord row;
+    local float x, width;
     local float oldX, oldY, oldYL;
     local byte oldStyle;
     local bool bOldCenter, bAddViewedGhost, bViewedRecord, bPersonalBest;
-    local Color oldColor, nameColor, timeColor;
+    local Color oldColor;
 
     client = MRI.CR;
     ghost = BTClient_Ghost(player.ViewTarget);
@@ -2540,32 +2529,11 @@ private function RenderGhostSpectatorRecords(Canvas C, PlayerController player, 
     bOldCenter = C.bCenter;
     C.bCenter = false;
 
-    C.StrLen("000", rankWidth, textHeight);
-    rankWidth += 8.0;
-    height = textHeight + 8.0;
-    C.StrLen("M", flagWidth, flagHeight);
-    class'BTClient_Resources'.static.GetCountryFlagSize(flagHeight, flagWidth, flagHeight);
-    flagSpace = flagWidth + 8.0;
-    ghostIconSize = FMax(12.0, textHeight);
-
-    width = FMax(240.0 + COLUMN_PADDING_X*2, recordWidth);
-    if (bAddViewedGhost && ghost.bPersonalBest) {
-        personalBestTime = ghost.ReplayRecordTime;
+    width = recordWidth;
+    if (width <= 0) {
+        width = GetHUDRecordWidth(C);
     }
-    for (i = 0; i < client.GhostSpectatorRecords.Length && personalBestTime <= 0.0; ++i) {
-        if (client.GhostSpectatorRecords[i].bPersonalBest) {
-            personalBestTime = client.GhostSpectatorRecords[i].RecordTime;
-        }
-    }
-    if (personalBestTime > 0.0) {
-        C.StrLen(class'BTClient_Ghost'.default.PersonalBestLabel, labelWidth, labelHeight);
-        RecordTimeTextSize(C, FormatTimeCompact(personalBestTime), timeWidth, timeHeight);
-        width = FMax(width, labelWidth + rankWidth + timeWidth + 28.0 + flagSpace + ghostIconSize);
-    }
-
-    width = FMin(width, C.ClipX - COLUMN_PADDING_X*2);
     x = C.ClipX - width - COLUMN_PADDING_X;
-    ghostIconX = x + width - 8.0 - ghostIconSize;
 
     for (i = 0; i < client.GhostSpectatorRecords.Length || bAddViewedGhost; ++i) {
         if (i < client.GhostSpectatorRecords.Length) {
@@ -2575,9 +2543,8 @@ private function RenderGhostSpectatorRecords(Canvas C, PlayerController player, 
             countryFlag = client.GhostSpectatorRecords[i].CountryFlag;
             bPersonalBest = client.GhostSpectatorRecords[i].bPersonalBest;
             bViewedRecord = ghost != none
-                && rank == ghost.ReplayRank
-                && playerName == ghost.ReplayPlayerName
-                && recordTime == ghost.ReplayRecordTime;
+                && client.GhostSpectatorRecords[i].MapIndex == ghost.ReplayMapIndex
+                && client.GhostSpectatorRecords[i].PlayerId == ghost.ReplayPlayerId;
         } else {
             rank = ghost.ReplayRank;
             playerName = ghost.ReplayPlayerName;
@@ -2590,40 +2557,10 @@ private function RenderGhostSpectatorRecords(Canvas C, PlayerController player, 
             bAddViewedGhost = false;
         }
 
-        rankText = string(rank);
-        timeText = FormatTimeCompact(recordTime);
-        RecordTimeTextSize(C, timeText, timeWidth, timeHeight);
-        nameWidth = width - rankWidth - timeWidth - 28.0 - flagSpace - ghostIconSize;
-        nameColor = class'HUD'.default.WhiteColor;
-        timeColor = BTConfig.CGoldText;
-        if (bPersonalBest) {
-            playerName = class'BTClient_Ghost'.default.PersonalBestLabel;
-            nameColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
-        }
-        playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, nameWidth);
-
-        DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
-
-        C.DrawColor = #0xBBD2E4FF;
-        if (bViewedRecord) {
-            C.DrawColor = #0x2CCF9AFF;
-        }
-        C.SetPos(x + 8.0, y + 4.0);
-        C.DrawTextClipped(rankText);
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        if (countryFlag != none) {
-            C.SetPos(x + 8.0 + rankWidth, y + (height - flagHeight)*0.5);
-            C.DrawTile(countryFlag, flagWidth, flagHeight, 1, 0, 15, 10);
-        }
-        C.DrawColor = nameColor;
-        C.SetPos(x + 8.0 + rankWidth + flagSpace, y + 4.0);
-        C.DrawTextClipped(playerName);
-        DrawRecordTimeText(C, ghostIconX - timeWidth - 4.0, y + (height - timeHeight)*0.5 + 1.0,
-            timeText, timeColor);
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(ghostIconX, y + (height - ghostIconSize)*0.5);
-        C.DrawTile(Texture'RecordGhostIcon', ghostIconSize, ghostIconSize, 0, 0, 64, 64);
-        y += height + COLUMN_PADDING_Y;
+        row.Rank = rank;
+        row.PlayerName = playerName;
+        row.RecordTime = recordTime;
+        y = DrawHUDRecordRow(C, row, x, y, width, bPersonalBest, countryFlag, true, bViewedRecord);
     }
 
     C.CurX = oldX;
@@ -2746,12 +2683,18 @@ function PostRender( Canvas C )
                 || player.ViewTarget == none
                 || (xPawn(player.ViewTarget) != none && (xPawn(player.ViewTarget).bPlayedDeath || xPawn(player.ViewTarget).IsInState('Dying')));
         }
-        if (bShowRecordArea && !bTestRun && !BTConfig.bUseAltTimer) {
-            ghostRecordsY = DrawRecordWidget(C, recordWidth) + 16.0;
+
+        if (bShowRecordArea) {
+            ghostRecordsY = DrawRecordsWidget(C, recordWidth) + 16.0;
         }
-    }
-    if (bShowRecordArea) {
-        RenderGhostSpectatorRecords(C, player, ghostRecordsY, recordWidth);
+
+        if (!bTestRun) {
+            DrawTimerWidget(C);
+        }
+
+        if (bShowRecordArea) {
+            DrawGhostSpectatorRecordsWidget(C, player, ghostRecordsY, recordWidth);
+        }
     }
 
     if (MRI.RecordState == RS_Active) {
@@ -2764,29 +2707,6 @@ function PostRender( Canvas C )
             else C.DrawColor = class'HUD'.default.WhiteColor;
 
             DrawTextWithBackground( C, FormatTime( ElapsedTime ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
-            return;
-        }
-
-        /* Simple drawing */
-        if( BTConfig.bUseAltTimer )
-        {
-            // Don't count if game ended etc
-            if( bTimerPaused )
-            {
-                if( DrawnTimer == 0.0f )
-                    DrawnTimer = GetTopTime();
-            }
-            else
-            {
-                DrawnTimer = GetTimeLeft();
-            }
-
-            if( DrawnTimer <= 0 )
-                C.DrawColor = TimeNegativeColor;
-            else C.DrawColor = TimePrimaryColor;
-
-            C.Font = myHUD.GetMediumFont( C.ClipX * (myHUD.HUDScale*0.75) );
-            DrawRecordTimeWithBackground( C, FormatTime( DrawnTimer ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
             return;
         }
 
@@ -2926,8 +2846,8 @@ private function RenderHUDElements( Canvas C )
         }
 
         drawX = C.ClipX - 250;
-        drawY = C.ClipY*0.5 - ArrayCount(MRI.Teams)*(YL*(COLUMN_PADDING_Y*2)*1.2);
-        for( i = 0; i < ArrayCount(MRI.Teams); ++ i )
+        drawY = C.ClipY*0.5 - arraycount(MRI.Teams)*(YL*(COLUMN_PADDING_Y*2)*1.2);
+        for( i = 0; i < arraycount(MRI.Teams); ++ i )
         {
             if( MRI.Teams[i].Name == "" )
                 continue;
@@ -3034,202 +2954,248 @@ private function Vector RenderSpeedWidget(Canvas C, float drawY)
     );
 }
 
-private function float DrawRecordWidget(Canvas C, out float recordWidth)
+private function float GetHUDRecordWidth(Canvas C)
 {
-    local string timeLeftF, bestTimeF;
-    local float minWidth;
+    local float labelWidth, labelHeight, timeWidth, timeHeight;
 
-    // PRE-RENDERED
-    local float drawX, drawY;
-    local float width, height;
+    C.StrLen(class'BTClient_Ghost'.default.PersonalBestLabel, labelWidth, labelHeight);
+    RecordTimeTextSize(C, "00:00.00", timeWidth, timeHeight);
+    return FMin(C.ClipX - COLUMN_PADDING_X*2, FMax(284, labelWidth + timeWidth + 120));
+}
 
-    // Temporary string measures.
-    local float xl, yl, xl2, yl2, xl3, yl3;
-    local string s;
-    local string recordLabel;
+private function float DrawRecordsWidget(Canvas C, out float recordWidth)
+{
+    local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
+    local BTClient_LevelReplication.sLevelPlayerRecord row;
+    local float x, y;
+    local int place, tiedIndex;
+    local bool bPersonalOnPodium, bOldCenter;
 
-    drawX = C.ClipX - COLUMN_PADDING_X;
-    if( myHUD.bShowPersonalInfo && ASGameReplicationInfo(ViewportOwner.Actor.Level.GRI) == none )
-    {
-        drawY += 50 * myHUD.HUDScale;
-    }
-    drawY = COLUMN_PADDING_Y;
-    drawX -= COLUMN_PADDING_X*2;
-    minWidth = 240;
-    C.Style = 1;
+    bOldCenter = C.bCenter;
+    C.bCenter = false;
+    recordWidth = GetHUDRecordWidth(C);
+    x = C.ClipX - recordWidth - COLUMN_PADDING_X;
+    y = COLUMN_PADDING_Y;
 
-    if( ActiveLevel == none )
-        s = RecordHubMsg;
-    else if( ActiveLevel.TopRanks == "" )
-        s = RecordEmptyMsg;
-
-    if( s == "" )
-    {
-        // =============================================================
-        // Record Ticker
-        if( bTimerPaused )
-        {
-            if( DrawnTimer == 0.0f )
-                DrawnTimer = ActiveLevel.TopTime;
+    if (ActiveLevel != none) {
+        if (MRI.CR.PersonalLevelRecords.RecordLevel == ActiveLevel) {
+            personalRecords = MRI.CR.PersonalLevelRecords;
         }
-        else
-        {
-            DrawnTimer = GetTimeLeft();
 
-            // Tick
-            if( MRI.Level.TimeSeconds-(LastTime-1.0) >= 0.25f )
-                bSoundTicking = false;
+        for (place = 0; place < arraycount(ActiveLevel.TopRecords); ++place) {
+            row = ActiveLevel.TopRecords[place].PlayerRecords[0];
+            if (row.Rank <= 0) {
+                break;
+            }
 
-            if( BTConfig.bPlayTickSounds && MRI.Level.TimeSeconds >= LastTime && int(DrawnTimer) >= 0 && DrawnTimer <= 10 )
-            {
-                if( ViewportOwner.Actor.ViewTarget != None )
-                {
-                    if( DrawnTimer < 0.21f )
-                    {
-                        LastTime = MRI.Level.TimeSeconds + 1.0f;
-                        // Avoid a bug that cause the denied sound to be played twice(wtf?)
-                        if( DrawnTimer > -0.91f )
-                        {
-                            ViewportOwner.Actor.ViewTarget.PlayOwnedSound( BTConfig.LastTickSound, SLOT_Interact, 255 );
-                            bSoundTicking = True;
-                        }
-                    }
-                    else
-                    {
-                        LastTime = MRI.Level.TimeSeconds + 1.0f;
-                        ViewportOwner.Actor.ViewTarget.PlayOwnedSound( BTConfig.TickSound, SLOT_Interact, 255 );
-                        bSoundTicking = True;
-                    }
+            bPersonalOnPodium = bPersonalOnPodium
+                || int(row.RecordTime*100.0) == int(personalRecords.PersonalBest.RecordTime*100.0);
+            for (tiedIndex = 1; tiedIndex < arraycount(ActiveLevel.TopRecords[place].PlayerRecords); ++tiedIndex) {
+                if (ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].Rank <= 0) {
+                    break;
                 }
+                row.PlayerName $= ", " $ ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].PlayerName;
+            }
+            y = DrawHUDRecordRow(C, row, x, y, recordWidth);
+        }
+
+        if (!bPersonalOnPodium && personalRecords.PersonalBest.Rank > 0) {
+            if (y > COLUMN_PADDING_Y) {
+                y += 6.0;
+            }
+            if (personalRecords.Better.Rank > 0) {
+                y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth);
+            }
+            y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, true);
+            if (personalRecords.Worse.Rank > 0) {
+                y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth);
             }
         }
-
-        // =============================================================
-        // Record Info
-        // Record Time
-        if( !MRI.bSoloMap )
-        {
-            recordLabel = RecordTimeMsg $ " ";
-            s = FormatTime( ActiveLevel.TopTime );
-            C.StrLen( recordLabel, xl, yl );
-            RecordTimeTextSize( C, s, xl2, yl2 );
-            width = xl + xl2;
-            height = FMax(yl, yl2);
-            width = FMax( width, minWidth );
-            recordWidth = width;
-            DrawElementTile( C, drawX - width, drawY, width, height );
-
-            DrawElementText( C, drawX - width, drawY, recordLabel );
-            DrawRecordTimeText(
-                C,
-                drawX - xl2 + COLUMN_PADDING_X,
-                drawY + COLUMN_PADDING_Y + COLUMN_MARGIN,
-                s,
-                BTConfig.CGoldText
-            );
-            drawY += height + COLUMN_PADDING_Y*3;
-        }
-
-        // Record Author
-        // Title
-        s = RecordHolderMsg $ " " $ ActiveLevel.TopRanks;
-        C.TextSize( %s, width, height );
-        width = FMax( width, minWidth );
-        recordWidth = FMax(recordWidth, width);
-        DrawElementTile( C, drawX - width, drawY, width, height );
-
-        // Left column
-        s = RecordHolderMsg $ " ";
-        DrawElementText( C, drawX - width, drawY, s );
-
-        // Right column
-        s = ActiveLevel.TopRanks;
-        C.TextSize( %s, xl, yl );
-        DrawElementValue( C, drawX - xl + COLUMN_PADDING_X*2, drawY, s );
-        drawY += height + COLUMN_PADDING_Y*3;
-        // ...
-
-        // Record Timer
-        // DRAWS: Time Left: TIMELEFT/BESTTIME
-        timeLeftF = FormatTimeInverted( DrawnTimer );
-        bestTimeF = FormatTime( ActiveLevel.TopTime );
-
-        recordLabel = RecordTimeLeftMsg $ " ";
-        RecordTimeTextSize(C, timeLeftF, xl3, yl3);
-        if( MRI.bSoloMap )
-        {
-            RecordTimeTextSize(C, bestTimeF, xl, yl);
-            C.StrLen(" / ", xl2, yl2);
-        }
-        else
-        {
-            xl = 0;
-            yl = 0;
-            xl2 = 0;
-            yl2 = 0;
-        }
-
-        C.StrLen(recordLabel, width, height);
-        width += xl3 + xl + xl2;
-        height = FMax(height, FMax(yl3, FMax(yl, yl2)));
-        width = FMax( width, minWidth );
-        recordWidth = FMax(recordWidth, width);
-        DrawElementTile( C, drawX - width, drawY, width, height );
-
-        DrawElementText( C, drawX - width, drawY, recordLabel );
-
-        if( MRI.bSoloMap )
-        {
-            // Draws > 00.00 / [00.00]
-            DrawRecordTimeText(C, drawX - xl + COLUMN_PADDING_X, drawY + COLUMN_PADDING_Y + COLUMN_MARGIN, bestTimeF, TimePrimaryColor);
-
-            // Draws > 00.00[ / ]00.00
-            s = " / ";
-            DrawRecordTimeText(C, drawX - xl - xl2 + COLUMN_PADDING_X, drawY + COLUMN_PADDING_Y + COLUMN_MARGIN, s, TimePrimaryColor);
-        }
-
-        // Draws > [00.00] / 00.00
-        if( bSoundTicking )
-            C.DrawColor = TimeTickColor;
-        else
-        {
-            if( DrawnTimer <= 0.0f )
-                C.DrawColor = TimeNegativeColor;
-            else C.DrawColor = TimePositiveColor;
-        }
-        DrawRecordTimeText(
-            C,
-            drawX - xl - xl2 - xl3 + COLUMN_PADDING_X,
-            drawY + COLUMN_PADDING_Y + COLUMN_MARGIN,
-            timeLeftF,
-            C.DrawColor
-        );
-        drawY += height + COLUMN_PADDING_Y*3;
-    }
-    else    // No Record avaible.
-    {
-        if( MRI.bSoloMap )
-        {
-            DrawnTimer = (MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
-        }
-        else
-        {
-            DrawnTimer = MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime);
-        }
-        s = FormatTimeInverted( DrawnTimer );
-        C.StrLen( RecordTimeElapsed $ " " $ s, width, height );
-        width = FMax( width, minWidth );
-        recordWidth = width;
-        DrawElementTile( C, drawX - width, drawY, width, height );
-
-        C.StrLen( s, xl, yl );
-        DrawElementText( C, drawX - width, drawY, RecordTimeElapsed $ " " );
-        DrawElementValue( C, drawX - xl + COLUMN_PADDING_X*2, drawY, s, TimePositiveColor );
-        drawY += height + COLUMN_PADDING_Y*3;
     }
 
-    recordWidth += COLUMN_PADDING_X*2;
-    return drawY;
+    C.bCenter = bOldCenter;
+    return y;
+}
+
+private function DrawTimerWidget(Canvas C)
+{
+    local float targetTime, timeLeft;
+    local string timeText;
+    local Color timeColor;
+    local byte oldStyle;
+    local Font oldFont;
+
+    if (!bTimerPaused || ElapsedTimerLevel != ActiveLevel || ElapsedTimerClient != SpectatedClient) {
+        ElapsedTimerLevel = ActiveLevel;
+        ElapsedTimerClient = SpectatedClient;
+        ElapsedTimer = GetElapsedRecordTime();
+    }
+
+    if (BTConfig.bTimeCountDown && ActiveLevel != none) {
+        targetTime = GetCountdownTargetTime();
+    }
+    if (targetTime > 0.0) {
+        timeLeft = targetTime - ElapsedTimer;
+        timeText = FormatTimeInverted(timeLeft);
+        timeColor = TimePositiveColor;
+        if (timeLeft < 0.0) {
+            timeColor = TimeNegativeColor;
+        }
+        if (BTConfig.bPlayTickSounds) {
+            PlayCountdownTick(timeLeft);
+        }
+    } else {
+        timeText = FormatTimeCompact(ElapsedTimer);
+        timeColor = class'HUD'.default.WhiteColor;
+    }
+
+    oldStyle = C.Style;
+    C.Style = 5;
+    oldFont = C.Font;
+    C.Font =  class'BTClient_Resources'.static.GetRecordTimeFont(C, GetFontSize(C));
+    C.DrawColor = WidgetTileColor;
+    C.DrawColor.A = 120; // obj bg has 150
+    DrawTextWithBackground(C, timeText, timeColor, C.ClipX*0.5, C.ClipY*0.105);
+    C.Font = oldFont;
+    C.Style = oldStyle;
+}
+
+private function PlayCountdownTick(float timeLeft)
+{
+    local Actor viewTarget;
+
+    viewTarget = ViewportOwner.Actor.ViewTarget;
+    if (bTimerPaused || MRI.Level.TimeSeconds < LastTime
+        || viewTarget == none || timeLeft <= -0.91 || timeLeft > 10.0) {
+        return;
+    }
+
+    LastTime = MRI.Level.TimeSeconds + 1.0;
+    if (timeLeft < 0.21) {
+        viewTarget.PlayOwnedSound(BTConfig.LastTickSound, SLOT_Interact, 255);
+    } else {
+        viewTarget.PlayOwnedSound(BTConfig.TickSound, SLOT_Interact, 255);
+    }
+}
+
+private function float DrawHUDRecordRow(
+    Canvas C,
+    BTClient_LevelReplication.sLevelPlayerRecord row,
+    float x,
+    float y,
+    float width,
+    optional bool bPersonalBest,
+    optional Texture flag,
+    optional bool bGhost,
+    optional bool bViewedGhost)
+{
+    local string rankText, playerName, timeText;
+    local float rankWidth, textHeight, timeWidth, timeHeight, height;
+    local float flagWidth, flagHeight, nameX, timeX, iconX, iconSize;
+    local Texture medal;
+    local Color timeColor, nameColor;
+
+    rankText = string(row.Rank);
+    playerName = row.PlayerName;
+    timeText = FormatTimeCompact(row.RecordTime);
+    C.StrLen("00", rankWidth, textHeight);
+    RecordTimeTextSize(C, timeText, timeWidth, timeHeight);
+    height = FMax(textHeight, timeHeight) + 8.0;
+    iconSize = FMax(textHeight, 12.0);
+    iconX = x + width - 8.0 - iconSize;
+    timeX = iconX - iconSize*0.6 - 6.0 - timeWidth;
+    timeColor = #0xCCCCAAFF; // TODO: Generalize to a default variable
+    nameColor = class'HUD'.default.WhiteColor;
+    if (bPersonalBest) {
+        playerName = class'BTClient_Ghost'.default.PersonalBestLabel;
+        nameColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+        if (!bGhost) {
+            timeColor = nameColor;
+        }
+    }
+    if (row.bCheckpointTime) {
+        timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+    } else if (row.Rank == 1) {
+        // timeColor = TimePrimaryColor; // yellow
+    }
+
+    DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
+    C.DrawColor = #0xBBD2E4FF;
+    if (bViewedGhost) {
+        C.DrawColor = #0x2CCF9AFF;
+    }
+    C.SetPos(x + 8.0, y + (height - textHeight)*0.5);
+    C.DrawTextClipped(rankText);
+
+    C.StrLen(rankText, flagWidth, flagHeight);
+    nameX = x + 11.0 + FMax(rankWidth, flagWidth);
+    class'BTClient_Resources'.static.GetCountryFlagSize(textHeight, flagWidth, flagHeight);
+    if (!bPersonalBest && flag == none) {
+        flag = GetHUDRecordFlag(row.CountryCode);
+    }
+    if (!bPersonalBest && flag != none) {
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.SetPos(nameX, y + (height - flagHeight)*0.5);
+        C.DrawTile(flag, flagWidth, flagHeight, 1, 0, 15, 10);
+    }
+    nameX += flagWidth + 6.0;
+    playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0);
+    C.DrawColor = nameColor;
+    C.SetPos(nameX, y + (height - textHeight)*0.5);
+    C.DrawTextClipped(playerName);
+    DrawRecordTimeText(C, timeX, y + (height - timeHeight)*0.5 + 1.0, timeText, timeColor);
+
+    medal = class'BTClient_Resources'.default.MedalIcons[row.Medal];
+    if (row.bCheckpointTime) {
+        C.Style = 2;
+        C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        if (medal != none) {
+            C.SetPos(iconX - iconSize*0.6, y + (height - iconSize)*0.5);
+        } else {
+            C.SetPos(iconX, y + (height - iconSize)*0.5);
+        }
+        C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+    }
+    if (bGhost) {
+        medal = Texture'RecordGhostIcon';
+    }
+    if (medal != none) {
+        C.Style = 5;
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.SetPos(iconX, y + (height - iconSize)*0.5);
+        C.DrawTile(medal, iconSize, iconSize, 0, 0, medal.USize, medal.VSize);
+    }
+    C.Style = 1;
+    return y + height + COLUMN_PADDING_Y;
+}
+
+private function Texture GetHUDRecordFlag(string countryCode)
+{
+    local int i;
+    local sHUDRecordFlag entry;
+
+    if (countryCode == "") {
+        return none;
+    }
+    for (i = 0; i < HUDRecordFlags.Length; ++i) {
+        if (HUDRecordFlags[i].CountryCode == countryCode) {
+            return HUDRecordFlags[i].Flag;
+        }
+    }
+
+    entry.CountryCode = countryCode;
+    entry.Flag = class'BTClient_Resources'.static.LoadCountryFlag(countryCode);
+    HUDRecordFlags.Length = i + 1;
+    HUDRecordFlags[i] = entry;
+    return entry.Flag;
+}
+
+private function float GetElapsedRecordTime()
+{
+    if (MRI.bSoloMap) {
+        return FMax(0, MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
+    }
+    return FMax(0, MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
 }
 
 static final function RecordTimeTextSize(
@@ -3237,7 +3203,8 @@ static final function RecordTimeTextSize(
     string text,
     out float width,
     out float height,
-    optional float ResolutionScale
+    optional float ResolutionScale,
+    optional bool bBold
 )
 {
     local Font oldFont;
@@ -3247,7 +3214,7 @@ static final function RecordTimeTextSize(
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
     C.StrLen(text, width, height);
     C.Font = oldFont;
     C.CurX = oldCurX;
@@ -3262,7 +3229,8 @@ static final function DrawRecordTimeText(
     string text,
     Color textColor,
     optional float clipWidth,
-    optional float ResolutionScale
+    optional float ResolutionScale,
+    optional bool bBold
 )
 {
     local Font oldFont;
@@ -3275,7 +3243,7 @@ static final function DrawRecordTimeText(
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
     C.DrawColor = textColor;
     if( clipWidth > 0 )
         C.ClipX = FMin(oldClipX, X + clipWidth);
@@ -3311,17 +3279,21 @@ private function float GetTopTime()
     return ActiveLevel.TopTime;
 }
 
-private function float GetTimeLeft()
+private function float GetCountdownTargetTime()
 {
-    if( MRI.bSoloMap )
-    {
-        if( BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient.PersonalTime > 0.f )
-            return SpectatedClient.PersonalTime - (MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
-        else return GetTopTime() - (MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
+    if (MRI.bSoloMap && BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient.PersonalTime > 0.0) {
+        return SpectatedClient.PersonalTime;
     }
-    else return GetTopTime() - (MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
+    return GetTopTime();
 }
 
+private function float GetTimeLeft()
+{
+    if (MRI.bSoloMap) {
+        return GetCountdownTargetTime() - (MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
+    }
+    return GetCountdownTargetTime() - (MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
+}
 
 // Enhanced copy of HUD_Assault.uc
 private function DrawTextWithBackground( Canvas C, String Text, Color TextColor, float XO, float YO )
@@ -3330,26 +3302,20 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
 
     C.StrLen( Text, XL, YL );
 
-    XL2 = XL + 64 * myHUD.ResScaleX;
-    YL2 = YL +  8 * myHUD.ResScaleY;
+    XL2 = XL + 64.0 * myHUD.ResScaleX;
+    YL2 = YL +  8.0 * myHUD.ResScaleY;
 
-    C.DrawColor = BTConfig.CTable;
     C.SetPos( XO - XL2*0.5, YO - YL2*0.5 );
-    C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
+	C.DrawTile(Texture'HudContent.Generic.HUD', XL2, YL2, 168, 211, 166, 44);
+    // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
 
+    C.DrawColor = Class'HUD'.default.BlackColor;
+    C.SetPos( XO - XL*0.5 + 1.0, YO - YL*0.5 + 1.0 );
+    C.DrawTextClipped( Text, false );
+    C.CurX -= 1;
+    C.CurY -= 1;
     C.DrawColor = TextColor;
-    C.SetPos( XO - XL*0.5, YO - YL*0.5 );
-    C.DrawText( Text, false );
-}
-
-private function DrawRecordTimeWithBackground(Canvas C, string Text, Color TextColor, float XO, float YO)
-{
-    local Font oldFont;
-
-    oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C);
-    DrawTextWithBackground(C, Text, TextColor, XO, YO);
-    C.Font = oldFont;
+    C.DrawTextClipped( Text, false );
 }
 
 /** Formats the time inverted like in other racing games. e.g. a negative time is presented as +01.00 and vice versa. */
@@ -3521,10 +3487,10 @@ defaultproperties
     WidgetTileColor=(B=18,G=12,R=12,A=255)
 
     PositiveColor=(R=25,G=204,B=25,A=255)
-    TimePositiveColor=(R=25,G=204,B=25,A=255)
+    TimePositiveColor=(R=66,G=210,B=66,A=255)
 
     NegativeColor=(R=204,G=25,B=25,A=255)
-    TimeNegativeColor=(R=204,G=25,B=25,A=255)
+    TimeNegativeColor=(R=210,G=66,B=66,A=255)
 
     CheckColor=(R=99,G=80,B=223,A=255)
     TimeCheckColor=(R=99,G=80,B=223,A=255)
@@ -3538,12 +3504,6 @@ defaultproperties
     bVisible=True
     bRequiresTick=True
 
-    RecordTimeMsg="Time"
-    RecordHolderMsg="Holder"
-    RecordTimeLeftMsg="Record"
-    RecordEmptyMsg="No record available"
-    RecordHubMsg="Choose a level!"
-    RecordTimeElapsed="Time"
     RankingKeyMsg="Escape/%KEY%"
     RankingHideMsg="to show/hide this"
 }

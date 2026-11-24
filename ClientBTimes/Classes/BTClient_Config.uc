@@ -16,13 +16,13 @@ var() globalconfig
 
 var() globalconfig
     bool
-    bUseAltTimer,
     bShowZoneActors,
     bFadeTextColors,
     bDisplayFail,
     bDisplayTied,
     bDisplayNew,
     bBaseTimeLeftOnPersonal,
+    bTimeCountDown,
     bPlayTickSounds,
     bDisplayFullTime,
     bProfesionalMode,
@@ -151,7 +151,6 @@ final function ResetSavedData()
     bPlayTickSounds                 = default.bPlayTickSounds;
     TickSound                       = default.TickSound;
     LastTickSound                   = default.LastTickSound;
-    bUseAltTimer                    = default.bUseAltTimer;
     bShowZoneActors                 = default.bShowZoneActors;
     bShowGhostMarkerArrows          = default.bShowGhostMarkerArrows;
     bFadeTextColors                 = default.bFadeTextColors;
@@ -163,6 +162,7 @@ final function ResetSavedData()
     NewSound                        = default.NewSound;
     TrophySound                     = default.TrophySound;
     bBaseTimeLeftOnPersonal         = default.bBaseTimeLeftOnpersonal;
+    bTimeCountDown                  = default.bTimeCountDown;
     bDisplayFullTime                = default.bDisplayFullTime;
     bProfesionalMode                = default.bProfesionalMode;
     bAutoBehindView                 = default.bAutoBehindView;
@@ -189,7 +189,7 @@ defaultproperties
     LastTickSound=Sound'MenuSounds.denied1'
 
     bBaseTimeLeftOnPersonal=false
-    bUseAltTimer=False
+    bTimeCountDown=false
     bShowZoneActors=False
     bShowGhostMarkerArrows=True
     bFadeTextColors=true

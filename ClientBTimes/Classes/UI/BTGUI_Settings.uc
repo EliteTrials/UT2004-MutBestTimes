@@ -9,7 +9,6 @@ var automated GUIButton
     b_Reset;
 
 var automated moCheckBox
-    cb_UseAltTimer,
     cb_ShowZoneActors,
     cb_ShowGhostMarkerArrows,
     cb_FadeTextColors,
@@ -17,6 +16,7 @@ var automated moCheckBox
     cb_OTied,
     cb_OIN,
     cb_PT,
+    cb_TimeCountDown,
     cb_PTS,
     cb_DFT,
     cb_PM,
@@ -73,7 +73,6 @@ private function LoadBTConfig()
     local BTClient_Config btConfig;
 
     btConfig = class'BTClient_Config'.static.FindSavedData();
-    cb_UseAltTimer.Checked( btConfig.bUseAltTimer );
     cb_ShowZoneActors.Checked( btConfig.bShowZoneActors );
     cb_ShowGhostMarkerArrows.Checked(btConfig.bShowGhostMarkerArrows);
     cb_FadeTextColors.Checked( btConfig.bFadeTextColors );
@@ -81,6 +80,7 @@ private function LoadBTConfig()
     cb_OTied.Checked(btConfig.bDisplayTied);
     cb_OIN.Checked( btConfig.bDisplayNew );
     cb_PT.Checked( btConfig.bBaseTimeLeftOnPersonal );
+    cb_TimeCountDown.Checked(btConfig.bTimeCountDown);
     cb_PTS.Checked( btConfig.bPlayTickSounds );
     cb_DFT.Checked( btConfig.bDisplayFullTime );
     cb_PM.Checked( btConfig.bProfesionalMode );
@@ -106,7 +106,6 @@ private function SaveBTConfig()
     local BTClient_Config btConfig;
 
     btConfig = class'BTClient_Config'.static.FindSavedData();
-    btConfig.bUseAltTimer = cb_UseAltTimer.IsChecked();
     btConfig.bShowZoneActors = cb_ShowZoneActors.IsChecked();
     btConfig.bShowGhostMarkerArrows = cb_ShowGhostMarkerArrows.IsChecked();
     btConfig.bFadeTextColors = cb_FadeTextColors.IsChecked();
@@ -114,6 +113,7 @@ private function SaveBTConfig()
     btConfig.bDisplayTied = cb_OTied.IsChecked();
     btConfig.bDisplayNew = cb_OIN.IsChecked();
     btConfig.bBaseTimeLeftOnPersonal = cb_PT.IsChecked();
+    btConfig.bTimeCountDown = cb_TimeCountDown.IsChecked();
     btConfig.bPlayTickSounds = cb_PTS.IsChecked();
     btConfig.bDisplayFullTime = cb_DFT.IsChecked();
     btConfig.bProfesionalMode = cb_PM.IsChecked();
@@ -148,17 +148,17 @@ defaultproperties
     End Object
     TimersHeading=oTimersHeading
 
-    Begin Object class=moCheckBox name=UseAltTimer
+    Begin Object Class=moCheckBox Name=TimeCountDown
         WinTop=0.085
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
-        Caption="Draw Alternative Timer"
-        Hint="The record timer will be drawn at the bottom center of your screen"
-        bAutoSizeCaption=True
+        Caption="Countdown Timer"
+        Hint="Count down from the top time or your personal best when Relative Timer is enabled"
+        bAutoSizeCaption=true
         OnChange=InternalOnChange
     End Object
-    cb_UseAltTimer=UseAltTimer
+    cb_TimeCountDown=TimeCountDown
 
     Begin Object class=moCheckBox name=PT
         WinTop=0.145
