@@ -520,6 +520,9 @@ final function BTGhostPlayback SetCustomGhostsFor(
     } else {
         RestartGhostFor(player, bFromCheckpoint, startLocation);
     }
+    for (i = 0; i < newGhosts.Length; ++i) {
+        newGhosts[i].RefreshSpectatorRecord();
+    }
     return newGhosts[0];
 }
 
@@ -698,11 +701,15 @@ final function int FindCurrentGhostRecord(BTGhostSaver.sGhostInfo ghostInfo, out
     return recordIndex;
 }
 
-final function bool SaveCompletedGhost(BTGhostSaver.sGhostInfo ghostInfo, int mapIndex, int recordIndex,
+final function bool SaveCompletedGhost(
+    BTGhostSaver.sGhostInfo ghostInfo,
+    int mapIndex,
+    int recordIndex,
     bool bLeavingMap)
 {
     local int i;
     local string packageName;
+    local BTGhostPlayback playback;
 
     // Use the package the data object actually belongs to, even if the naming option changed mid-save.
     packageName = string(ghostInfo.Data.Outer.Name);
@@ -718,6 +725,13 @@ final function bool SaveCompletedGhost(BTGhostSaver.sGhostInfo ghostInfo, int ma
         return true;
     }
     BT.UpdateLevelReplicationState(mapIndex);
+
+    for (i = 0; i < CustomGhosts.Length; ++i) {
+        playback = CustomGhosts[i];
+        if (playback != none && playback.GhostMapIndex == mapIndex && playback.GhostPlayerId == ghostInfo.PlayerIndex + 1) {
+            playback.RefreshSpectatorRecord(ghostInfo.Data);
+        }
+    }
 
     for (i = 0; i < Ghosts.Length; ++i) {
         if (Ghosts[i] == none || Ghosts[i].GhostData != ghostInfo.Data) {

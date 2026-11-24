@@ -273,6 +273,8 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
 
     ghost.ReplayPlayerName = BT.PDat.Player[GhostPlayerId - 1].PLName;
     ghost.ReplayCountryCode = BT.PDat.Player[GhostPlayerId - 1].IpCountry;
+    ghost.ReplayMapIndex = GhostMapIndex;
+    ghost.ReplayPlayerId = GhostPlayerId;
 
     // Search again as the index may have shifted.
     recordIndex = BT.RDat.FindRecordSlot(GhostMapIndex, GhostPlayerId);
@@ -292,6 +294,43 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
         ghost.ReplayMedal = 0;
     }
     ghost.NetUpdateTime = Level.TimeSeconds - 1.0;
+}
+
+final function RefreshSpectatorRecord(optional BTGhostData newRecording)
+{
+    local BTClient_ClientReplication CRI;
+    local int recordIndex, playerIndex;
+
+    if (newRecording != none) {
+        GhostData = newRecording;
+        ResolveSpawnOffset();
+        if (!GhostDisabled) {
+            SetTimer(PlayFPS(), true);
+        }
+    }
+    if (Controller != none) {
+        UpdateReplayRecord(BTClient_Ghost(Controller.Pawn));
+    }
+    if (CustomController == none || GhostPlayerId <= 0 || GhostPlayerId > BT.PDat.Player.Length) {
+        return;
+    }
+
+    CRI = BT.GetRep(CustomController);
+    recordIndex = BT.RDat.FindRecordSlot(GhostMapIndex, GhostPlayerId);
+    if (CRI == none || recordIndex < 0) {
+        return;
+    }
+
+    playerIndex = GhostPlayerId - 1;
+    CRI.ClientSetGhostSpectatorRecord(
+        GhostMapIndex,
+        GhostPlayerId,
+        recordIndex + 1,
+        BT.PDat.Player[playerIndex].PLName,
+        BT.RDat.Rec[GhostMapIndex].PSRL[recordIndex].SRT,
+        BT.PDat.Player[playerIndex].IpCountry,
+        bPersonalBest
+    );
 }
 
 final function StartPlay()

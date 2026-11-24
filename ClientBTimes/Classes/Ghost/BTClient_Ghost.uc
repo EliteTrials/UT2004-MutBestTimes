@@ -5,16 +5,19 @@
 class BTClient_Ghost extends xPawn
     config(ClientBTimes);
 
+const GhostSkinAlpha = 200;
+const GhostFadeNearDistance = 0.0; // zero, because a low alpha on the color modifier takes quite an amount to show up.
+const GhostFadeFarDistance = 256.0;
+
 var private FinalBlend BodyBlend, HeadBlend;
 var private Material BodySkin, HeadSkin;
 var private ColorModifier BodyColor, HeadColor;
 var private FadeColor PulseMaterial;
 
-const GhostSkinAlpha = 30;
-
 var() globalconfig color FadeColor1, FadeColor2;
 
 var PlayerReplicationInfo ReplayRequester;
+var int ReplayMapIndex, ReplayPlayerId;
 var string ReplayPlayerName;
 var int ReplayRank;
 var float ReplayRecordTime;
@@ -34,10 +37,12 @@ var private Rotator ReplayViewRotation;
 replication
 {
     reliable if (bNetInitial)
-        ReplayRequester, bPersonalBest, bWatchReplay;
+        ReplayRequester, ReplayMapIndex, ReplayPlayerId,
+        bPersonalBest, bWatchReplay;
 
     reliable if (bNetDirty)
-        ReplayPlayerName, ReplayRank, ReplayRecordTime, ReplayCountryCode, ReplayMedal, ReplayViewRotation;
+        ReplayPlayerName, ReplayRank, ReplayRecordTime,
+        ReplayCountryCode, ReplayMedal, ReplayViewRotation;
 }
 
 simulated final function Texture GetReplayCountryFlag()
@@ -56,7 +61,7 @@ simulated function TickFX( float DeltaTime )
         if (RenderedMedal != ReplayMedal || bRenderedPersonalBest != bPersonalBest) {
             UpdateReplayPulse();
         }
-
+        UpdateSkinOpacity();
         return;
     }
 
@@ -76,6 +81,39 @@ simulated function TickFX( float DeltaTime )
     Skins[1] = HeadBlend;
 
     UpdateReplayPulse();
+    UpdateSkinOpacity();
+}
+
+private simulated function float GetProximityOpacity(PlayerController player)
+{
+    if (player == none || player.Pawn == none || player.ViewTarget != player.Pawn) {
+        return 1.0;
+    }
+
+    return FClamp(
+        (VSize(player.Pawn.Location - Location) - GhostFadeNearDistance)/(GhostFadeFarDistance - GhostFadeNearDistance),
+        0.0,
+        1.0
+    );
+}
+
+private simulated function UpdateSkinOpacity()
+{
+    local byte opacity;
+    local FinalBlend.EFrameBufferBlending blendMode;
+
+    opacity = byte(float(GhostSkinAlpha)*GetProximityOpacity(Level.GetLocalPlayerController()));
+    blendMode = FB_Brighten;
+    if (opacity == 0) {
+        blendMode = FB_Invisible;
+    }
+
+    BodyColor.Color.A = opacity;
+    HeadColor.Color.A = opacity;
+    BodyBlend.FrameBufferBlending = blendMode;
+    HeadBlend.FrameBufferBlending = blendMode;
+    BodyBlend.ZWrite = opacity > 0;
+    HeadBlend.ZWrite = BodyBlend.ZWrite;
 }
 
 private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
@@ -111,7 +149,7 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
     colorModified.FallbackMaterial = diffuse;
 
     blend = new(self) class'FinalBlend';
-    blend.FrameBufferBlending = FB_Translucent;
+    blend.FrameBufferBlending = FB_Brighten;
     blend.ZWrite = true;
     blend.ZTest = true;
     blend.AlphaTest = false;
@@ -149,7 +187,6 @@ private simulated function UpdateReplayPulse()
     // }
 
     BodyColor.Color = GetPulseTint()*0.3f;
-    BodyColor.Color.A = GhostSkinAlpha;
     HeadColor.Color = BodyColor.Color;
 }
 
@@ -255,12 +292,9 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
         return;
     }
 
-    opacity = 1.0;
-    if (!bWatchReplay && player.Pawn != none && player.ViewTarget == player.Pawn) {
-        opacity = FClamp((VSize(player.Pawn.Location - Location) - 64.0)/192.0, 0.0, 1.0);
-        if (opacity <= 0.0) {
-            return;
-        }
+    opacity = GetProximityOpacity(player);
+    if (opacity <= 0.0) {
+        return;
     }
 
     oldX = C.CurX;
@@ -413,6 +447,10 @@ defaultproperties
     RagImpactVolume=0.0
     AmbientGlow=255
     MaxLights=0
+    bPlayerShadows=false
+    bActorShadows=false
+    bShadowCast=false
+    bBlobShadow=false
     // leave false so that AmbientGlow pulsing remains applied
     // bUnlit=true
     bAmbientCreature=true
