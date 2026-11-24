@@ -161,12 +161,7 @@ protected function InitializeSoloSupreme()
             RDat.Rec[UsedSlot].SubLevels[RDat.Rec[UsedSlot].SubLevels.Length] = mapIndex;
         }
         myLevel.MapIndex = mapIndex;
-        if( RDat.Rec[mapIndex].PSRL.Length > 0 )
-        {
-            myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
-            myLevel.TopTime = GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ); // assumes PSRL is always sorted by lowest time.
-            myLevel.TopRanks = GetRecordTopHolders( mapIndex );
-        }
+        RefreshLevelTopRecords(myLevel);
     }
     if( !isSupremeMap )
     {
@@ -414,7 +409,6 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
     local vector summonLocation;
     local BTGhostPlayback playback;
     local array<string> ghostIds;
-    local array<int> ghostRecordIndices;
 
     if (GhostManager == none || sender == none || sender.PlayerReplicationInfo == none) {
         return false;
@@ -496,7 +490,6 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
 
         if (ghostId != "" && i == ghostIds.Length) {
             ghostIds[i] = ghostId;
-            ghostRecordIndices[i] = recordIndex;
         }
 
         if (comma == -1) {
@@ -524,19 +517,6 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
     if (playback == none) {
         SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");
         return true;
-    }
-
-    if (CRI != none) {
-        for (i = 0; i < ghostRecordIndices.Length; ++i) {
-            recordIndex = ghostRecordIndices[i];
-            playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
-            CRI.ClientAddGhostSpectatorRecord(recordIndex + 1,
-                PDat.Player[playerSlot].PLName,
-                RDat.Rec[mapIndex].PSRL[recordIndex].SRT,
-                PDat.Player[playerSlot].IpCountry,
-                bPersonalBest
-            );
-        }
     }
 
     if (bWatchReplay) {

@@ -1,7 +1,8 @@
 //==============================================================================
 // Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
-class BTClient_ClientReplication extends LinkedReplicationInfo;
+class BTClient_ClientReplication extends LinkedReplicationInfo
+    dependson(BTClient_LevelReplication);
 
 //==============================================================================
 // Structs
@@ -222,6 +223,7 @@ var private transient float NextCheckpointHistoryRequestTime, NextCheckpointRest
 
 struct sGhostSpectatorRecord
 {
+    var int MapIndex, PlayerId;
     var int Rank;
     var string PlayerName;
     var float RecordTime;
@@ -230,6 +232,7 @@ struct sGhostSpectatorRecord
 };
 
 var transient array<sGhostSpectatorRecord> GhostSpectatorRecords;
+var BTClient_LevelReplication.sPersonalLevelRecords PersonalLevelRecords;
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -316,6 +319,9 @@ replication
     reliable if( bNetInitial )
         CountryCode;
 
+    reliable if (bNetOwner && bNetDirty)
+        PersonalLevelRecords;
+
     reliable if( bNetOwner )
         bAllowDodgePerk, ProhibitedCappingPawn, JoinServerTime, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart;
 
@@ -344,7 +350,7 @@ replication
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientOpenCheckpointMenu, ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete,
         ClientCheckpointActionResult, RestoreCheckpointTimer,
-        ClientClearGhostSpectatorRecords, ClientAddGhostSpectatorRecord,
+        ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
@@ -1198,7 +1204,9 @@ simulated final function ClientClearGhostSpectatorRecords()
     GhostSpectatorRecords.Length = 0;
 }
 
-simulated final function ClientAddGhostSpectatorRecord(
+simulated final function ClientSetGhostSpectatorRecord(
+    int mapIndex,
+    int playerId,
     int rank,
     string playerName,
     float recordTime,
@@ -1207,8 +1215,16 @@ simulated final function ClientAddGhostSpectatorRecord(
 {
     local int index;
 
-    index = GhostSpectatorRecords.Length;
-    GhostSpectatorRecords.Length = index + 1;
+    for (index = 0; index < GhostSpectatorRecords.Length; ++index) {
+        if (GhostSpectatorRecords[index].MapIndex == mapIndex && GhostSpectatorRecords[index].PlayerId == playerId) {
+            break;
+        }
+    }
+    if (index == GhostSpectatorRecords.Length) {
+        GhostSpectatorRecords.Length = index + 1;
+    }
+    GhostSpectatorRecords[index].MapIndex = mapIndex;
+    GhostSpectatorRecords[index].PlayerId = playerId;
     GhostSpectatorRecords[index].Rank = rank;
     GhostSpectatorRecords[index].PlayerName = playerName;
     GhostSpectatorRecords[index].RecordTime = recordTime;

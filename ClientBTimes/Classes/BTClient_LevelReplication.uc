@@ -20,8 +20,43 @@ var BTClient_LevelReplication LockedLevel; // set by level with levelid as Locke
 var bool bRestrictAccess;
 
 // Record state
+
+struct sLevelPlayerRecord
+{
+    // 0 = N/A
+    var int Rank;
+    var string PlayerName;
+    var string CountryCode;
+    var float RecordTime;
+    var byte Medal;
+
+    // This player record was set using a checkpoint.
+    var bool bCheckpointTime;
+};
+
+struct sLevelRecords
+{
+    // Keep space for a maximum of 6 player names, e.g. a RTR map may have 6 participants in one record (based on a tied time)
+    // or just tied records in solo, albeit unlikely to have 6, we need to keep some space, without introducing dynamic arrays.
+    var sLevelPlayerRecord PlayerRecords[6];
+};
+
+struct sPersonalLevelRecords
+{
+    var BTClient_LevelReplication RecordLevel;
+    var sLevelPlayerRecord Better;
+    var sLevelPlayerRecord PersonalBest;
+    var sLevelPlayerRecord Worse;
+};
+
+// Space for 3 top records shown at all times, if any.
+var sLevelRecords TopRecords[3];
+
+// Retained for the level menu, countdown and round results.
 var string TopRanks;
 var float TopTime;
+var float RecordMedalAverageTime; // Server only.
+
 var int NumRecords;
 var float PrimaryGhostNumMoves;
 
@@ -36,7 +71,8 @@ replication
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,
-		PrimaryGhostNumMoves;
+		PrimaryGhostNumMoves,
+        TopRecords;
 }
 
 event PostBeginPlay()

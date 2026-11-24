@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_RegularMode extends BTServer_ASMode;
 
@@ -29,12 +29,7 @@ protected function InitializeMode()
 
     mapIndex = UsedSlot;
     myLevel.MapIndex = mapIndex;
-    if( RDat.Rec[mapIndex].PSRL.Length > 0 )
-    {
-        myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
-        myLevel.TopTime = GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ); // assumes PSRL is always sorted by lowest time.
-        myLevel.TopRanks = GetRecordTopHolders( mapIndex );
-    }
+    RefreshLevelTopRecords(myLevel);
     MRI.MapLevel = MRI.BaseLevel;
     for( myLevel = MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel )
     {

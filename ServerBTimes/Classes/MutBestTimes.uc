@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 284;
+const BTServerBuildRevision             = 300;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -6226,25 +6226,41 @@ final function BroadcastLocalMessage( Controller instigator, class<BTClient_Loca
 
 private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel )
 {
-    local int recordIndex;
+    local BTClient_LevelReplication.sPersonalLevelRecords records;
+    local int mapIndex, recordIndex, neighborIndex;
+    local float personalTime, rankedTime;
 
-    if( myLevel == none )
-    {
-        goto noRecord;
+    recordIndex = -1;
+    records.RecordLevel = myLevel;
+    if (myLevel != none) {
+        mapIndex = myLevel.MapIndex;
+        recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
     }
 
-    recordIndex = RDat.FindRecordSlot( myLevel.MapIndex, CRI.PlayerId );
-    if( recordIndex != -1 )
-    {
-        CRI.SoloRank = recordIndex + 1;
-        CRI.ClientSetPersonalTime( RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].SRT );
-        return true;
+    if (recordIndex >= 0) {
+        records.PersonalBest = BuildHUDRecord(myLevel, recordIndex, recordIndex + 1);
+        personalTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+        rankedTime = GetFixedTime(personalTime);
+        for (neighborIndex = recordIndex - 1; neighborIndex >= 0; --neighborIndex) {
+            if (GetFixedTime(RDat.Rec[mapIndex].PSRL[neighborIndex].SRT) < rankedTime) {
+                records.Better = BuildHUDRecord(myLevel, neighborIndex, neighborIndex + 1);
+                break;
+            }
+        }
+        for (neighborIndex = recordIndex + 1; neighborIndex < RDat.Rec[mapIndex].PSRL.Length; ++neighborIndex) {
+            if (GetFixedTime(RDat.Rec[mapIndex].PSRL[neighborIndex].SRT) > rankedTime) {
+                records.Worse = BuildHUDRecord(myLevel, neighborIndex, neighborIndex + 1);
+                break;
+            }
+        }
     }
 
-    noRecord:
-    CRI.SoloRank = 0;
-    CRI.ClientSetPersonalTime( 0.00 );
-    return false;
+    CRI.PersonalLevelRecords = records;
+    CRI.SoloRank = recordIndex + 1;
+    if (CRI.PersonalTime != personalTime) {
+        CRI.ClientSetPersonalTime(personalTime);
+    }
+    return recordIndex >= 0;
 }
 
 private function InitClientReplication( PlayerController PC, int playerIndex )
@@ -6295,7 +6311,11 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
         BroadcastLocalMessage( PC, class'BTClient_PremLocalMessage', "Premium player %PLAYER% has entered the game" );
     }
 
-    if( MRI.MapLevel != none )
+    if (CRI.PlayingLevel != none)
+    {
+        ReplicateLevelState(CRI, CRI.PlayingLevel);
+    }
+    else if( MRI.MapLevel != none )
     {
         ReplicateLevelState( CRI, MRI.MapLevel );
     }
@@ -6454,6 +6474,61 @@ final function string MaskToDate( int date )
     return FixedDate$"/"$Right( year, 2 );
 }
 
+private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(
+    BTClient_LevelReplication myLevel,
+    int recordIndex,
+    int rank)
+{
+    local BTClient_LevelReplication.sLevelPlayerRecord row;
+    local BTServer_RecordsData.sSoloRecord recordTime;
+    local int playerIndex;
+
+    recordTime = RDat.Rec[myLevel.MapIndex].PSRL[recordIndex];
+    playerIndex = recordTime.PLs - 1;
+    if (playerIndex >= 0 && playerIndex < PDat.Player.Length) {
+        row.PlayerName = PDat.Player[playerIndex].PLName;
+        row.CountryCode = PDat.Player[playerIndex].IpCountry;
+    }
+    row.Rank = rank;
+    row.RecordTime = recordTime.SRT;
+    row.bCheckpointTime = (recordTime.Flags & 0x01 /**RFLAG_CP*/) != 0;
+    row.Medal = class'BTMedals'.static.GetRecordMedal(rank, row.RecordTime, myLevel.RecordMedalAverageTime);
+    return row;
+}
+
+final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
+{
+    local BTClient_LevelReplication.sLevelRecords emptyRecords;
+    local int mapIndex, i, place, firstIndex, tiedCount;
+    local float time;
+
+    mapIndex = myLevel.MapIndex;
+    myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
+    myLevel.TopRanks = GetRecordTopHolders(mapIndex);
+    myLevel.TopTime = 0;
+    if (myLevel.NumRecords > 0) {
+        myLevel.TopTime = GetFixedTime(RDat.Rec[mapIndex].PSRL[0].SRT);
+    }
+    myLevel.RecordMedalAverageTime = GetAverageRecordTime(mapIndex);
+
+    for (place = 0; place < arraycount(myLevel.TopRecords); ++place) {
+        myLevel.TopRecords[place] = emptyRecords;
+        if (i >= myLevel.NumRecords) {
+            continue;
+        }
+
+        firstIndex = i;
+        time = GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT);
+        while (i < myLevel.NumRecords && GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT) == time) {
+            tiedCount = i - firstIndex;
+            if (tiedCount < arraycount(emptyRecords.PlayerRecords)) {
+                myLevel.TopRecords[place].PlayerRecords[tiedCount] = BuildHUDRecord(myLevel, i, firstIndex + 1);
+            }
+            ++i;
+        }
+    }
+}
+
 final function UpdateLevelReplicationState(int mapIndex, optional int recordRank)
 {
     local Controller C;
@@ -6463,12 +6538,7 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     myLevel = GetObjectiveLevelByIndex( mapIndex );
     if( myLevel != none )
     {
-        myLevel.TopRanks = GetRecordTopHolders( mapIndex );
-        myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
-        myLevel.TopTime = 0.00;
-        if (myLevel.NumRecords > 0) {
-            myLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
-        }
+        RefreshLevelTopRecords(myLevel);
     }
     for( C = Level.ControllerList; C != none; C = C.NextController )
     {
@@ -6476,19 +6546,15 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
             continue;
 
         rep = GetRep( PlayerController(C) );
-        if( rep == none || rep.RecordsPRI == none )
+        if (rep == none)
             continue;
 
-        // Ranks may have shifted, get the latest rank for the relevant level.
-        if( myLevel != none
-            && (rep.PlayingLevel == myLevel || MRI.MapLevel != none)
-            && rep.SoloRank > 0 )
-        {
-            rep.SoloRank = RDat.GetPlayerRank( mapIndex, rep.PlayerId );
+        if (myLevel != none && (rep.PlayingLevel == myLevel || MRI.MapLevel == myLevel)) {
+            ReplicateLevelState(rep, myLevel);
         }
 
         // Only update the records for clients who may have outdated records info.
-        if( rep.RecordsPRI.RecordsQuery != RDat.Rec[mapIndex].TMN )
+        if( rep.RecordsPRI == none || rep.RecordsPRI.RecordsQuery != RDat.Rec[mapIndex].TMN )
             continue;
 
         if( recordRank > 0 )
