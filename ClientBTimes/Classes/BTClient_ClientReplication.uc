@@ -200,6 +200,17 @@ var float InitServerSpawnTime;
 var float LastSpawnTime;        // Not replicated(except to new clients as InitServerSpawnTime) but simulated on both.
 var float PersonalTime;         // Best time for this player
 
+struct sSpectatorFireTiming
+{
+    var Pawn SourcePawn;
+    var float EventTime;
+    var int PackedCooldown, DeltaMilliseconds;
+};
+
+var transient sSpectatorFireTiming SpectatorFireTiming;
+var private transient float NextFireTimingUpdate;
+var private transient Weapon FireTimingWeapon;
+
 struct sLevelMenuEntry
 {
     var int MapIndex;
@@ -304,6 +315,9 @@ var transient int ClientMessageRecordRank;
 
 replication
 {
+    reliable if( bNetInitial )
+        CountryCode;
+
     /**should only be replicated to spectators!*/
     reliable if( bNetDirty )
         myPawn, ClientSpawnPawn, bCheckpointCleared,
@@ -311,13 +325,8 @@ replication
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
         SpawnPing,
-        PlayingLevel;
-
-    reliable if (bNetDirty)
+        PlayingLevel,
         CPRI;
-
-    reliable if( bNetInitial )
-        CountryCode;
 
     reliable if (bNetOwner && bNetDirty)
         PersonalLevelRecords;
@@ -368,6 +377,12 @@ replication
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
         ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
+
+    unreliable if( Role < ROLE_Authority )
+        ServerUpdateFireTiming;
+
+    unreliable if (Role == ROLE_Authority)
+        ClientReceiveSpectatorFireTiming;
 }
 
 static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
@@ -598,6 +613,132 @@ function PlayerSpawned()
 function ClientSetPersonalTime( float CPT )
 {
     PersonalTime = CPT;
+}
+
+static final function int GetFireTimingRemaining(int packedCooldown)
+{
+    local int remaining;
+
+    remaining = packedCooldown & 65535;
+    if (remaining >= 32768) {
+        remaining -= 65536;
+    }
+    return remaining;
+}
+
+final simulated function PublishFireTiming(
+    Pawn sourcePawn,
+    float eventTime,
+    float readyAt,
+    float cooldownLength,
+    float timingDelta)
+{
+    local int remaining, duration, delta;
+    local byte eventAge;
+
+    eventAge = byte(Clamp(int((Level.TimeSeconds - eventTime)*100.0 + 0.5), 0, 255));
+    remaining = Clamp(int((readyAt - eventTime)*100.0), -200, 32767);
+    duration = Clamp(int(cooldownLength*100.0 + 0.5), 1, 65535);
+    delta = int(FClamp(timingDelta, -3600.0, 3600.0)*1000.0);
+    if (timingDelta < 0.0) {
+        delta = Min(-1, delta);
+    }
+
+    // Pack signed time remaining and total cooldown as two 16-bit centisecond values.
+    ServerUpdateFireTiming(sourcePawn, eventAge, (duration << 16) | (remaining & 65535), delta);
+}
+
+private final function ServerUpdateFireTiming(
+    Pawn sourcePawn,
+    byte eventAge,
+    int packedCooldown,
+    int deltaMilliseconds)
+{
+    local PlayerController player;
+    local int remaining, duration;
+
+    player = PlayerController(Owner);
+    if (player == none
+        || sourcePawn == none
+        || sourcePawn != player.Pawn
+        || sourcePawn.Health <= 0
+        || sourcePawn.Weapon == none
+        || Level.TimeSeconds < NextFireTimingUpdate) {
+        return;
+    }
+
+    remaining = GetFireTimingRemaining(packedCooldown);
+    duration = (packedCooldown >> 16) & 65535;
+    if (duration == 0 || remaining < -200 || remaining > duration
+        || deltaMilliseconds < -3600000 || deltaMilliseconds > 3600000) {
+        return;
+    }
+
+    NextFireTimingUpdate = Level.TimeSeconds + 0.075;
+    FireTimingWeapon = sourcePawn.Weapon;
+    SetSpectatorFireTiming(sourcePawn, eventAge, packedCooldown, deltaMilliseconds);
+    RelaySpectatorFireTiming(sourcePawn, eventAge, packedCooldown, deltaMilliseconds);
+}
+
+private final function RelaySpectatorFireTiming(
+    Pawn sourcePawn,
+    byte eventAge,
+    int packedCooldown,
+    int deltaMilliseconds)
+{
+    local Controller controller;
+    local PlayerController viewer;
+    local BTClient_ClientReplication client;
+
+    for (controller = Level.ControllerList; controller != none; controller = controller.NextController) {
+        viewer = PlayerController(controller);
+        if (viewer == none || viewer.Player == none || viewer == Owner
+            || (viewer.ViewTarget != sourcePawn && viewer.ViewTarget != Owner
+                && viewer.ViewTarget != sourcePawn.PlayerReplicationInfo && viewer.RealViewTarget != Owner)) {
+            continue;
+        }
+
+        client = GetCRI(viewer.PlayerReplicationInfo);
+        if (client != none) {
+            client.ClientReceiveSpectatorFireTiming(sourcePawn, eventAge, packedCooldown, deltaMilliseconds);
+        }
+    }
+}
+
+private final simulated function ClientReceiveSpectatorFireTiming(
+    Pawn sourcePawn,
+    byte eventAge,
+    int packedCooldown,
+    int deltaMilliseconds)
+{
+    local BTClient_ClientReplication source;
+
+    if (sourcePawn != none && Role < ROLE_Authority) {
+        source = GetCRI(sourcePawn.PlayerReplicationInfo);
+        if (source != none) {
+            source.SetSpectatorFireTiming(sourcePawn, eventAge, packedCooldown, deltaMilliseconds);
+        }
+    }
+}
+
+private final simulated function SetSpectatorFireTiming(
+    Pawn sourcePawn,
+    byte eventAge,
+    int packedCooldown,
+    int deltaMilliseconds)
+{
+    SpectatorFireTiming.SourcePawn = sourcePawn;
+    SpectatorFireTiming.EventTime = Level.TimeSeconds - float(eventAge)*0.01;
+    SpectatorFireTiming.PackedCooldown = packedCooldown;
+    SpectatorFireTiming.DeltaMilliseconds = deltaMilliseconds;
+}
+
+private final function ClearSpectatorFireTiming()
+{
+    local sSpectatorFireTiming emptyTiming;
+
+    FireTimingWeapon = none;
+    SpectatorFireTiming = emptyTiming;
 }
 
 // Client spawned, reset timer...
@@ -1286,11 +1427,23 @@ static function BTClient_ClientReplication GetRep( PlayerController PC )
 event Tick( float deltaTime )
 {
     local UseObjective objective;
+    local Pawn playerPawn;
 
     if( PlayerController(Owner) == none )
     {
         Destroy();
         return;
+    }
+
+    playerPawn = PlayerController(Owner).Pawn;
+    if (SpectatorFireTiming.SourcePawn != none) {
+        if (playerPawn != SpectatorFireTiming.SourcePawn || playerPawn.Health <= 0 || playerPawn.Weapon != FireTimingWeapon) {
+            RelaySpectatorFireTiming(SpectatorFireTiming.SourcePawn, 0, 0, 0);
+            ClearSpectatorFireTiming();
+        } else if (Level.TimeSeconds > SpectatorFireTiming.EventTime
+            + FMax(1.0, GetFireTimingRemaining(SpectatorFireTiming.PackedCooldown)*0.01 + 0.35)) {
+            ClearSpectatorFireTiming();
+        }
     }
 
     if( PlayerController(Owner).Pawn != none && bAutoPress )

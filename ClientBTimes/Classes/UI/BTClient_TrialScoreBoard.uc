@@ -246,7 +246,7 @@ simulated function UpdateScoreBoard(Canvas C)
 
     C.SetPos(NX + ColumnTextInset, TY + YL + 2);
     C.DrawColor = SecondaryColor;
-    C.DrawText( "Region" );
+    C.DrawText( "Location" );
 
     C.SetPos( OX, TY );
     BTInterClass.static.DrawHeaderTile( C, OX, TY, OXL+4, YL );

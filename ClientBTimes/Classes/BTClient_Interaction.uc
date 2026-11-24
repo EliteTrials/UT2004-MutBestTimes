@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 218;
+const BTClientBuildRevision = 231;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -25,6 +25,8 @@ var private BTClient_MutatorReplicationInfo     MRI;                            
 var private HUD                                 myHUD;
 var private BTClient_Config                     BTConfig;                            // Object to Config, set on Initialized()
 var private BTClient_ClientReplication          SpectatedClient;                    // Set by PostRender(), used for showing the record timer of other players...
+var private transient PlayerReplicationInfo LastSpectatedPRI;
+var private transient float SpectatedPRIValidUntil;
 var private BTClient_LevelReplication           ActiveLevel;
 var private BTClient_LevelReplication           LocalPlayingLevel;
 var private float                               LevelEntryNoticeUntil, NextUseKeyLookup;
@@ -107,6 +109,7 @@ var private transient sWeaponFireTiming WeaponFireTimings[2];
 var private transient int CooldownMode;
 var private transient float FireTimingDelta, FireTimingAt;
 var private transient float CooldownDeniedUntil;
+var private transient float LastRelayedFireTimingAt, NextFireTimingRelayAt;
 var private transient bool bShowWeaponCooldown;
 
 private function SendConsoleMessage( string Msg )
@@ -597,19 +600,13 @@ event Tick( float DeltaTime )
             }
         }
 
-        // See if client is spectating someone!
-        SpectatedClient = none;
-        P = xPawn(ViewportOwner.Actor.ViewTarget);
-        if( p != none && p != ViewportOwner.Actor.Pawn && p.PlayerReplicationInfo != none)
-        {
-            SpectatedClient = Class'BTClient_ClientReplication'.static.GetCRI(p.PlayerReplicationInfo);
-        }
-
         // Look for our ClientReplication object
         if( MRI.CR == none )
         {
             MRI.CR = Class'BTClient_ClientReplication'.static.GetCRI(ViewportOwner.Actor.PlayerReplicationInfo);
-            MRI.CR.MRI = MRI;
+            if (MRI.CR != none) {
+                MRI.CR.MRI = MRI;
+            }
         }
 
         // Receiving server state...
@@ -618,11 +615,8 @@ event Tick( float DeltaTime )
             return;
         }
 
-        // Not spectating anyone, assign to myself!
-        if( SpectatedClient == none )
-        {
-            SpectatedClient = MRI.CR;
-        }
+        p = xPawn(ViewportOwner.Actor.ViewTarget);
+        SpectatedClient = ResolveSpectatedClient(ViewportOwner.Actor);
 
         if( MRI.CR.bAllowDodgePerk )
         {
@@ -630,7 +624,9 @@ event Tick( float DeltaTime )
         }
 
         TrackWeaponCooldown(ViewportOwner.Actor);
+        RelayWeaponCooldown(MRI.CR);
 
+        // Must be re-assigned after performing perks.
         SpectatedClient.LastPawn = p;
 
         lastActiveLevel = ActiveLevel;
@@ -674,6 +670,52 @@ event Tick( float DeltaTime )
         SendConsoleMessage( "ShowAll is not allowed on this server, therefor you have been kicked" );
         ConsoleCommand( "Disconnect" );
     }
+}
+
+private function BTClient_ClientReplication ResolveSpectatedClient(PlayerController viewer)
+{
+    local Actor target;
+    local Controller targetController;
+    local Pawn targetPawn;
+    local PlayerReplicationInfo viewedPRI;
+    local BTClient_ClientReplication client;
+
+    target = viewer.ViewTarget;
+    targetPawn = Pawn(target);
+    targetController = Controller(target);
+    if (targetPawn != none) {
+        viewedPRI = targetPawn.PlayerReplicationInfo;
+    } else if (targetController != none && targetController != viewer) {
+        viewedPRI = targetController.PlayerReplicationInfo;
+    } else {
+        viewedPRI = PlayerReplicationInfo(target);
+    }
+
+    if (viewedPRI == none && (target == none || targetPawn != none || targetController != none)
+        && (target == none || target != viewer.Pawn)
+        && viewer.RealViewTarget != none && !viewer.RealViewTarget.bDeleteMe) {
+        viewedPRI = viewer.RealViewTarget.PlayerReplicationInfo;
+    }
+
+    if (viewedPRI != none && viewedPRI != viewer.PlayerReplicationInfo && !viewedPRI.bDeleteMe) {
+        LastSpectatedPRI = viewedPRI;
+        SpectatedPRIValidUntil = viewer.Level.TimeSeconds + 1.0;
+    } else if (viewedPRI != none || (target != none && target == viewer.Pawn)
+        || (target != none && targetPawn == none && targetController == none && !target.bDeleteMe)) {
+        LastSpectatedPRI = none;
+    } else if (target == viewer && (viewer.Level.TimeSeconds >= SpectatedPRIValidUntil
+        || (!viewer.PlayerReplicationInfo.bIsSpectator && !viewer.PlayerReplicationInfo.bOnlySpectator))) {
+        // The engine can briefly fall back to the viewer while the watched pawn is replaced.
+        LastSpectatedPRI = none;
+    }
+
+    if (LastSpectatedPRI != none && !LastSpectatedPRI.bDeleteMe) {
+        client = class'BTClient_ClientReplication'.static.GetCRI(LastSpectatedPRI);
+        if (client != none && !client.bDeleteMe) {
+            return client;
+        }
+    }
+    return MRI.CR;
 }
 
 exec function TimeViewTarget()
@@ -828,7 +870,9 @@ private function TrackWeaponCooldown(PlayerController player)
     local float now, deadline;
     local bool bWeaponChanged, bFired;
 
-    if (BTConfig.bDisplayFireRate && player.Pawn != none && player.Pawn.Health > 0
+    if ((BTConfig.bDisplayFireRate || player.Level.NetMode != NM_Standalone)
+        && player.Pawn != none
+        && player.Pawn.Health > 0
         && player.ViewTarget == player.Pawn) {
         weapon = player.Pawn.Weapon;
     }
@@ -879,6 +923,29 @@ private function TrackWeaponCooldown(PlayerController player)
     }
 }
 
+private function RelayWeaponCooldown(BTClient_ClientReplication client)
+{
+    local float now, readyAt;
+
+    if (client.Level.NetMode == NM_Standalone) {
+        return;
+    }
+
+    now = client.Level.TimeSeconds;
+    readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
+    if (CooldownWeapon == none
+        || FireTimingAt < 0.0
+        || FireTimingAt <= LastRelayedFireTimingAt
+        || now < NextFireTimingRelayAt
+        || (now - FireTimingAt >= 1.0 && now - readyAt >= 0.35)) {
+        return;
+    }
+
+    LastRelayedFireTimingAt = FireTimingAt;
+    NextFireTimingRelayAt = now + 0.1;
+    client.PublishFireTiming(ViewportOwner.Actor.Pawn, FireTimingAt, readyAt, WeaponFireTimings[CooldownMode].CooldownLength, FireTimingDelta);
+}
+
 private function float GetCrosshairBottom(Canvas C, PlayerController player, Weapon weapon)
 {
     local HUDBase baseHUD;
@@ -895,7 +962,8 @@ private function float GetCrosshairBottom(Canvas C, PlayerController player, Wea
 
     index = baseHUD.CrosshairStyle;
     crosshairScale = baseHUD.CrosshairScale;
-    bWeaponCrosshair = baseHUD.bUseCustomWeaponCrosshairs && weapon.CustomCrosshair != -1
+    bWeaponCrosshair = baseHUD.bUseCustomWeaponCrosshairs
+        && weapon != none && weapon.CustomCrosshair != -1
         && weapon.CustomCrosshair != baseHUD.Crosshairs.Length;
     if (bWeaponCrosshair) {
         index = weapon.CustomCrosshair;
@@ -930,44 +998,63 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
     local float scale, centerX, top, width, height, x, u, ul;
     local float progress, hiddenFraction, textWidth, textHeight;
     local float now, readyAt, labelOpacity, bracketOpacity;
-    local float deniedOpacity;
-    local int i;
+    local float eventAt, cooldownLength, timingDelta, deniedUntil, deniedOpacity;
+    local int i, packed, remaining;
+    local Pawn viewedPawn;
+    local BTClient_ClientReplication source;
     local string delayText;
     local byte oldStyle;
     local color oldColor;
     local Font oldFont;
     local bool bOldCenter;
 
-    if (!bShowWeaponCooldown
-        || player.Pawn == none
-        || player.ViewTarget != player.Pawn
-        || player.Pawn.Weapon != CooldownWeapon
-        || player.Pawn.bSpecialCrosshair) {
+    viewedPawn = Pawn(player.ViewTarget);
+    if (!BTConfig.bDisplayFireRate || viewedPawn == none || viewedPawn.bSpecialCrosshair) {
         return;
     }
 
     now = player.Level.TimeSeconds;
-    readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
-    if (FireTimingAt >= 0.0) {
-        labelOpacity = FClamp(1.0 - (now - FireTimingAt), 0.0, 1.0);
+    if (viewedPawn == player.Pawn) {
+        if (!bShowWeaponCooldown || viewedPawn.Weapon != CooldownWeapon) {
+            return;
+        }
+        readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
+        cooldownLength = WeaponFireTimings[CooldownMode].CooldownLength;
+        eventAt = FireTimingAt;
+        timingDelta = FireTimingDelta;
+        deniedUntil = CooldownDeniedUntil;
+    } else {
+        source = class'BTClient_ClientReplication'.static.GetCRI(viewedPawn.PlayerReplicationInfo);
+        if (source == none || source.SpectatorFireTiming.SourcePawn != viewedPawn
+            || source.SpectatorFireTiming.PackedCooldown == 0) {
+            return;
+        }
+
+        packed = source.SpectatorFireTiming.PackedCooldown;
+        remaining = class'BTClient_ClientReplication'.static.GetFireTimingRemaining(packed);
+        eventAt = source.SpectatorFireTiming.EventTime;
+        readyAt = eventAt + remaining*0.01;
+        cooldownLength = ((packed >> 16) & 65535)*0.01;
+        timingDelta = source.SpectatorFireTiming.DeltaMilliseconds*0.001;
+        if (timingDelta < 0.0) {
+            deniedUntil = eventAt + 0.25;
+        }
+    }
+    if (viewedPawn != player.Pawn || eventAt >= 0.0) {
+        labelOpacity = FClamp(1.0 - (now - eventAt), 0.0, 1.0);
     }
     bracketOpacity = FClamp(1.0 - (now - readyAt)/0.35, 0.0, 1.0);
-    deniedOpacity = FClamp((CooldownDeniedUntil - now)/0.25, 0.0, 1.0);
+    deniedOpacity = FClamp((deniedUntil - now)/0.25, 0.0, 1.0);
     bracketOpacity = FMax(bracketOpacity, deniedOpacity);
     if (labelOpacity <= 0.0 && bracketOpacity <= 0.0) {
         return;
     }
 
-    progress = 1.0 - FClamp(
-        (readyAt - now)
-            /FMax(WeaponFireTimings[CooldownMode].CooldownLength, 0.01),
-        0.0,
-        1.0
-    );
+    progress = 1.0 - FClamp((readyAt - now)/FMax(cooldownLength, 0.01), 0.0, 1.0);
     hiddenFraction = 1.0 - progress;
     scale = FClamp(C.ClipY/720.0, 0.65, 2.0);
     centerX = C.ClipX*0.5;
-    top = GetCrosshairBottom(C, player, CooldownWeapon) + 4.0*scale;
+    top = GetCrosshairBottom(C, player, viewedPawn.Weapon) + 4.0*scale;
     width = 21.0*scale;
     height = 28.0*scale;
 
@@ -1005,10 +1092,10 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
     }
 
     if (labelOpacity > 0.0) {
-        delayText = FormatTimeCompact(FireTimingDelta, true);
-        if (int(FireTimingDelta*100.0) == 0) {
+        delayText = FormatTimeCompact(timingDelta, true);
+        if (int(timingDelta*100.0) == 0) {
             delayText = FormatTimeCompact(0.0, true);
-        } else if (FireTimingDelta > 0.0) {
+        } else if (timingDelta > 0.0) {
             delayText = "+" $ delayText;
         }
         C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
@@ -1020,9 +1107,9 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
         C.SetPos(x + 1.0, top + 1.0);
         C.DrawTextClipped(delayText);
         C.DrawColor = #0xDAE9ECFF;
-        if (FireTimingDelta < 0.0) {
+        if (timingDelta < 0.0) {
             C.DrawColor = NegativeColor;
-        } else if (FireTimingDelta <= 0.15 && now - FireTimingAt < 0.25) {
+        } else if (timingDelta <= 0.15 && now - eventAt < 0.25) {
             C.DrawColor = #0x8AE9D8FF;
         }
         C.DrawColor.A = byte(255.0*labelOpacity);
@@ -1245,6 +1332,8 @@ event NotifyLevelChange()
     myHUD = none;
     BTConfig = none;
     SpectatedClient = none;
+    LastSpectatedPRI = none;
+    SpectatedPRIValidUntil = 0.0;
     ActiveLevel = none;
     LocalPlayingLevel = none;
     LevelEntryNoticeUntil = 0.0;
@@ -3104,9 +3193,8 @@ private function RenderHUDElements( Canvas C )
             {
                 drawY += RenderDodgeReady(C, drawY).Y*1.2;
             }
-
-            RenderWeaponCooldown(C, ViewportOwner.Actor);
         }
+        RenderWeaponCooldown(C, ViewportOwner.Actor);
     }
 }
 
@@ -3334,7 +3422,7 @@ private function float DrawHUDRecordRow(
     if (row.bCheckpointTime) {
         timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     } else if (row.Rank == 1) {
-        // timeColor = TimePrimaryColor; // yellow
+        timeColor = #0xFFD168FF;
     }
 
     DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
@@ -3434,6 +3522,7 @@ static final function RecordTimeTextSize(
     oldCurYL = C.CurYL;
     C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
     C.StrLen(text, width, height);
+    width = FMax(0.0, width - GetLargeTimerFractionKerning(C.Font, text));
     C.Font = oldFont;
     C.CurX = oldCurX;
     C.CurY = oldCurY;
@@ -3443,6 +3532,45 @@ static final function RecordTimeTextSize(
 private static final function bool UsesShimmeringTimerAtlas(Font font)
 {
     return font != none && (font.Name == 'BTTimerFont24' || font.Name == 'BTTimerFont29');
+}
+
+private static final function float GetLargeTimerFractionKerning(Font font, string text)
+{
+    local int decimalIndex;
+
+    if (font == none || (font.Name != 'BTTimerFont37' && font.Name != 'BTTimerFontBold37')) {
+        return 0.0;
+    }
+
+    decimalIndex = InStr(text, ".");
+    if (decimalIndex < 0 || decimalIndex + 2 >= Len(text)) {
+        return 0.0;
+    }
+
+    // Tighten the hundredths pair to match the spacing between the other digits.
+    return 3.0;
+}
+
+private static final function DrawTimerTextClipped(Canvas C, float X, float Y, string text, float decimalSpacing)
+{
+    local int decimalIndex;
+    local float integerWidth, integerHeight;
+    local string integerText, fractionalText;
+
+    C.SetPos(X, Y);
+    if (decimalSpacing <= 0.0) {
+        C.DrawTextClipped(text, false);
+        return;
+    }
+
+    decimalIndex = InStr(text, ".");
+    integerText = Left(text, decimalIndex + 2);
+    fractionalText = Mid(text, decimalIndex + 2);
+    C.StrLen(integerText, integerWidth, integerHeight);
+    C.SetPos(X, Y);
+    C.DrawTextClipped(integerText, false);
+    C.SetPos(X + integerWidth - decimalSpacing, Y);
+    C.DrawTextClipped(fractionalText, false);
 }
 
 static final function DrawRecordTimeText(
@@ -3460,6 +3588,7 @@ static final function DrawRecordTimeText(
     local Font oldFont;
     local Color oldDrawColor;
     local float oldClipX, oldCurX, oldCurY, oldCurYL, drawX, drawY;
+    local float decimalSpacing;
     local bool oldNoSmooth;
 
     oldFont = C.Font;
@@ -3483,8 +3612,8 @@ static final function DrawRecordTimeText(
         drawX = Round(drawX);
         drawY = Round(drawY);
     }
-    C.SetPos(drawX, drawY);
-    C.DrawTextClipped(text, false);
+    decimalSpacing = GetLargeTimerFractionKerning(C.Font, text);
+    DrawTimerTextClipped(C, drawX, drawY, text, decimalSpacing);
     C.Font = oldFont;
     C.DrawColor = oldDrawColor;
     C.bNoSmooth = oldNoSmooth;
@@ -3537,6 +3666,7 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
 {
     local float XL, YL, XL2, YL2;
     local float textX, textY;
+    local float decimalSpacing;
     local bool oldNoSmooth;
 
     oldNoSmooth = C.bNoSmooth;
@@ -3544,6 +3674,8 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
         C.bNoSmooth = true;
     }
     C.StrLen( Text, XL, YL );
+    decimalSpacing = GetLargeTimerFractionKerning(C.Font, Text);
+    XL = FMax(0.0, XL - decimalSpacing);
 
     XL2 = XL + 64.0 * myHUD.ResScaleX;
     YL2 = YL +  8.0 * myHUD.ResScaleY;
@@ -3555,13 +3687,11 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
     // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
 
     C.DrawColor = Class'HUD'.default.BlackColor;
-    C.SetPos(textX + 1.0, textY + 1.0);
-    C.DrawTextClipped( Text, false );
+    DrawTimerTextClipped(C, textX + 1.0, textY + 1.0, Text, decimalSpacing);
     C.CurX -= 1;
     C.CurY -= 1;
     C.DrawColor = TextColor;
-    C.SetPos(textX, textY);
-    C.DrawTextClipped( Text, false );
+    DrawTimerTextClipped(C, textX, textY, Text, decimalSpacing);
     C.bNoSmooth = oldNoSmooth;
 }
 
