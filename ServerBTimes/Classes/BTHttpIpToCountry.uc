@@ -1,6 +1,10 @@
+//==============================================================================
+// Copyright (C) 2005-2026 Eliot van Uytfanghe. All Rights Reserved.
+//==============================================================================
 class BTHttpIpToCountry extends Info
 	config(MutBestTimes);
 
+var() const config bool bEnabled;
 var() const config string Host;
 var() config string AccessToken;
 
@@ -65,5 +69,8 @@ event Destroyed()
 
 defaultproperties
 {
+    // ! Change these in your MutBestTimes.ini
+    bEnabled=false
 	Host="http://ipinfo.io/%IP%/country?token=%ACCESSTOKEN%"
+    AccessToken="YOUR_ACCESS_TOKEN"
 }

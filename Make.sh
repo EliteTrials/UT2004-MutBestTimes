@@ -23,6 +23,17 @@ if ! cmp -s "$project_dir/Scripts/Textures/TextureBTimes.utx" \
     exit 1
 fi
 
+config_template="$project_dir/Scripts/System/MutBestTimes.ini"
+config_target="$ut2004_dir/System/MutBestTimes.ini"
+if [ ! -e "$config_target" ]; then
+    if [ ! -f "$config_template" ]; then
+        echo "Default server config missing: $config_template" >&2
+        exit 1
+    fi
+    cp -- "$config_template" "$config_target"
+    echo "Installed default server config."
+fi
+
 echo "Installation validated. Building ClientBTimes..."
 sh "$project_dir/ClientBTimes/Make.sh"
 echo "Building ServerBTimes..."

@@ -6166,11 +6166,6 @@ private function UpdatePlayerCountry( PlayerController client, int playerIndex )
 {
     local string ipStr;
 
-    if( Level.NetMode == NM_Standalone )
-    {
-        return;
-    }
-
     ipStr = class'BTUtils'.static.ParseIp( client.GetPlayerNetworkAddress() );
     if( PDat.Player[playerIndex].LastIpAddress != ipStr || PDat.Player[playerIndex].IpCountry == "" )
     {
@@ -6193,7 +6188,9 @@ final function NotifyPostLogin( PlayerController client, string guid )
 
     // Update names, character etc
     UpdatePlayerStand( client, playerSlot, false );
-    UpdatePlayerCountry( client, playerSlot );
+    if (Level.NetMode != NM_Standalone && Class'BTHttpIpToCountry'.default.bEnabled) {
+        UpdatePlayerCountry( client, playerSlot );
+    }
 
     PDat.Player[playerSlot]._LastLoginTime = Level.TimeSeconds;
     PDat.Player[playerSlot].LastPlayedDate = loginDate;

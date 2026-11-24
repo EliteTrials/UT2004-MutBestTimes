@@ -21,6 +21,19 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not exist "%bt_ut2004_dir%\System\MutBestTimes.ini" (
+    if not exist "%bt_project_dir%Scripts\System\MutBestTimes.ini" (
+        echo Default server config missing: "%bt_project_dir%Scripts\System\MutBestTimes.ini" >&2
+        exit /b 1
+    )
+    copy /y "%bt_project_dir%Scripts\System\MutBestTimes.ini" "%bt_ut2004_dir%\System\MutBestTimes.ini" >nul
+    if errorlevel 1 (
+        echo Failed to install default server config to "%bt_ut2004_dir%\System\MutBestTimes.ini" >&2
+        exit /b 1
+    )
+    echo Installed default server config.
+)
+
 echo Installation validated. Building ClientBTimes...
 pushd "%bt_project_dir%ClientBTimes" || exit /b 1
 call Make.bat
