@@ -237,8 +237,8 @@ defaultproperties
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.048125
-        Caption="Show Weapon Fire Timer"
-        Hint="Display how long until your weapon is ready to fire again"
+        Caption="Show Weapon Cooldown"
+        Hint="Show cooldown brackets and your last shot timing below the crosshair"
         bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object

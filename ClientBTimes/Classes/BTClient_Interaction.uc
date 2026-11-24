@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 194;
+const BTClientBuildRevision = 218;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -96,9 +96,18 @@ var private bool bPreDodgeReady;
 var private bool bDodgeReady;
 var private bool bPromodeWasPerformed;
 
-// SHOOTPERK DATA
-var private float PreFireTime, NextFireTime;
-var private bool bFireReady, bCanFire;
+struct sWeaponFireTiming
+{
+    var int FireCount;
+    var float ObservedDeadline, ReadyAt, CooldownLength;
+};
+
+var private transient Weapon CooldownWeapon;
+var private transient sWeaponFireTiming WeaponFireTimings[2];
+var private transient int CooldownMode;
+var private transient float FireTimingDelta, FireTimingAt;
+var private transient float CooldownDeniedUntil;
+var private transient bool bShowWeaponCooldown;
 
 private function SendConsoleMessage( string Msg )
 {
@@ -429,6 +438,8 @@ function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta 
             BTConfig.ScreenFontSize = Max( -- BTConfig.ScreenFontSize, -5 );
             return true;
         }
+
+        ObserveCooldownFirePress(Key);
     }
     return false;
 }
@@ -618,7 +629,7 @@ event Tick( float DeltaTime )
             PerformDodgePerk();
         }
 
-        PerformShootPerk();
+        TrackWeaponCooldown(ViewportOwner.Actor);
 
         SpectatedClient.LastPawn = p;
 
@@ -775,44 +786,254 @@ private function Vector RenderDodgeReady( Canvas C, float drawY )
     return DrawElement( C, C.ClipX*0.5, drawY, Mid(GetEnum( enum'EDoubleClickDir', ViewportOwner.Actor.DoubleClickDir ), 7), s, true, 200, 1.0, C.DrawColor );
 }
 
-private function PerformShootPerk()
+private function ObserveCooldownFirePress(EInputKey key)
 {
-    local Pawn p;
-    local Weapon weapon;
+    local PlayerController player;
+    local WeaponFire mode;
+    local string binding, keyName;
+    local byte modeIndex;
+    local float timeLeft;
 
-    p = Pawn(ViewportOwner.Actor.ViewTarget);
-    if( p == none )
+    player = ViewportOwner.Actor;
+    if (!bShowWeaponCooldown || CooldownWeapon == none || player.Pawn == none
+        || player.Pawn.Weapon != CooldownWeapon || player.ViewTarget != player.Pawn
+        || player.Level.Pauser != none) {
         return;
-
-    weapon = p.Weapon;
-    bFireReady = weapon != none && weapon.ClientState == WS_ReadyToFire;
-    if (weapon != none) {
-        PreFireTime = weapon.GetFireMode(0).PreFireTime;
-        NextFireTime = weapon.GetFireMode(0).NextFireTime;
     }
-    bCanFire = bFireReady && (NextFireTime - ViewportOwner.Actor.Level.TimeSeconds) <= 0;
+
+    keyName = player.ConsoleCommand("KEYNAME" @ int(key));
+    binding = " " $ Caps(Repl(player.ConsoleCommand("KEYBINDING" @ keyName), "|", " ")) $ " ";
+    if (InStr(binding, " ALTFIRE ") >= 0) {
+        modeIndex = 1;
+    } else if (InStr(binding, " FIRE ") < 0) {
+        return;
+    }
+
+    mode = CooldownWeapon.GetFireMode(modeIndex);
+    if (mode != none) {
+        timeLeft = mode.NextFireTime - player.Level.TimeSeconds - mode.PreFireTime;
+        if (timeLeft > 0.0) {
+            FireTimingAt = player.Level.TimeSeconds;
+            FireTimingDelta = -timeLeft/player.Level.TimeDilation;
+            CooldownDeniedUntil = FireTimingAt + 0.25;
+        }
+    }
 }
 
-private function Vector RenderFireReady( Canvas C, float drawY )
+private function TrackWeaponCooldown(PlayerController player)
 {
-    local string s;
-    local float xl, yl;
+    local Weapon weapon;
+    local WeaponFire mode;
+    local int i;
+    local float now, deadline;
+    local bool bWeaponChanged, bFired;
 
-    if( bCanFire )
-    {
-        C.DrawColor = TimePositiveColor;
+    if (BTConfig.bDisplayFireRate && player.Pawn != none && player.Pawn.Health > 0
+        && player.ViewTarget == player.Pawn) {
+        weapon = player.Pawn.Weapon;
     }
-    else if ( bFireReady )
-    {
-        C.DrawColor = class'HUD'.default.TurqColor;
+    if (weapon == none || weapon.ClientState != WS_ReadyToFire) {
+        CooldownWeapon = none;
+        bShowWeaponCooldown = false;
+        return;
     }
-    else
-    {
-        C.DrawColor = TimeNegativeColor;
+
+    now = player.Level.TimeSeconds;
+    bWeaponChanged = weapon != CooldownWeapon;
+    if (bWeaponChanged) {
+        CooldownWeapon = weapon;
+        CooldownMode = 0;
+        FireTimingDelta = 0.0;
+        FireTimingAt = -1.0;
+        CooldownDeniedUntil = 0.0;
+        bShowWeaponCooldown = false;
     }
-    s = (NextFireTime - ViewportOwner.Actor.Level.TimeSeconds)/ViewportOwner.Actor.Level.TimeDilation$"s";
-    C.StrLen( s, xl, yl );
-    return DrawElement( C, C.ClipX*0.5, drawY, "Fire", s, true, 200, 1.0, C.DrawColor );
+
+    for (i = 0; i < arraycount(WeaponFireTimings); ++i) {
+        mode = weapon.GetFireMode(i);
+        if (mode == none || (i == 1 && mode == weapon.GetFireMode(0))) {
+            continue;
+        }
+
+        deadline = mode.NextFireTime;
+        // Some modes reuse their fire counter or only advance the native cooldown deadline.
+        bFired = mode.FireCount > WeaponFireTimings[i].FireCount
+            || (deadline > WeaponFireTimings[i].ObservedDeadline && deadline > now + FMax(mode.PreFireTime, 0.01));
+        if (bWeaponChanged) {
+            WeaponFireTimings[i].ReadyAt = FMax(now, deadline);
+            WeaponFireTimings[i].CooldownLength = FMax(mode.FireRate, deadline - now);
+            if (deadline > now && (!bShowWeaponCooldown || deadline > WeaponFireTimings[CooldownMode].ReadyAt)) {
+                CooldownMode = i;
+                bShowWeaponCooldown = true;
+            }
+        } else if (bFired) {
+            FireTimingDelta = FMax(0.0, now - WeaponFireTimings[i].ReadyAt)/player.Level.TimeDilation;
+            FireTimingAt = now;
+            WeaponFireTimings[i].ReadyAt = FMax(now, deadline);
+            WeaponFireTimings[i].CooldownLength = FMax(deadline - now, 0.01);
+            CooldownMode = i;
+            bShowWeaponCooldown = true;
+        }
+        WeaponFireTimings[i].ObservedDeadline = deadline;
+        WeaponFireTimings[i].FireCount = mode.FireCount;
+    }
+}
+
+private function float GetCrosshairBottom(Canvas C, PlayerController player, Weapon weapon)
+{
+    local HUDBase baseHUD;
+    local HUDBase.SpriteWidget crosshair;
+    local int index;
+    local float crosshairScale, textureTop, textureHeight, visibleHeight, pickupAge, bottom;
+    local bool bWeaponCrosshair;
+
+    baseHUD = HUDBase(player.myHUD);
+    bottom = C.ClipY*0.5;
+    if (baseHUD == none || !baseHUD.bCrosshairShow || baseHUD.Crosshairs.Length == 0) {
+        return bottom;
+    }
+
+    index = baseHUD.CrosshairStyle;
+    crosshairScale = baseHUD.CrosshairScale;
+    bWeaponCrosshair = baseHUD.bUseCustomWeaponCrosshairs && weapon.CustomCrosshair != -1
+        && weapon.CustomCrosshair != baseHUD.Crosshairs.Length;
+    if (bWeaponCrosshair) {
+        index = weapon.CustomCrosshair;
+        crosshairScale = weapon.CustomCrosshairScale;
+    }
+
+    crosshair = baseHUD.Crosshairs[Clamp(index, 0, baseHUD.Crosshairs.Length - 1)];
+    if (bWeaponCrosshair && weapon.CustomCrosshairTexture != none && weapon.CustomCrosshairTextureName != "") {
+        crosshair = baseHUD.Crosshairs[0];
+        crosshair.WidgetTexture = weapon.CustomCrosshairTexture;
+    }
+    if (crosshair.WidgetTexture == none) {
+        return bottom;
+    }
+
+    // Match HudCDeathMatch's sprite scale and pickup animation.
+    textureTop = Min(crosshair.TextureCoords.Y1, crosshair.TextureCoords.Y2);
+    textureHeight = Abs(crosshair.TextureCoords.Y2 - crosshair.TextureCoords.Y1);
+    if (textureHeight == 0.0) {
+        textureHeight = crosshair.WidgetTexture.MaterialVSize();
+    }
+    visibleHeight = class'BTClient_Resources'.static.GetCrosshairTextureBottom(crosshair.WidgetTexture, textureTop + textureHeight);
+    visibleHeight = FClamp(visibleHeight - textureTop, 0.0, textureHeight);
+    pickupAge = player.Level.TimeSeconds - baseHUD.LastPickupTime;
+    crosshairScale *= crosshair.TextureScale*0.5*(1.0 + 5.0*FMax(0.0, FMin(pickupAge, 0.4 - pickupAge)));
+    return FMax(bottom, crosshair.PosY*C.ClipY
+        + (crosshair.OffsetY + (visibleHeight - textureHeight*0.5)*crosshairScale)*baseHUD.ResScaleY);
+}
+
+private function RenderWeaponCooldown(Canvas C, PlayerController player)
+{
+    local float scale, centerX, top, width, height, x, u, ul;
+    local float progress, hiddenFraction, textWidth, textHeight;
+    local float now, readyAt, labelOpacity, bracketOpacity;
+    local float deniedOpacity;
+    local int i;
+    local string delayText;
+    local byte oldStyle;
+    local color oldColor;
+    local Font oldFont;
+    local bool bOldCenter;
+
+    if (!bShowWeaponCooldown
+        || player.Pawn == none
+        || player.ViewTarget != player.Pawn
+        || player.Pawn.Weapon != CooldownWeapon
+        || player.Pawn.bSpecialCrosshair) {
+        return;
+    }
+
+    now = player.Level.TimeSeconds;
+    readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
+    if (FireTimingAt >= 0.0) {
+        labelOpacity = FClamp(1.0 - (now - FireTimingAt), 0.0, 1.0);
+    }
+    bracketOpacity = FClamp(1.0 - (now - readyAt)/0.35, 0.0, 1.0);
+    deniedOpacity = FClamp((CooldownDeniedUntil - now)/0.25, 0.0, 1.0);
+    bracketOpacity = FMax(bracketOpacity, deniedOpacity);
+    if (labelOpacity <= 0.0 && bracketOpacity <= 0.0) {
+        return;
+    }
+
+    progress = 1.0 - FClamp(
+        (readyAt - now)
+            /FMax(WeaponFireTimings[CooldownMode].CooldownLength, 0.01),
+        0.0,
+        1.0
+    );
+    hiddenFraction = 1.0 - progress;
+    scale = FClamp(C.ClipY/720.0, 0.65, 2.0);
+    centerX = C.ClipX*0.5;
+    top = GetCrosshairBottom(C, player, CooldownWeapon) + 4.0*scale;
+    width = 21.0*scale;
+    height = 28.0*scale;
+
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    oldFont = C.Font;
+    bOldCenter = C.bCenter;
+    C.Style = 5;
+    C.bCenter = false;
+    for (i = 0; i < 2 && bracketOpacity > 0.0; ++i) {
+        x = centerX - 43.0*scale;
+        u = 0;
+        ul = 32;
+        if (i == 1) {
+            x = centerX + 43.0*scale - width;
+            u = 32;
+            ul = -32;
+        }
+
+        if (deniedOpacity > 0.0) {
+            C.DrawColor = NegativeColor;
+            C.DrawColor.A = byte(255.0*deniedOpacity);
+        } else {
+            C.DrawColor = #0x688394FF;
+            C.DrawColor.A = byte(95.0*bracketOpacity);
+        }
+        C.SetPos(x, top);
+        C.DrawTile(Texture'WeaponCooldownBracket', width, height, u, 64, ul, -64);
+        if (progress > 0.0 && deniedOpacity <= 0.0) {
+            C.DrawColor = #0x81D6C8FF;
+            C.DrawColor.A = byte(220.0*bracketOpacity);
+            C.SetPos(x, top + height*hiddenFraction);
+            C.DrawTile(Texture'WeaponCooldownBracket', width, height*progress, u, 64*progress, ul, -64*progress);
+        }
+    }
+
+    if (labelOpacity > 0.0) {
+        delayText = FormatTimeCompact(FireTimingDelta, true);
+        if (int(FireTimingDelta*100.0) == 0) {
+            delayText = FormatTimeCompact(0.0, true);
+        } else if (FireTimingDelta > 0.0) {
+            delayText = "+" $ delayText;
+        }
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
+        C.StrLen(delayText, textWidth, textHeight);
+        x = centerX - textWidth*0.5;
+        top += (height - textHeight)*0.38;
+        C.DrawColor = #0x07131CFF;
+        C.DrawColor.A = byte(176.0*labelOpacity);
+        C.SetPos(x + 1.0, top + 1.0);
+        C.DrawTextClipped(delayText);
+        C.DrawColor = #0xDAE9ECFF;
+        if (FireTimingDelta < 0.0) {
+            C.DrawColor = NegativeColor;
+        } else if (FireTimingDelta <= 0.15 && now - FireTimingAt < 0.25) {
+            C.DrawColor = #0x8AE9D8FF;
+        }
+        C.DrawColor.A = byte(255.0*labelOpacity);
+        C.SetPos(x, top);
+        C.DrawTextClipped(delayText);
+    }
+
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    C.Font = oldFont;
+    C.bCenter = bOldCenter;
 }
 
 event Initialized()
@@ -1875,7 +2096,7 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             }
 
             RecordTimeTextSize(C, S, XL, YL);
-            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true);
 
             if (BTConfig.bShowGhostMarkerArrows) {
                 GetAxes(Marking.Rotation, mX, mY, z);
@@ -1908,7 +2129,7 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             C.DrawColor.A = 255f*FMin(Dist/MAX_MARKING_NEAR_DIST, 1.0 - lastRenderTimePct);
 
             RecordTimeTextSize(C, S, XL, YL);
-            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true);
 
             yPadding += YL+8f;
         }
@@ -2884,10 +3105,7 @@ private function RenderHUDElements( Canvas C )
                 drawY += RenderDodgeReady(C, drawY).Y*1.2;
             }
 
-            if (BTConfig.bDisplayFireRate && ViewportOwner.Actor.Pawn.Weapon != none)
-            {
-                drawY += RenderFireReady(C, drawY).Y*1.2;
-            }
+            RenderWeaponCooldown(C, ViewportOwner.Actor);
         }
     }
 }
@@ -3052,7 +3270,7 @@ private function DrawTimerWidget(Canvas C)
     oldStyle = C.Style;
     C.Style = 5;
     oldFont = C.Font;
-    C.Font =  class'BTClient_Resources'.static.GetRecordTimeFont(C, GetFontSize(C));
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.0f);
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
     DrawTextWithBackground(C, timeText, timeColor, C.ClipX*0.5, C.ClipY*0.105);
@@ -3222,6 +3440,11 @@ static final function RecordTimeTextSize(
     C.CurYL = oldCurYL;
 }
 
+private static final function bool UsesShimmeringTimerAtlas(Font font)
+{
+    return font != none && (font.Name == 'BTTimerFont24' || font.Name == 'BTTimerFont29');
+}
+
 static final function DrawRecordTimeText(
     Canvas C,
     float X,
@@ -3230,27 +3453,41 @@ static final function DrawRecordTimeText(
     Color textColor,
     optional float clipWidth,
     optional float ResolutionScale,
-    optional bool bBold
+    optional bool bBold,
+    optional bool bKeepSubpixelPosition
 )
 {
     local Font oldFont;
     local Color oldDrawColor;
-    local float oldClipX, oldCurX, oldCurY, oldCurYL;
+    local float oldClipX, oldCurX, oldCurY, oldCurYL, drawX, drawY;
+    local bool oldNoSmooth;
 
     oldFont = C.Font;
     oldDrawColor = C.DrawColor;
+    oldNoSmooth = C.bNoSmooth;
     oldClipX = C.ClipX;
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
     C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+    if (UsesShimmeringTimerAtlas(C.Font)) {
+        C.bNoSmooth = true;
+    }
     C.DrawColor = textColor;
     if( clipWidth > 0 )
         C.ClipX = FMin(oldClipX, X + clipWidth);
-    C.SetPos(X, Y);
+    drawX = X;
+    drawY = Y;
+    // Static bitmap text can shimmer when its atlas origin lands between screen pixels.
+    if (!bKeepSubpixelPosition) {
+        drawX = Round(drawX);
+        drawY = Round(drawY);
+    }
+    C.SetPos(drawX, drawY);
     C.DrawTextClipped(text, false);
     C.Font = oldFont;
     C.DrawColor = oldDrawColor;
+    C.bNoSmooth = oldNoSmooth;
     C.ClipX = oldClipX;
     C.CurX = oldCurX;
     C.CurY = oldCurY;
@@ -3299,23 +3536,33 @@ private function float GetTimeLeft()
 private function DrawTextWithBackground( Canvas C, String Text, Color TextColor, float XO, float YO )
 {
     local float XL, YL, XL2, YL2;
+    local float textX, textY;
+    local bool oldNoSmooth;
 
+    oldNoSmooth = C.bNoSmooth;
+    if (UsesShimmeringTimerAtlas(C.Font)) {
+        C.bNoSmooth = true;
+    }
     C.StrLen( Text, XL, YL );
 
     XL2 = XL + 64.0 * myHUD.ResScaleX;
     YL2 = YL +  8.0 * myHUD.ResScaleY;
+    textX = Round(XO - XL*0.5);
+    textY = Round(YO - YL*0.5);
 
     C.SetPos( XO - XL2*0.5, YO - YL2*0.5 );
 	C.DrawTile(Texture'HudContent.Generic.HUD', XL2, YL2, 168, 211, 166, 44);
     // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
 
     C.DrawColor = Class'HUD'.default.BlackColor;
-    C.SetPos( XO - XL*0.5 + 1.0, YO - YL*0.5 + 1.0 );
+    C.SetPos(textX + 1.0, textY + 1.0);
     C.DrawTextClipped( Text, false );
     C.CurX -= 1;
     C.CurY -= 1;
     C.DrawColor = TextColor;
+    C.SetPos(textX, textY);
     C.DrawTextClipped( Text, false );
+    C.bNoSmooth = oldNoSmooth;
 }
 
 /** Formats the time inverted like in other racing games. e.g. a negative time is presented as +01.00 and vice versa. */

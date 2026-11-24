@@ -15,6 +15,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec audio import file="Resources/LadderClosedRemastered.wav" name="LadderClosedRemastered" group="Sounds"
 
 #exec texture import name=SpeedIcon file="Resources/SpeedIcon.tga" mips=off DXT=5 LODSet=5
+#exec texture import name=WeaponCooldownBracket file="Resources/WeaponCooldownBracket.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=SpeedRunnerIcon file="Resources/SpeedRunnerIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -121,6 +122,38 @@ static final function int GetScreenFontIndex(Canvas C, optional float Resolution
     }
 
     return Min(8, fontIndex);
+}
+
+static final function float GetCrosshairTextureBottom(Material crosshair, float spriteBottom)
+{
+    // One past the last nontransparent row in each stock 64x64 texture.
+    switch (crosshair) {
+        case Texture'Crosshairs.HUD.Crosshair_Pointer':
+            return 36.0;
+        case Texture'Crosshairs.HUD.Crosshair_Dot':
+            return 34.0;
+        case Texture'Crosshairs.HUD.Crosshair_Cross1':
+            return 39.0;
+        case Texture'Crosshairs.HUD.Crosshair_Cross2':
+            return 42.0;
+        case Texture'Crosshairs.HUD.Crosshair_Cross3':
+            return 37.0;
+        case Texture'Crosshairs.HUD.Crosshair_Cross4':
+            return 38.0;
+        case Texture'Crosshairs.HUD.Crosshair_Cross5':
+            return 60.0;
+        case Texture'Crosshairs.HUD.Crosshair_Triad1':
+        case Texture'Crosshairs.HUD.Crosshair_Bracket1':
+            return 41.0;
+        case Texture'Crosshairs.HUD.Crosshair_Triad2':
+            return 46.0;
+        case Texture'Crosshairs.HUD.Crosshair_Triad3':
+            return 48.0;
+        case Texture'Crosshairs.HUD.Crosshair_Bracket2':
+            return 56.0;
+    }
+
+    return spriteBottom;
 }
 
 static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale, optional bool bBold)

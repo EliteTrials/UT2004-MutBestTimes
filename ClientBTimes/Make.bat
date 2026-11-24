@@ -36,6 +36,8 @@ if not exist "..\..\%compiledPackageName%\Resources" (
 
 copy /Y "Resources\SpeedIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\WeaponCooldownBracket.tga" "..\..\%compiledPackageName%\Resources\WeaponCooldownBracket.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\SpeedRunnerIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedRunnerIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL

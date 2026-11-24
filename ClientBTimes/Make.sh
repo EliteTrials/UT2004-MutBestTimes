@@ -36,6 +36,7 @@ if [ ! -d "$build_dir/Resources" ]; then
 fi
 
 cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga"
+cp -f "$project_dir/Resources/WeaponCooldownBracket.tga" "$build_dir/Resources/WeaponCooldownBracket.tga"
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
