@@ -1,11 +1,12 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_GroupMode extends BTServer_SoloMode;
 
 static function bool DetectMode( MutBestTimes M )
 {
-    return super.DetectMode( M ) && (M.GroupManager != none || IsGroup( M.CurrentMapName ));
+    local Mutator gm;
+    return super.DetectMode( M ) && (GetGroupManager(m, gm) || IsGroup( M.CurrentMapName ));
 }
 
 static function bool IsGroup( string mapName )
@@ -13,12 +14,33 @@ static function bool IsGroup( string mapName )
     return Left( Mid( mapName, 3 ), 5 ) ~= default.ModeName || Left( mapName, 3 ) ~= default.ModePrefix;
 }
 
+private static function bool GetGroupManager(MutBestTimes m, out Mutator groupManager)
+{
+    local Mutator mutator;
+
+    foreach m.DynamicActors(Class'Mutator', mutator) {
+        if (mutator.IsA('GroupManager')) {
+            groupManager = mutator;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 protected function InitializeMode()
 {
-    super.InitializeMode();
-    foreach DynamicActors( Class'GroupManager', GroupManager )
-        break;
+    local Mutator mutator;
 
+    super.InitializeMode();
+
+    GetGroupManager(Outer, mutator);
+    if (mutator == none) {
+        Warn("Group map is missing a GroupManager");
+        return;
+    }
+
+    Outer.GroupManager = GroupManager(mutator);
     bGroupMap = true;
 }
 
@@ -68,7 +90,7 @@ function bool ChatCommandExecuted( PlayerController sender, string command, stri
         return;
     }
 
-    CurrentPlaySeconds = GetFixedTime( Level.TimeSeconds - CR.LastSpawnTime );
+    CurrentPlaySeconds = GetFixedTime( Level.TimeSeconds - CR.RunTimer.StartedAt );
     GetGroupMembersByController( PC, GroupMembers );
     for( i = 0; i < GroupMembers.Length; ++ i )
     {

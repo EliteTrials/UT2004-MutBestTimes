@@ -196,6 +196,14 @@ function ScoreKill(Controller Killer, Controller Killed)
     local int playerSlot;
     local int expReward;
     local Controller C;
+    local BTClient_ClientReplication CRI;
+
+    if (BT.bSoloMap && PlayerController(Killed) != none) {
+        CRI = class'BTClient_ClientReplication'.static.GetCRI(Killed.PlayerReplicationInfo);
+        if (CRI != none) {
+            CRI.StopRunTimer();
+        }
+    }
 
     // Monster killed by a HUMAN
     if( Killed.IsA('MonsterController') && PlayerController(Killer) != none )

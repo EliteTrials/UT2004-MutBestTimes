@@ -192,13 +192,17 @@ var(DEBUG) string Title;
 // Pawn of this user
 var Pawn myPawn;
 var Pawn LastPawn;
-var private Pawn DeadPawn;
 
-var float JoinServerTime; // The server's timeseconds stamp when this player joined.
-// Timers for solo, or group maps.
-var float InitServerSpawnTime;
-var float LastSpawnTime;        // Not replicated(except to new clients as InitServerSpawnTime) but simulated on both.
-var float PersonalTime;         // Best time for this player
+struct sRunTimer
+{
+    var float StartedAt, StoppedAt;
+    var bool bStarted, bStopped;
+};
+
+var transient sRunTimer RunTimer;
+var private transient float RunTimerClockOffset, RunTimerClockRequestAt, NextRunTimerClockSync;
+var private transient bool bRunTimerClockSynced;
+var float PersonalTime; // Best time for this player
 
 struct sSpectatorFireTiming
 {
@@ -290,7 +294,6 @@ var byte SpawnPing;
 //==============================================================================
 // CLIENTSIDE VARIABLES
 var /**bNetOwner*/ BTClient_Config Options;
-var bool bNetNotified;
 
 //==============================================================================
 // SERVERSIDE VARIABLES
@@ -324,22 +327,20 @@ replication
         PersonalTime, Rank, ClientFlags, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
-        SpawnPing,
         PlayingLevel,
         CPRI;
+
+    reliable if (bNetInitial || bNetDirty)
+        RunTimer;
 
     reliable if (bNetOwner && bNetDirty)
         PersonalLevelRecords;
 
     reliable if( bNetOwner )
-        bAllowDodgePerk, ProhibitedCappingPawn, JoinServerTime, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart;
-
-    reliable if( !bNetOwner && bNetInitial )
-        InitServerSpawnTime;
+        bAllowDodgePerk, ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart;
 
     reliable if( Role == ROLE_Authority )
         // Reset Timer
-        ClientSpawned,
         ClientMatchStarting,
 
         // Stats
@@ -358,7 +359,7 @@ replication
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientOpenCheckpointMenu, ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete,
-        ClientCheckpointActionResult, RestoreCheckpointTimer,
+        ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
@@ -379,10 +380,10 @@ replication
         ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
 
     unreliable if( Role < ROLE_Authority )
-        ServerUpdateFireTiming;
+        ServerUpdateFireTiming, ServerRequestRunTimerClock;
 
     unreliable if (Role == ROLE_Authority)
-        ClientReceiveSpectatorFireTiming;
+        ClientReceiveSpectatorFireTiming, ClientReceiveRunTimerClock;
 }
 
 static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
@@ -458,61 +459,16 @@ simulated event PostBeginPlay()
 simulated event PostNetBeginPlay()
 {
     super.PostNetBeginPlay();
-    if( Role == ROLE_Authority )
-    {
-        JoinServerTime = Level.TimeSeconds;
-    }
-    else if( Role < ROLE_Authority )
-    {
-        if( bNetOwner )
-        {
-            InitializeClient();
-        }
+    if (Role < ROLE_Authority && bNetOwner) {
+        InitializeClient();
     }
 }
 
-// Client-side detection whether the pawn of this CRI owner died!
 simulated event PostNetReceive()
 {
-    local BTClient_ClientReplication CRI;
-    local PlayerController localPC;
-
     super.PostNetReceive();
-    if( !bNetOwner )
-    {
-        // Pawn changed?
-        if( myPawn != none && myPawn != DeadPawn )
-        {
-            if( myPawn != ClientSpawnPawn ) // Don't restart the timer for players that are using a ClientSpawn.
-            {
-                ClientSpawned();
-            }
-            DeadPawn = myPawn;
-        }
-
-        // If we have just connected to a server, then Initialize the SpawnTime for this player.
-        if( !bNetNotified )
-        {
-            localPC = Level.GetLocalPlayerController();
-            if( localPC.PlayerReplicationInfo != none )
-            {
-                CRI = GetRep( Level.GetLocalPlayerController() );
-                if( CRI != none )
-                {
-                    // InitServerSpawnTime is initially replicated as Server-TimeSeconds
-                    LastSpawnTime = (InitServerSpawnTime - CRI.JoinServerTime);
-                    bNetNotified = true;
-                }
-            }
-        }
-
-    }
-    else
-    {
-        if( Options != none && Options.bAutoBehindView )
-        {
-            Level.GetLocalPlayerController().BehindView( true );
-        }
+    if (bNetOwner && Options != none && Options.bAutoBehindView) {
+        Level.GetLocalPlayerController().BehindView(true);
     }
 }
 
@@ -601,13 +557,89 @@ final function float GetPingCompensationInTime()
     return FMin(SpawnPing*4, 80.0)/1000.0;
 }
 
-// Call this on server instead of clientspawn!
-function PlayerSpawned()
+final function PlayerSpawned()
 {
-    LastSpawnTime = Level.TimeSeconds + GetPingCompensationInTime();
-    // For newly connected clients.
-    InitServerSpawnTime = LastSpawnTime;
-    ClientSpawned();
+    SetRunTimerStart(Level.TimeSeconds + GetPingCompensationInTime());
+}
+
+final function RestoreCheckpointTimer(float elapsed)
+{
+    SetRunTimerStart(Level.TimeSeconds - FMax(0.0, elapsed));
+}
+
+final function SetRunTimerStart(float startedAt)
+{
+    local sRunTimer timer;
+
+    timer.StartedAt = startedAt;
+    timer.bStarted = true;
+    RunTimer = timer;
+    NetUpdateTime = Level.TimeSeconds - 1.0;
+}
+
+final function ResumeRunTimer()
+{
+    if (RunTimer.bStopped) {
+        SetRunTimerStart(RunTimer.StartedAt);
+    }
+}
+
+final function StopRunTimer()
+{
+    local sRunTimer timer;
+
+    if (RunTimer.bStarted && !RunTimer.bStopped) {
+        // Assign the whole replicated struct so UE2 marks the property dirty.
+        timer = RunTimer;
+        timer.StoppedAt = Level.TimeSeconds;
+        timer.bStopped = true;
+        RunTimer = timer;
+        NetUpdateTime = Level.TimeSeconds - 1.0;
+    }
+}
+
+final simulated function UpdateRunTimerClock()
+{
+    if (Role < ROLE_Authority && Level.TimeSeconds >= NextRunTimerClockSync) {
+        RunTimerClockRequestAt = Level.TimeSeconds;
+        NextRunTimerClockSync = Level.TimeSeconds + 2.0;
+        ServerRequestRunTimerClock(RunTimerClockRequestAt);
+    }
+}
+
+private final function ServerRequestRunTimerClock(float clientTime)
+{
+    if (Level.TimeSeconds >= NextRunTimerClockSync) {
+        NextRunTimerClockSync = Level.TimeSeconds + 1.0;
+        ClientReceiveRunTimerClock(clientTime, Level.TimeSeconds);
+    }
+}
+
+private final simulated function ClientReceiveRunTimerClock(float clientTime, float serverTime)
+{
+    if (clientTime == RunTimerClockRequestAt) {
+        // Estimate the client time at which the server handled the request.
+        RunTimerClockOffset = serverTime - (clientTime + Level.TimeSeconds)*0.5;
+        bRunTimerClockSynced = true;
+        NextRunTimerClockSync = Level.TimeSeconds + 15.0;
+    }
+}
+
+final simulated function float GetRunTimerElapsed(BTClient_ClientReplication source)
+{
+    if (source == none || !source.RunTimer.bStarted) {
+        return 0.0;
+    }
+
+    if (source.RunTimer.bStopped) {
+        return FMax(0.0, source.RunTimer.StoppedAt - source.RunTimer.StartedAt);
+    }
+
+    if (Role < ROLE_Authority && !bRunTimerClockSynced) {
+        return 0.0;
+    }
+
+    return FMax(0.0, (Level.TimeSeconds + RunTimerClockOffset) - source.RunTimer.StartedAt);
 }
 
 function ClientSetPersonalTime( float CPT )
@@ -739,18 +771,6 @@ private final function ClearSpectatorFireTiming()
 
     FireTimingWeapon = none;
     SpectatorFireTiming = emptyTiming;
-}
-
-// Client spawned, reset timer...
-simulated function ClientSpawned()
-{
-    LastSpawnTime = Level.TimeSeconds + GetPingCompensationInTime();
-}
-
-final simulated function RestoreCheckpointTimer(float elapsed)
-{
-    LastSpawnTime = Level.TimeSeconds - FMax(0, elapsed);
-    InitServerSpawnTime = LastSpawnTime;
 }
 
 simulated function ClientSendConsoleMessage( coerce string Msg )
@@ -1446,14 +1466,17 @@ event Tick( float deltaTime )
         }
     }
 
-    if( PlayerController(Owner).Pawn != none && bAutoPress )
+    if( bAutoPress && playerPawn != none )
     {
-        foreach PlayerController(Owner).Pawn.TouchingActors( class'UseObjective', objective )
+        foreach playerPawn.TouchingActors( class'UseObjective', objective )
         {
             if( objective.bDisabled )
                 continue;
 
             PlayerController(Owner).ServerUse();
+            if (PlayerController(Owner).Pawn == none) {
+                break;
+            }
         }
     }
 }

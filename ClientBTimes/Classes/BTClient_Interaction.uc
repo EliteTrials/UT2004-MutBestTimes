@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 231;
+const BTClientBuildRevision = 233;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -613,6 +613,10 @@ event Tick( float DeltaTime )
         if (MRI.CR == none)
         {
             return;
+        }
+
+        if (MRI.bSoloMap) {
+            MRI.CR.UpdateRunTimerClock();
         }
 
         p = xPawn(ViewportOwner.Actor.ViewTarget);
@@ -2987,12 +2991,8 @@ function PostRender( Canvas C )
     bShowRecordArea = HUD_Assault(myHUD) == none || !HUD_Assault(myHUD).ShouldShowObjectiveBoard();
     ghostRecordsY = 8.0;
     if (MRI.RecordState == RS_Active) {
-        bTimerPaused = (player.IsInState( 'GameEnded' ) || player.IsInState( 'RoundEnded' ));
-        if (!bTimerPaused && MRI.bSoloMap) {
-            bTimerPaused = player.IsInState( 'Dead' )
-                || player.ViewTarget == none
-                || (xPawn(player.ViewTarget) != none && (xPawn(player.ViewTarget).bPlayedDeath || xPawn(player.ViewTarget).IsInState('Dying')));
-        }
+        bTimerPaused = player.IsInState('GameEnded') || player.IsInState('RoundEnded')
+            || (MRI.bSoloMap && SpectatedClient.RunTimer.bStopped);
 
         if (bShowRecordArea) {
             ghostRecordsY = DrawRecordsWidget(C, recordWidth) + 16.0;
@@ -3331,7 +3331,8 @@ private function DrawTimerWidget(Canvas C)
     local byte oldStyle;
     local Font oldFont;
 
-    if (!bTimerPaused || ElapsedTimerLevel != ActiveLevel || ElapsedTimerClient != SpectatedClient) {
+    if (!bTimerPaused || (MRI.bSoloMap && SpectatedClient.RunTimer.bStopped)
+        || ElapsedTimerLevel != ActiveLevel || ElapsedTimerClient != SpectatedClient) {
         ElapsedTimerLevel = ActiveLevel;
         ElapsedTimerClient = SpectatedClient;
         ElapsedTimer = GetElapsedRecordTime();
@@ -3499,7 +3500,7 @@ private function Texture GetHUDRecordFlag(string countryCode)
 private function float GetElapsedRecordTime()
 {
     if (MRI.bSoloMap) {
-        return FMax(0, MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
+        return MRI.CR.GetRunTimerElapsed(SpectatedClient);
     }
     return FMax(0, MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
 }
@@ -3656,7 +3657,7 @@ private function float GetCountdownTargetTime()
 private function float GetTimeLeft()
 {
     if (MRI.bSoloMap) {
-        return GetCountdownTargetTime() - (MRI.Level.TimeSeconds - SpectatedClient.LastSpawnTime);
+        return GetCountdownTargetTime() - GetElapsedRecordTime();
     }
     return GetCountdownTargetTime() - (MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
 }

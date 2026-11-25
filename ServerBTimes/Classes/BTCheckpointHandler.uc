@@ -215,7 +215,7 @@ private function SetPersonalCheckpointCommand(PlayerController player)
 final function ResetCheckpoint(PlayerController player)
 {
     if (ClearPlayerCheckpoint(player)) {
-        player.ClientMessage("'Checkpoint' Reset");
+        player.ClientMessage("Checkpoint cleared");
     }
 }
 
@@ -768,7 +768,7 @@ private function bool SetMapCheckpoint(Controller player, Actor checkpointSource
     if (CaptureCheckpoint(PlayerController(player), client, checkpointSource, false)) {
         Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass, 0, player.PlayerReplicationInfo);
     } else {
-        xPawn(player.Pawn).ClientMessage( "'CheckPoint' Denied" );
+        xPawn(player.Pawn).ClientMessage( "Checkpoint denied" );
         return false;
     }
 
@@ -850,7 +850,7 @@ private function bool CaptureCheckpoint(
         snapshot.Health = Max(health, 1);
         snapshot.bGhostCheckpoint = true;
     } else {
-        snapshot.ElapsedTime = FMax(0, Level.TimeSeconds - client.LastSpawnTime);
+        snapshot.ElapsedTime = FMax(0, Level.TimeSeconds - client.RunTimer.StartedAt);
     }
 
     snapshot.bPlayerSet = source == none;
@@ -1088,6 +1088,8 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
 
     if (snapshot.bGhostCheckpoint || Active[index].bRestoreTimeline) {
         client.RestoreCheckpointTimer(snapshot.ElapsedTime);
+    } else if (BT.bSoloMap) {
+        client.ResumeRunTimer();
     }
 
     if (Active[index].bRestoreTimeline) {

@@ -11,7 +11,7 @@ class MutBestTimes extends Mutator
     dependson(BTActivateKey);
 
 // We need this in order to retrieve the members of a group and their completed set of tasks.
-// #exec obj load file="TrialGroup.u"
+#exec obj load file="TrialGroup.u"
 
 //==============================================================================
 // Macros
@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 300;
+const BTServerBuildRevision             = 329;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -608,7 +608,7 @@ final function OnMapAchievementTrigger( name eventId, Pawn instigator )
         return;
     }
 
-    playTime = GetFixedTime( Level.TimeSeconds - CRI.LastSpawnTime );
+    playTime = GetFixedTime( Level.TimeSeconds - CRI.RunTimer.StartedAt );
     if( AchievementsManager.TestMapTrigger( outTargetAchievementId, Level.Title, playTime, eventId ) )
     {
         PDatManager.ProgressAchievementByID( CRI.myPlayerSlot, outTargetAchievementId );
@@ -3128,7 +3128,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
         case "debugrecord":
             Rep = GetRep( sender );
-            Rep.LastSpawnTime = Level.TimeSeconds - float(params[0]);
+            Rep.SetRunTimerStart(Level.TimeSeconds - float(params[0]));
             Trigger( AssaultGame.CurrentObjective, sender.Pawn );
             break;
 
@@ -4403,7 +4403,7 @@ final function ObjectiveCompleted( PlayerReplicationInfo PRI, float score )
         CR = GetRep( Controller(PRI.Owner) );
         if( CR != none )
         {
-            MRI.ObjectiveTotalTime += Level.TimeSeconds - CR.LastSpawnTime;
+            MRI.ObjectiveTotalTime += Level.TimeSeconds - CR.RunTimer.StartedAt;
         }
     }
 
@@ -4867,7 +4867,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
         return;
     }
 
-    playTime = GetFixedTime( Level.TimeSeconds - CR.LastSpawnTime );
+    playTime = GetFixedTime( Level.TimeSeconds - CR.RunTimer.StartedAt );
     if( bGroupMap )
     {
         GroupManager.GetMembersByGroupIndex( groupindex, GroupMembers );
@@ -4945,10 +4945,17 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
 
 private function LiftPlayer(PlayerController PC)
 {
+    local BTClient_ClientReplication CRI;
+
     PC.ClientFlash( 0.10, vect(255, 255, 0));
     if (xPawn(PC.Pawn) == none)
     {
         return;
+    }
+
+    CRI = GetRep(PC);
+    if (CRI != none) {
+        CRI.StopRunTimer();
     }
 
     Spawn(class'BTLiftPawn', PC.Pawn,, PC.Pawn.Location, PC.Pawn.Rotation);
