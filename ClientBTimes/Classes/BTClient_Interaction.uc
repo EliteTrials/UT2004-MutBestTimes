@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 233;
+const BTClientBuildRevision = 247;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -3523,7 +3523,6 @@ static final function RecordTimeTextSize(
     oldCurYL = C.CurYL;
     C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
     C.StrLen(text, width, height);
-    width = FMax(0.0, width - GetLargeTimerFractionKerning(C.Font, text));
     C.Font = oldFont;
     C.CurX = oldCurX;
     C.CurY = oldCurY;
@@ -3533,45 +3532,6 @@ static final function RecordTimeTextSize(
 private static final function bool UsesShimmeringTimerAtlas(Font font)
 {
     return font != none && (font.Name == 'BTTimerFont24' || font.Name == 'BTTimerFont29');
-}
-
-private static final function float GetLargeTimerFractionKerning(Font font, string text)
-{
-    local int decimalIndex;
-
-    if (font == none || (font.Name != 'BTTimerFont37' && font.Name != 'BTTimerFontBold37')) {
-        return 0.0;
-    }
-
-    decimalIndex = InStr(text, ".");
-    if (decimalIndex < 0 || decimalIndex + 2 >= Len(text)) {
-        return 0.0;
-    }
-
-    // Tighten the hundredths pair to match the spacing between the other digits.
-    return 3.0;
-}
-
-private static final function DrawTimerTextClipped(Canvas C, float X, float Y, string text, float decimalSpacing)
-{
-    local int decimalIndex;
-    local float integerWidth, integerHeight;
-    local string integerText, fractionalText;
-
-    C.SetPos(X, Y);
-    if (decimalSpacing <= 0.0) {
-        C.DrawTextClipped(text, false);
-        return;
-    }
-
-    decimalIndex = InStr(text, ".");
-    integerText = Left(text, decimalIndex + 2);
-    fractionalText = Mid(text, decimalIndex + 2);
-    C.StrLen(integerText, integerWidth, integerHeight);
-    C.SetPos(X, Y);
-    C.DrawTextClipped(integerText, false);
-    C.SetPos(X + integerWidth - decimalSpacing, Y);
-    C.DrawTextClipped(fractionalText, false);
 }
 
 static final function DrawRecordTimeText(
@@ -3589,7 +3549,6 @@ static final function DrawRecordTimeText(
     local Font oldFont;
     local Color oldDrawColor;
     local float oldClipX, oldCurX, oldCurY, oldCurYL, drawX, drawY;
-    local float decimalSpacing;
     local bool oldNoSmooth;
 
     oldFont = C.Font;
@@ -3613,8 +3572,8 @@ static final function DrawRecordTimeText(
         drawX = Round(drawX);
         drawY = Round(drawY);
     }
-    decimalSpacing = GetLargeTimerFractionKerning(C.Font, text);
-    DrawTimerTextClipped(C, drawX, drawY, text, decimalSpacing);
+    C.SetPos(drawX, drawY);
+    C.DrawTextClipped(text, false);
     C.Font = oldFont;
     C.DrawColor = oldDrawColor;
     C.bNoSmooth = oldNoSmooth;
@@ -3667,7 +3626,6 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
 {
     local float XL, YL, XL2, YL2;
     local float textX, textY;
-    local float decimalSpacing;
     local bool oldNoSmooth;
 
     oldNoSmooth = C.bNoSmooth;
@@ -3675,8 +3633,6 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
         C.bNoSmooth = true;
     }
     C.StrLen( Text, XL, YL );
-    decimalSpacing = GetLargeTimerFractionKerning(C.Font, Text);
-    XL = FMax(0.0, XL - decimalSpacing);
 
     XL2 = XL + 64.0 * myHUD.ResScaleX;
     YL2 = YL +  8.0 * myHUD.ResScaleY;
@@ -3688,11 +3644,13 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
     // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
 
     C.DrawColor = Class'HUD'.default.BlackColor;
-    DrawTimerTextClipped(C, textX + 1.0, textY + 1.0, Text, decimalSpacing);
+    C.SetPos(textX + 1.0, textY + 1.0);
+    C.DrawTextClipped( Text, false );
     C.CurX -= 1;
     C.CurY -= 1;
     C.DrawColor = TextColor;
-    DrawTimerTextClipped(C, textX, textY, Text, decimalSpacing);
+    C.SetPos(textX, textY);
+    C.DrawTextClipped( Text, false );
     C.bNoSmooth = oldNoSmooth;
 }
 
