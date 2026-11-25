@@ -88,21 +88,17 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.TextSize( C, MenuState, "M", xl, yl, FontScale );
     if( Rankings.PlayerRanks[sortItem].CountryCode != "" )
     {
-        class'BTClient_Resources'.static.GetCountryFlagSize(yl, xl, yl);
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(yl, xl, yl);
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( Rankings.PlayerRanks[sortItem].CountryFlag == none )
         {
             Rankings.PlayerRanks[sortItem].CountryFlag
-                = Texture(DynamicLoadObject(
-                    Class.Outer.Name$"."$Rankings.PlayerRanks[sortItem].CountryCode,
-                    class'Texture',
-                    true
-                ));
+                = class'BTClient_CountryFlags'.static.LoadCountryFlag(Rankings.PlayerRanks[sortItem].CountryCode);
         }
         if( Rankings.PlayerRanks[sortItem].CountryFlag != none )
         {
             C.SetPos( CellLeft, Y + H*0.5 - yl*0.5 );
-            C.DrawTile( Rankings.PlayerRanks[sortItem].CountryFlag, xl, yl, 1, 0, 15, 10 );
+            C.DrawTile( Rankings.PlayerRanks[sortItem].CountryFlag, xl, yl, 0, 0, 128, 96 );
         }
         else
         {

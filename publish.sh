@@ -46,6 +46,8 @@ cp -f "$ut2004_dir/System/$client_package.u" \
     "$ut2004_dir/System/ServerBTimes.u" \
     "$ut2004_dir/System/ServerBTimes.ucl" \
     "$project_dir/ServerBTimes/System/BTAchievements.ini" "$out_dir/System/"
+cp -f "$project_dir/ClientBTimes/Resources/CountryFlags/LICENSE" \
+    "$out_dir/System/BTClientCountryFlags.LICENSE"
 if [ -f "$ut2004_dir/System/ServerBTimes.int" ]; then
     cp -f "$ut2004_dir/System/ServerBTimes.int" "$out_dir/System/"
 fi

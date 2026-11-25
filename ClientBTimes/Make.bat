@@ -34,6 +34,16 @@ if not exist "..\..\%compiledPackageName%\Resources" (
     xcopy Textures "..\..\%compiledPackageName%\Textures" /i /y /s /e /q /b >NUL
 )
 
+if not exist "..\..\%compiledPackageName%\Resources\CountryFlags" mkdir "..\..\%compiledPackageName%\Resources\CountryFlags"
+if exist "..\..\%compiledPackageName%\Resources\CountryFlags\*.tga" del /q "..\..\%compiledPackageName%\Resources\CountryFlags\*.tga"
+copy /Y "Resources\CountryFlags\README.md" "..\..\%compiledPackageName%\Resources\CountryFlags\README.md" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\CountryFlags\LICENSE" "..\..\%compiledPackageName%\Resources\CountryFlags\LICENSE" >NUL
+if errorlevel 1 exit /b 1
+if not exist "..\..\%compiledPackageName%\Textures" mkdir "..\..\%compiledPackageName%\Textures"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Build-CountryFlagTexturePackage.ps1" "%project_dir%Resources\CountryFlags" "%project_dir%..\..\System" "%project_dir%..\..\%compiledPackageName%\Textures\BTClientCountryFlags.utx"
+if errorlevel 1 exit /b %errorlevel%
+
 copy /Y "Resources\SpeedIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\WeaponCooldownBracket.tga" "..\..\%compiledPackageName%\Resources\WeaponCooldownBracket.tga" >NUL

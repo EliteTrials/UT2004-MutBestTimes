@@ -6,11 +6,11 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 268;
+const BTClientBuildRevision = 269;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
-#exec obj load file="Textures/CountryFlagsUT2K4.utx" package="ClientBTimesVX" group="CountryFlags"
+#exec obj load file="Textures/BTClientCountryFlags.utx" package="ClientBTimesVX"
 // Not localized so that changes will take affect for everyone, if a new version changes these...
 // Besides i'm not gonna write them for all languages anyway?
 var private const
@@ -3436,14 +3436,14 @@ private function float DrawHUDRecordRow(
 
     C.StrLen(rankText, flagWidth, flagHeight);
     nameX = x + 11.0 + FMax(rankWidth, flagWidth);
-    class'BTClient_Resources'.static.GetCountryFlagSize(textHeight, flagWidth, flagHeight);
+    class'BTClient_CountryFlags'.static.GetCountryFlagSize(textHeight, flagWidth, flagHeight);
     if (!bPersonalBest && flag == none) {
         flag = GetHUDRecordFlag(row.CountryCode);
     }
     if (!bPersonalBest && flag != none) {
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.SetPos(nameX, y + (height - flagHeight)*0.5);
-        C.DrawTile(flag, flagWidth, flagHeight, 1, 0, 15, 10);
+        C.DrawTile(flag, flagWidth, flagHeight, 0, 0, 128, 96);
     }
     nameX += flagWidth + 6.0;
     playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0);
@@ -3491,7 +3491,7 @@ private function Texture GetHUDRecordFlag(string countryCode)
     }
 
     entry.CountryCode = countryCode;
-    entry.Flag = class'BTClient_Resources'.static.LoadCountryFlag(countryCode);
+    entry.Flag = class'BTClient_CountryFlags'.static.LoadCountryFlag(countryCode);
     HUDRecordFlags.Length = i + 1;
     HUDRecordFlags[i] = entry;
     return entry.Flag;

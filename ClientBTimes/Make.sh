@@ -35,6 +35,15 @@ if [ ! -d "$build_dir/Resources" ]; then
     cp -R "$project_dir/Textures" "$build_dir/Textures"
 fi
 
+mkdir -p "$build_dir/Resources/CountryFlags"
+rm -f "$build_dir/Resources/CountryFlags/"*.tga
+cp -f "$project_dir/Resources/CountryFlags/README.md" "$build_dir/Resources/CountryFlags/README.md"
+cp -f "$project_dir/Resources/CountryFlags/LICENSE" "$build_dir/Resources/CountryFlags/LICENSE"
+mkdir -p "$build_dir/Textures"
+sh "$project_dir/../Scripts/Build-CountryFlagTexturePackage.sh" \
+    "$project_dir/Resources/CountryFlags" "$system_dir" \
+    "$build_dir/Textures/BTClientCountryFlags.utx"
+
 cp -f "$project_dir/Resources/SpeedIcon.tga" "$build_dir/Resources/SpeedIcon.tga"
 cp -f "$project_dir/Resources/WeaponCooldownBracket.tga" "$build_dir/Resources/WeaponCooldownBracket.tga"
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"

@@ -383,21 +383,16 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     {
         if( CRI.CountryFlag == none )
         {
-            CRI.CountryFlag = Texture(DynamicLoadObject(
-                Class.Outer.Name$"."$CRI.CountryCode,
-                class'Texture',
-                true
-            ));
+            CRI.CountryFlag = class'BTClient_CountryFlags'.static.LoadCountryFlag(CRI.CountryCode);
         }
 
         C.StrLen( "M", countryFlagWidth, countryFlagHeight );
-        countryFlagHeight = countryFlagHeight*0.8 - 2.0;
-        countryFlagWidth = 10f/8f*countryFlagHeight;
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(countryFlagHeight, countryFlagWidth, countryFlagHeight);
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( CRI.CountryFlag != none )
         {
             C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5);
-            C.DrawTile( CRI.CountryFlag, countryFlagWidth, countryFlagHeight, 1, 0, 15, 10 );
+            C.DrawTile( CRI.CountryFlag, countryFlagWidth, countryFlagHeight, 0, 0, 128, 96 );
         }
         else
         {

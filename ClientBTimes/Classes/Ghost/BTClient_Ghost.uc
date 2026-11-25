@@ -49,7 +49,7 @@ simulated final function Texture GetReplayCountryFlag()
 {
     if (LoadedFlagCode != ReplayCountryCode) {
         LoadedFlagCode = ReplayCountryCode;
-        ReplayCountryFlag = class'BTClient_Resources'.static.LoadCountryFlag(ReplayCountryCode);
+        ReplayCountryFlag = class'BTClient_CountryFlags'.static.LoadCountryFlag(ReplayCountryCode);
     }
 
     return ReplayCountryFlag;
@@ -342,7 +342,7 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     contentX = x + 8.0;
     if (countryFlag != none) {
         C.SetPos(contentX, y + (height - 10.0)*0.5);
-        C.DrawTile(countryFlag, 15, 10, 1, 0, 15, 10);
+        C.DrawTile(countryFlag, 40f/3f, 10, 0, 0, 128, 96);
     }
     // Center the visible SmallFont glyphs beside the flag.
     if (bPersonalBest) {

@@ -234,22 +234,17 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if( recordsPRI.RecordRanks[sortItem].CountryCode != "" )
     {
         DrawStyle.TextSize( C, MenuState, "M", xl, yl, FontScale );
-        yl = yl*0.8 - 2.0;
-        xl = 10f/8f*yl;
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(yl, xl, yl);
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( recordsPRI.RecordRanks[sortItem].CountryFlag == none )
         {
             recordsPRI.RecordRanks[sortItem].CountryFlag
-                = Texture(DynamicLoadObject(
-                    Class.Outer.Name$"."$recordsPRI.RecordRanks[sortItem].CountryCode,
-                    class'Texture',
-                    true
-                ));
+                = class'BTClient_CountryFlags'.static.LoadCountryFlag(recordsPRI.RecordRanks[sortItem].CountryCode);
         }
         if( recordsPRI.RecordRanks[sortItem].CountryFlag != none )
         {
             C.SetPos( CellLeft, Y + H*0.5 - yl*0.5 );
-            C.DrawTile( recordsPRI.RecordRanks[sortItem].CountryFlag, xl, yl, 1, 0, 15, 10 );
+            C.DrawTile( recordsPRI.RecordRanks[sortItem].CountryFlag, xl, yl, 0, 0, 128, 96 );
         }
         else
         {

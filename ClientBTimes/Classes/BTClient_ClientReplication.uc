@@ -1389,7 +1389,7 @@ simulated final function ClientSetGhostSpectatorRecord(
     GhostSpectatorRecords[index].Rank = rank;
     GhostSpectatorRecords[index].PlayerName = playerName;
     GhostSpectatorRecords[index].RecordTime = recordTime;
-    GhostSpectatorRecords[index].CountryFlag = class'BTClient_Resources'.static.LoadCountryFlag(countryCode);
+    GhostSpectatorRecords[index].CountryFlag = class'BTClient_CountryFlags'.static.LoadCountryFlag(countryCode);
     GhostSpectatorRecords[index].bPersonalBest = bPersonalBest;
 }
 

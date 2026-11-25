@@ -42,6 +42,8 @@ for %%F in ("%bt_client_package%.u" "ServerBTimes.u" "ServerBTimes.ucl") do (
     copy /y "%bt_ut2004_dir%\System\%%~F" "%bt_out_dir%\System\" >nul
     if errorlevel 1 goto publish_failed_with_status
 )
+copy /y "%bt_project_dir%ClientBTimes\Resources\CountryFlags\LICENSE" "%bt_out_dir%\System\BTClientCountryFlags.LICENSE" >nul
+if errorlevel 1 goto publish_failed_with_status
 copy /y "%bt_project_dir%ServerBTimes\System\BTAchievements.ini" "%bt_out_dir%\System\" >nul
 if errorlevel 1 goto publish_failed_with_status
 if exist "%bt_ut2004_dir%\System\ServerBTimes.int" (
