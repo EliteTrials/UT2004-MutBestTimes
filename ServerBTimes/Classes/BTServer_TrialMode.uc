@@ -76,7 +76,7 @@ private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int 
 
 function ModeMatchStarting()
 {
-    local array<string> inGhostIds;
+    local array<string> playerGuids;
 
     super.ModeMatchStarting();
 
@@ -85,8 +85,8 @@ function ModeMatchStarting()
         FullLog( "Loading Ghost Playback data" );
         GhostManager = Spawn( class'BTGhostManager', Outer );
         if (MRI.MapLevel != none) {
-            RDatManager.GetTopPlayerGhostIds( MRI.MapLevel.MapIndex, inGhostIds );
-            GhostManager.SpawnGhosts( MRI.MapLevel, inGhostIds );
+            RDatManager.GetTopPlayerGuids(MRI.MapLevel.MapIndex, playerGuids);
+            GhostManager.SpawnGhosts(MRI.MapLevel, playerGuids);
         }
     }
 }

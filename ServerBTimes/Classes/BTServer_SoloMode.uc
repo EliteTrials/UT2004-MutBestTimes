@@ -403,12 +403,12 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
-    local string token, ghostId;
-    local int mapIndex, recordIndex, playerSlot, comma, i, ranksRead;
+    local string token, playerGuid;
+    local int mapIndex, playbackMapIndex, playerId, recordIndex, activeRecordIndex, playerSlot, comma, i, ranksRead;
     local bool isSpectating, bLimitGhosts, bPersonalBest;
     local vector summonLocation;
     local BTGhostPlayback playback;
-    local array<string> ghostIds;
+    local array<string> playerGuids;
 
     if (GhostManager == none || sender == none || sender.PlayerReplicationInfo == none) {
         return false;
@@ -426,6 +426,17 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
     }
 
     CRI = GetRep(sender);
+    playerGuid = sender.GetPlayerIdHash();
+    playerId = FindPlayerSlot(playerGuid);
+    if (playerId <= 0 && CRI != none) {
+        playerId = CRI.PlayerId;
+        if (playerId <= 0 && CRI.myPlayerSlot >= 0) {
+            playerId = CRI.myPlayerSlot + 1;
+        }
+    }
+    if (playerId > 0 && playerId <= PDat.Player.Length) {
+        playerGuid = PDat.Player[playerId - 1].PLID;
+    }
     myLevel = MRI.MapLevel;
     if (CRI != none && CRI.PlayingLevel != none) {
         myLevel = CRI.PlayingLevel;
@@ -436,11 +447,20 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
     }
 
     mapIndex = myLevel.MapIndex;
+    // The ghost flag can be cleared while a replacement package is being written.
+    // Let the manager check cached or saved move data before reporting a ghost unavailable.
     if (bPersonalBest) {
-        if (CRI != none && CRI.myPlayerSlot >= 0) {
-            recordIndex = RDat.FindRecordSlot(mapIndex, CRI.myPlayerSlot + 1);
-            if (recordIndex >= 0 && (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0) {
+        if (playerId > 0) {
+            recordIndex = RDat.FindRecordSlot(mapIndex, playerId);
+            if (recordIndex >= 0) {
                 value = string(recordIndex + 1);
+            } else {
+                playbackMapIndex = -1;
+                activeRecordIndex = GhostManager.FindActiveGhostRecord(playerGuid, 0, playbackMapIndex);
+                if (activeRecordIndex >= 0) {
+                    mapIndex = playbackMapIndex;
+                    value = string(activeRecordIndex + 1);
+                }
             }
         }
         if (value == "") {
@@ -469,27 +489,41 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
             return true;
         }
 
-        if (recordIndex >= RDat.Rec[mapIndex].PSRL.Length
-            || (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08 /* RFLAG_GHOST */) == 0) {
-            SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
-            return true;
+        if (recordIndex >= RDat.Rec[mapIndex].PSRL.Length) {
+            playbackMapIndex = -1;
+            activeRecordIndex = GhostManager.FindActiveGhostRecord(playerGuid, recordIndex + 1, playbackMapIndex);
+            if (activeRecordIndex < 0) {
+                SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
+                return true;
+            }
+
+            mapIndex = playbackMapIndex;
+            recordIndex = activeRecordIndex;
         }
 
         playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
         if (playerSlot < 0 || playerSlot >= PDat.Player.Length) {
-            SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
-            return true;
+            playbackMapIndex = -1;
+            activeRecordIndex = GhostManager.FindActiveGhostRecord(playerGuid, recordIndex + 1, playbackMapIndex);
+            if (activeRecordIndex < 0) {
+                SendErrorMessage(sender, "No ghost recording is available for rank" @ (recordIndex + 1) $ ".");
+                return true;
+            }
+
+            mapIndex = playbackMapIndex;
+            recordIndex = activeRecordIndex;
+            playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
         }
 
-        ghostId = PDat.Player[playerSlot].PLID;
-        for (i = 0; i < ghostIds.Length; ++i) {
-            if (ghostIds[i] == ghostId) {
+        playerGuid = PDat.Player[playerSlot].PLID;
+        for (i = 0; i < playerGuids.Length; ++i) {
+            if (playerGuids[i] == playerGuid) {
                 break;
             }
         }
 
-        if (ghostId != "" && i == ghostIds.Length) {
-            ghostIds[i] = ghostId;
+        if (playerGuid != "" && i == playerGuids.Length) {
+            playerGuids[i] = playerGuid;
         }
 
         if (comma == -1) {
@@ -499,7 +533,7 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
         value = Mid(value, comma + 1);
     }
 
-    if (ghostIds.Length == 0) {
+    if (playerGuids.Length == 0) {
         SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");
         return true;
     }
@@ -509,7 +543,7 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
         summonLocation = sender.Pawn.Location;
     }
     playback = GhostManager.SetCustomGhostsFor(
-        RDat.Rec[mapIndex].TMN, mapIndex, ghostIds,
+        RDat.Rec[mapIndex].TMN, mapIndex, playerGuids,
         sender, true,
         summonLocation,
         bPersonalBest, bWatchReplay
@@ -532,8 +566,8 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
         SendSucceedMessage(sender, "You're now watching" @ playback.GhostName $ "!");
     } else {
         SendSucceedMessage(sender, "Racing"
-            @ ghostIds.Length
-            @ Eval(ghostIds.Length == 1, "ghost.", "ghosts.")
+            @ playerGuids.Length
+            @ Eval(playerGuids.Length == 1, "ghost.", "ghosts.")
             @ "Type !ghost to stop.");
     }
 

@@ -4,11 +4,12 @@
 class BTGhostData extends Object;
 
 // Data structure changelog:
-//      Version 5:
-//          Added FramePhysics
-const Version = 5;
+//      Version 6:
+//          Stores move indices and changed-only velocity, acceleration, and rotation values.
+const Version = 6;
+const FrameBufferGrowth = 256;
 
-// Old compression for .ini saving
+// Legacy rotation format used by ghost data versions 1 through 5.
 struct sTinyRot
 {
     var byte
@@ -16,7 +17,7 @@ struct sTinyRot
         P;                                                                      // Pitch
 };
 
-// old data structure, backward compatible when it was still stored using a .ini layout, so hence the layout is COMPACT.
+// Keep the original type name and layout so legacy MO properties remain loadable.
 struct sMovesDataType
 {
     var Vector
@@ -28,35 +29,87 @@ struct sMovesDataType
     var int H;                                                                  // Health
 };
 
-var array<sMovesDataType> MO;
-// Kept separate so saved movement structs from older packages retain their layout.
-var array<Actor.EPhysics> FramePhysics;
-var int UsedGhostFPS;
+struct sGhostMoveDataType
+{
+    var Vector P;                                                               // Position changes are usually unique per sample.
+    // Rotator is serialized as three tagless ints: Pitch=velocity, Yaw=acceleration, Roll=rotation.
+    var Rotator ChannelIndices;
+    var int H;                                                                  // Health remains inline; indexing costs as much as the value.
+};
+
+struct sGhostFrameDataType
+{
+    var Vector P, V, A;
+    var Rotator R;
+    var int H;
+};
+
+// Legacy frames stay in MO so pre-v6 packages can still be loaded and converted.
+var array<sMovesDataType> MO "LegacyMoves";
+var int UsedGhostFPS "SampleInterval";
 
 /** What version this object was saved in. */
-var int DataVersion;
+var int DataVersion "SavedDataVersion";
 
 /** Player's GUID. */
-var string PLID;
+var string PLID "PlayerGuid";
+
+// (Version 6+) The id of the player that this ghost was recorded for,
+// -- we can reconstruct this from the guid, but not if the login were to become tied to a discord auth instead.
+var int PlayerId;
+
+// (Version 6+) The id of the map at the time of this recorded ghost.
+var int MapId;
+
+// (Version 6+) The name of the map at the time of this recorded ghost.
+var string MapName;
+
+// (Version 6+) The record time when this ghost was recorded.
+var float PlayerRecordTime;
+
+// (Version 6+) One-based slot in the map's personal-record list when saved.
+var int RecordId;
+
+// (Version 6+) Record date converted to a Unix timestamp at midnight UTC.
+var int RecordDate;
+
+// (Version 6+) Unique ghost-file identity, separate from the owner's PLID.
+var string GhostId;
 
 /** The amount of time after the start of the game that this ghost began to record. */
 var float RelativeStartTime;
+
+// (Version 6+)
+var array<sGhostMoveDataType> Moves;
+var array<Vector> VelocityFrames, AccelerationFrames;
+var array<Rotator> RotationFrames;
+
+// (Version 6+) The final delta move to represent the last move of an uneven interval.
+var sGhostMoveDataType DeltaMove;
+var bool bHasDeltaMove;
 
 var transient rotator RelativeSpawnDir;
 var transient bool bIsDirty;
 
 final function vector GetStartLocation()
 {
-    if( MO.Length == 0 )
-        return vect(0, 0, 0);
+    local sGhostFrameDataType move;
 
-    return MO[0].P;
+    if (GetMoveCount() == 0) {
+        return vect(0, 0, 0);
+    }
+
+    GetMoveData(0, move);
+    return move.P;
 }
 
 final function GetFrame(int frameIndex, out vector location, out rotator rotation, vector spawnOffset)
 {
-    location = MO[frameIndex].P + spawnOffset;
-    rotation = TinyRotToRot( MO[frameIndex].R );
+    local sGhostFrameDataType move;
+
+    GetMoveData(frameIndex, move);
+    location = move.P + spawnOffset;
+    rotation = move.R;
 }
 
 /**
@@ -65,43 +118,239 @@ final function GetFrame(int frameIndex, out vector location, out rotator rotatio
  */
 final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector spawnOffset)
 {
-    if( MO.Length == 0 )
+    local sGhostFrameDataType move;
+    local Rotator rot;
+
+    if (GetMoveCount() == 0) {
         nextMove = 0;
+    }
 
-    if( nextMove >= MO.Length )
+    if (nextMove >= GetMoveCount()) {
         return false;
+    }
 
-    if( p.Health != MO[nextMove].H )
-    {
-        p.Health = MO[nextMove].H;
+    GetMoveData(nextMove, move);
+
+    if (p.Health != move.H) {
+        p.Health = move.H;
         p.bHidden = p.Health <= 0;
     }
 
     // Pawns don't use pitch!
-    p.SetLocation( MO[nextMove].P + spawnOffset );
-    p.SetRotation( TinyRotToRot( MO[nextMove].R, true ) );
-    p.SetViewRotation( TinyRotToRot(MO[nextMove].R) );
-    p.Velocity = MO[nextMove].V;
+    rot = move.R;
+    rot.Pitch = 0;
+    p.SetLocation(move.P + spawnOffset);
+    p.SetRotation(rot);
+    p.SetViewRotation(move.R);
+    p.Velocity = move.V;
     if (p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
         p.SetPhysics(PHYS_Falling);
     }
-    p.Acceleration = MO[nextMove].A;
-    p.NetUpdateTime = p.Level.TimeSeconds - 1;
+    p.Acceleration = move.A;
+    p.NetUpdateTime = p.Level.TimeSeconds - 1.0;
 
-    return !(++ nextMove >= MO.Length);
+    return !(++nextMove >= GetMoveCount());
 }
 
-// Get the real rotation from the TinyRot
-final function Rotator TinyRotToRot( sTinyRot TR, optional bool bIgnorePitch )
+final function int GetMoveCount()
+{
+    if (DataVersion >= Version) {
+        return Moves.Length;
+    }
+
+    return MO.Length;
+}
+
+final function GetMoveData(int frameIndex, out sGhostFrameDataType move)
+{
+    local sGhostMoveDataType indexedMove;
+
+    if (DataVersion >= Version) {
+        indexedMove = Moves[frameIndex];
+        move.P = indexedMove.P;
+        move.V = VelocityFrames[indexedMove.ChannelIndices.Pitch];
+        move.A = AccelerationFrames[indexedMove.ChannelIndices.Yaw];
+        move.R = RotationFrames[indexedMove.ChannelIndices.Roll];
+        move.H = indexedMove.H;
+        return;
+    }
+
+    move.P = MO[frameIndex].P;
+    move.V = MO[frameIndex].V;
+    move.A = MO[frameIndex].A;
+    move.R = DecodeLegacyRotation(MO[frameIndex].R);
+    move.H = MO[frameIndex].H;
+}
+
+final function bool GetDeltaMoveData(out sGhostFrameDataType move)
+{
+    if (!bHasDeltaMove || DeltaMove.ChannelIndices.Pitch < 0 || DeltaMove.ChannelIndices.Pitch >= VelocityFrames.Length
+        || DeltaMove.ChannelIndices.Yaw < 0 || DeltaMove.ChannelIndices.Yaw >= AccelerationFrames.Length
+        || DeltaMove.ChannelIndices.Roll < 0 || DeltaMove.ChannelIndices.Roll >= RotationFrames.Length) {
+        return false;
+    }
+
+    move.P = DeltaMove.P;
+    move.V = VelocityFrames[DeltaMove.ChannelIndices.Pitch];
+    move.A = AccelerationFrames[DeltaMove.ChannelIndices.Yaw];
+    move.R = RotationFrames[DeltaMove.ChannelIndices.Roll];
+    move.H = DeltaMove.H;
+    return true;
+}
+
+final function bool UpgradeData()
+{
+    local int i;
+    local int velocityCount, accelerationCount, rotationCount;
+    local sGhostFrameDataType move;
+
+    if (DataVersion >= Version) {
+        return false;
+    }
+
+    Moves.Length = 0;
+    VelocityFrames.Length = 0;
+    AccelerationFrames.Length = 0;
+    RotationFrames.Length = 0;
+    for (i = 0; i < MO.Length; ++i) {
+        GetMoveData(i, move);
+        AppendCompressedMove(
+            Moves,
+            VelocityFrames,
+            AccelerationFrames,
+            RotationFrames,
+            i,
+            velocityCount,
+            accelerationCount,
+            rotationCount,
+            move
+        );
+    }
+
+    Moves.Length = MO.Length;
+    VelocityFrames.Length = velocityCount;
+    AccelerationFrames.Length = accelerationCount;
+    RotationFrames.Length = rotationCount;
+    MO.Length = 0;
+    DataVersion = Version;
+    return true;
+}
+
+static final function AppendCompressedMove(
+    out array<sGhostMoveDataType> moves,
+    out array<Vector> velocityFrames,
+    out array<Vector> accelerationFrames,
+    out array<Rotator> rotationFrames,
+    int moveIndex,
+    out int velocityCount,
+    out int accelerationCount,
+    out int rotationCount,
+    sGhostFrameDataType frame)
+{
+    local sGhostMoveDataType indexedMove, previousMove;
+    local int bufferLength;
+
+    bufferLength = ((moveIndex + 1 + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (moves.Length < bufferLength) {
+        moves.Length = bufferLength;
+    }
+    bufferLength = ((velocityCount + 1 + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (velocityFrames.Length < bufferLength) {
+        velocityFrames.Length = bufferLength;
+    }
+    bufferLength = ((accelerationCount + 1 + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (accelerationFrames.Length < bufferLength) {
+        accelerationFrames.Length = bufferLength;
+    }
+    bufferLength = ((rotationCount + 1 + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (rotationFrames.Length < bufferLength) {
+        rotationFrames.Length = bufferLength;
+    }
+
+    indexedMove.P = frame.P;
+    indexedMove.H = frame.H;
+    if (moveIndex > 0) {
+        previousMove = moves[moveIndex - 1];
+    }
+
+    if (moveIndex > 0 && SameVector(frame.V, velocityFrames[previousMove.ChannelIndices.Pitch])) {
+        indexedMove.ChannelIndices.Pitch = previousMove.ChannelIndices.Pitch;
+    } else {
+        indexedMove.ChannelIndices.Pitch = velocityCount;
+        velocityFrames[velocityCount] = frame.V;
+        ++velocityCount;
+    }
+
+    if (moveIndex > 0 && SameVector(frame.A, accelerationFrames[previousMove.ChannelIndices.Yaw])) {
+        indexedMove.ChannelIndices.Yaw = previousMove.ChannelIndices.Yaw;
+    } else {
+        indexedMove.ChannelIndices.Yaw = accelerationCount;
+        accelerationFrames[accelerationCount] = frame.A;
+        ++accelerationCount;
+    }
+
+    if (moveIndex > 0 && SameRotator(frame.R, rotationFrames[previousMove.ChannelIndices.Roll])) {
+        indexedMove.ChannelIndices.Roll = previousMove.ChannelIndices.Roll;
+    } else {
+        indexedMove.ChannelIndices.Roll = rotationCount;
+        rotationFrames[rotationCount] = frame.R;
+        ++rotationCount;
+    }
+
+    moves[moveIndex] = indexedMove;
+}
+
+static final function bool SameVector(vector left, vector right)
+{
+    return left.X == right.X && left.Y == right.Y && left.Z == right.Z;
+}
+
+static final function bool SameRotator(rotator left, rotator right)
+{
+    return left.Pitch == right.Pitch && left.Yaw == right.Yaw && left.Roll == right.Roll;
+}
+
+static final function string MakeCurrentGhostId(string mapName, string playerGuid)
+{
+    // The current file layout stores one ghost per map and player.
+    // Keep this independent from PLID so it can become an opaque ID later.
+    return "Ghost:" $ Locs(mapName) $ ":" $ Locs(playerGuid);
+}
+
+static final function int GetVelocityFrameCount(array<sGhostMoveDataType> moves, int moveCount)
+{
+    if (moveCount <= 0) {
+        return 0;
+    }
+
+    return moves[moveCount - 1].ChannelIndices.Pitch + 1;
+}
+
+static final function int GetAccelerationFrameCount(array<sGhostMoveDataType> moves, int moveCount)
+{
+    if (moveCount <= 0) {
+        return 0;
+    }
+
+    return moves[moveCount - 1].ChannelIndices.Yaw + 1;
+}
+
+static final function int GetRotationFrameCount(array<sGhostMoveDataType> moves, int moveCount)
+{
+    if (moveCount <= 0) {
+        return 0;
+    }
+
+    return moves[moveCount - 1].ChannelIndices.Roll + 1;
+}
+
+// Decodes rotations from the legacy compressed ghost frame format.
+static final function Rotator DecodeLegacyRotation(sTinyRot TR)
 {
     local Rotator Rot;
 
     // Left, Right
     Rot.Yaw = TR.Y*1024;
-    // Up, Down
-    if( bIgnorePitch )
-        return Rot;
-
     Rot.Pitch = TR.P*1024;
     return Rot;
 }

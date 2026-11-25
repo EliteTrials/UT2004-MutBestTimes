@@ -1,6 +1,7 @@
 class BTClient_GhostMarker extends Actor;
 
 var int MoveIndex;
+var float MoveTimeIndex;
 var Vector LastRenderScr;
 var float LastRenderTimeX;
 var float LastRecordTimeDelta;
@@ -8,7 +9,7 @@ var float LastRecordTimeDelta;
 replication
 {
     reliable if( bNetInitial )
-        MoveIndex;
+        MoveIndex, MoveTimeIndex;
 }
 
 defaultproperties

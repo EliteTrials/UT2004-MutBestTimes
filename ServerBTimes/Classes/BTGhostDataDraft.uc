@@ -4,10 +4,14 @@ class BTGhostDataDraft extends Object
 
 struct SavedGhostDraft
 {
-    var string PlayerGuid, MapName;
-    var array<BTGhostData.sMovesDataType> Frames;
-    var array<Actor.EPhysics> FramePhysics;
+    var string PlayerGuid;
+    var int PlayerId;
+    var string MapName;
+    var int MapId;
     var float FramesPerSecond;
+    var array<BTGhostData.sGhostMoveDataType> Moves;
+    var array<Vector> VelocityFrames, AccelerationFrames;
+    var array<Rotator> RotationFrames;
 };
 
 var SavedGhostDraft Draft;

@@ -15,7 +15,7 @@ final function BTServer_RecordsData Init()
     return RDat;
 }
 
-final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
+final function GetTopPlayerGuids(int mapIndex, out array<string> outPlayerGuids)
 {
     local int i;
 
@@ -23,7 +23,7 @@ final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
     {
         if ((RDat.Rec[mapIndex].PSRL[i].Flags & 0x08/* RFLAG_GHOST */) != 0)
         {
-            outIds[outIds.Length] = BT.PDat.Player[RDat.Rec[mapIndex].PSRL[i].PLs-1].PLID;
+            outPlayerGuids[outPlayerGuids.Length] = BT.PDat.Player[RDat.Rec[mapIndex].PSRL[i].PLs-1].PLID;
         }
     }
 }

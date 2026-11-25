@@ -1595,7 +1595,9 @@ private function bool QueueGhostDraft(Controller player, int savedIndex, int pla
     local int mapIndex, index;
     local BTGhostRecorder recorder;
 
-    if (BT.GhostManager == none || BT.GhostManager.Saver == none || BT.RDat == none) {
+    if (BT.GhostManager == none || BT.GhostManager.Saver == none || BT.PDat == none || BT.RDat == none
+        || playerIndex < 0 || playerIndex >= BT.PDat.Player.Length
+        || BT.PDat.Player[playerIndex].PLID != Storage.SavedRuns[savedIndex].PlayerGuid) {
         return false;
     }
     mapIndex = BT.RDat.FindRecord(Storage.SavedRuns[savedIndex].LevelName);
@@ -1720,6 +1722,8 @@ private function ProcessGhostDraft(bool bDrain)
     local BTGhostRecorder recorder;
     local string draftPackage;
     local int savedIndex, firstFrame, lastFrame, frameCount, i;
+    local int firstVelocity, lastVelocity, firstAcceleration, lastAcceleration;
+    local int firstRotation, lastRotation;
 
     savedIndex = GhostDraftQueue[0].SavedIndex;
     recorder = GhostDraftQueue[0].Recorder;
@@ -1742,7 +1746,9 @@ private function ProcessGhostDraft(bool bDrain)
         }
 
         data.Draft.PlayerGuid = Storage.SavedRuns[savedIndex].PlayerGuid;
+        data.Draft.PlayerId = GhostDraftQueue[0].PlayerIndex + 1;
         data.Draft.MapName = Storage.SavedRuns[savedIndex].LevelName;
+        data.Draft.MapId = GhostDraftQueue[0].MapIndex + 1;
         data.Draft.FramesPerSecond = recorder.FramesPerSecond;
         GhostDraftQueue[0].Data = data;
         GhostDraftQueue[0].PackageName = draftPackage;
@@ -1750,20 +1756,38 @@ private function ProcessGhostDraft(bool bDrain)
 
     firstFrame = GhostDraftQueue[0].CopiedFrames;
     if (bDrain && firstFrame < frameCount) {
-        data.Draft.Frames = recorder.Frames;
-        data.Draft.Frames.Length = frameCount;
-        data.Draft.FramePhysics = recorder.FramePhysics;
-        data.Draft.FramePhysics.Length = Min(frameCount, recorder.FramePhysics.Length);
+        data.Draft.Moves = recorder.Frames;
+        data.Draft.Moves.Length = frameCount;
+        data.Draft.VelocityFrames = recorder.VelocityFrames;
+        data.Draft.VelocityFrames.Length = class'BTGhostData'.static.GetVelocityFrameCount(recorder.Frames, frameCount);
+        data.Draft.AccelerationFrames = recorder.AccelerationFrames;
+        data.Draft.AccelerationFrames.Length = class'BTGhostData'.static.GetAccelerationFrameCount(recorder.Frames, frameCount);
+        data.Draft.RotationFrames = recorder.RotationFrames;
+        data.Draft.RotationFrames.Length = class'BTGhostData'.static.GetRotationFrameCount(recorder.Frames, frameCount);
         GhostDraftQueue[0].CopiedFrames = frameCount;
     } else if (firstFrame < frameCount) {
         lastFrame = Min(firstFrame + GHOST_DRAFT_COPY_BATCH, frameCount);
-        data.Draft.Frames.Length = lastFrame;
-        data.Draft.FramePhysics.Length = Min(lastFrame, recorder.FramePhysics.Length);
+        firstVelocity = class'BTGhostData'.static.GetVelocityFrameCount(recorder.Frames, firstFrame);
+        lastVelocity = class'BTGhostData'.static.GetVelocityFrameCount(recorder.Frames, lastFrame);
+        firstAcceleration = class'BTGhostData'.static.GetAccelerationFrameCount(recorder.Frames, firstFrame);
+        lastAcceleration = class'BTGhostData'.static.GetAccelerationFrameCount(recorder.Frames, lastFrame);
+        firstRotation = class'BTGhostData'.static.GetRotationFrameCount(recorder.Frames, firstFrame);
+        lastRotation = class'BTGhostData'.static.GetRotationFrameCount(recorder.Frames, lastFrame);
+        data.Draft.Moves.Length = lastFrame;
+        data.Draft.VelocityFrames.Length = lastVelocity;
+        data.Draft.AccelerationFrames.Length = lastAcceleration;
+        data.Draft.RotationFrames.Length = lastRotation;
         for (i = firstFrame; i < lastFrame; ++i) {
-            data.Draft.Frames[i] = recorder.Frames[i];
-            if (i < data.Draft.FramePhysics.Length) {
-                data.Draft.FramePhysics[i] = recorder.FramePhysics[i];
-            }
+            data.Draft.Moves[i] = recorder.Frames[i];
+        }
+        for (i = firstVelocity; i < lastVelocity; ++i) {
+            data.Draft.VelocityFrames[i] = recorder.VelocityFrames[i];
+        }
+        for (i = firstAcceleration; i < lastAcceleration; ++i) {
+            data.Draft.AccelerationFrames[i] = recorder.AccelerationFrames[i];
+        }
+        for (i = firstRotation; i < lastRotation; ++i) {
+            data.Draft.RotationFrames[i] = recorder.RotationFrames[i];
         }
         GhostDraftQueue[0].CopiedFrames = lastFrame;
         // Serialize on a later timer tick, apart from the last batch of frame copies.
@@ -1786,7 +1810,7 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
     local BTGhostDataDraft data;
     local BTGhostRecorder recorder;
     local string draftPackage;
-    local int i;
+    local int i, playerId, mapId;
 
     if (expectedFrames < 0) {
         DiscardPlayerRecording(player);
@@ -1797,22 +1821,55 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
         return true;
     }
 
+    if (BT.PDat == none || BT.RDat == none) {
+        DiscardPlayerRecording(player);
+        return false;
+    }
+    playerId = BT.FindPlayerSlot(Storage.SavedRuns[savedIndex].PlayerGuid);
+    mapId = BT.RDat.FindRecord(Storage.SavedRuns[savedIndex].LevelName) + 1;
+    if (playerId <= 0 || mapId <= 0) {
+        DiscardPlayerRecording(player);
+        return false;
+    }
+
     i = FindPendingGhostDraft(savedIndex);
     if (i >= 0) {
         recorder = GhostDraftQueue[i].Recorder;
-        if (recorder != none && GhostDraftQueue[i].FrameCount >= expectedFrames) {
-            BT.GhostManager.Saver.ResumePlayerRecording(player, recorder.Frames, recorder.FramePhysics, recorder.FramesPerSecond, expectedFrames);
+        if (recorder != none && GhostDraftQueue[i].FrameCount >= expectedFrames
+            && GhostDraftQueue[i].PlayerIndex + 1 == playerId
+            && GhostDraftQueue[i].MapIndex + 1 == mapId) {
+            BT.GhostManager.Saver.ResumePlayerRecording(
+                player,
+                recorder.Frames,
+                recorder.VelocityFrames,
+                recorder.AccelerationFrames,
+                recorder.RotationFrames,
+                recorder.FramesPerSecond,
+                expectedFrames
+            );
             return true;
         }
     } else {
         draftPackage = Storage.SavedRuns[savedIndex].DraftPackageName;
         if (draftPackage != "") {
             data = Level.Game.LoadDataObject(class'BTGhostDataDraft', GHOST_DRAFT_OBJECT, draftPackage);
-            if (data != none && data.Draft.PlayerGuid == Storage.SavedRuns[savedIndex].PlayerGuid
-                && data.Draft.MapName == Storage.SavedRuns[savedIndex].LevelName
-                && data.Draft.Frames.Length >= expectedFrames) {
-                BT.GhostManager.Saver.ResumePlayerRecording(player, data.Draft.Frames, data.Draft.FramePhysics, data.Draft.FramesPerSecond, expectedFrames);
-                return true;
+            if (data != none) {
+                if (data.Draft.PlayerGuid == Storage.SavedRuns[savedIndex].PlayerGuid
+                    && data.Draft.PlayerId == playerId
+                    && data.Draft.MapName == Storage.SavedRuns[savedIndex].LevelName
+                    && data.Draft.MapId == mapId
+                    && data.Draft.Moves.Length >= expectedFrames) {
+                    BT.GhostManager.Saver.ResumePlayerRecording(
+                        player,
+                        data.Draft.Moves,
+                        data.Draft.VelocityFrames,
+                        data.Draft.AccelerationFrames,
+                        data.Draft.RotationFrames,
+                        data.Draft.FramesPerSecond,
+                        expectedFrames
+                    );
+                    return true;
+                }
             }
         }
     }

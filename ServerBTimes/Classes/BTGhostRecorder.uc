@@ -4,14 +4,17 @@
 class BTGhostRecorder extends Info
     dependson(BTGhostData);
 
-var string GhostId;
 var private Controller Player;
 var float RelativeStartTime;
-var array<BTGhostData.sMovesDataType> Frames;
-var array<Actor.EPhysics> FramePhysics;
+var array<BTGhostData.sGhostMoveDataType> Frames;
+var array<Vector> VelocityFrames, AccelerationFrames;
+var array<Rotator> RotationFrames;
+var BTGhostData.sGhostMoveDataType DeltaMove;
+var bool bHasDeltaMove;
 var float FramesPerSecond;
 // FrameIndex is the next slot to write; FrameCount is the number of valid frames.
 var int FrameIndex, FrameCount;
+var int VelocityFrameCount, AccelerationFrameCount, RotationFrameCount;
 
 const FrameBufferGrowth = 256;
 
@@ -25,6 +28,10 @@ final function StartGhostCapturing( float fps )
     // Cleanup any previously captured moves.
     FrameIndex = 0;
     FrameCount = 0;
+    VelocityFrameCount = 0;
+    AccelerationFrameCount = 0;
+    RotationFrameCount = 0;
+    bHasDeltaMove = false;
     FramesPerSecond = fps;
     SetTimer( 1.0f/FramesPerSecond, true );
     Timer();
@@ -48,6 +55,7 @@ protected final function CaptureGhostFrame()
 {
     local int writeIndex;
     local Pawn p;
+    local BTGhostData.sGhostFrameDataType frame;
 
     p = Player.Pawn;
     writeIndex = FrameIndex;
@@ -59,24 +67,51 @@ protected final function CaptureGhostFrame()
 
     if (p == none) {
         // No health, invisible ghost!
-        Frames[writeIndex].H = 0;
-        Frames[writeIndex].P = vect(0, 0, 0);
-        Frames[writeIndex].V = vect(0, 0, 0);
-        Frames[writeIndex].A = vect(0, 0, 0);
-        Frames[writeIndex].R.Y = 0;
-        Frames[writeIndex].R.P = 0;
-        FramePhysics[writeIndex] = PHYS_None;
+        frame.H = 0;
+        frame.P = vect(0, 0, 0);
+        frame.V = vect(0, 0, 0);
+        frame.A = vect(0, 0, 0);
+        frame.R.Yaw = 0;
+        frame.R.Pitch = 0;
+        frame.R.Roll = 0;
     } else {
-        Frames[writeIndex].H = p.Health;
-        Frames[writeIndex].P = p.Location;
-        Frames[writeIndex].V = p.Velocity;
-        Frames[writeIndex].A = p.Acceleration;
-        Frames[writeIndex].R = MiniRot(Player.Rotation);
-        FramePhysics[writeIndex] = p.Physics;
+        frame.H = p.Health;
+        frame.P = p.Location;
+        frame.V = p.Velocity;
+        frame.A = p.Acceleration;
+        frame.R = Player.Rotation;
     }
 
+    class'BTGhostData'.static.AppendCompressedMove(
+        Frames,
+        VelocityFrames,
+        AccelerationFrames,
+        RotationFrames,
+        writeIndex,
+        VelocityFrameCount,
+        AccelerationFrameCount,
+        RotationFrameCount,
+        frame
+    );
     ++FrameIndex;
     FrameCount = FrameIndex;
+}
+
+final function bool CaptureDeltaMove()
+{
+    local int lastFrameIndex;
+
+    if (Player == none || Player.Pawn == none || FrameCount <= 0) {
+        return false;
+    }
+
+    lastFrameIndex = FrameCount;
+    CaptureGhostFrame();
+    DeltaMove = Frames[lastFrameIndex];
+    FrameIndex = lastFrameIndex;
+    FrameCount = lastFrameIndex;
+    bHasDeltaMove = true;
+    return true;
 }
 
 final function EnsureFrameBufferCapacity(int requiredFrameCount)
@@ -91,8 +126,23 @@ final function EnsureFrameBufferCapacity(int requiredFrameCount)
     if (Frames.Length < bufferLength) {
         Frames.Length = bufferLength;
     }
-    if (FramePhysics.Length < bufferLength) {
-        FramePhysics.Length = bufferLength;
+}
+
+final function EnsureChannelBufferCapacity(int velocityCount, int accelerationCount, int rotationCount)
+{
+    local int bufferLength;
+
+    bufferLength = ((velocityCount + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (VelocityFrames.Length < bufferLength) {
+        VelocityFrames.Length = bufferLength;
+    }
+    bufferLength = ((accelerationCount + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (AccelerationFrames.Length < bufferLength) {
+        AccelerationFrames.Length = bufferLength;
+    }
+    bufferLength = ((rotationCount + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (RotationFrames.Length < bufferLength) {
+        RotationFrames.Length = bufferLength;
     }
 }
 
@@ -106,30 +156,4 @@ event Timer()
         return;
     }
     CaptureGhostFrame();
-}
-
-// Converts a rotator struct to a small compressed rotator struct
-// Converted back to a normal rotator struct when ghost is being loaded
-static final function BTGhostData.sTinyRot MiniRot( Rotator MR )
-{
-    local BTGhostData.sTinyRot TR;
-
-    MR.Yaw /= 1024;
-    MR.Pitch /= 1024;
-
-    while( MR.Yaw > 64 )
-        MR.Yaw -= 64;
-
-    while( MR.Yaw < 0 )
-        MR.Yaw += 64;
-
-    while( MR.Pitch > 64 )
-        MR.Pitch -= 64;
-
-    while( MR.Pitch < 0 )
-        MR.Pitch += 64;
-
-    TR.Y = MR.Yaw;
-    TR.P = MR.Pitch;
-    return TR;
 }

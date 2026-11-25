@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 329;
+const BTServerBuildRevision             = 349;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1199,7 +1199,7 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     BTClient_ClientReplication CRI,
     BTClient_LevelReplication newLevel )
 {
-    local array<string> inGhostIds;
+    local array<string> playerGuids;
 
     if (CRI == none)
     {
@@ -1235,8 +1235,8 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     ReplicateLevelState( CRI, newLevel );
     if (newLevel != none && GhostManager != none && newLevel.IsActive)
     {
-        RDatManager.GetTopPlayerGhostIds(newLevel.MapIndex, inGhostIds);
-        GhostManager.SpawnGhosts(newLevel, inGhostIds);
+        RDatManager.GetTopPlayerGuids(newLevel.MapIndex, playerGuids);
+        GhostManager.SpawnGhosts(newLevel, playerGuids);
     }
 
     return true;
@@ -3588,7 +3588,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
 {
     local int recordIndex;
-    local string ghostId, mapName;
+    local string playerGuid, mapName;
     local bool hasGhost;
 
     recordIndex = RDat.FindRecordSlot( mapIndex, playerIndex + 1/*playerId*/ );
@@ -3607,9 +3607,9 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
 
     if( GhostManager != none && hasGhost)
     {
-        ghostId = PDat.Player[playerIndex].PLID;
+        playerGuid = PDat.Player[playerIndex].PLID;
         mapName = RDat.Rec[mapIndex].TMN;
-        if (GhostManager.DeleteGhostsPackage( mapName, ghostId )) {
+        if (GhostManager.DeleteGhostsPackage(mapName, playerGuid)) {
             // LOG?
         }
     }
@@ -6095,7 +6095,7 @@ private static function string TimeToStr( float Value )
 }
 
 // Thx to: http://alcor.concordia.ca/~gpkatch/gdate-algorithm.html
-private static function int DateToDays( int y, int m, int d )
+public static function int DateToDays( int y, int m, int d )
 {
     m = (m + 9) % 12;
     y -= m/10;
@@ -6105,6 +6105,11 @@ private static function int DateToDays( int y, int m, int d )
 final function int GetDaysSince( int y, int m, int d )
 {
     return DateToDays( Level.Year, Level.Month, Level.Day ) - DateToDays( y, m, d );
+}
+
+static final function int DateToUnixTimestamp(int year, int month, int day)
+{
+    return (DateToDays(year, month, day) - DateToDays(1970, 1, 1)) * 86400;
 }
 
 function GetServerPlayers( out GameInfo.ServerResponseLine ServerState )

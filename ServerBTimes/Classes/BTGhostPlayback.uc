@@ -43,7 +43,11 @@ final function InstallMarkers( optional bool replaceOld )
     if( ghostLevel != none )
     {
         sampleInterval = PlayFPS();
-        ghostLevel.PrimaryGhostNumMoves = ghostLevel.TopTime / sampleInterval;
+        if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
+            ghostLevel.PrimaryGhostNumMoves = GhostData.PlayerRecordTime / sampleInterval;
+        } else {
+            ghostLevel.PrimaryGhostNumMoves = ghostLevel.TopTime / sampleInterval;
+        }
     }
 
     if( replaceOld )
@@ -52,7 +56,7 @@ final function InstallMarkers( optional bool replaceOld )
         foreach DynamicActors( class'BTClient_GhostMarker', marker )
         {
             playback = BTGhostPlayback(marker.Owner);
-            if( playback.GhostMapName == GhostMapName )
+            if( playback.GhostMapIndex == GhostMapIndex )
             {
                 marker.Destroy();
             }
@@ -68,20 +72,33 @@ const MinimumFrameDistance = 512;
 private function AddMarkers()
 {
     local int i;
+    local int moveCount;
     local BTClient_GhostMarker marker;
+    local BTGhostData.sGhostFrameDataType firstMove, move;
 
     // Log( "Adding frame markers for ghost" @ GhostName @ GhostMapName );
-    if( GhostData.MO.Length > MinimumRequiredGhostFrames &&
-        GhostData.MO.Length <= MaximumGhostFrames )
+    moveCount = GhostData.GetMoveCount();
+    if (moveCount > MinimumRequiredGhostFrames && moveCount <= MaximumGhostFrames)
     {
         ResolveSpawnOffset();
-        for( i = 0; i < GhostData.MO.Length; ++ i )
+        GhostData.GetMoveData(0, firstMove);
+        for (i = 0; i < moveCount; ++i)
         {
-            if( (marker == none && VSize( GhostData.MO[0].P - GhostData.MO[i].P ) >= MinimumFrameDistance)
-                || (marker != none && VSize( marker.Location - SpawnOffset - GhostData.MO[i].P ) >= MinimumFrameDistance) )
-            {
-                marker = Spawn( GhostMarkerClass, self,, GhostData.MO[i].P + SpawnOffset, GhostData.TinyRotToRot(GhostData.MO[i].R) );
+            GhostData.GetMoveData(i, move);
+            if ((marker == none && VSize(firstMove.P - move.P) >= MinimumFrameDistance)
+                || (marker != none && VSize(marker.Location - SpawnOffset - move.P) >= MinimumFrameDistance)) {
+                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
                 marker.MoveIndex = i;
+                marker.MoveTimeIndex = i;
+            }
+        }
+
+        if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
+            GhostData.GetMoveData(moveCount - 1, firstMove);
+            if (VSize(firstMove.P - move.P) > 1.0) {
+                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
+                marker.MoveIndex = moveCount - 1;
+                marker.MoveTimeIndex = GhostData.PlayerRecordTime / PlayFPS();
             }
         }
     }
@@ -150,16 +167,18 @@ private function ResolveSpawnOffset()
 final function int FindClosestMarkerFrame(vector location, out float distance)
 {
     local BTClient_GhostMarker marker;
-    local int i, nearestFrame, lastFrame, step, low, high;
+    local int i, nearestFrame, lastFrame, step, low, high, moveCount;
     local float candidateDistance;
     local vector delta;
+    local BTGhostData.sGhostFrameDataType move;
 
     distance = float(MaxInt);
     nearestFrame = -1;
 
-    if (GhostData == none || GhostData.MO.Length == 0) {
+    if (GhostData == none || GhostData.GetMoveCount() == 0) {
         return nearestFrame;
     }
+    moveCount = GhostData.GetMoveCount();
 
     ResolveSpawnOffset();
 
@@ -169,7 +188,11 @@ final function int FindClosestMarkerFrame(vector location, out float distance)
                 continue;
 
             i = marker.MoveIndex;
-            if (marker.bDeleteMe || i < 0 || i >= GhostData.MO.Length || GhostData.MO[i].H <= 0) {
+            if (marker.bDeleteMe || i < 0 || i >= moveCount) {
+                continue;
+            }
+            GhostData.GetMoveData(i, move);
+            if (move.H <= 0) {
                 continue;
             }
 
@@ -188,7 +211,7 @@ final function int FindClosestMarkerFrame(vector location, out float distance)
 
     // Custom ghosts and recordings with hidden paths can seek on their saved frames.
     // Sample very long recordings first, then refine around the closest sample.
-    lastFrame = GhostData.MO.Length - 1;
+    lastFrame = moveCount - 1;
     step = Max(1, lastFrame/4096);
     for (i = 0; i <= lastFrame; i = Min(i + step, lastFrame)) {
         ConsiderFrame(i, location, nearestFrame, distance);
@@ -212,12 +235,14 @@ private function ConsiderFrame(int i, vector location, out int nearestFrame, out
 {
     local vector delta;
     local float candidateDistance;
+    local BTGhostData.sGhostFrameDataType move;
 
-    if (GhostData.MO[i].H <= 0) {
+    GhostData.GetMoveData(i, move);
+    if (move.H <= 0) {
         return;
     }
 
-    delta = GhostData.MO[i].P + SpawnOffset - location;
+    delta = move.P + SpawnOffset - location;
     candidateDistance = delta Dot delta;
     if (nearestFrame < 0 || candidateDistance < distance) {
         nearestFrame = i;
@@ -233,30 +258,16 @@ final function GetRelativeFrame(int frameIndex, out vector location, out rotator
 
 final function EPhysics GetFramePhysics(int frameIndex)
 {
-    if (frameIndex < GhostData.FramePhysics.Length) {
-        switch (GhostData.FramePhysics[frameIndex]) {
-            case PHYS_Walking: return PHYS_Walking;
-            case PHYS_Falling: return PHYS_Falling;
-            case PHYS_Swimming: return PHYS_Swimming;
-            case PHYS_Flying: return PHYS_Flying;
-            case PHYS_Spider: return PHYS_Spider;
-            case PHYS_Ladder: return PHYS_Ladder;
-        }
-    }
+    local BTGhostData.sGhostFrameDataType move;
 
-    if (Abs(GhostData.MO[frameIndex].V.Z) > 1.0 || Abs(GhostData.MO[frameIndex].A.Z) > 1.0) {
+    GhostData.GetMoveData(frameIndex, move);
+    if (Abs(move.V.Z) > 1.0 || Abs(move.A.Z) > 1.0) {
         return PHYS_Falling;
     }
 
     return PHYS_Walking;
 }
 
-/* FIXME:
-    initializing replication for: Swaghettis
-    BTGhostPlayback RTR-Trials-Of-Korriban-V2E.BTGhostPlayback (Function ServerBTimes.BTGhostPlayback.PlayFPS:0000) Infinite script recursion (250 calls) detected
-    Executing UObject::StaticShutdownAfterError
-    BTGhostPlayback RTR-Trials-Of-Korriban-V2E.BTGhostPlayback (Function ServerBTimes.BTGhostPlayback.PlayFPS:0000) Infinite script recursion (250 calls) detected
-*/
 private function float PlayFPS()
 {
     return 1f/GhostData.UsedGhostFPS;
@@ -335,7 +346,7 @@ final function RefreshSpectatorRecord(optional BTGhostData newRecording)
 
 final function StartPlay()
 {
-    if (GhostData == none || GhostData.MO.Length == 0 || GhostData.UsedGhostFPS <= 0) {
+    if (GhostData == none || GhostData.GetMoveCount() == 0 || GhostData.UsedGhostFPS <= 0) {
         return;
     }
 
@@ -356,11 +367,11 @@ final function PausePlay()
 
 final function RestartPlay(optional int frameIndex, optional bool bSeek)
 {
-    if (GhostData == none || GhostData.MO.Length == 0) {
+    if (GhostData == none || GhostData.GetMoveCount() == 0) {
         return;
     }
 
-    NextFrameIndex = Clamp(frameIndex, 0, GhostData.MO.Length - 1);
+    NextFrameIndex = Clamp(frameIndex, 0, GhostData.GetMoveCount() - 1);
     bSkipStartDelay = bSeek;
     GhostDisabled = false;
     StartPlay();
@@ -388,7 +399,7 @@ private function PlayNextFrame()
     if (!bSkipStartDelay && Level.TimeSeconds - BT.MRI.MatchStartTime < GhostData.RelativeStartTime)
     	return;
 
-    if (NextFrameIndex >= GhostData.MO.Length) {
+    if (NextFrameIndex >= GhostData.GetMoveCount()) {
         FinishPlayback();
         return;
     }

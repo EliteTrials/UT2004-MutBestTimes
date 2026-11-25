@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 247;
+const BTClientBuildRevision = 268;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -2162,7 +2162,7 @@ private function RenderPathTimers(Canvas C, PlayerController player)
                 continue;
             }
 
-            T = topTime * (float(Marking.MoveIndex)/ActiveLevel.PrimaryGhostNumMoves);
+            T = topTime * (Marking.MoveTimeIndex/ActiveLevel.PrimaryGhostNumMoves);
             YT = T - (topTime - GetTimeLeft());
             if (YT >= 0f) {
                 S = "-"$FormatTimeCompact(YT, true);
