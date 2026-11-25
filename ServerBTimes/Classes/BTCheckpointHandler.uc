@@ -862,7 +862,7 @@ private function bool CaptureCheckpoint(
     if (bKeepHistory && BT.GhostManager != none && BT.GhostManager.Saver != none) {
         recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
         if (recorder != none) {
-            snapshot.RecordedFrameCount = recorder.Frames.Length;
+            snapshot.RecordedFrameCount = recorder.FrameCount;
         }
     }
 
@@ -1100,7 +1100,7 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
             } else {
                 recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
                 if (snapshot.RecordedFrameCount >= 0 && recorder != none
-                    && recorder.Frames.Length >= snapshot.RecordedFrameCount) {
+                    && recorder.FrameCount >= snapshot.RecordedFrameCount) {
                     BT.GhostManager.Saver.RewindPlayerRecording(player, snapshot.RecordedFrameCount);
                     bHasDraft = true;
                 } else {
@@ -1603,7 +1603,7 @@ private function bool QueueGhostDraft(Controller player, int savedIndex, int pla
         return false;
     }
     recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
-    if (recorder == none || recorder.Frames.Length < frameCount) {
+    if (recorder == none || recorder.FrameCount < frameCount) {
         return false;
     }
 

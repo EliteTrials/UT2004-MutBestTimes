@@ -1,6 +1,6 @@
-//=============================================================================
-// Copyright 2005-2014 Eliot Van Uytfanghe. All Rights Reserved.
-//=============================================================================
+//==============================================================================
+// Copyright (C) 2005-2026 Eliot van Uytfanghe. All Rights Reserved.
+//==============================================================================
 class BTGhostRecorder extends Info
     dependson(BTGhostData);
 
@@ -10,6 +10,10 @@ var float RelativeStartTime;
 var array<BTGhostData.sMovesDataType> Frames;
 var array<Actor.EPhysics> FramePhysics;
 var float FramesPerSecond;
+// FrameIndex is the next slot to write; FrameCount is the number of valid frames.
+var int FrameIndex, FrameCount;
+
+const FrameBufferGrowth = 256;
 
 event PreBeginPlay()
 {
@@ -19,8 +23,8 @@ event PreBeginPlay()
 final function StartGhostCapturing( float fps )
 {
     // Cleanup any previously captured moves.
-    Frames.Length = 0;
-    FramePhysics.Length = 0;
+    FrameIndex = 0;
+    FrameCount = 0;
     FramesPerSecond = fps;
     SetTimer( 1.0f/FramesPerSecond, true );
     Timer();
@@ -29,6 +33,7 @@ final function StartGhostCapturing( float fps )
 final function StopGhostCapturing()
 {
     SetTimer( 0.0, false );
+    FrameCount = FrameIndex;
 }
 
 final function ResumeGhostCapturing(float fps)
@@ -41,29 +46,54 @@ final function ResumeGhostCapturing(float fps)
 
 protected final function CaptureGhostFrame()
 {
-    local int nextFrame;
+    local int writeIndex;
     local Pawn p;
 
     p = Player.Pawn;
-    nextFrame = Frames.Length;
-    if (p == none && nextFrame == 0) {
-        return;
-    }
-    Frames.Length = nextFrame + 1;
-    FramePhysics.Length = nextFrame + 1;
-    if( p == none )
-    {
-        // No health, invisible ghost!
-        Frames[nextFrame].H = 0;
+    writeIndex = FrameIndex;
+    if (p == none && writeIndex == 0) {
         return;
     }
 
-    Frames[nextFrame].H = p.Health;
-    Frames[nextFrame].P = p.Location;
-    Frames[nextFrame].V = p.Velocity;
-    Frames[nextFrame].A = p.Acceleration;
-    Frames[nextFrame].R = MiniRot( Player.Rotation );
-    FramePhysics[nextFrame] = p.Physics;
+    EnsureFrameBufferCapacity(writeIndex + 1);
+
+    if (p == none) {
+        // No health, invisible ghost!
+        Frames[writeIndex].H = 0;
+        Frames[writeIndex].P = vect(0, 0, 0);
+        Frames[writeIndex].V = vect(0, 0, 0);
+        Frames[writeIndex].A = vect(0, 0, 0);
+        Frames[writeIndex].R.Y = 0;
+        Frames[writeIndex].R.P = 0;
+        FramePhysics[writeIndex] = PHYS_None;
+    } else {
+        Frames[writeIndex].H = p.Health;
+        Frames[writeIndex].P = p.Location;
+        Frames[writeIndex].V = p.Velocity;
+        Frames[writeIndex].A = p.Acceleration;
+        Frames[writeIndex].R = MiniRot(Player.Rotation);
+        FramePhysics[writeIndex] = p.Physics;
+    }
+
+    ++FrameIndex;
+    FrameCount = FrameIndex;
+}
+
+final function EnsureFrameBufferCapacity(int requiredFrameCount)
+{
+    local int bufferLength;
+
+    if (requiredFrameCount <= 0) {
+        return;
+    }
+
+    bufferLength = ((requiredFrameCount + FrameBufferGrowth - 1) / FrameBufferGrowth) * FrameBufferGrowth;
+    if (Frames.Length < bufferLength) {
+        Frames.Length = bufferLength;
+    }
+    if (FramePhysics.Length < bufferLength) {
+        FramePhysics.Length = bufferLength;
+    }
 }
 
 // Save the current movement of ImitatedPlayer every Timer event
