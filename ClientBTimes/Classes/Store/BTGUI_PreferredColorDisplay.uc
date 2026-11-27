@@ -63,7 +63,7 @@ function bool InternalOnDraw(Canvas C)
     local bool oldCenter;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY, oldCurX, oldCurY;
     local float W, H, swatchSize, textX, textWidth, textHeight;
-    local string captionText, valueText, opacityText;
+    local string captionText, valueText, alphaText;
 
     if (bUsePreviewColor) {
         value = PreviewColor;
@@ -107,15 +107,11 @@ function bool InternalOnDraw(Canvas C)
     C.SetPos(textX, FMax(0, (H - textHeight*2 - 4)*0.5));
     C.DrawTextClipped(captionText);
 
-    opacityText = string(Round(float(value.A)*100/255)) $ "%";
-    valueText = ColorHex(value) @ "|" @ opacityText @ "opacity";
+    alphaText = "A:" $ string(value.A);
+    valueText = ColorHex(value) @ "|" @ alphaText;
     C.StrLen(valueText, textWidth, textHeight);
     if (textWidth > W - textX - 6) {
-        valueText = ColorHex(value) @ "|" @ opacityText;
-        C.StrLen(valueText, textWidth, textHeight);
-        if (textWidth > W - textX - 6) {
-            valueText = ColorHex(value);
-        }
+        valueText = ColorHex(value) @ alphaText;
     }
     C.SetDrawColor(173, 197, 216, 255);
     C.SetPos(textX, FMax(0, (H - textHeight*2 - 4)*0.5) + textHeight + 4);

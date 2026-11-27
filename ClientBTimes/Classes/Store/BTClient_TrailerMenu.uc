@@ -9,7 +9,7 @@
 Class BTClient_TrailerMenu Extends FloatingWindow;
 
 var automated GUIButton b_Save, b_Reset;
-var automated GUISlider s_Red[2], s_Green[2], s_Blue[2];
+var automated BTGUI_ColorSlider s_Red[2], s_Green[2], s_Blue[2];
 var automated GUILabel l_TrailerColor[2];
 var editconst ColorModifier SlideColor[6];
 var automated GUISectionBackground sbg_render;
@@ -379,7 +379,7 @@ DefaultProperties
     End Object
     l_TrailerColor(0)=ColorTitle
 
-    Begin Object class=GUISlider name=Red
+    Begin Object class=BTGUI_ColorSlider name=Red
         Value=0
         WinTop=0.645000
         WinLeft=0.600000
@@ -392,7 +392,7 @@ DefaultProperties
     End Object
     s_Red(0)=Red
 
-    Begin Object class=GUISlider name=Green
+    Begin Object class=BTGUI_ColorSlider name=Green
         Value=0
         WinTop=0.705000
         WinLeft=0.600000
@@ -405,7 +405,7 @@ DefaultProperties
     End Object
     s_Green(0)=Green
 
-    Begin Object class=GUISlider name=Blue
+    Begin Object class=BTGUI_ColorSlider name=Blue
         Value=0
         WinTop=0.765000
         WinLeft=0.600000
@@ -428,7 +428,7 @@ DefaultProperties
     End Object
     l_TrailerColor(1)=ColorTitleX
 
-    Begin Object class=GUISlider name=RedX
+    Begin Object class=BTGUI_ColorSlider name=RedX
         Value=255
         WinTop=0.645000
         WinLeft=0.050000
@@ -441,7 +441,7 @@ DefaultProperties
     End Object
     s_Red(1)=RedX
 
-    Begin Object class=GUISlider name=GreenX
+    Begin Object class=BTGUI_ColorSlider name=GreenX
         Value=255
         WinTop=0.705000
         WinLeft=0.050000
@@ -454,7 +454,7 @@ DefaultProperties
     End Object
     s_Green(1)=GreenX
 
-    Begin Object class=GUISlider name=BlueX
+    Begin Object class=BTGUI_ColorSlider name=BlueX
         Value=255
         WinTop=0.765000
         WinLeft=0.050000
