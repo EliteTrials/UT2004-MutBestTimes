@@ -249,6 +249,11 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
     local int i, j;
     local BTClient_ClientReplication CRI;
 
+    // Environmental damage can arrive without a pawn instigator (for example, a falling volume).
+    if (injured == none || instigatedBy == none) {
+        return Super.NetDamage(OriginalDamage, Damage, injured, instigatedBy, HitLocation, Momentum, DamageType);
+    }
+
     if (instigatedBy != injured
         && BT.CheckPointHandler != none
         && BT.CheckPointHandler.IsRestrictedCheckpointPawn(instigatedBy)) {
