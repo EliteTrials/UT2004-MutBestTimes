@@ -4,6 +4,85 @@ class BTTrialBriefing extends Object
 var globalconfig string Headline, Message, LinkLabel, LinkURL, WeeklyMap;
 var globalconfig int MessageExpiresOn;
 
+static final function string PlayTrial(MutBestTimes BT, BTClient_ClientReplication client, string trophyMap)
+{
+    local PlayerController player;
+    local BTClient_LevelReplication activeLevel;
+    local string travelMap, errorText;
+    local int weeklyIndex;
+    local bool bPendingArrival;
+
+    player = PlayerController(client.Owner);
+    if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator) {
+        return "Join the match first.";
+    }
+    if (BT.Level.bLevelChange || BT.Level.NextURL != "") {
+        return "A map change is underway.";
+    }
+
+    weeklyIndex = -1;
+    if (trophyMap == "") {
+        if (default.WeeklyMap != "") {
+            weeklyIndex = BT.RDat.FindRecord(default.WeeklyMap);
+        }
+        if (weeklyIndex < 0) {
+            return "The weekly trial is unavailable.";
+        }
+        travelMap = GetWeeklyTravelMap(BT.RDat, weeklyIndex);
+    } else {
+        if (BT.ChallengesManager == none) {
+            return "Daily trophies are unavailable.";
+        }
+        BT.ChallengesManager.GenerateTodayChallenges(BT.Level, BT.RDat, BT.CurrentMapName);
+        if (!BT.ChallengesManager.IsTodaysChallenge(trophyMap)) {
+            client.InvalidateTrialBriefing();
+            return "This trophy is no longer available.";
+        }
+        travelMap = trophyMap;
+    }
+
+    if (!(travelMap ~= BT.CurrentMapName)) {
+        if (BT.Level.NetMode != NM_Standalone) {
+            return class'BTServer_VotingCommands'.static.VoteExactMap(player, travelMap);
+        }
+        BT.Level.ServerTravel(travelMap, false);
+        return "";
+    }
+
+    if (BT.Level.Game.bGameEnded) {
+        return "The match has ended.";
+    }
+
+    activeLevel = client.PlayingLevel;
+    if (activeLevel == none) {
+        activeLevel = BT.MRI.MapLevel;
+    }
+    if (weeklyIndex >= 0 && !(BT.RDat.Rec[weeklyIndex].TMN ~= travelMap)
+        && (activeLevel == none || activeLevel.MapIndex != weeklyIndex)) {
+        bPendingArrival = client.bBriefingSpawnPending;
+        if (bPendingArrival) {
+            SetArrivalPending(client, player, false);
+        }
+        errorText = BT.MRI.OnSelectTrialLevel(client, weeklyIndex, false);
+        if (errorText != "") {
+            if (bPendingArrival) {
+                SetArrivalPending(client, player, true);
+            }
+            return errorText;
+        }
+    } else if (player.Pawn != none && player.Pawn.Health > 0) {
+        return "You are already playing here.";
+    } else if (client.bBriefingSpawnPending) {
+        FinishArrival(BT, client, true, false);
+    } else {
+        player.ServerRestartPlayer();
+        if (player.Pawn == none && !(BT.Level.Game.bWaitingToStartMatch && player.PlayerReplicationInfo.bReadyToPlay)) {
+            return "Could not spawn. Try again.";
+        }
+    }
+    return "";
+}
+
 static final function HidePendingPawn(Pawn pendingPawn)
 {
     pendingPawn.bHidden = true;

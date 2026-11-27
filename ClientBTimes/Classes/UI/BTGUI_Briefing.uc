@@ -1,31 +1,46 @@
 class BTGUI_Briefing extends BTGUI_TabBase;
 
+enum EBriefingAction
+{
+    BA_Unavailable,
+    BA_AlreadyPlaying,
+    BA_NoGhost,
+    BA_PlayHere,
+    BA_SelectLevel,
+    BA_EnterLevel,
+    BA_RaceGhost,
+    BA_PlayMap,
+    BA_VoteMap
+};
+
 var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame, ChallengeFrame;
 var private automated BTGUI_SectionPanel CurrentTrialFrame;
 var private automated GUIScrollTextBox RecapText, ServerText, TrophyDetails;
-var private automated GUIButton LinkButton, WeeklyRecordsButton, TrophiesButton;
+var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, TrophiesButton;
 var private automated GUIButton CurrentTrialPlayButton;
 var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
 var private automated BTGUI_LevelItemsListBox TrophyList;
 var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTrialPreview;
 var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
-var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget;
+var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
 var private automated BTGUI_MedalStack EarnedMedalStack, TargetMedalStack;
 
 var private const Texture TrophyIcon;
-var private string SelectedTrophyMap, WelcomeText;
+var private string SelectedTrophyMap, WelcomeText, ActionMap, ActionStatus;
 var private BTClient_ClientReplication Client;
 var private int DisplayedBriefingSerial, DailyTrophiesEarned, DailyTrophiesTotal;
 var private int LastDailyTrophyCountdown, LastTrophyHeaderWidth, LastWelcomeWidth;
-var private bool bArrivalPresentation, bShowing, bHasWeeklyTrial, bHasServerContent;
+var private int PendingActionId;
+var private bool bArrivalPresentation, bShowing, bHasWeeklyTrial, bHasServerContent, bWeeklyAction;
 
 delegate OnBriefingLoaded(BTClient_ClientReplication client);
 delegate OnCurrentTrialPlayRequested(bool bRacePersonalBest);
 
 event Free()
 {
+    ClearPendingAction();
     Client = none;
     super.Free();
 }
@@ -50,6 +65,7 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
     ServerText.MyScrollText.Style = RecapText.MyScrollText.Style;
     TrophyDetails.MyScrollText.Style = RecapText.MyScrollText.Style;
     LinkButton.SetVisibility(false);
+    TrophyActionButton.SetVisibility(false);
     CurrentTrialPlayButton.DisableMe();
     CurrentTrialPlayButton.SetVisibility(false);
     CurrentTrialPlayActionIcon.TargetButton = CurrentTrialPlayButton;
@@ -58,6 +74,7 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
     TargetMedalStack.ClearMedals();
     ServerFrame.SetVisibility(false);
     CurrentTrialFrame.SetVisibility(false);
+    WeeklyActionButton.DisableMe();
     WeeklyRecordsButton.DisableMe();
 }
 
@@ -65,6 +82,10 @@ function ShowPanel(bool bShow)
 {
     super.ShowPanel(bShow);
     bShowing = bShow;
+    if (!bShow) {
+        ClearPendingAction();
+        ActionStatus = "";
+    }
 }
 
 private function bool RequestBriefing(Canvas C)
@@ -80,8 +101,10 @@ private function bool RequestBriefing(Canvas C)
         return false;
     }
     if (Client == none || Client.bDeleteMe || Client.Owner != player || Client.Level != player.Level) {
+        ClearPendingAction();
         Client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
         DisplayedBriefingSerial = 0;
+        ActionStatus = "";
         WelcomeLabel.Caption = "Loading your briefing...";
     }
     if (Client != none) {
@@ -94,6 +117,7 @@ private function bool RequestBriefing(Canvas C)
             Client.RequestTrialBriefingRefresh();
         }
     }
+    UpdateTrialActions();
     LayoutBriefing();
     FitWelcomeLabel(C);
     UpdateDailyTrophyCountdown(C);
@@ -235,15 +259,18 @@ private function LayoutBriefing()
         textTop = frameTop;
     }
     TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
-    LayoutTrophies(panelWidth, panelHeight, inset, gapY, actionHeight);
+    LayoutTrophies(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
 
     if (bHasWeeklyTrial) {
         challengeHeight = FMax((bottom - bodyTop)*0.32,
             headerHeight + 2.0*insetY + gapY + actionHeight + 2.0*labelHeight);
+        if (WeeklyActionFeedback.bVisible) {
+            challengeHeight += 1.5*labelHeight;
+        }
         challengeHeight = FMin((bottom - bodyTop)*0.62, challengeHeight);
         WeeklyFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop - challengeHeight - gapY);
         ChallengeFrame.SetPosition(rightX, bottom - challengeHeight, rightWidth, challengeHeight);
-        LayoutWeeklyTrial(insetX, insetY, gapY, labelHeight, actionHeight);
+        LayoutWeeklyTrial(insetX, insetY, gapX, gapY, labelHeight, actionHeight);
     } else {
         CurrentTrialFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop);
         LayoutCurrentTrial(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
@@ -254,10 +281,12 @@ private function LayoutTrophies(
     float panelWidth,
     float panelHeight,
     float inset,
+    float gapX,
     float gapY,
+    float labelHeight,
     float actionHeight)
 {
-    local float x, width, listTop, listHeight, detailTop, detailHeight, detailInsetX, detailInsetY, buttonTop;
+    local float x, width, listTop, listHeight, detailTop, detailHeight, detailInsetX, detailInsetY, buttonTop, buttonWidth;
     local int columns, rows;
 
     x = TrophyFrame.WinLeft + inset/panelWidth;
@@ -266,6 +295,10 @@ private function LayoutTrophies(
     buttonTop = TrophyFrame.WinTop + TrophyFrame.WinHeight - inset/panelHeight - actionHeight;
     detailHeight = FClamp(panelHeight*0.10, 68.0, 80.0)/panelHeight;
     detailTop = buttonTop - gapY - detailHeight;
+    if (TrophyActionFeedback.bVisible) {
+        detailTop -= 1.5*labelHeight;
+        TrophyActionFeedback.SetPosition(x, buttonTop - 1.5*labelHeight, width, 1.5*labelHeight);
+    }
     listHeight = FMax(0.0, detailTop - gapY - listTop);
     TrophyList.SetPosition(x - TrophyList.HorzBorder*0.5/panelWidth,
         listTop - TrophyList.VertBorder*0.5/panelHeight,
@@ -286,17 +319,23 @@ private function LayoutTrophies(
     TrophyDetails.SetPosition(x + detailInsetX, detailTop + detailInsetY,
         width - 2.0*detailInsetX, detailHeight - 2.0*detailInsetY);
 
-    TrophiesButton.SetPosition(x, buttonTop, width, actionHeight);
+    buttonWidth = width;
+    if (TrophyActionButton.bVisible) {
+        buttonWidth = (width - gapX)*0.5;
+        TrophyActionButton.SetPosition(x, buttonTop, buttonWidth, actionHeight);
+    }
+    TrophiesButton.SetPosition(x + width - buttonWidth, buttonTop, buttonWidth, actionHeight);
 }
 
 private function LayoutWeeklyTrial(
     float insetX,
     float insetY,
+    float gapX,
     float gapY,
     float labelHeight,
     float actionHeight)
 {
-    local float x, y, width, height, actionTop, statsBottom, rowHeight;
+    local float x, y, width, height, actionTop, buttonWidth, statsBottom, rowHeight;
 
     x = WeeklyFrame.WinLeft + insetX;
     width = WeeklyFrame.WinWidth - 2.0*insetX;
@@ -315,11 +354,17 @@ private function LayoutWeeklyTrial(
     y = ChallengeFrame.WinTop + insetY + ChallengeFrame.HeaderHeight/ActualHeight();
     actionTop = ChallengeFrame.WinTop + ChallengeFrame.WinHeight - insetY - actionHeight;
     statsBottom = actionTop - gapY;
+    if (WeeklyActionFeedback.bVisible) {
+        statsBottom -= 1.5*labelHeight;
+        WeeklyActionFeedback.SetPosition(x, statsBottom, width, 1.5*labelHeight);
+    }
     rowHeight = FMin(labelHeight, FMax(0.0, statsBottom - y)*0.5);
     WeeklyPersonalBest.SetPosition(x, y, width*0.66, rowHeight);
     WeeklyRank.SetPosition(x + width*0.66, y, width*0.34, rowHeight);
     WeeklyTarget.SetPosition(x, y + rowHeight, width, rowHeight);
-    WeeklyRecordsButton.SetPosition(x, actionTop, width, actionHeight);
+    buttonWidth = (width - gapX)*0.5;
+    WeeklyActionButton.SetPosition(x, actionTop, buttonWidth, actionHeight);
+    WeeklyRecordsButton.SetPosition(x + buttonWidth + gapX, actionTop, buttonWidth, actionHeight);
 }
 
 private function LayoutCurrentTrial(
@@ -627,6 +672,7 @@ private function SetWeeklyLayout(bool bHasWeekly)
     WeeklyPersonalBest.SetVisibility(bHasWeekly);
     WeeklyRank.SetVisibility(bHasWeekly);
     WeeklyTarget.SetVisibility(bHasWeekly);
+    WeeklyActionButton.SetVisibility(bHasWeekly);
     WeeklyRecordsButton.SetVisibility(bHasWeekly);
     EarnedMedalStack.SetVisibility(!bHasWeekly && EarnedMedalStack.HasMedals());
     TargetMedalStack.SetVisibility(!bHasWeekly && TargetMedalStack.HasMedals());
@@ -704,6 +750,163 @@ private function SelectTrophy(GUIComponent sender)
         $ Eval(trophy.bEarned, "Earned", "Ready") $ "    Reward  1 trophy + " $ trophy.Credits $ " LC");
 }
 
+private function EBriefingAction GetTrialAction(string travelMap, bool bWeekly)
+{
+    local PlayerController player;
+    local BTClient_LevelReplication activeLevel;
+    local bool bPlaying;
+
+    player = PlayerOwner();
+    if (Client == none || DisplayedBriefingSerial == 0 || travelMap == "" || player == none
+        || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator) {
+        return BA_Unavailable;
+    }
+    if (!(travelMap ~= Client.TrialBriefing.CurrentMap)) {
+        if (player.Level.NetMode == NM_Standalone) {
+            return BA_PlayMap;
+        }
+        return BA_VoteMap;
+    }
+    if (Client.MRI == none) {
+        return BA_Unavailable;
+    }
+    bPlaying = player.Pawn != none && player.Pawn.Health > 0;
+    activeLevel = Client.PlayingLevel;
+    if (activeLevel == none) {
+        activeLevel = Client.MRI.MapLevel;
+    }
+    if (bWeekly && activeLevel != none && activeLevel.MapIndex + 1 == Client.TrialBriefing.WeeklyMapId && bPlaying) {
+        if (Client.TrialBriefing.GhostPlayerId > 0) {
+            return BA_RaceGhost;
+        }
+        return BA_NoGhost;
+    }
+    if (bWeekly && !(Client.TrialBriefing.WeeklyMap ~= travelMap)
+        && (activeLevel == none || activeLevel.MapIndex + 1 != Client.TrialBriefing.WeeklyMapId)) {
+        return BA_EnterLevel;
+    }
+    if (activeLevel == none && Client.TrialBriefing.bImprove) {
+        return BA_SelectLevel;
+    }
+    if (bPlaying) {
+        return BA_AlreadyPlaying;
+    }
+    return BA_PlayHere;
+}
+
+private function UpdateTrialActions()
+{
+    TrophyActionButton.SetVisibility(SelectedTrophyMap != "");
+    if (TrophyActionButton.bVisible) {
+        SetTrialActionButton(TrophyActionButton, GetTrialAction(SelectedTrophyMap, false));
+    }
+    if (bHasWeeklyTrial && Client != none) {
+        SetTrialActionButton(WeeklyActionButton, GetTrialAction(Client.TrialBriefing.PreviewMap, true));
+    }
+    WeeklyActionFeedback.Caption = ActionStatus;
+    WeeklyActionFeedback.SetVisibility(bHasWeeklyTrial && bWeeklyAction && ActionStatus != ""
+        && Client != none && Client.TrialBriefing.WeeklyMap == ActionMap);
+    TrophyActionFeedback.Caption = ActionStatus;
+    TrophyActionFeedback.SetVisibility(!bWeeklyAction && ActionStatus != "" && SelectedTrophyMap == ActionMap);
+}
+
+private function SetTrialActionButton(GUIButton button, EBriefingAction action)
+{
+    switch (action) {
+        case BA_PlayHere: button.Caption = "Play Here"; break;
+        case BA_SelectLevel: button.Caption = "Select Level"; break;
+        case BA_EnterLevel: button.Caption = "Enter Level"; break;
+        case BA_RaceGhost: button.Caption = "Race Ghost"; break;
+        case BA_PlayMap: button.Caption = "Play Map"; break;
+        case BA_VoteMap: button.Caption = "Vote for Map"; break;
+        case BA_AlreadyPlaying: button.Caption = "Already Playing"; break;
+        case BA_NoGhost: button.Caption = "No Ghost"; break;
+        default: button.Caption = "Unavailable"; break;
+    }
+    if (PendingActionId != 0 || action == BA_Unavailable || action == BA_AlreadyPlaying || action == BA_NoGhost) {
+        if (button.MenuState != MSAT_Disabled) {
+            button.DisableMe();
+        }
+    } else if (button.MenuState == MSAT_Disabled) {
+        button.EnableMe();
+    }
+}
+
+private function bool PlayTrial(GUIComponent sender)
+{
+    local GUIController menuController;
+    local EBriefingAction action;
+
+    if (Client == none || PendingActionId != 0) {
+        return false;
+    }
+    bWeeklyAction = sender == WeeklyActionButton;
+    if (bWeeklyAction) {
+        action = GetTrialAction(Client.TrialBriefing.PreviewMap, true);
+    } else {
+        action = GetTrialAction(SelectedTrophyMap, false);
+    }
+    switch (action) {
+        case BA_SelectLevel:
+            menuController = Controller;
+            menuController.CloseAll(false, true);
+            return menuController.OpenMenu(string(class'BTGUI_LevelMenu'));
+        case BA_RaceGhost:
+            PlayerOwner().ConsoleCommand("mutate recordghost" @ Client.TrialBriefing.WeeklyMapId
+                @ Client.TrialBriefing.GhostPlayerId);
+            Controller.CloseAll(false, true);
+            return true;
+        case BA_Unavailable:
+        case BA_AlreadyPlaying:
+        case BA_NoGhost:
+            return false;
+    }
+
+    PendingActionId = ++Client.BriefingActionSerial;
+    Client.OnBriefingActionResult = FinishTrialAction;
+    SetTimer(8.0);
+    ActionStatus = Eval(action == BA_VoteMap, "Submitting vote...", "Starting trial...");
+    if (bWeeklyAction) {
+        ActionMap = Client.TrialBriefing.WeeklyMap;
+        Client.ServerPlayBriefingTrial(PendingActionId);
+    } else {
+        ActionMap = SelectedTrophyMap;
+        Client.ServerPlayBriefingTrial(PendingActionId, SelectedTrophyMap);
+    }
+    return true;
+}
+
+private function FinishTrialAction(int requestId, string status)
+{
+    if (PendingActionId == 0 || requestId != PendingActionId) {
+        return;
+    }
+    ClearPendingAction();
+    ActionStatus = status;
+    if (status == "" && Controller != none) {
+        Controller.CloseAll(false, true);
+    }
+}
+
+private function TrialActionTimedOut(GUIComponent sender)
+{
+    if (PendingActionId != 0) {
+        ClearPendingAction();
+        ActionStatus = "No response. Try again.";
+    }
+}
+
+private function ClearPendingAction()
+{
+    if (PendingActionId != 0) {
+        if (Client != none && Client.BriefingActionSerial == PendingActionId) {
+            Client.OnBriefingActionResult = none;
+        }
+        KillTimer();
+        PendingActionId = 0;
+    }
+}
+
 private function bool OpenTrophyCollection(GUIComponent sender)
 {
     PlayerOwner().ConsoleCommand("ShowTrophies");
@@ -746,6 +949,7 @@ defaultproperties
 {
     PropagateVisibility=false
     OnPreDraw=RequestBriefing
+    OnTimer=TrialActionTimedOut
     TrophyIcon=Texture'CompetitorTrophyIcon'
 
     Begin Object Class=BTGUI_SectionPanel Name=oRecapFrame
@@ -1037,6 +1241,32 @@ defaultproperties
     End Object
     TrophyDetails=oTrophyDetails
 
+    Begin Object Class=GUIButton Name=oTrophyActionButton
+        WinLeft=0.402
+        WinTop=0.878
+        WinWidth=0.128
+        WinHeight=0.036
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        bVisible=false
+        OnClick=PlayTrial
+    End Object
+    TrophyActionButton=oTrophyActionButton
+
+    Begin Object Class=GUILabel Name=oTrophyActionFeedback
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=163,G=190,B=210,A=255)
+        FontScale=FNS_Small
+        bMultiLine=true
+        VertAlign=TXTA_Center
+        bVisible=false
+    End Object
+    TrophyActionFeedback=oTrophyActionFeedback
+
     Begin Object Class=GUIButton Name=oTrophiesButton
         WinLeft=0.402
         WinTop=0.921
@@ -1134,6 +1364,33 @@ defaultproperties
         bVisible=false
     End Object
     WeeklyTarget=oWeeklyTarget
+
+    Begin Object Class=GUILabel Name=oWeeklyActionFeedback
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=163,G=190,B=210,A=255)
+        FontScale=FNS_Small
+        bMultiLine=true
+        VertAlign=TXTA_Center
+        bVisible=false
+    End Object
+    WeeklyActionFeedback=oWeeklyActionFeedback
+
+    Begin Object Class=GUIButton Name=oWeeklyActionButton
+        WinLeft=0.582
+        WinTop=0.919
+        WinWidth=0.185
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        Caption="Unavailable"
+        bVisible=false
+        OnClick=PlayTrial
+    End Object
+    WeeklyActionButton=oWeeklyActionButton
 
     Begin Object Class=GUIButton Name=oWeeklyRecordsButton
         WinLeft=0.783

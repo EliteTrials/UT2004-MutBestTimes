@@ -5521,6 +5521,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
             CR.OnFinishTrialBriefing = InternalOnFinishTrialBriefing;
+            CR.OnPlayBriefingTrial = InternalOnPlayBriefingTrial;
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
@@ -6374,6 +6375,11 @@ private function InternalOnFinishTrialBriefing(BTClient_ClientReplication client
 private function InternalOnRequestTrialBriefing(BTClient_ClientReplication client)
 {
     class'BTTrialBriefing'.static.SendBriefing(self, client);
+}
+
+private function string InternalOnPlayBriefingTrial(BTClient_ClientReplication client, string trophyMap)
+{
+    return class'BTTrialBriefing'.static.PlayTrial(self, client, trophyMap);
 }
 
 private function BuildEventDescription( out array<string> messages )

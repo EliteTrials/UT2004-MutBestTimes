@@ -185,9 +185,10 @@ var transient sTrialBriefing TrialBriefing;
 var transient array<sDailyTrophy> DailyTrophies;
 var transient float DailyTrophiesResetAt;
 var transient int TrialBriefingSerial;
+var transient int BriefingActionSerial;
 var private transient sTrialBriefing IncomingTrialBriefing;
 var private transient array<sDailyTrophy> IncomingDailyTrophies;
-var private transient float NextBriefingRequest, NextBriefingRefresh;
+var private transient float NextBriefingRequest, NextBriefingRefresh, NextBriefingAction;
 var private transient bool bSentTrialBriefing, bTrialBriefingDirty;
 var transient bool bBriefingSpawnPending, bOpenTrialBriefing;
 var transient int BriefingGhostMapId;
@@ -404,8 +405,9 @@ replication
 
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
-        ClientOpenCheckpointMenu, ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete,
-        ClientCheckpointActionResult,
+        ClientBriefingActionResult,
+        ClientOpenCheckpointMenu,
+        ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
@@ -421,6 +423,7 @@ replication
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
+        ServerPlayBriefingTrial,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
@@ -457,7 +460,11 @@ delegate OnRequestAchievementSummary(BTClient_ClientReplication client);
 delegate OnRequestCompetitorStats(BTClient_ClientReplication client);
 delegate OnRequestTrialBriefing(BTClient_ClientReplication client);
 delegate OnFinishTrialBriefing(BTClient_ClientReplication client, bool bPlay, bool bRace);
-
+delegate string OnPlayBriefingTrial(BTClient_ClientReplication client, string trophyMap)
+{
+    return "The selected trial is unavailable.";
+}
+delegate OnBriefingActionResult(int requestId, string status);
 
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
@@ -980,6 +987,27 @@ final function ServerFinishTrialBriefing(bool bPlay, bool bRace)
     if (bOpenTrialBriefing && bBriefingSpawnPending) {
         OnFinishTrialBriefing(self, bPlay, bRace);
     }
+}
+
+// An empty trophy map requests the server's featured trial.
+final function ServerPlayBriefingTrial(int requestId, optional string trophyMap)
+{
+    if (requestId <= 0) {
+        return;
+    }
+    if (myPlayerSlot < 0 || Level.TimeSeconds < NextBriefingAction) {
+        ClientBriefingActionResult(requestId, "Please try again.");
+        return;
+    }
+
+    NextBriefingAction = Level.TimeSeconds + 0.5;
+    ClientBriefingActionResult(requestId, OnPlayBriefingTrial(self, trophyMap));
+}
+
+// An empty status acknowledges an action that starts gameplay.
+final simulated function ClientBriefingActionResult(int requestId, string status)
+{
+    OnBriefingActionResult(requestId, status);
 }
 
 final simulated function ClientBeginTrialBriefing(sTrialBriefing briefing)

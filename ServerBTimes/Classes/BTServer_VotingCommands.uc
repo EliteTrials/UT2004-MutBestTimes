@@ -43,6 +43,56 @@ final static function VoteMapSeq( PlayerController sender, int sequence )
     }
 }
 
+final static function string VoteExactMap(PlayerController sender, string mapName)
+{
+    local xVotingHandler voting;
+    local VotingReplicationInfo voteInfo;
+    local int mapIndex, gameIndex, voteIndex;
+
+    voting = xVotingHandler(sender.Level.Game.VotingHandler);
+    if (voting == none || !voting.bMapVote) {
+        return "Map voting is unavailable.";
+    }
+    if (voting.bLevelSwitchPending) {
+        return "A map change is underway.";
+    }
+    voteIndex = voting.GetMVRIIndex(sender);
+    if (voteIndex < 0 || voting.MVRI[voteIndex] == none || voting.MapCount == 0) {
+        return "Map voting is still loading.";
+    }
+    voteInfo = voting.MVRI[voteIndex];
+
+    for (mapIndex = 0; mapIndex < voting.MapCount; ++mapIndex) {
+        if (!(voting.MapList[mapIndex].MapName ~= mapName)
+            || (!voting.MapList[mapIndex].bEnabled && !sender.PlayerReplicationInfo.bAdmin)) {
+            continue;
+        }
+        gameIndex = voting.CurrentGameConfig;
+        if (gameIndex < 0 || gameIndex >= voting.GameConfig.Length || !voting.IsValidVote(mapIndex, gameIndex)) {
+            for (gameIndex = 0; gameIndex < voting.GameConfig.Length; ++gameIndex) {
+                if (voting.IsValidVote(mapIndex, gameIndex)) {
+                    break;
+                }
+            }
+        }
+        if (gameIndex >= voting.GameConfig.Length) {
+            continue;
+        }
+        if (voteInfo.GameVote == gameIndex && voteInfo.MapVote == mapIndex) {
+            return "You already voted for this map.";
+        }
+        voting.SubmitMapVote(mapIndex, gameIndex, sender);
+        if (voting.bLevelSwitchPending || sender.Level.bLevelChange || sender.Level.NextURL != "") {
+            return "Changing map...";
+        }
+        if (voteInfo.GameVote == gameIndex && voteInfo.MapVote == mapIndex) {
+            return "Vote submitted.";
+        }
+        return "Vote unavailable. Try again.";
+    }
+    return "This map is unavailable for voting.";
+}
+
 final static function VoteMap( PlayerController sender, string mapName )
 {
     local int i, j;
