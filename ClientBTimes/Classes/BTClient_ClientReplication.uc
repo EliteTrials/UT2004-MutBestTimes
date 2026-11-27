@@ -143,6 +143,7 @@ struct sCompetitorStats
     var int Accolades;
     var int AccoladePoints;
     var int Trophies;
+    var int TrophiesExchanged;
     var int Level;
     var int Experience;
     var int Currency;

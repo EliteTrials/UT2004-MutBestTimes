@@ -349,7 +349,11 @@ final function int FindRecord( string mapName )
     return -1;
 }
 
-final function string FormatMapSummary(int recordIndex, BTServer_PlayersData playerData, optional int requesterPlayerId)
+final function string FormatMapSummary(
+    int recordIndex,
+    BTServer_PlayersData playerData,
+    optional int requesterPlayerId,
+    optional bool bDailyTrophy)
 {
     local int playerIndex, count, i, levelIndex;
     local string data;
@@ -372,6 +376,9 @@ final function string FormatMapSummary(int recordIndex, BTServer_PlayersData pla
         data = "R:" $ Rec[recordIndex].MapTier $ " ";
     }
     data $= "N:" $ count;
+    if (bDailyTrophy) {
+        data $= " D:1";
+    }
     if (bHasPersonalBest) {
         data $= " B:1";
     }

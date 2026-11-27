@@ -93,9 +93,16 @@ final static function string ParseMapName(string mapName)
     return mapName;
 }
 
-final static function string ParseMapNameData(string mapName, out string timeString, out string recordsCount,
-    out string mapRating, out string recordHolder, optional out float recordTime, optional out byte personalBest,
-    optional out byte checkpoint)
+final static function string ParseMapNameData(
+    string mapName,
+    out string timeString,
+    out string recordsCount,
+    out string mapRating,
+    out string recordHolder,
+    optional out float recordTime,
+    optional out byte personalBest,
+    optional out byte checkpoint,
+    optional out byte dailyTrophy)
 {
     local int i, holderPos, decimalPos;
     local string data;
@@ -103,6 +110,7 @@ final static function string ParseMapNameData(string mapName, out string timeStr
 
     personalBest = 0;
     checkpoint = 0;
+    dailyTrophy = 0;
     i = InStr(mapName, "$$");
     if( i != -1 )
     {
@@ -137,6 +145,10 @@ final static function string ParseMapNameData(string mapName, out string timeStr
                     checkpoint = byte(prop[1] == "1");
                     break;
 
+                case "D":
+                    dailyTrophy = byte(prop[1] == "1");
+                    break;
+
                 case "R":
                     mapRating = prop[1];
                     decimalPos = InStr(mapRating, ".");
@@ -162,7 +174,9 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local string mapTxt, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt;
     local eMenuState oldState;
     local VotingHandler.MapVoteMapList mapEntry;
-    local byte personalBest, checkpoint;
+    local byte personalBest, checkpoint, dailyTrophy;
+    local float trophySize;
+    local Texture trophyIcon;
 
     mapEntry = GetMapEntry(SortData[i].SortItem);
     if (mapEntry.MapName == "") {
@@ -170,7 +184,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
 
     mapTxt = ParseMapNameData(mapEntry.MapName, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, recordTime,
-        personalBest, checkpoint);
+        personalBest, checkpoint, dailyTrophy);
     hoursTxt = string(mapEntry.PlayCount/100)$"h";
     if (recordsCountTxt == "") {
         hoursTxt = "-";
@@ -218,6 +232,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         hoursTxt, FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
+    if (dailyTrophy != 0 && CellWidth >= 30.0 && H > 2.0) {
+        trophyIcon = Texture'DossierTrophiesIcon';
+        trophySize = FMin(16.0, H - 2.0);
+        CellWidth -= trophySize + 6.0;
+        C.Style = 5;
+        C.DrawColor = #0xFFFFFFFF;
+        C.SetPos(CellLeft + CellWidth + 2.0, Y + (H - trophySize)*0.5);
+        C.DrawTile(trophyIcon, trophySize, trophySize, 0, 0, trophyIcon.USize, trophyIcon.VSize);
+        C.Style = 1;
+    }
     DrawStyle.FontColors[0] = GetColumnColor( 1 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         mapTxt, FontScale );
@@ -561,7 +585,7 @@ defaultproperties
     ColumnHeadings(6)="Seq"
 
 	ColumnHeadingHints(0)="Number of hours this map has been played for."
-    ColumnHeadingHints(1)="Map Name."
+    ColumnHeadingHints(1)="Map name. The trophy marks a daily reward."
     ColumnHeadingHints(2)="Ranked personal bests that players have set."
     ColumnHeadingHints(3)="Best time record on this map."
     ColumnHeadingHints(4)="Best time set by."

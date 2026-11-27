@@ -1044,6 +1044,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
     stats.Accolades = PDat.CountCompletedAchievements(self, playerSlot);
     stats.AccoladePoints = PDat.Player[playerSlot].PLAchiev;
     stats.Trophies = PDat.Player[playerSlot].Trophies.Length;
+    stats.TrophiesExchanged = PDat.Player[playerSlot].TrophiesExchanged;
     stats.Level = PDat.GetLevel(playerSlot);
     stats.Experience = PDat.Player[playerSlot].LevelData.Experience;
     stats.Currency = PDat.Player[playerSlot].LevelData.BTPoints;
@@ -1193,7 +1194,18 @@ private function InternalOnGetLocalMapStats(out VotingHandler.MapVoteMapList map
         }
     }
     mapEntry.PlayCount = int(RDat.Rec[recordIndex].PlayHours*100.0);
-    mapEntry.MapName $= "$$" $ RDat.FormatMapSummary(recordIndex, PDat, requesterPlayerId);
+    mapEntry.MapName $= "$$" $ FormatVotingMapSummary(recordIndex, requesterPlayerId);
+}
+
+final function string FormatVotingMapSummary(int recordIndex, int requesterPlayerId)
+{
+    local bool bDailyTrophy;
+
+    if (ChallengesManager != none) {
+        bDailyTrophy = ChallengesManager.IsTodaysChallenge(RDat.Rec[recordIndex].TMN);
+    }
+
+    return RDat.FormatMapSummary(recordIndex, PDat, requesterPlayerId, bDailyTrophy);
 }
 
 final function bool InternalOnPlayerChangeLevel( Controller other,
@@ -2805,7 +2817,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             j = 5 ** (float(int(params[0]))/(float(MinExchangeableTrophies)/2f));
             PDat.GiveCurrencyPoints( self, Rep.myPlayerSlot, j, true );
             PDat.Player[Rep.myPlayerSlot].Trophies.Remove( 0, int(params[0]) );
+            PDat.Player[Rep.myPlayerSlot].TrophiesExchanged += int(params[0]);
             Rep.ClientInvalidateAchievementSummary();
+            Rep.InvalidateTrialBriefing();
+            InternalOnRequestCompetitorStats(Rep);
 
             NotifyPlayers( sender,
               sender.GetHumanReadableName() @ class'HUD'.default.GoldColor $ "Exchanged" @ int(params[0]) @ "trophies for" @ j @ "Liandri Credits!",

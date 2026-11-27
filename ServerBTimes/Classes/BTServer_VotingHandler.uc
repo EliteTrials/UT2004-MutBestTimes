@@ -376,7 +376,7 @@ function string InjectMapNameData( BTClient_VRI VRI, int mapIndex, int requester
         return "";
     }
 
-    return BT.RDat.FormatMapSummary(recordIndex, BT.PDat, requesterPlayerId);
+    return BT.FormatVotingMapSummary(recordIndex, requesterPlayerId);
 }
 
 // FIXME: Duplicate record lookup, should add this together with the map injecting event.

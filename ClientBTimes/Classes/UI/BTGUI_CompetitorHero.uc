@@ -334,6 +334,17 @@ function bool InternalOnDrawStats(Canvas C)
             class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Trophies),
             Texture'DossierTrophiesIcon'
         );
+        y += cardHeight + 5;
+        DrawStatCard(
+            C,
+            rightX,
+            y,
+            columnWidth,
+            cardHeight,
+            "Trophies Exchanged",
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.TrophiesExchanged),
+            Texture'DossierTrophiesIcon'
+        );
     }
 
     if ((StatsClient == none || !StatsClient.CompetitorStats.bReady)
