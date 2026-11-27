@@ -55,16 +55,46 @@ protected function bool CanEnterTrialLevel(BTClient_LevelReplication levelRep)
         && levelRep.HasPlayerStart();
 }
 
-private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex, bool bResumeCheckpoint)
+private function string InternalOnSelectTrialLevel(
+    BTClient_ClientReplication CRI,
+    int mapIndex,
+    bool bResumeCheckpoint,
+    optional bool bRacePersonalBest,
+    optional bool bReset)
 {
     local PlayerController player;
     local BTClient_LevelReplication levelRep;
     local string prerequisite;
+    local float resetDelay;
 
     player = PlayerController(CRI.Owner);
     if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator
         || CRI.bBriefingSpawnPending) {
         return "Join the match to play a level.";
+    }
+
+    if (bReset) {
+        levelRep = CRI.PlayingLevel;
+        if (levelRep == none) {
+            levelRep = MRI.MapLevel;
+        }
+        if (player.Pawn == none || player.Pawn.Health <= 0 || Level.Game.bGameEnded || levelRep == none
+            || levelRep.MapIndex != mapIndex) {
+            return "You must be playing this level to reset it.";
+        }
+        resetDelay = 10.0;
+        if (Level.NetMode == NM_Standalone) {
+            resetDelay = 1.0;
+        }
+        if (Level.TimeSeconds - player.Pawn.LastStartTime <= resetDelay) {
+            return "Wait a moment before resetting again.";
+        }
+        QueueLevelGhost(CRI, levelRep, bRacePersonalBest);
+        if (!bRacePersonalBest && GhostManager != none) {
+            GhostManager.KillGhostFor(player, false, true);
+        }
+        player.Suicide();
+        return "";
     }
 
     if (bResumeCheckpoint) {
@@ -118,7 +148,9 @@ private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CR
     if (bResumeCheckpoint && !CheckPointHandler.HasSavedCheckpoint(CRI, levelRep)) {
         return "No resumable checkpoint was found for this level.";
     }
+    QueueLevelGhost(CRI, levelRep, bRacePersonalBest && !bResumeCheckpoint);
     if (!levelRep.PlayerEnterLevel(CRI)) {
+        CRI.BriefingGhostMapId = 0;
         return "Could not enter this level.";
     }
     if (bResumeCheckpoint) {
@@ -126,6 +158,24 @@ private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CR
     }
 
     return "";
+}
+
+private function QueueLevelGhost(
+    BTClient_ClientReplication client,
+    BTClient_LevelReplication trial,
+    bool bRacePersonalBest)
+{
+    local int recordIndex;
+
+    client.BriefingGhostMapId = 0;
+    if (!bRacePersonalBest || trial.MapIndex < 0 || trial.MapIndex >= RDat.Rec.Length) {
+        return;
+    }
+
+    recordIndex = RDat.FindRecordSlot(trial.MapIndex, client.PlayerId);
+    if (class'BTTrialBriefing'.static.HasPersonalGhost(Outer, trial.MapIndex, recordIndex)) {
+        client.BriefingGhostMapId = trial.MapIndex + 1;
+    }
 }
 
 protected function InitializeSoloSupreme()

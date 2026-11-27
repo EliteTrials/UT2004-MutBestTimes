@@ -745,7 +745,10 @@ final function RestartGhostFor(Controller c, optional bool bFromCheckpoint, opti
     }
 }
 
-final function bool KillGhostFor( Controller c, optional bool bOnlyKillWatchReplay )
+final function bool KillGhostFor(
+    Controller c,
+    optional bool bOnlyKillWatchReplay,
+    optional bool bOnlyPersonalBest)
 {
     local int i;
     local bool bKilled;
@@ -755,7 +758,8 @@ final function bool KillGhostFor( Controller c, optional bool bOnlyKillWatchRepl
         if (CustomGhosts[i] == none) {
             CustomGhosts.Remove(i, 1);
         } else if (CustomGhosts[i].CustomController == c) {
-            if (bOnlyKillWatchReplay && !CustomGhosts[i].bWatchReplay) {
+            if ((bOnlyKillWatchReplay && !CustomGhosts[i].bWatchReplay)
+                || (bOnlyPersonalBest && !CustomGhosts[i].bPersonalBest)) {
                 continue;
             }
 

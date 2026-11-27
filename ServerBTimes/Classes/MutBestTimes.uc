@@ -1660,6 +1660,8 @@ event PreBeginPlay()
         }
     }
 
+    MRI.bCheckpointPlacementEnabled = CurMode != none && CurMode.CanSetClientSpawn();
+
     Store = class'BTStore'.static.Load( self );
     if( Store != none && Store.Teams.Length > 0 )
     {

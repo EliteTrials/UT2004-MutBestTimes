@@ -264,7 +264,7 @@ struct sLevelMenuEntry
     var string Title, RecordName, Prerequisite, TopHolders;
     var int RecordCount, PersonalRank;
     var float TopTime, PersonalTime;
-    var bool bCanEnter, bLocked, bCanResumeCheckpoint;
+    var bool bCanEnter, bLocked, bCanResumeCheckpoint, bHasPersonalGhost;
 };
 
 var transient int LevelMenuRequestSerial;
@@ -1443,7 +1443,12 @@ final function ServerRequestLevelMenu(int requestId)
 }
 
 // The hub is represented by map index -1.
-final function ServerSelectTrialLevel(int requestId, int mapIndex, optional bool bResumeCheckpoint)
+final function ServerSelectTrialLevel(
+    int requestId,
+    int mapIndex,
+    optional bool bResumeCheckpoint,
+    optional bool bRacePersonalBest,
+    optional bool bReset)
 {
     if (requestId <= 0 || PlayerController(Owner) == none) {
         return;
@@ -1454,7 +1459,7 @@ final function ServerSelectTrialLevel(int requestId, int mapIndex, optional bool
     }
 
     NextLevelSelectionTime = Level.TimeSeconds + 0.5;
-    ClientLevelSelectionResult(requestId, MRI.OnSelectTrialLevel(self, mapIndex, bResumeCheckpoint));
+    ClientLevelSelectionResult(requestId, MRI.OnSelectTrialLevel(self, mapIndex, bResumeCheckpoint, bRacePersonalBest, bReset));
 }
 
 simulated final function bool IsAtCheckpointResumeSpawn(Pawn playerPawn)

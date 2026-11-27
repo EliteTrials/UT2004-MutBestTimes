@@ -51,6 +51,7 @@ private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int 
         entry.bCanResumeCheckpoint = CheckPointHandler != none && CheckPointHandler.HasSavedCheckpoint(CRI, levelRep);
         entry.bLocked = IsTrialLevelLocked(levelRep, CRI.PlayerId, entry.Prerequisite);
         recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
+        entry.bHasPersonalGhost = class'BTTrialBriefing'.static.HasPersonalGhost(Outer, mapIndex, recordIndex);
         entry.PersonalRank = recordIndex + 1;
         entry.PersonalTime = 0;
         if (recordIndex >= 0) {
@@ -64,7 +65,7 @@ private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int 
         if (rowIndex >= CRI.SentLevelMenuEntries.Length || previous.MapIndex != entry.MapIndex
             || previous.RecordName != entry.RecordName || previous.Title != entry.Title
             || previous.bCanEnter != entry.bCanEnter || previous.bLocked != entry.bLocked
-            || previous.bCanResumeCheckpoint != entry.bCanResumeCheckpoint
+            || previous.bCanResumeCheckpoint != entry.bCanResumeCheckpoint || previous.bHasPersonalGhost != entry.bHasPersonalGhost
             || previous.Prerequisite != entry.Prerequisite || previous.PersonalRank != entry.PersonalRank
             || previous.PersonalTime != entry.PersonalTime) {
             CRI.SentLevelMenuEntries[rowIndex] = entry;

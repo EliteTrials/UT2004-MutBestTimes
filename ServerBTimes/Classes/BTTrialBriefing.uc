@@ -149,16 +149,14 @@ static final function FinishArrival(
     }
 
     trial = FindImproveLevel(BT, client, recordIndex);
-    if (trial != none && bRace && HasPersonalGhost(BT, trial.MapIndex, recordIndex)) {
-        client.BriefingGhostMapId = trial.MapIndex + 1;
-    }
     if (trial != none && BT.MRI.MapLevel == none && client.PlayingLevel != trial) {
-        errorText = BT.MRI.OnSelectTrialLevel(client, trial.MapIndex, false);
+        errorText = BT.MRI.OnSelectTrialLevel(client, trial.MapIndex, false, bRace);
         if (errorText == "") {
             return;
         }
-        client.BriefingGhostMapId = 0;
         player.ClientMessage(errorText);
+    } else if (trial != none && bRace && HasPersonalGhost(BT, trial.MapIndex, recordIndex)) {
+        client.BriefingGhostMapId = trial.MapIndex + 1;
     }
 
     if (BT.Level.Game.bWaitingToStartMatch) {

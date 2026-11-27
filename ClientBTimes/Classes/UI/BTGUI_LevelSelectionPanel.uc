@@ -8,7 +8,9 @@ var private automated GUILabel CountLabel, EmptyLabel;
 var private automated GUIEditBox SearchBox;
 var private automated BTGUI_ComboBox StatusFilter;
 var private automated GUIImage DetailsCanvas;
-var private automated GUIButton ResetButton, PlayButton, ResumeButton, RecordsButton, HubButton;
+var private automated BTGUI_OutlineActionIcon PlayActionIcon, ResumeActionIcon, RecordsActionIcon, HubActionIcon, ResetActionIcon, SetCheckpointActionIcon;
+var private automated GUIButton ResetButton, PlayButton, ResumeButton, RecordsButton, HubButton, RespawnButton, SetCheckpointButton;
+var private automated BTGUI_PersonalGhostToggle GhostToggle;
 
 var private array<BTClient_ClientReplication.sLevelMenuEntry> Levels, IncomingLevels;
 var private BTClient_ClientReplication CRI;
@@ -27,6 +29,13 @@ event InitComponent(GUIController controller, GUIComponent owner)
 
     super.InitComponent(controller, owner);
 
+    PlayActionIcon.TargetButton = PlayButton;
+    ResumeActionIcon.TargetButton = ResumeButton;
+    RecordsActionIcon.TargetButton = RecordsButton;
+    HubActionIcon.TargetButton = HubButton;
+    ResetActionIcon.TargetButton = RespawnButton;
+    SetCheckpointActionIcon.TargetButton = SetCheckpointButton;
+
     class'BTStaticUtils'.static.ApplyCompactScrollBar(LevelsListBox.MyScrollBar, controller);
     list = LevelsListBox.List;
     list.OnDrawItem = InternalOnDrawLevel;
@@ -41,24 +50,41 @@ event InitComponent(GUIController controller, GUIComponent owner)
     StatusFilter.SetText("All Levels");
     StatusFilter.OnChange = InternalOnFilterChanged;
     SearchBox.OnChange = InternalOnFilterChanged;
+    ListBackground.WinWidth = TrialTabListWidth;
+    DetailsBackground.WinLeft = TrialTabDetailsLeft;
+    DetailsBackground.WinWidth = 1.0 - TrialTabDetailsLeft;
     if (BTGUI_LevelMenu(owner) != none) {
         ListBackground.WinTop = 0.0;
         ListBackground.WinHeight = 1.0;
         DetailsBackground.WinTop = 0.0;
         DetailsBackground.WinHeight = 1.0;
+    } else {
+        ListBackground.WinTop = TrialTabFrameTop;
+        ListBackground.WinHeight = TrialTabFrameBottom - TrialTabFrameTop;
+        DetailsBackground.WinTop = ListBackground.WinTop;
+        DetailsBackground.WinHeight = ListBackground.WinHeight;
     }
 }
 
 function bool InternalOnPreDrawLayout(Canvas C)
 {
     local float inset, gap, controlHeight, footerHeight, x, y, width, footerTop, gridTop, gridHeight;
-    local float sectionBottom, filterWidth, resetWidth, detailsTop, actionsTop;
+    local float sectionBottom, detailsBottom, filterWidth, resetWidth, detailsTop, actionsTop;
     local int columns, rows;
 
     inset = FClamp(ActualWidth() * 0.012, 8, 16);
     gap = FClamp(inset * 0.75, 6, 12);
     controlHeight = FClamp(C.SizeY * 0.038, 26, 40);
     footerHeight = FClamp(ActualHeight() * 0.038, 26, 40);
+
+    x = DetailsBackground.ActualLeft() + inset;
+    width = DetailsBackground.ActualWidth() - inset * 2;
+    if (width > 0.0) {
+        detailsTop = DetailsBackground.ActualTop() + DetailsBackground.HeaderHeight + inset;
+        detailsBottom = DetailsBackground.ActualTop() + DetailsBackground.ActualHeight() - inset;
+        actionsTop = LayoutActions(x, detailsBottom, width, footerHeight, gap);
+        DetailsCanvas.SetPosition(x, detailsTop, width, FMax(0, actionsTop - gap - detailsTop), true);
+    }
 
     x = ListBackground.ActualLeft() + inset;
     y = ListBackground.ActualTop() + ListBackground.HeaderHeight + inset;
@@ -94,12 +120,6 @@ function bool InternalOnPreDrawLayout(Canvas C)
         width - resetWidth, ActualHeight()*0.045, true);
     EmptyLabel.SetPosition(x, gridTop + (gridHeight - controlHeight) * 0.5, width, controlHeight, true);
 
-    x = DetailsBackground.ActualLeft() + inset;
-    width = DetailsBackground.ActualWidth() - inset * 2;
-    detailsTop = DetailsBackground.ActualTop() + DetailsBackground.HeaderHeight + inset;
-    actionsTop = LayoutActions(x, sectionBottom, width, footerHeight, gap);
-    DetailsCanvas.SetPosition(x, detailsTop, width, FMax(0, actionsTop - gap - detailsTop), true);
-
     return false;
 }
 
@@ -107,35 +127,43 @@ private function float LayoutActions(float X, float bottom, float width, float h
 {
     local GUIButton actions[3];
     local int i, count;
-    local float top, buttonWidth;
+    local float top, primaryWidth, buttonWidth, ghostWidth;
+    local GUIButton primaryAction;
 
-    if (ResumeButton.bVisible) {
-        top = bottom - height;
-        if (RecordsButton.bVisible || HubButton.bVisible) {
-            buttonWidth = width;
-            if (RecordsButton.bVisible && HubButton.bVisible) {
-                buttonWidth = (width - gap) * 0.5;
-            }
-            if (RecordsButton.bVisible) {
-                RecordsButton.SetPosition(X, top, buttonWidth, height, true);
-            }
-            if (HubButton.bVisible) {
-                HubButton.SetPosition(X + width - buttonWidth, top, buttonWidth, height, true);
-            }
-            top -= height + gap;
+    top = bottom;
+    if (RespawnButton.bVisible && SetCheckpointButton.bVisible) {
+        top -= height;
+        ghostWidth = 0.0;
+        if (GhostToggle.bVisible) {
+            ghostWidth = FMin(GhostToggle.GetPreferredWidth(height), width*0.25);
         }
-
-        buttonWidth = width;
+        primaryWidth = width - gap;
+        if (ghostWidth > 0.0) {
+            primaryWidth -= ghostWidth + gap;
+        }
+        primaryWidth *= 0.5;
+        RespawnButton.SetPosition(X, top, primaryWidth, height, true);
+        SetCheckpointButton.SetPosition(X + primaryWidth + gap, top, primaryWidth, height, true);
+        if (ghostWidth > 0.0) {
+            GhostToggle.SetPosition(X + width - ghostWidth, top, ghostWidth, height, true);
+        }
+    } else if (PlayButton.bVisible || RespawnButton.bVisible) {
+        primaryAction = RespawnButton;
         if (PlayButton.bVisible) {
-            buttonWidth = (width - gap) * 0.5;
-            PlayButton.SetPosition(X + buttonWidth + gap, top, buttonWidth, height, true);
+            primaryAction = PlayButton;
         }
-        ResumeButton.SetPosition(X, top, buttonWidth, height, true);
-        return top;
+        top -= height;
+        primaryWidth = width;
+        if (GhostToggle.bVisible) {
+            ghostWidth = FMin(GhostToggle.GetPreferredWidth(height), width*0.5);
+            primaryWidth -= ghostWidth + gap;
+            GhostToggle.SetPosition(X + primaryWidth + gap, top, ghostWidth, height, true);
+        }
+        primaryAction.SetPosition(X, top, primaryWidth, height, true);
     }
 
-    if (PlayButton.bVisible) {
-        actions[count++] = PlayButton;
+    if (ResumeButton.bVisible) {
+        actions[count++] = ResumeButton;
     }
     if (RecordsButton.bVisible) {
         actions[count++] = RecordsButton;
@@ -143,23 +171,22 @@ private function float LayoutActions(float X, float bottom, float width, float h
     if (HubButton.bVisible) {
         actions[count++] = HubButton;
     }
-    if (count == 0) {
-        return bottom;
-    }
-
-    top = bottom - height;
-    if (count == 3 && width < 360) {
-        buttonWidth = (width - gap) * 0.5;
-        RecordsButton.SetPosition(X, top, buttonWidth, height, true);
-        HubButton.SetPosition(X + buttonWidth + gap, top, buttonWidth, height, true);
+    if (count == 3 && width < 340.0) {
         top -= height + gap;
-        PlayButton.SetPosition(X, top, width, height, true);
-        return top;
+        ResumeButton.SetPosition(X, top, width, height, true);
+        actions[0] = RecordsButton;
+        actions[1] = HubButton;
+        count = 2;
     }
-
-    buttonWidth = (width - gap * (count - 1)) / count;
-    for (i = 0; i < count; ++i) {
-        actions[i].SetPosition(X + i * (buttonWidth + gap), top, buttonWidth, height, true);
+    if (count > 0) {
+        if (top != bottom) {
+            top -= gap;
+        }
+        top -= height;
+        buttonWidth = (width - gap*(count - 1)) / count;
+        for (i = 0; i < count; ++i) {
+            actions[i].SetPosition(X + i*(buttonWidth + gap), top, buttonWidth, height, true);
+        }
     }
 
     return top;
@@ -524,7 +551,7 @@ private function UpdateListStatus()
     local bool bHasFilters;
 
     bHasFilters = SearchBox.GetText() != "" || StatusFilter.GetText() != "All Levels";
-    ResetButton.Caption = "Reset";
+    ResetButton.Caption = "Clear";
     if (bLoadFailed) {
         ResetButton.Caption = "Retry";
     }
@@ -629,7 +656,7 @@ private function vector GetPreviewLocation(Actor camera)
 
 private function UpdateActions()
 {
-    local bool bHasSelection, bCanChangeLevel, bShowPlay, bShowRecords, bShowResume;
+    local bool bHasSelection, bCanChangeLevel, bShowPlay, bShowRecords, bShowResume, bShowRespawn, bShowSetCheckpoint, bShowGhost;
     local PlayerController player;
     local PlayerReplicationInfo PRI;
 
@@ -645,6 +672,11 @@ private function UpdateActions()
         bShowPlay = PRI != none && !bSpectating && Levels[SelectedLevel].bCanEnter
             && !Levels[SelectedLevel].bLocked && Levels[SelectedLevel].MapIndex != CurrentMapIndex;
         bShowRecords = Levels[SelectedLevel].RecordName != "";
+        bShowRespawn = !bSpectating && player != none && player.Pawn != none && player.Pawn.Health > 0
+            && Levels[SelectedLevel].MapIndex == CurrentMapIndex;
+        bShowSetCheckpoint = bShowRespawn && CRI != none && CRI.MRI != none
+            && CRI.MRI.bCheckpointPlacementEnabled && CRI.MRI.RecordState != RS_QuickStart;
+        bShowGhost = (bShowPlay || bShowRespawn) && Levels[SelectedLevel].bHasPersonalGhost;
         if (PRI != none && !bSpectating && !Levels[SelectedLevel].bLocked) {
             if (Levels[SelectedLevel].MapIndex == CurrentMapIndex) {
                 bShowResume = CRI != none && CRI.bCanResumeCheckpoint;
@@ -655,6 +687,9 @@ private function UpdateActions()
     }
 
     SetActionState(PlayButton, bShowPlay, bCanChangeLevel);
+    SetActionState(RespawnButton, bShowRespawn, bCanChangeLevel);
+    SetActionState(SetCheckpointButton, bShowSetCheckpoint, bCanChangeLevel);
+    SetActionState(GhostToggle, bShowGhost, bCanChangeLevel);
     SetActionState(ResumeButton, bShowResume,
         bCanChangeLevel && player != none && player.Pawn != none && player.Pawn.Health > 0);
     SetActionState(RecordsButton, bShowRecords, PendingSelectionId == 0);
@@ -706,13 +741,34 @@ function bool InternalOnReturnToHub(GUIComponent sender)
     return true;
 }
 
-private function SelectTrialLevel(int mapIndex, string message, optional bool bResumeCheckpoint)
+private function bool InternalOnRespawn(GUIComponent sender)
+{
+    RefreshCurrentLevel();
+    UpdateActions();
+    if (RespawnButton.bVisible && RespawnButton.MenuState != MSAT_Disabled) {
+        SelectTrialLevel(CurrentMapIndex, "Resetting level...", false, true);
+    }
+    return true;
+}
+
+private function bool InternalOnSetCheckpoint(GUIComponent sender)
+{
+    RefreshCurrentLevel();
+    UpdateActions();
+    if (SetCheckpointButton.bVisible && SetCheckpointButton.MenuState != MSAT_Disabled) {
+        PlayerOwner().ConsoleCommand("SetClientSpawn");
+    }
+    return true;
+}
+
+private function SelectTrialLevel(int mapIndex, string message, optional bool bResumeCheckpoint, optional bool bReset)
 {
     SelectionStatus = message;
     PendingSelectionId = ++CRI.LevelMenuRequestSerial;
     SelectionDeadline = PlayerOwner().Level.TimeSeconds + 8.0;
     UpdateActions();
-    CRI.ServerSelectTrialLevel(PendingSelectionId, mapIndex, bResumeCheckpoint);
+    CRI.ServerSelectTrialLevel(PendingSelectionId, mapIndex, bResumeCheckpoint,
+        GhostToggle.bVisible && GhostToggle.bRacePersonalBest, bReset);
 }
 
 private function InternalOnSelectionResult(int requestId, string errorText)
@@ -1174,19 +1230,12 @@ defaultproperties
     Begin Object Class=BTGUI_SectionPanel Name=oListBackground
         Caption="LEVELS"
         WinLeft=0.000
-        WinTop=0.010
-        WinWidth=0.588
-        WinHeight=0.940
         RenderWeight=0.05
     End Object
     ListBackground=oListBackground
 
     Begin Object Class=BTGUI_SectionPanel Name=oDetailsBackground
         Caption="LEVEL DETAILS"
-        WinLeft=0.598
-        WinTop=0.010
-        WinWidth=0.402
-        WinHeight=0.940
         RenderWeight=0.05
     End Object
     DetailsBackground=oDetailsBackground
@@ -1257,7 +1306,7 @@ defaultproperties
     CountLabel=oCountLabel
 
     Begin Object Class=GUIButton Name=oResetButton
-        Caption="Reset"
+        Caption="Clear"
         Hint="Clear the search and filter."
         StyleName="BTButton"
         FontScale=FNS_Small
@@ -1346,4 +1395,66 @@ defaultproperties
         OnClick=InternalOnReturnToHub
     End Object
     HubButton=oHubButton
+
+    Begin Object Class=GUIButton Name=oRespawnButton
+        Caption="Reset"
+        Hint="Respawn in your current level."
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        bVisible=false
+        TabOrder=8
+        OnClick=InternalOnRespawn
+    End Object
+    RespawnButton=oRespawnButton
+
+    Begin Object Class=GUIButton Name=oSetCheckpointButton
+        Caption="Set Checkpoint"
+        Hint="Set a checkpoint at your current position."
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        bVisible=false
+        TabOrder=10
+        OnClick=InternalOnSetCheckpoint
+    End Object
+    SetCheckpointButton=oSetCheckpointButton
+
+    Begin Object Class=BTGUI_PersonalGhostToggle Name=oGhostToggle
+        WinWidth=0.0
+        WinHeight=0.0
+        bVisible=false
+        TabOrder=9
+    End Object
+    GhostToggle=oGhostToggle
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oPlayActionIcon
+        ActionIcon=OAI_Play
+    End Object
+    PlayActionIcon=oPlayActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oResumeActionIcon
+        ActionIcon=OAI_RestoreCheckpoint
+    End Object
+    ResumeActionIcon=oResumeActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oRecordsActionIcon
+        ActionIcon=OAI_RankedRecords
+    End Object
+    RecordsActionIcon=oRecordsActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oHubActionIcon
+        ActionIcon=OAI_Hub
+    End Object
+    HubActionIcon=oHubActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oResetActionIcon
+        ActionIcon=OAI_Reset
+    End Object
+    ResetActionIcon=oResetActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oSetCheckpointActionIcon
+        ActionIcon=OAI_SetCheckpoint
+    End Object
+    SetCheckpointActionIcon=oSetCheckpointActionIcon
 }

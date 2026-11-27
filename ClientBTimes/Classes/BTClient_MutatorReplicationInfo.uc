@@ -19,7 +19,8 @@ var bool
     bSoloMap,
     bKeyMap,
     bHasInitialized,                                                            // Client Only
-    bCompetitiveMode;
+    bCompetitiveMode,
+    bCheckpointPlacementEnabled;
 
 /* Server and Client */
 var enum ERecordState
@@ -63,7 +64,7 @@ replication
     // Only replicated once
     reliable if( bNetInitial )
         Credits, RankingPage,
-        bSoloMap, bKeyMap,
+        bSoloMap, bKeyMap, bCheckpointPlacementEnabled,
         RecordsCount, MaxRecords,
         PlayersCount, RankedPlayersCount,
         BaseLevel, MapLevel;
@@ -82,7 +83,12 @@ delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
 
 delegate OnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry);
 
-delegate string OnSelectTrialLevel(BTClient_ClientReplication CRI, int mapIndex, bool bResumeCheckpoint)
+delegate string OnSelectTrialLevel(
+    BTClient_ClientReplication CRI,
+    int mapIndex,
+    bool bResumeCheckpoint,
+    optional bool bRacePersonalBest,
+    optional bool bReset)
 {
     return "There are no selectable trials on this map.";
 }
