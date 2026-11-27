@@ -123,11 +123,11 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     C.DrawColor = separatorColor;
     C.SetPos(CellLeft, Y + 4);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H - 8, 0, 0, 1, 1);
-    if( DataRows[i].Format == F_Time )
+    if (DataRows[i].Format == F_Time && DataRows[i].Value != "N/A")
     {
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, DataRows[i].Value, valueWidth, valueHeight);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, DataRows[i].Value, valueWidth, valueHeight);
         valueWidth = FMin(valueWidth, CellWidth - 20);
-        class'BTClient_Interaction'.static.DrawRecordTimeText(
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
             C,
             CellLeft + CellWidth - 10 - valueWidth,
             Y + (H - valueHeight)*0.5,

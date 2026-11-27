@@ -303,8 +303,8 @@ private function DrawMapTime(Canvas C, GUIStyles drawStyle, float X, float Y, fl
         timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     }
     if (timeText != "") {
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, textWidth, textHeight);
-        class'BTClient_Interaction'.static.DrawRecordTimeText(
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, textWidth, textHeight);
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
             C, X, Y + (H - textHeight)*0.5, timeText, timeColor, availableWidth
         );
     } else {

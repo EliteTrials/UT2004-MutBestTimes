@@ -116,12 +116,12 @@ private function DrawRecordSummaryCard(
     valueY = Y + labelHeight + 7;
     if (bRecordTime) {
         resolutionScale = 1.0;
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
         if (valueWidth > W - 16) {
             resolutionScale = 0.8;
-            class'BTClient_Interaction'.static.RecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
+            class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
         }
-        class'BTClient_Interaction'.static.DrawRecordTimeText(
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
             C, X + 8, valueY + 2, value, SummaryCardValueColor, W - 16, resolutionScale
         );
     } else {

@@ -102,14 +102,28 @@ var const Texture MedalIcons[8];
 
 static final function int GetScreenFontIndex(Canvas C, optional float ResolutionScale)
 {
-    local int fontIndex;
-    local float scaledWidth;
-
     if (ResolutionScale <= 0.0) {
         ResolutionScale = 1.0;
     }
 
-    fontIndex = 7 - class'BTClient_Config'.static.FindSavedData().ScreenFontSize;
+    return GetResolutionFontIndex(C, ResolutionScale,
+        7 - class'BTClient_Config'.static.FindSavedData().ScreenFontSize);
+}
+
+static final function int GetMenuScreenFontIndex(Canvas C, optional float ResolutionScale)
+{
+    if (ResolutionScale <= 0.0) {
+        ResolutionScale = 1.0;
+    }
+
+    // Menu timer fonts use the default ScreenFontSize baseline, independent of the HUD setting.
+    return GetResolutionFontIndex(C, ResolutionScale, 6);
+}
+
+private static final function int GetResolutionFontIndex(Canvas C, float ResolutionScale, int fontIndex)
+{
+    local float scaledWidth;
+
     scaledWidth = C.ClipX*ResolutionScale;
     if (scaledWidth < 640.0) {
         ++ fontIndex;
@@ -172,6 +186,21 @@ static final function Font GetRecordTimeFont(Canvas C, optional float Resolution
 
     // Keep the timer slightly larger than the HUD's body font at the default setting.
     fontIndex = Max(0, GetScreenFontIndex(C, ResolutionScale) - 1);
+    if (bBold) {
+        return default.RecordTimeBoldFont.LoadFont(fontIndex);
+    }
+    return default.RecordTimeFont.LoadFont(fontIndex);
+}
+
+static final function Font GetMenuRecordTimeFont(Canvas C, optional float ResolutionScale, optional bool bBold)
+{
+    local int fontIndex;
+
+    if (ResolutionScale <= 0) {
+        ResolutionScale = 0.80;
+    }
+
+    fontIndex = Max(0, GetMenuScreenFontIndex(C, ResolutionScale) - 1);
     if (bBold) {
         return default.RecordTimeBoldFont.LoadFont(fontIndex);
     }

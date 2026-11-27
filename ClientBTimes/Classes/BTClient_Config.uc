@@ -198,8 +198,8 @@ defaultproperties
     bRenderPathTimerIndex=false
     bDisplaySpeed=true
     bDisplaySpeedZUnit=false
-    bDisplayFireRate=false
-    bDisplayPlayerExperience=true
+    bDisplayFireRate=true
+    bDisplayPlayerExperience=false
 
     bDisplayFail=true
     FailSound=Sound'Sounds.RecordFailed'

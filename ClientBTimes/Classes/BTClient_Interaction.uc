@@ -6,7 +6,7 @@
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication);
 
-const BTClientBuildRevision = 269;
+const BTClientBuildRevision = 361;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -82,6 +82,7 @@ struct sHUDRecordFlag
 };
 
 var private array<sHUDRecordFlag> HUDRecordFlags;
+var private array<vector> MarkerArrowRects;
 
 var private const Texture BackgroundTexture;
 var private const TexRotator MarkerArrow;
@@ -1853,10 +1854,6 @@ private function RenderLevelActors( Canvas C, PlayerController player )
     local string levelTitle, detail;
     local bool bShowLocalHints, bShowCheckpointMarker, bHasLevelTeleporter;
 
-    if (player.ViewTarget == none) {
-        return;
-    }
-
     bShowLocalHints = player.Pawn != none && player.Pawn.Health > 0
         && MRI.CR != none && SpectatedClient == MRI.CR && !player.PlayerReplicationInfo.bOnlySpectator;
     checkpointInfo = none;
@@ -2180,7 +2177,7 @@ final static function Font GetScreenFont(Canvas C)
 private function RenderPathTimers(Canvas C, PlayerController player)
 {
     local BTClient_GhostMarker Marking;
-    local vector Scr;
+    local vector Scr, ArrowBounds;
     local float XL, YL, yPadding;
     local float T, YT, lastRenderTimePct, lastRenderTimeDelta;
     local string S;
@@ -2260,7 +2257,11 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             if (BTConfig.bShowGhostMarkerArrows) {
                 GetAxes(Marking.Rotation, mX, mY, z);
                 MarkerArrow.Rotation.Yaw = Atan(Normal(mX).X, Normal(mY).Y) * 32768 / PI;
-                C.SetPos(Scr.X - YL*0.5, Scr.Y - YL*0.5 - YL - 4f);
+                ArrowBounds.X = Scr.X - YL*0.5;
+                ArrowBounds.Y = Scr.Y - YL*1.5 - 4f;
+                ArrowBounds.Z = YL;
+                MarkerArrowRects[MarkerArrowRects.Length] = ArrowBounds;
+                C.SetPos(ArrowBounds.X, ArrowBounds.Y);
                 C.DrawTile(MarkerArrow, YL, YL, 0.0, 0.0, 128f, 128f);
             }
 
@@ -2970,6 +2971,7 @@ function PostRender( Canvas C )
         return;
 
     C.Font = GetScreenFont( C );
+    MarkerArrowRects.Length = 0;
     if( myHUD != none ) {
         for( i = 0; i < myHUD.Overlays.Length; ++ i ) {
             if( myHUD.Overlays[i] == none ) {
@@ -2981,7 +2983,9 @@ function PostRender( Canvas C )
             RenderKeys( C, player );
         }
 
-        RenderLevelActors( C, player );
+        if (player.ViewTarget != none) {
+            RenderLevelActors( C, player );
+        }
 
         if( !MRI.bSoloMap && BTConfig.bShowZoneActors ) {
             RenderZoneActors( C, player );
@@ -3418,12 +3422,77 @@ private function DrawTimerWidget(Canvas C)
     oldStyle = C.Style;
     C.Style = 5;
     oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.0f);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.50f);
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
-    DrawTextWithBackground(C, timeText, timeColor, C.ClipX*0.5, C.ClipY*0.105);
+    DrawTextWithBackground(C, timeText, timeColor, C.ClipX*0.5, C.ClipY*0.105, true);
     C.Font = oldFont;
     C.Style = oldStyle;
+}
+
+private function AvoidTimerMarkerArrows(
+    Canvas C,
+    float halfWidth,
+    float halfHeight,
+    out float timerX,
+    out float timerY)
+{
+    local int i;
+    local vector arrow;
+    local float leftX, rightX, belowY, gap;
+    local bool bCanMoveLeft, bCanMoveRight;
+
+    leftX = timerX;
+    rightX = timerX;
+    belowY = timerY;
+    gap = 4.0*myHUD.ResScaleX;
+    for (i = 0; i < MarkerArrowRects.Length; ++i) {
+        arrow = MarkerArrowRects[i];
+        if (timerX - halfWidth >= arrow.X + arrow.Z || timerX + halfWidth <= arrow.X) {
+            continue;
+        }
+        belowY = FMax(belowY, arrow.Y + arrow.Z + halfHeight + gap);
+        if (timerY - halfHeight < arrow.Y + arrow.Z && timerY + halfHeight > arrow.Y) {
+            leftX = FMin(leftX, arrow.X - halfWidth - gap);
+            rightX = FMax(rightX, arrow.X + arrow.Z + halfWidth + gap);
+        }
+    }
+    if (leftX == timerX) {
+        return;
+    }
+
+    bCanMoveLeft = leftX >= halfWidth
+        && !TimerWidgetOverlapsMarkerArrow(leftX, timerY, halfWidth, halfHeight);
+    bCanMoveRight = rightX <= C.ClipX - halfWidth
+        && !TimerWidgetOverlapsMarkerArrow(rightX, timerY, halfWidth, halfHeight);
+    if (bCanMoveLeft && (!bCanMoveRight || timerX - leftX <= rightX - timerX)) {
+        timerX = leftX;
+    } else if (bCanMoveRight) {
+        timerX = rightX;
+    } else {
+        timerY = belowY;
+    }
+}
+
+private function bool TimerWidgetOverlapsMarkerArrow(
+    float timerX,
+    float timerY,
+    float halfWidth,
+    float halfHeight)
+{
+    local int i;
+    local vector arrowBounds;
+
+    for (i = 0; i < MarkerArrowRects.Length; ++i) {
+        arrowBounds = MarkerArrowRects[i];
+        if (timerX - halfWidth < arrowBounds.X + arrowBounds.Z
+            && timerX + halfWidth > arrowBounds.X
+            && timerY - halfHeight < arrowBounds.Y + arrowBounds.Z
+            && timerY + halfHeight > arrowBounds.Y) {
+            return true;
+        }
+    }
+    return false;
 }
 
 private function PlayCountdownTick(float timeLeft)
@@ -3457,7 +3526,7 @@ private function float DrawHUDRecordRow(
 {
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
-    local float flagWidth, flagHeight, nameX, timeX, iconX, iconSize;
+    local float flagWidth, flagHeight, nameX, timeX, iconX, iconSize, medalWidth, medalHeight;
     local Texture medal;
     local Color timeColor, nameColor;
 
@@ -3468,7 +3537,17 @@ private function float DrawHUDRecordRow(
     RecordTimeTextSize(C, timeText, timeWidth, timeHeight);
     height = FMax(textHeight, timeHeight) + 8.0;
     iconSize = FMax(textHeight, 12.0);
-    iconX = x + width - 8.0 - iconSize;
+    medal = class'BTClient_Resources'.default.MedalIcons[row.Medal];
+    if (bGhost) {
+        medal = Texture'RecordGhostIcon';
+    }
+    medalHeight = iconSize;
+    medalWidth = iconSize;
+    if (medal != none && !bGhost) {
+        medalHeight = FMin(iconSize*0.78, height - 2.0);
+        medalWidth = medalHeight*medal.MaterialUSize()/medal.MaterialVSize();
+    }
+    iconX = x + width - 8.0 - medalWidth;
     timeX = iconX - iconSize*0.6 - 6.0 - timeWidth;
     timeColor = #0xCCCCAAFF; // TODO: Generalize to a default variable
     nameColor = class'HUD'.default.WhiteColor;
@@ -3511,7 +3590,6 @@ private function float DrawHUDRecordRow(
     C.DrawTextClipped(playerName);
     DrawRecordTimeText(C, timeX, y + (height - timeHeight)*0.5 + 1.0, timeText, timeColor);
 
-    medal = class'BTClient_Resources'.default.MedalIcons[row.Medal];
     if (row.bCheckpointTime) {
         C.Style = 2;
         C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
@@ -3522,14 +3600,12 @@ private function float DrawHUDRecordRow(
         }
         C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
     }
-    if (bGhost) {
-        medal = Texture'RecordGhostIcon';
-    }
     if (medal != none) {
         C.Style = 5;
         C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(iconX, y + (height - iconSize)*0.5);
-        C.DrawTile(medal, iconSize, iconSize, 0, 0, medal.USize, medal.VSize);
+        C.SetPos(iconX, y + (height - medalHeight)*0.5);
+        C.DrawTile(medal, medalWidth, medalHeight, 0, 0,
+            medal.MaterialUSize(), medal.MaterialVSize());
     }
     C.Style = 1;
     return y + height + COLUMN_PADDING_Y;
@@ -3573,6 +3649,31 @@ static final function RecordTimeTextSize(
     optional bool bBold
 )
 {
+    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, false);
+}
+
+static final function MenuRecordTimeTextSize(
+    Canvas C,
+    string text,
+    out float width,
+    out float height,
+    optional float ResolutionScale,
+    optional bool bBold
+)
+{
+    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, true);
+}
+
+private static final function RecordTimeTextSizeInternal(
+    Canvas C,
+    string text,
+    out float width,
+    out float height,
+    float ResolutionScale,
+    bool bBold,
+    bool bUseMenuFont
+)
+{
     local Font oldFont;
     local float oldCurX, oldCurY, oldCurYL;
 
@@ -3580,7 +3681,11 @@ static final function RecordTimeTextSize(
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+    if (bUseMenuFont) {
+        C.Font = class'BTClient_Resources'.static.GetMenuRecordTimeFont(C, ResolutionScale, bBold);
+    } else {
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+    }
     C.StrLen(text, width, height);
     C.Font = oldFont;
     C.CurX = oldCurX;
@@ -3605,6 +3710,41 @@ static final function DrawRecordTimeText(
     optional bool bKeepSubpixelPosition
 )
 {
+    DrawRecordTimeTextInternal(
+        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, false
+    );
+}
+
+static final function DrawMenuRecordTimeText(
+    Canvas C,
+    float X,
+    float Y,
+    string text,
+    Color textColor,
+    optional float clipWidth,
+    optional float ResolutionScale,
+    optional bool bBold,
+    optional bool bKeepSubpixelPosition
+)
+{
+    DrawRecordTimeTextInternal(
+        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, true
+    );
+}
+
+private static final function DrawRecordTimeTextInternal(
+    Canvas C,
+    float X,
+    float Y,
+    string text,
+    Color textColor,
+    float clipWidth,
+    float ResolutionScale,
+    bool bBold,
+    bool bKeepSubpixelPosition,
+    bool bUseMenuFont
+)
+{
     local Font oldFont;
     local Color oldDrawColor;
     local float oldClipX, oldCurX, oldCurY, oldCurYL, drawX, drawY;
@@ -3617,7 +3757,11 @@ static final function DrawRecordTimeText(
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+    if (bUseMenuFont) {
+        C.Font = class'BTClient_Resources'.static.GetMenuRecordTimeFont(C, ResolutionScale, bBold);
+    } else {
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+    }
     if (UsesShimmeringTimerAtlas(C.Font)) {
         C.bNoSmooth = true;
     }
@@ -3681,7 +3825,13 @@ private function float GetTimeLeft()
 }
 
 // Enhanced copy of HUD_Assault.uc
-private function DrawTextWithBackground( Canvas C, String Text, Color TextColor, float XO, float YO )
+private function DrawTextWithBackground(
+    Canvas C,
+    string Text,
+    Color TextColor,
+    float XO,
+    float YO,
+    optional bool bAvoidMarkerArrows)
 {
     local float XL, YL, XL2, YL2;
     local float textX, textY;
@@ -3695,6 +3845,9 @@ private function DrawTextWithBackground( Canvas C, String Text, Color TextColor,
 
     XL2 = XL + 64.0 * myHUD.ResScaleX;
     YL2 = YL +  8.0 * myHUD.ResScaleY;
+    if (bAvoidMarkerArrows) {
+        AvoidTimerMarkerArrows(C, XL2*0.5, YL2*0.5, XO, YO);
+    }
     textX = Round(XO - XL*0.5);
     textY = Round(YO - YL*0.5);
 

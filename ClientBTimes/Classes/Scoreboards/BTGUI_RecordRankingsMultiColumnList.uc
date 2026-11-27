@@ -278,9 +278,9 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     timeWidth = FMax(0, CellWidth - reservedIconWidth - 2);
     timeText = class'BTClient_Interaction'.static.FormatTimeCompact(recordsPRI.RecordRanks[sortItem].Time);
-    class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, xl, yl);
+    class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, xl, yl);
     if (timeWidth > 0) {
-        class'BTClient_Interaction'.static.DrawRecordTimeText(
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
             C,
             CellLeft,
             Y + (H - yl)*0.5,
@@ -297,7 +297,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
                 deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
                 deltaWidth = timeWidth - xl - 4;
                 if (deltaWidth > 0) {
-                    class'BTClient_Interaction'.static.DrawRecordTimeText(
+                    class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
                         C,
                         CellLeft + xl + 4,
                         Y + (H - yl)*0.5,
@@ -313,7 +313,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
                 deltaText = "(-"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
                 deltaWidth = timeWidth - xl - 4;
                 if (deltaWidth > 0) {
-                    class'BTClient_Interaction'.static.DrawRecordTimeText(
+                    class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
                         C,
                         CellLeft + xl + 4,
                         Y + (H - yl)*0.5,

@@ -989,13 +989,13 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
     availableWidth = W - textX - 10;
     if (Levels[item].RecordCount > 0) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(Levels[item].TopTime);
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, timeWidth, timeHeight, 1.0);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight, 1.0);
         C.StrLen("Top time", timeLabelWidth, textHeight);
         timeBlockWidth = FMax(timeLabelWidth, timeWidth);
         if (FMax(statusWidth, 56) + timeBlockWidth + 16 <= availableWidth) {
             DrawLine(C, W - timeLabelWidth - 10, textY + (titleHeight - textHeight) * 0.5,
                 timeLabelWidth + 1, "Top time", #0x9FB6C8FF);
-            class'BTClient_Interaction'.static.DrawRecordTimeText(
+            class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
                 C, W - timeWidth - 10, textY + titleHeight + 4 + (labelHeight - timeHeight) * 0.5,
                 timeText, #0xFFD168FF, timeWidth + 1, 1.0);
             availableWidth -= timeBlockWidth + 16;
@@ -1067,11 +1067,11 @@ function bool InternalOnDrawDetails(Canvas C)
 
         y = titleHeight + labelHeight + 16;
         columnWidth = (width - 10) * 0.5;
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, "00.00", textWidth, valueHeight, 1.0);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, "00.00", textWidth, valueHeight, 1.0);
         valueHeight = FMax(valueHeight, labelHeight);
         cardHeight = labelHeight * 2 + valueHeight + 24;
-        holderText = class'GUIComponent'.static.StripColorCodes(entry.TopHolders);
-        if (holderText == "" && entry.RecordCount > 0) {
+        holderText = entry.TopHolders;
+        if (entry.RecordCount > 0 && class'GUIComponent'.static.StripColorCodes(holderText) == "") {
             holderText = "Record set";
         }
         if (entry.PersonalRank > 0) {
@@ -1086,9 +1086,9 @@ function bool InternalOnDrawDetails(Canvas C)
             personalBestLabel = "Your Best";
         }
         DrawTimeCard(C, 0, y, columnWidth, labelHeight, valueHeight,
-            "Top Time", entry.TopTime, entry.RecordCount > 0, holderText);
+            "Top Time", entry.TopTime, entry.RecordCount > 0, holderText, false);
         DrawTimeCard(C, columnWidth + 10, y, columnWidth, labelHeight, valueHeight,
-            personalBestLabel, entry.PersonalTime, entry.PersonalRank > 0, rankText);
+            personalBestLabel, entry.PersonalTime, entry.PersonalRank > 0, rankText, true);
         y += cardHeight + 12;
 
         if (message == "" && entry.bLocked) {
@@ -1173,26 +1173,33 @@ private function DrawEntrancePreview(Canvas C, float width, float Y, float avail
 
 private function DrawTimeCard(
     Canvas C, float X, float Y, float W, float labelHeight, float valueHeight,
-    string title, float time, bool bHasTime, string note
+    string title, float time, bool bHasTime, string note, bool bPersonalBest
 )
 {
     local float valueY, timeWidth, timeHeight, resolutionScale;
     local string timeText;
+    local Color labelColor, timeColor;
 
     valueY = Y + labelHeight + 12;
+    labelColor = #0xC4D9E8FF;
+    timeColor = #0xFFD168FF;
+    if (bPersonalBest) {
+        labelColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+        timeColor = labelColor;
+    }
     DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x0B2237FF);
     DrawBlock(C, X, Y, W, 1, #0x2A526EFF);
-    DrawLine(C, X + 8, Y + 8, W - 16, title, #0xC4D9E8FF);
+    DrawLine(C, X + 8, Y + 8, W - 16, title, labelColor);
     if (bHasTime) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(time);
         resolutionScale = 1.0;
-        class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
         if (timeWidth > W - 16) {
             resolutionScale = 0.8;
-            class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
+            class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
         }
-        class'BTClient_Interaction'.static.DrawRecordTimeText(
-            C, X + 8, valueY + (valueHeight - timeHeight) * 0.5, timeText, #0xFFD168FF, W - 16, resolutionScale);
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
+            C, X + 8, valueY + (valueHeight - timeHeight) * 0.5, timeText, timeColor, W - 16, resolutionScale);
     } else {
         DrawLine(C, X + 8, valueY + (valueHeight - labelHeight) * 0.5, W - 16, "No time yet", #0x9FB6C8FF);
     }
