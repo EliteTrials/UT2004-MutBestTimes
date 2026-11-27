@@ -443,7 +443,7 @@ function string GetSortString( int i )
     // Not yet replicated?
     if( CRI == none || CRI.RecordsPRI == none )
     {
-        return string(i);
+        return MyPadLeft(i, 10, "0");
     }
 
     switch( SortColumn )
@@ -451,13 +451,13 @@ function string GetSortString( int i )
         case 0:
             return Eval(
                 CRI.RecordsPRI.RecordRanks[i].RankId == 0,
-                MyPadLeft( i + 1, 4, "0" ),
-                MyPadLeft( CRI.RecordsPRI.RecordRanks[i].RankId, 4, "0" )
+                MyPadLeft(i + 1, 10, "0"),
+                MyPadLeft(CRI.RecordsPRI.RecordRanks[i].RankId, 10, "0")
             );
 
         // Note: Always sort rating by the received index, assuming that this index represents rating on the server's side.
         case 1:
-            return MyPadLeft( i, 4, "0" );
+            return MyPadLeft(i, 10, "0");
 
         case 2:
             return CRI.RecordsPRI.RecordRanks[i].Name;
@@ -468,7 +468,7 @@ function string GetSortString( int i )
         case 4:
             return MyPadLeft( CRI.RecordsPRI.RecordRanks[i].Date, 8, "0" );
     }
-    return string(i);
+    return MyPadLeft(i, 10, "0");
 }
 
 #include classes/BTColorHashUtil.uci

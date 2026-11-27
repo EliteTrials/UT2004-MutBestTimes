@@ -254,21 +254,21 @@ function string GetSortString( int i )
     {
         case 0:
         case 2:
-            return MyPadLeft( i, 4, "0" );
+            return MyPadLeft(i, 10, "0");
 
         case 1:
             return Rankings.PlayerRanks[i].Name;
 
         case 3:
-            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks & 0x0000FFFF, 4, "0" );
+            return MyPadLeft(Rankings.PlayerRanks[i].Hijacks & 0x0000FFFF, 10, "0");
 
         case 4:
-            return MyPadLeft( Rankings.PlayerRanks[i].Hijacks >> 16, 4, "0" );
+            return MyPadLeft(Rankings.PlayerRanks[i].Hijacks >> 16, 10, "0");
 
         case 5:
-            return MyPadLeft( Rankings.PlayerRanks[i].AP, 4, "0" );
+            return MyPadLeft(Rankings.PlayerRanks[i].AP, 10, "0");
     }
-    return string(i);
+    return MyPadLeft(i, 10, "0");
 }
 
 #include classes/BTColorHashUtil.uci

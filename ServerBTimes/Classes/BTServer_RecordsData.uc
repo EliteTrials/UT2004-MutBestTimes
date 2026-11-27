@@ -311,8 +311,8 @@ final function int CreateRecord( string mapName, int registerDate )
 {
     local int i;
 
-    i = Rec.Length - 1;
-    Rec.Insert( i, 1 );
+    i = Rec.Length;
+    Rec.Length = i + 1;
     Rec[i].TMN = mapName;
     Rec[i].RegisterDate = registerDate;
     return i;
