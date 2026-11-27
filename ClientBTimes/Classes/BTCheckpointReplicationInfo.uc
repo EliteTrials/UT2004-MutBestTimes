@@ -13,6 +13,7 @@ var int CheckpointUses;
 var int CheckpointNumber;
 var bool bCheckpointPractice;
 var bool bCheckpointWillRespawn;
+var bool bSpawnedAtCheckpoint;
 
 replication
 {
@@ -20,7 +21,7 @@ replication
         && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
         && Level.ReplicationViewTarget == PlayerController(Owner).Pawn))
         bCheckpointHasLocation, bCheckpointHistoryEnabled, CheckpointLocation,
-        CheckpointUses, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn;
+        CheckpointUses, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn, bSpawnedAtCheckpoint;
 }
 
 final simulated function bool IsNearCheckpointHistory(Pawn playerPawn)

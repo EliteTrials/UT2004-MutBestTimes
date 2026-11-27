@@ -2610,9 +2610,7 @@ final function Vector DrawElementEx(
         iconHeight = Max(yl, 18.0);
         if (iconText != "") {
             oldFont = C.Font;
-            C.Font = C.SmallFont;
             C.StrLen(iconText, counterWidth, counterHeight);
-            C.Font = oldFont;
             iconHeight = FMax(iconHeight, FMax(counterWidth + 4.0, counterHeight + 4.0));
         }
         if (iconUL > 0.0 && iconVL > 0.0) {
@@ -2659,7 +2657,7 @@ final function Vector DrawElementEx(
         if (iconText != "") {
             counterX = contentLeft + (iconWidth - counterWidth)*0.5;
             counterY = y + iconOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN + (iconHeight - counterHeight)*0.5;
-            C.Font = C.SmallFont;
+            C.Font = oldFont;
             C.DrawColor = #0x061525FF;
             C.SetPos(counterX + 1.0, counterY + 1.0);
             C.DrawTextClipped(iconText);
@@ -3133,11 +3131,7 @@ private function RenderHUDElements( Canvas C )
     local Vector v;
     local string s;
     local int i;
-    local bool bHasCheckpoint, bShowResume;
-
-    if (SpectatedClient != none && SpectatedClient.CPRI != none) {
-        bHasCheckpoint = SpectatedClient.CPRI.bCheckpointHasLocation;
-    }
+    local bool bShowResume;
 
     bShowResume = SpectatedClient != none && SpectatedClient == MRI.CR && SpectatedClient.bCanResumeCheckpoint
         && ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn;
@@ -3241,9 +3235,8 @@ private function RenderHUDElements( Canvas C )
     {
         drawY = C.ClipY*0.825f;
 
-        if (SpectatedClient != none && (bShowResume
-            || SpectatedClient.ClientSpawnPawn == ViewportOwner.Actor.ViewTarget
-            || (!SpectatedClient.bCheckpointCleared && bHasCheckpoint)))
+        if (SpectatedClient != none && (bShowResume || (SpectatedClient.CPRI != none
+            && (SpectatedClient.CPRI.bCheckpointHasLocation || SpectatedClient.CPRI.bSpawnedAtCheckpoint))))
         {
             drawY += RenderCheckpointWidget(C, drawY, bShowResume).Y*1.2;
         }

@@ -555,10 +555,11 @@ private function NotifyCheckpointStateChanged(BTClient_ClientReplication client,
     client.NetUpdateTime = Level.TimeSeconds - 1;
 }
 
-private function ClearCheckpointLocation(BTClient_ClientReplication client)
+private function ClearCheckpointSpawnState(BTClient_ClientReplication client)
 {
     if (client != none && client.CPRI != none) {
         client.CPRI.bCheckpointHasLocation = false;
+        client.CPRI.bSpawnedAtCheckpoint = false;
         NotifyCheckpointStateChanged(client, client.CPRI);
     }
 }
@@ -1041,7 +1042,7 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
         || pawn.LastStartSpot != Active[index].Start) {
         if (client != none && !IsRestoringCheckpoint(player)) {
             client.ClientSpawnPawn = none;
-            ClearCheckpointLocation(client);
+            ClearCheckpointSpawnState(client);
         }
         return false;
     }
@@ -1065,6 +1066,7 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     }
 
     client.ClientSpawnPawn = pawn;
+    checkpointInfo.bSpawnedAtCheckpoint = true;
     if (snapshot.bPlayerSet && !bPractice && !PlayerSetCheckpointCanCompleteMap()) {
         BlockCheckpointInteractions(pawn, true);
     }

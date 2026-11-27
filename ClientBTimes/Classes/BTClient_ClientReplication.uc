@@ -317,10 +317,6 @@ var float BTExperienceDiff;
 
 var float ClientMatchStartTime;
 
-const CFCHECKPOINT      = 0x00000004;
-
-var private int ClientFlags;
-
 var Pawn ProhibitedCappingPawn;
 var BTCheckpointReplicationInfo CPRI;
 var Pawn ClientSpawnPawn;
@@ -366,8 +362,7 @@ replication
 
     /**should only be replicated to spectators!*/
     reliable if( bNetDirty )
-        myPawn, ClientSpawnPawn, bCheckpointCleared,
-        PersonalTime, Rank, ClientFlags, SoloRank,
+        PersonalTime, Rank, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
         PlayingLevel,
@@ -413,9 +408,6 @@ replication
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
-
-    unreliable if( Role < ROLE_Authority )
-        ServerSetClientFlags;
 
     reliable if( Role < ROLE_Authority )
         ServerSetPreferedColor,
@@ -575,34 +567,9 @@ function bool SetActiveLevel( BTClient_LevelReplication myLevel )
     return true;
 }
 
-// Can be called by client. It is private to avoid abuse.
-private function ServerSetClientFlags( int newFlags, bool bAdd )
-{
-    SetClientFlags( newFlags, bAdd );
-}
-
 function ServerSetPreferedColor( Color newPreferedColor )
 {
     PreferedColor = newPreferedColor;
-}
-
-// Server Only
-simulated function bool HasClientFlags( int flags )
-{
-    return (ClientFlags & flags) != 0;
-}
-
-// Server Only
-function SetClientFlags( int newFlags, bool bAdd )
-{
-    if( bAdd )
-    {
-        ClientFlags = ClientFlags | newFlags;
-    }
-    else
-    {
-        ClientFlags = ClientFlags & ~newFlags;
-    }
 }
 
 simulated function ClientSendMessage(
