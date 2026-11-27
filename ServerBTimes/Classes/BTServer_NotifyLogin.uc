@@ -5,6 +5,7 @@ class BTServer_NotifyLogin extends Info;
 
 var private int Timers;
 var PlayerController Player;
+var private BTClient_ClientReplication BriefingClient;
 
 event PreBeginPlay()
 {
@@ -17,7 +18,14 @@ event Timer()
 {
     local string playerHash;
 
-    if( Player != none )
+    if (BriefingClient != none) {
+        if (Player != none && Player.PlayerReplicationInfo != none && BriefingClient.bBriefingSpawnPending) {
+            class'BTTrialBriefing'.static.HoldSpawn(Player);
+            SetTimer(0.1, false);
+            return;
+        }
+    }
+    else if( Player != none )
     {
         playerHash = Player.GetPlayerIDHash();
         if( playerHash == "" && Timers < 30 ) // if more than 15 trys then drop this replication, Player probably lost connection or is really slow
@@ -28,6 +36,12 @@ event Timer()
             return;
         }
         MutBestTimes(Owner).NotifyPostLogin( Player, playerHash );
+        BriefingClient = class'BTClient_ClientReplication'.static.GetCRI(Player.PlayerReplicationInfo);
+        if (BriefingClient != none && BriefingClient.bBriefingSpawnPending) {
+            class'BTTrialBriefing'.static.HoldSpawn(Player);
+            SetTimer(0.1, false);
+            return;
+        }
     }
     Destroy();
     return;

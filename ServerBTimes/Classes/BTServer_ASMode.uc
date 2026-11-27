@@ -115,6 +115,7 @@ function PlayerCompletedMap( PlayerController player, int playerSlot, float play
 
     // Complete any map 200 times
     PDatManager.ProgressAchievementByType( playerSlot, 'Finish', 1 );
+    ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
     if( ChallengesManager.IsTodaysChallenge( CurrentMapName ) )
     {
         chall = ChallengesManager.DailyChallenge;

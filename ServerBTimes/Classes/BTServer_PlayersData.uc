@@ -117,6 +117,9 @@ struct sBTPlayerInfo
 
     /** Whether this player had voted, contributed and that team won. When joining a reward will be given based on this. */
     var bool bPendingTeamReward;
+    var int PersonalBestsSet;
+    var int LastBriefingPersonalBests;
+    var bool bHasBriefingBaseline;
 };
 
 var array<sBTPlayerInfo> Player;

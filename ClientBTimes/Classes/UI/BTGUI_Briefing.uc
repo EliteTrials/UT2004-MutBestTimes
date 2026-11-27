@@ -1,0 +1,1182 @@
+class BTGUI_Briefing extends BTGUI_TabBase;
+
+var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame, ChallengeFrame;
+var private automated BTGUI_SectionPanel CurrentTrialFrame;
+var private automated GUIScrollTextBox RecapText, ServerText, TrophyDetails;
+var private automated GUIButton LinkButton, WeeklyRecordsButton, TrophiesButton;
+var private automated GUIButton CurrentTrialPlayButton;
+var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
+var private automated BTGUI_LevelItemsListBox TrophyList;
+var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTrialPreview;
+var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon;
+var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
+var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget;
+var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
+var private automated BTGUI_MedalStack EarnedMedalStack, TargetMedalStack;
+
+var private const Texture TrophyIcon;
+var private string SelectedTrophyMap, WelcomeText;
+var private BTClient_ClientReplication Client;
+var private int DisplayedBriefingSerial, DailyTrophiesEarned, DailyTrophiesTotal;
+var private int LastDailyTrophyCountdown, LastTrophyHeaderWidth, LastWelcomeWidth;
+var private bool bArrivalPresentation, bShowing, bHasWeeklyTrial, bHasServerContent;
+
+delegate OnBriefingLoaded(BTClient_ClientReplication client);
+delegate OnCurrentTrialPlayRequested(bool bRacePersonalBest);
+
+event Free()
+{
+    Client = none;
+    super.Free();
+}
+
+final function SetArrivalPresentation()
+{
+    bArrivalPresentation = true;
+    RecapFrame.Caption = "PLAYER RECAP";
+}
+
+function InitComponent(GUIController myController, GUIComponent myOwner)
+{
+    super.InitComponent(myController, myOwner);
+    TrophyList.List.OnChange = SelectTrophy;
+    TrophyList.List.OnDrawItem = DrawDailyTrophy;
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(TrophyList.MyScrollBar, myController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(RecapText, myController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(ServerText, myController);
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(TrophyDetails, myController);
+    myController.RegisterStyle(class'BTClient_STY_BriefingText', true);
+    RecapText.MyScrollText.Style = myController.GetStyle("BTBriefingText", RecapText.FontScale);
+    ServerText.MyScrollText.Style = RecapText.MyScrollText.Style;
+    TrophyDetails.MyScrollText.Style = RecapText.MyScrollText.Style;
+    LinkButton.SetVisibility(false);
+    CurrentTrialPlayButton.DisableMe();
+    CurrentTrialPlayButton.SetVisibility(false);
+    CurrentTrialPlayActionIcon.TargetButton = CurrentTrialPlayButton;
+    CurrentTrialRaceCheck.SetVisibility(false);
+    EarnedMedalStack.ClearMedals();
+    TargetMedalStack.ClearMedals();
+    ServerFrame.SetVisibility(false);
+    CurrentTrialFrame.SetVisibility(false);
+    WeeklyRecordsButton.DisableMe();
+}
+
+function ShowPanel(bool bShow)
+{
+    super.ShowPanel(bShow);
+    bShowing = bShow;
+}
+
+private function bool RequestBriefing(Canvas C)
+{
+    local PlayerController player;
+
+    if (!bShowing) {
+        return false;
+    }
+
+    player = PlayerOwner();
+    if (player == none) {
+        return false;
+    }
+    if (Client == none || Client.bDeleteMe || Client.Owner != player || Client.Level != player.Level) {
+        Client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
+        DisplayedBriefingSerial = 0;
+        WelcomeLabel.Caption = "Loading your briefing...";
+    }
+    if (Client != none) {
+        if (Client.HasFreshTrialBriefing()) {
+            if (DisplayedBriefingSerial != Client.TrialBriefingSerial) {
+                DisplayedBriefingSerial = Client.TrialBriefingSerial;
+                ReceiveBriefing();
+            }
+        } else {
+            Client.RequestTrialBriefingRefresh();
+        }
+    }
+    LayoutBriefing();
+    FitWelcomeLabel(C);
+    UpdateDailyTrophyCountdown(C);
+    return false;
+}
+
+private function FitWelcomeLabel(Canvas C)
+{
+    local int width;
+    local GUIFont menuFont;
+    local Font oldFont;
+
+    width = int(WelcomeLabel.ActualWidth()) - 4;
+    if (DisplayedBriefingSerial == 0 || width <= 0 || width == LastWelcomeWidth) {
+        return;
+    }
+
+    LastWelcomeWidth = width;
+    menuFont = Controller.GetMenuFont(WelcomeLabel.TextFont);
+    if (menuFont != none) {
+        oldFont = C.Font;
+        C.Font = menuFont.GetFont(Controller.ResX);
+        WelcomeLabel.Caption = class'BTStaticUtils'.static.FitMessageText(C, WelcomeText, width);
+        C.Font = oldFont;
+    }
+}
+
+private function UpdateDailyTrophyCountdown(Canvas C)
+{
+    local int remaining, headerWidth;
+    local float textWidth, textHeight;
+    local string progress, countdown, caption;
+    local Font oldFont;
+
+    if (DisplayedBriefingSerial == 0) {
+        return;
+    }
+
+    remaining = Max(0, int(Client.DailyTrophiesResetAt - Client.Level.TimeSeconds));
+    headerWidth = int(TrophyFrame.ActualWidth()) - 12;
+    if (remaining == LastDailyTrophyCountdown && headerWidth == LastTrophyHeaderWidth) {
+        return;
+    }
+
+    LastDailyTrophyCountdown = remaining;
+    LastTrophyHeaderWidth = headerWidth;
+    progress = DailyTrophiesEarned $ "/" $ DailyTrophiesTotal;
+    countdown = FormatDailyTrophyCountdown(remaining);
+    caption = "TODAY'S TROPHIES  |  " $ progress $ " EARNED  |  RESET IN " $ countdown;
+    oldFont = C.Font;
+    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    C.TextSize(caption, textWidth, textHeight);
+    if (textWidth > headerWidth) {
+        caption = "TODAY'S TROPHIES  |  " $ progress $ "  |  " $ countdown;
+        C.TextSize(caption, textWidth, textHeight);
+        if (textWidth > headerWidth) {
+            caption = "TROPHIES  |  " $ progress $ "  |  " $ countdown;
+        }
+    }
+    C.Font = oldFont;
+    TrophyFrame.Caption = caption;
+}
+
+private function string FormatDailyTrophyCountdown(int remaining)
+{
+    local int hours, minutes;
+
+    remaining = Max(0, remaining);
+    hours = remaining / 3600;
+    minutes = (remaining % 3600) / 60;
+    remaining = remaining % 60;
+    return Right("0" $ string(hours), 2) $ ":" $ Right("0" $ string(minutes), 2)
+        $ ":" $ Right("0" $ string(remaining), 2);
+}
+
+private function LayoutBriefing()
+{
+    local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
+    local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
+    local float summaryHeight, bodyTop, actionHeight, labelHeight;
+    local float textTop, textBottom, challengeHeight;
+
+    panelWidth = ActualWidth();
+    panelHeight = ActualHeight();
+    if (panelWidth <= 0.0 || panelHeight <= 0.0) {
+        return;
+    }
+
+    inset = FClamp(panelWidth*0.012, 8.0, 16.0);
+    insetX = inset/panelWidth;
+    insetY = inset/panelHeight;
+    gapX = FClamp(inset*0.75, 6.0, 12.0)/panelWidth;
+    gapY = gapX*panelWidth/panelHeight;
+    headerHeight = RecapFrame.HeaderHeight/panelHeight;
+    actionHeight = FClamp(panelHeight*0.038, 26.0, 40.0)/panelHeight;
+    labelHeight = FClamp(panelHeight*0.035, 21.0, 32.0)/panelHeight;
+    frameLeft = insetX;
+    frameTop = insetY;
+    bottom = 1.0 - insetY;
+    leftWidth = (1.0 - 2.0*insetX - gapX)*0.56;
+    rightX = frameLeft + leftWidth + gapX;
+    if (!bArrivalPresentation) {
+        frameLeft = 0.0;
+        frameTop = TrialTabFrameTop;
+        bottom = TrialTabFrameBottom;
+        leftWidth = TrialTabListWidth;
+        rightX = TrialTabDetailsLeft;
+    }
+    rightWidth = 1.0 - frameLeft - rightX;
+    summaryHeight = FClamp(panelHeight*0.19, 104.0, 144.0)/panelHeight;
+    if (LinkButton.bVisible) {
+        summaryHeight = FMax(summaryHeight, headerHeight + 2.0*insetY + actionHeight + gapY + 42.0/panelHeight);
+    }
+    summaryHeight = FMin(0.34, summaryHeight);
+    bodyTop = frameTop + summaryHeight + gapY;
+
+    RecapFrame.SetPosition(rightX, frameTop, rightWidth, summaryHeight);
+    textTop = frameTop + insetY + headerHeight;
+    textBottom = RecapFrame.WinTop + summaryHeight - insetY;
+    WelcomeLabel.SetPosition(rightX + insetX, textTop, rightWidth - 2.0*insetX, labelHeight);
+    RecapText.SetPosition(rightX + insetX, textTop + labelHeight, rightWidth - 2.0*insetX,
+        FMax(0.0, textBottom - textTop - labelHeight));
+
+    ServerFrame.SetVisibility(bHasServerContent);
+    ServerText.SetVisibility(bHasServerContent);
+    if (bHasServerContent) {
+        ServerFrame.SetPosition(frameLeft, frameTop, leftWidth, summaryHeight);
+        if (LinkButton.bVisible) {
+            textBottom -= actionHeight;
+            LinkButton.SetPosition(frameLeft + insetX, textBottom,
+                FMin(leftWidth - 2.0*insetX, 200.0/panelWidth), actionHeight);
+            textBottom -= gapY;
+        }
+        ServerText.SetPosition(frameLeft + insetX, textTop, leftWidth - 2.0*insetX, FMax(0.0, textBottom - textTop));
+    }
+
+    textTop = bodyTop;
+    if (!bHasServerContent) {
+        textTop = frameTop;
+    }
+    TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
+    LayoutTrophies(panelWidth, panelHeight, inset, gapY, actionHeight);
+
+    if (bHasWeeklyTrial) {
+        challengeHeight = FMax((bottom - bodyTop)*0.32,
+            headerHeight + 2.0*insetY + gapY + actionHeight + 2.0*labelHeight);
+        challengeHeight = FMin((bottom - bodyTop)*0.62, challengeHeight);
+        WeeklyFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop - challengeHeight - gapY);
+        ChallengeFrame.SetPosition(rightX, bottom - challengeHeight, rightWidth, challengeHeight);
+        LayoutWeeklyTrial(insetX, insetY, gapY, labelHeight, actionHeight);
+    } else {
+        CurrentTrialFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop);
+        LayoutCurrentTrial(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
+    }
+}
+
+private function LayoutTrophies(
+    float panelWidth,
+    float panelHeight,
+    float inset,
+    float gapY,
+    float actionHeight)
+{
+    local float x, width, listTop, listHeight, detailTop, detailHeight, detailInsetX, detailInsetY, buttonTop;
+    local int columns, rows;
+
+    x = TrophyFrame.WinLeft + inset/panelWidth;
+    width = TrophyFrame.WinWidth - 2.0*inset/panelWidth;
+    listTop = TrophyFrame.WinTop + (TrophyFrame.HeaderHeight + inset)/panelHeight;
+    buttonTop = TrophyFrame.WinTop + TrophyFrame.WinHeight - inset/panelHeight - actionHeight;
+    detailHeight = FClamp(panelHeight*0.10, 68.0, 80.0)/panelHeight;
+    detailTop = buttonTop - gapY - detailHeight;
+    listHeight = FMax(0.0, detailTop - gapY - listTop);
+    TrophyList.SetPosition(x - TrophyList.HorzBorder*0.5/panelWidth,
+        listTop - TrophyList.VertBorder*0.5/panelHeight,
+        width + TrophyList.HorzBorder/panelWidth, listHeight + TrophyList.VertBorder/panelHeight);
+
+    if (bHasWeeklyTrial) {
+        columns = Clamp(int(width*panelWidth/130.0), 1, 5);
+        rows = Max(1, int(listHeight*panelHeight/98.0));
+    } else {
+        columns = Clamp(int(width*panelWidth/220.0), 1, 2);
+        rows = Max(1, int(listHeight*panelHeight/FClamp(panelHeight*0.12, 62.0, 92.0)));
+    }
+    TrophyList.SetGridSize(columns, rows);
+
+    detailInsetX = FClamp(inset*0.6, 5.0, 10.0)/panelWidth;
+    detailInsetY = detailInsetX*panelWidth/panelHeight;
+    TrophyDetailsBackground.SetPosition(x, detailTop, width, detailHeight);
+    TrophyDetails.SetPosition(x + detailInsetX, detailTop + detailInsetY,
+        width - 2.0*detailInsetX, detailHeight - 2.0*detailInsetY);
+
+    TrophiesButton.SetPosition(x, buttonTop, width, actionHeight);
+}
+
+private function LayoutWeeklyTrial(
+    float insetX,
+    float insetY,
+    float gapY,
+    float labelHeight,
+    float actionHeight)
+{
+    local float x, y, width, height, actionTop, statsBottom, rowHeight;
+
+    x = WeeklyFrame.WinLeft + insetX;
+    width = WeeklyFrame.WinWidth - 2.0*insetX;
+    y = WeeklyFrame.WinTop + insetY + WeeklyFrame.HeaderHeight/ActualHeight();
+    WeeklyTitle.SetPosition(x, y, width, labelHeight);
+    y += labelHeight;
+    if (WeeklyAuthor.bVisible) {
+        WeeklyAuthor.SetPosition(x, y, width, labelHeight);
+        y += labelHeight;
+    }
+    y += gapY;
+    height = FMax(0.0, WeeklyFrame.WinTop + WeeklyFrame.WinHeight - insetY - y);
+    WeeklyPreview.SetPosition(x, y, width, height);
+    PreviewStatus.SetPosition(x, y, width, height);
+
+    y = ChallengeFrame.WinTop + insetY + ChallengeFrame.HeaderHeight/ActualHeight();
+    actionTop = ChallengeFrame.WinTop + ChallengeFrame.WinHeight - insetY - actionHeight;
+    statsBottom = actionTop - gapY;
+    rowHeight = FMin(labelHeight, FMax(0.0, statsBottom - y)*0.5);
+    WeeklyPersonalBest.SetPosition(x, y, width*0.66, rowHeight);
+    WeeklyRank.SetPosition(x + width*0.66, y, width*0.34, rowHeight);
+    WeeklyTarget.SetPosition(x, y + rowHeight, width, rowHeight);
+    WeeklyRecordsButton.SetPosition(x, actionTop, width, actionHeight);
+}
+
+private function LayoutCurrentTrial(
+    float panelWidth,
+    float panelHeight,
+    float inset,
+    float gapX,
+    float gapY,
+    float labelHeight,
+    float actionHeight)
+{
+    local float x, y, width, bottom, actionTop, previewHeight, labelWidth, medalWidth, targetWidth, playWidth, ghostWidth;
+
+    x = CurrentTrialFrame.WinLeft + inset/panelWidth;
+    width = CurrentTrialFrame.WinWidth - 2.0*inset/panelWidth;
+    y = CurrentTrialFrame.WinTop + (CurrentTrialFrame.HeaderHeight + inset)/panelHeight;
+    bottom = CurrentTrialFrame.WinTop + CurrentTrialFrame.WinHeight - inset/panelHeight;
+    TrialNameLabel.SetPosition(x, y, width, labelHeight);
+    y += labelHeight + gapY;
+
+    if (CurrentTrialPlayButton.bVisible) {
+        actionTop = bottom - actionHeight;
+        playWidth = width;
+        if (CurrentTrialRaceCheck.bVisible) {
+            ghostWidth = FMin(CurrentTrialRaceCheck.GetPreferredWidth(actionHeight*panelHeight)/panelWidth, width*0.5);
+            playWidth -= ghostWidth + gapX;
+            CurrentTrialRaceCheck.SetPosition(x + width - ghostWidth, actionTop, ghostWidth, actionHeight);
+        }
+        CurrentTrialPlayButton.SetPosition(x, actionTop, playWidth, actionHeight);
+        bottom = actionTop - gapY;
+    }
+
+    previewHeight = FMax(0.0, FMin(width*panelWidth/panelHeight*0.5625, bottom - y - 2.0*labelHeight - gapY));
+    CurrentTrialPreview.SetPosition(x, y, width, previewHeight);
+    CurrentTrialPreviewStatus.SetPosition(x, y, width, previewHeight);
+
+    y += previewHeight + gapY;
+    labelWidth = width*0.43;
+    medalWidth = 0.0;
+    if (EarnedMedalStack.bVisible) {
+        medalWidth = FMin(width*0.22, labelHeight*panelHeight/panelWidth*1.6);
+        EarnedMedalStack.SetPosition(x + labelWidth, y, medalWidth, labelHeight);
+    }
+    PersonalBestLabel.SetPosition(x, y, labelWidth, labelHeight);
+    PersonalBestTimeLabel.SetPosition(x + labelWidth + medalWidth, y, width - labelWidth - medalWidth, labelHeight);
+
+    y += labelHeight;
+    targetWidth = 0.0;
+    if (TargetMedalStack.bVisible) {
+        targetWidth = FMin(width*0.20, labelHeight*panelHeight/panelWidth*1.6);
+        TargetMedalStack.SetPosition(x + width - targetWidth, y, targetWidth, labelHeight);
+        targetWidth += gapX;
+    }
+    TrialRankLabel.SetPosition(x, y, labelWidth, labelHeight);
+    MedalProgressLabel.SetPosition(x + labelWidth, y, width - labelWidth - targetWidth, labelHeight);
+}
+
+private function ReceiveBriefing()
+{
+    local BTClient_ClientReplication.sTrialBriefing briefing;
+    local CacheManager.MapRecord previewRecord;
+    local string text, previousTrophy;
+    local float medalGap;
+    local int i, remaining, selectedIndex, earnedTrophies;
+    local bool bHasLink, bHasWeekly, bHasChanges;
+
+    if (!bShowing || Client == none) {
+        return;
+    }
+
+    briefing = Client.TrialBriefing;
+    EarnedMedalStack.ClearMedals();
+    TargetMedalStack.ClearMedals();
+    WelcomeText = "Welcome" $ Eval(briefing.Recap.bHasBaseline, " back, ", ", ")
+        $ PlayerOwner().PlayerReplicationInfo.PlayerName;
+    WelcomeLabel.Caption = WelcomeText;
+    LastWelcomeWidth = 0;
+    if (briefing.RequiredRecords > 0) {
+        remaining = Max(0, briefing.RequiredRecords - briefing.RankedRecords);
+        if (remaining == 0) {
+            text = "Ranked";
+        } else {
+            text = "Rank qualification" @ Min(briefing.RankedRecords, briefing.RequiredRecords)
+                $ "/" $ briefing.RequiredRecords @ "records";
+        }
+        if (remaining > 0) {
+            text $= "  (" $ remaining @ "to go)";
+        }
+        if (briefing.Rank > 0) {
+            text $= "    Rank #" $ briefing.Rank;
+            if (briefing.Recap.bHasBaseline && briefing.Recap.RankChange != 0) {
+                text $= " (" $ Eval(briefing.Recap.RankChange > 0, "+", "") $ briefing.Recap.RankChange $ ")";
+            }
+            text $= "    Rating" @ briefing.Rating;
+            if (briefing.Recap.bHasBaseline && Abs(briefing.Recap.RatingChange) >= 0.01) {
+                text $= " (" $ SignedNumber(briefing.Recap.RatingChange) $ ")";
+            }
+        }
+    }
+    if (briefing.Recap.bHasBaseline) {
+        bHasChanges = briefing.Recap.PersonalBests > 0 || briefing.Recap.LostLeads > 0
+            || briefing.Recap.RankChange != 0 || Abs(briefing.Recap.RatingChange) >= 0.01;
+        if (briefing.Recap.PersonalBests > 0) {
+            if (text != "") {
+                text $= "|";
+            }
+            text $= "New personal bests +" $ briefing.Recap.PersonalBests;
+        }
+        if (briefing.Recap.LostLeads > 0) {
+            if (text != "") {
+                text $= "|";
+            }
+            text $= "Map leads lost " $ briefing.Recap.LostLeads $ briefing.Recap.LostMaps;
+        }
+        if (!bHasChanges) {
+            if (text != "") {
+                text $= "|";
+            }
+            text $= "No ranking changes since your last visit.";
+        }
+    }
+    RecapText.MyScrollText.SetContent(text);
+
+    text = briefing.ServerName;
+    if (briefing.Headline != "") {
+        text $= "|" $ briefing.Headline;
+    }
+    if (briefing.Message != "") {
+        text $= "|" $ Repl(briefing.Message, "\\n", "|");
+    }
+    ServerText.MyScrollText.SetContent(text);
+    bHasLink = IsWebURL(briefing.LinkURL);
+    LinkButton.SetVisibility(bHasLink);
+    LinkButton.Caption = Eval(briefing.LinkLabel != "", briefing.LinkLabel, "Server Link");
+    bHasServerContent = text != "" || bHasLink;
+
+    TrialNameLabel.Caption = Eval(briefing.ImproveLevel != "", briefing.ImproveLevel, briefing.CurrentMap);
+    CurrentTrialPreview.Image = FindMapScreenshot(briefing.CurrentMap);
+    if (CurrentTrialPreview.Image == none && PlayerOwner() != none) {
+        CurrentTrialPreview.Image = PlayerOwner().Level.Screenshot;
+    }
+    if (CurrentTrialPreview.Image == none && briefing.ImproveLevel != ""
+        && !(briefing.ImproveLevel ~= briefing.CurrentMap)) {
+        CurrentTrialPreview.Image = FindMapScreenshot(briefing.ImproveLevel);
+    }
+    CurrentTrialPreviewStatus.Caption = "No screenshot available";
+    CurrentTrialPlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play"));
+    PersonalBestLabel.Caption = "Personal Best";
+    if (briefing.bImprove) {
+        if (briefing.bHasImproveRecord) {
+            EarnedMedalStack.AddMedal(briefing.ImproveRecordMedal);
+            PersonalBestTimeLabel.Caption = class'BTClient_Interaction'.static.FormatTimeCompact(
+                briefing.ImprovePersonalTime);
+            PersonalBestLabel.TextColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+            PersonalBestTimeLabel.TextColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+        } else {
+            PersonalBestTimeLabel.Caption = "Not set";
+            PersonalBestLabel.TextColor = class'Canvas'.static.MakeColor(198, 220, 236, 255);
+            PersonalBestTimeLabel.TextColor = class'Canvas'.static.MakeColor(164, 181, 192, 255);
+        }
+        TrialRankLabel.Caption = Eval(briefing.ImproveRank > 0, "Map rank #" $ briefing.ImproveRank, "Unranked");
+        if (briefing.ImproveTargetTime > 0.0) {
+            TargetMedalStack.SetMedalByName(briefing.ImproveMedal);
+            if (briefing.bHasImproveRecord) {
+                medalGap = briefing.ImprovePersonalTime - briefing.ImproveTargetTime;
+                if (medalGap > 0.0) {
+                    MedalProgressLabel.Caption = class'BTClient_Interaction'.static.FormatTimeCompact(medalGap)
+                        @ "to" @ briefing.ImproveMedal;
+                } else {
+                    MedalProgressLabel.Caption = briefing.ImproveMedal @ "target reached";
+                }
+            } else {
+                MedalProgressLabel.Caption = briefing.ImproveMedal @ "target"
+                    @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.ImproveTargetTime);
+            }
+        } else {
+            MedalProgressLabel.Caption = Eval(briefing.bHasImproveRecord,
+                "Beat your best time", "Set a personal best");
+        }
+    } else {
+        PersonalBestTimeLabel.Caption = "Unavailable";
+        PersonalBestLabel.TextColor = class'Canvas'.static.MakeColor(198, 220, 236, 255);
+        PersonalBestTimeLabel.TextColor = class'Canvas'.static.MakeColor(164, 181, 192, 255);
+        TrialRankLabel.Caption = "Solo trial rank";
+        MedalProgressLabel.Caption = "Progress shown on solo trials";
+    }
+
+    previousTrophy = SelectedTrophyMap;
+    TrophyList.List.Clear();
+    for (i = 0; i < Client.DailyTrophies.Length; ++i) {
+        TrophyList.List.Add(TrophyIcon, i, 0);
+        if (Client.DailyTrophies[i].bEarned) {
+            ++earnedTrophies;
+        }
+        if (Client.DailyTrophies[i].MapName == previousTrophy) {
+            selectedIndex = i;
+        }
+    }
+    DailyTrophiesEarned = earnedTrophies;
+    DailyTrophiesTotal = Client.DailyTrophies.Length;
+    LastDailyTrophyCountdown = -1;
+    if (TrophyList.List.ItemCount > 0) {
+        TrophyList.List.SetIndex(selectedIndex);
+    }
+    SelectTrophy(TrophyList.List);
+
+    WeeklyPreview.Image = none;
+    WeeklyAuthor.Caption = "";
+    bHasWeekly = briefing.WeeklyMap != "";
+    bHasWeeklyTrial = bHasWeekly;
+    WeeklyTitle.Caption = briefing.WeeklyMap;
+    if (briefing.PreviewMap != "") {
+        previewRecord = class'CacheManager'.static.GetMapRecord(briefing.PreviewMap);
+        if (previewRecord.ScreenshotRef != "") {
+            WeeklyPreview.Image = Material(DynamicLoadObject(previewRecord.ScreenshotRef, class'Material', true));
+        }
+        if (previewRecord.Author != "") {
+            WeeklyAuthor.Caption = "By" @ previewRecord.Author;
+        }
+    }
+    SetWeeklyLayout(bHasWeekly);
+    CurrentTrialRaceCheck.SetVisibility(CurrentTrialPlayButton.bVisible && briefing.bCanRacePersonalBest);
+
+    if (bHasWeekly) {
+        WeeklyRecordsButton.EnableMe();
+        WeeklyPersonalBest.Caption = "PB" @ Eval(briefing.WeeklyRank > 0,
+            class'BTClient_Interaction'.static.FormatTimeCompact(briefing.PersonalTime), "Not set");
+        WeeklyRank.Caption = Eval(briefing.WeeklyRank > 0, "Rank #" $ briefing.WeeklyRank, "Unranked");
+        WeeklyTarget.Caption = FormatWeeklyTarget(briefing);
+    }
+    OnBriefingLoaded(Client);
+}
+
+private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBriefing briefing)
+{
+    local int centiseconds;
+    local string timeText;
+
+    if (briefing.WeeklyRank == 1) {
+        return "Gold time held";
+    }
+    if (briefing.TargetTime <= 0.0) {
+        return "Set the first time";
+    }
+    if (briefing.WeeklyRank == 0) {
+        return briefing.TargetMedal @ "target" @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.TargetTime);
+    }
+    centiseconds = Max(0, Round((briefing.PersonalTime - briefing.TargetTime)*100.0));
+    timeText = class'BTClient_Interaction'.static.FormatTimeCompact((float(centiseconds) + 0.5)*0.01, true);
+    if (centiseconds < 6000) {
+        timeText $= "s";
+    }
+    return briefing.TargetMedal @ "|" @ timeText @ "faster";
+}
+
+private function Material FindMapScreenshot(string mapName)
+{
+    local CacheManager.MapRecord mapRecord;
+    local LevelInfo mapInfo;
+    local Material screenshot;
+
+    if (mapName == "") {
+        return none;
+    }
+
+    mapRecord = class'CacheManager'.static.GetMapRecord(mapName);
+    if (mapRecord.ScreenshotRef != "") {
+        screenshot = Material(DynamicLoadObject(mapRecord.ScreenshotRef, class'Material', true));
+    }
+    if (screenshot == none) {
+        mapInfo = LevelInfo(DynamicLoadObject(mapName $ ".LevelInfo0", class'LevelInfo', true));
+        if (mapInfo != none) {
+            screenshot = mapInfo.Screenshot;
+        }
+    }
+
+    return screenshot;
+}
+
+private function SetWeeklyLayout(bool bHasWeekly)
+{
+    local bool bShowTrialAction;
+
+    WeeklyFrame.SetVisibility(bHasWeekly);
+    CurrentTrialFrame.SetVisibility(!bHasWeekly);
+    TrialNameLabel.SetVisibility(!bHasWeekly);
+    PersonalBestLabel.SetVisibility(!bHasWeekly);
+    PersonalBestTimeLabel.SetVisibility(!bHasWeekly);
+    TrialRankLabel.SetVisibility(!bHasWeekly);
+    MedalProgressLabel.SetVisibility(!bHasWeekly);
+    PreviewStatus.SetVisibility(bHasWeekly && WeeklyPreview.Image == none);
+    CurrentTrialPreview.SetVisibility(!bHasWeekly);
+    CurrentTrialPreviewStatus.SetVisibility(!bHasWeekly && CurrentTrialPreview.Image == none);
+    bShowTrialAction = bArrivalPresentation && !bHasWeekly;
+    CurrentTrialPlayButton.SetVisibility(bShowTrialAction);
+    if (bShowTrialAction) {
+        CurrentTrialPlayButton.EnableMe();
+    } else {
+        CurrentTrialPlayButton.DisableMe();
+    }
+    WeeklyPreview.SetVisibility(bHasWeekly);
+    WeeklyTitle.SetVisibility(bHasWeekly);
+    WeeklyAuthor.SetVisibility(bHasWeekly && WeeklyAuthor.Caption != "");
+    ChallengeFrame.SetVisibility(bHasWeekly);
+    WeeklyPersonalBest.SetVisibility(bHasWeekly);
+    WeeklyRank.SetVisibility(bHasWeekly);
+    WeeklyTarget.SetVisibility(bHasWeekly);
+    WeeklyRecordsButton.SetVisibility(bHasWeekly);
+    EarnedMedalStack.SetVisibility(!bHasWeekly && EarnedMedalStack.HasMedals());
+    TargetMedalStack.SetVisibility(!bHasWeekly && TargetMedalStack.HasMedals());
+}
+
+private function bool PlayCurrentTrial(GUIComponent sender)
+{
+    OnCurrentTrialPlayRequested(CurrentTrialRaceCheck.bVisible && CurrentTrialRaceCheck.bRacePersonalBest);
+    return true;
+}
+
+private function DrawDailyTrophy(
+    Canvas C,
+    int item,
+    float X,
+    float Y,
+    float W,
+    float H,
+    bool bSelected,
+    bool bPending)
+{
+    local GUIVertImageList list;
+    local int relativeItem;
+
+    if (Client == none || item < 0 || item >= Client.DailyTrophies.Length) {
+        return;
+    }
+
+    list = TrophyList.List;
+    relativeItem = list.FindItem(item) - list.Top;
+    if (relativeItem < 0 || relativeItem >= list.NoVisibleRows * list.NoVisibleCols) {
+        return;
+    }
+
+    X = list.ClientBounds[0] + (relativeItem % list.NoVisibleCols)*list.ItemWidth + list.HorzBorder*0.5;
+    Y = list.ClientBounds[1] + (relativeItem / list.NoVisibleCols)*list.ItemHeight + list.VertBorder*0.5;
+    W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
+    H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
+    class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon, TrophyCardTitle(Client.DailyTrophies[item].MapName),
+        X, Y, W, H, Client.DailyTrophies[item].bEarned, bSelected || bPending, bHasWeeklyTrial, "EARNED", "READY");
+}
+
+private function string TrophyCardTitle(string mapName)
+{
+    if (Left(Locs(mapName), 4) == "str-" || Left(Locs(mapName), 4) == "rtr-" || Left(Locs(mapName), 4) == "gtr-") {
+        return Mid(mapName, 4);
+    }
+    return mapName;
+}
+
+private function string SignedNumber(float value)
+{
+    if (value > 0.0) {
+        return "+" $ value;
+    }
+    return string(value);
+}
+
+private function SelectTrophy(GUIComponent sender)
+{
+    local int i;
+    local BTClient_ClientReplication.sDailyTrophy trophy;
+
+    i = TrophyList.List.GetItem();
+    if (Client == none || i < 0 || i >= Client.DailyTrophies.Length) {
+        SelectedTrophyMap = "";
+        TrophyDetails.MyScrollText.SetContent("No daily trophies available.");
+        return;
+    }
+
+    trophy = Client.DailyTrophies[i];
+    SelectedTrophyMap = trophy.MapName;
+    TrophyList.SetHint(trophy.MapName);
+    TrophyDetails.MyScrollText.SetContent(trophy.MapName $ "|" $ Repl(trophy.Description, trophy.MapName, TrophyCardTitle(trophy.MapName)) $ "|"
+        $ Eval(trophy.bEarned, "Earned", "Ready") $ "    Reward  1 trophy + " $ trophy.Credits $ " LC");
+}
+
+private function bool OpenTrophyCollection(GUIComponent sender)
+{
+    PlayerOwner().ConsoleCommand("ShowTrophies");
+    return true;
+}
+
+private function bool IsWebURL(string url)
+{
+    url = Locs(url);
+    return (Left(url, 8) == "https://" || Left(url, 7) == "http://")
+        && InStr(url, " ") == -1 && InStr(url, Chr(34)) == -1
+        && InStr(url, Chr(13)) == -1 && InStr(url, Chr(10)) == -1;
+}
+
+private function bool OpenServerLink(GUIComponent sender)
+{
+    if (Client != none && IsWebURL(Client.TrialBriefing.LinkURL)) {
+        Controller.LaunchURL(Client.TrialBriefing.LinkURL);
+        return true;
+    }
+    return false;
+}
+
+private function bool OpenWeeklyRecords(GUIComponent sender)
+{
+    local BTGUI_RankingsMenu rankings;
+
+    if (Client == none || Client.TrialBriefing.WeeklyMap == "" || !Controller.OpenMenu(string(class'BTGUI_RankingsMenu'))) {
+        return false;
+    }
+
+    rankings = BTGUI_RankingsMenu(Controller.ActivePage);
+    if (rankings != none) {
+        rankings.ShowMapRecords(Client.TrialBriefing.WeeklyMap);
+    }
+    return true;
+}
+
+defaultproperties
+{
+    PropagateVisibility=false
+    OnPreDraw=RequestBriefing
+    TrophyIcon=Texture'CompetitorTrophyIcon'
+
+    Begin Object Class=BTGUI_SectionPanel Name=oRecapFrame
+        WinLeft=0.568
+        WinTop=0.01
+        WinWidth=0.417
+        WinHeight=0.205
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="LIANDRI TRIAL BRIEFING"
+        bUseGradient=false
+        bDrawBody=true
+    End Object
+    RecapFrame=oRecapFrame
+
+    Begin Object Class=BTGUI_SectionPanel Name=oServerFrame
+        WinLeft=0.015
+        WinTop=0.01
+        WinWidth=0.54
+        WinHeight=0.205
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="SERVER BRIEFING"
+        bUseGradient=false
+        bDrawBody=true
+    End Object
+    ServerFrame=oServerFrame
+
+    Begin Object Class=BTGUI_SectionPanel Name=oTrophyFrame
+        WinLeft=0.015
+        WinTop=0.425
+        WinWidth=0.54
+        WinHeight=0.56
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="TODAY'S TROPHIES"
+        bUseGradient=false
+        bDrawBody=true
+    End Object
+    TrophyFrame=oTrophyFrame
+
+    Begin Object Class=BTGUI_SectionPanel Name=oWeeklyFrame
+        WinLeft=0.568
+        WinTop=0.205
+        WinWidth=0.417
+        WinHeight=0.78
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="TRIAL OF THE WEEK"
+        bUseGradient=false
+        bDrawBody=true
+        bVisible=false
+    End Object
+    WeeklyFrame=oWeeklyFrame
+
+    Begin Object Class=BTGUI_SectionPanel Name=oChallengeFrame
+        WinLeft=0.568
+        WinTop=0.695
+        WinWidth=0.417
+        WinHeight=0.29
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="YOUR WEEKLY CHALLENGE"
+        bUseGradient=false
+        bDrawBody=true
+        bVisible=false
+    End Object
+    ChallengeFrame=oChallengeFrame
+
+    Begin Object Class=BTGUI_SectionPanel Name=oCurrentTrialFrame
+        WinLeft=0.568
+        WinTop=0.205
+        WinWidth=0.417
+        WinHeight=0.27
+        bBoundToParent=true
+        bScaleToParent=true
+        Caption="CURRENT TRIAL"
+        bUseGradient=false
+        bDrawBody=true
+        bVisible=false
+    End Object
+    CurrentTrialFrame=oCurrentTrialFrame
+
+    Begin Object Class=GUIImage Name=oCurrentTrialPreview
+        WinLeft=0.583
+        WinTop=0.305
+        WinWidth=0.387
+        WinHeight=0.34
+        bBoundToParent=true
+        bScaleToParent=true
+        ImageStyle=ISTY_Scaled
+        ImageRenderStyle=MSTY_Normal
+        bVisible=false
+        RenderWeight=0.2
+    End Object
+    CurrentTrialPreview=oCurrentTrialPreview
+
+    Begin Object Class=GUILabel Name=oCurrentTrialPreviewStatus
+        WinLeft=0.583
+        WinTop=0.305
+        WinWidth=0.387
+        WinHeight=0.34
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=218,G=231,B=244,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+        TextAlign=TXTA_Center
+    End Object
+    CurrentTrialPreviewStatus=oCurrentTrialPreviewStatus
+
+    Begin Object Class=GUILabel Name=oTrialNameLabel
+        WinLeft=0.583
+        WinTop=0.255
+        WinWidth=0.387
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=232,G=242,B=250,A=255)
+        FontScale=FNS_Medium
+        bVisible=false
+    End Object
+    TrialNameLabel=oTrialNameLabel
+
+    Begin Object Class=GUILabel Name=oPersonalBestLabel
+        WinLeft=0.583
+        WinTop=0.305
+        WinWidth=0.18
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=198,G=220,B=236,A=255)
+        FontScale=FNS_Small
+        Caption="Personal Best"
+        bVisible=false
+    End Object
+    PersonalBestLabel=oPersonalBestLabel
+
+    Begin Object Class=GUILabel Name=oPersonalBestTimeLabel
+        WinLeft=0.773
+        WinTop=0.305
+        WinWidth=0.197
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=255,G=205,B=50,A=255)
+        FontScale=FNS_Medium
+        TextAlign=TXTA_Right
+        bVisible=false
+    End Object
+    PersonalBestTimeLabel=oPersonalBestTimeLabel
+
+    Begin Object Class=BTGUI_MedalStack Name=oEarnedMedalStack
+        WinLeft=0.773
+        WinTop=0.305
+        WinWidth=0.105
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        bVisible=false
+    End Object
+    EarnedMedalStack=oEarnedMedalStack
+
+    Begin Object Class=GUILabel Name=oTrialRankLabel
+        WinLeft=0.583
+        WinTop=0.355
+        WinWidth=0.18
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=163,G=190,B=210,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+    End Object
+    TrialRankLabel=oTrialRankLabel
+
+    Begin Object Class=GUILabel Name=oMedalProgressLabel
+        WinLeft=0.773
+        WinTop=0.355
+        WinWidth=0.197
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=163,G=190,B=210,A=255)
+        FontScale=FNS_Small
+        TextAlign=TXTA_Right
+        bVisible=false
+    End Object
+    MedalProgressLabel=oMedalProgressLabel
+
+    Begin Object Class=BTGUI_MedalStack Name=oTargetMedalStack
+        WinLeft=0.93
+        WinTop=0.355
+        WinWidth=0.04
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        bVisible=false
+    End Object
+    TargetMedalStack=oTargetMedalStack
+
+    Begin Object Class=GUILabel Name=oWelcomeLabel
+        WinLeft=0.586
+        WinTop=0.055
+        WinWidth=0.385
+        WinHeight=0.04
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=232,G=242,B=250,A=255)
+    End Object
+    WelcomeLabel=oWelcomeLabel
+
+    Begin Object Class=GUIScrollTextBox Name=oRecapText
+        WinLeft=0.586
+        WinTop=0.102
+        WinWidth=0.385
+        WinHeight=0.075
+        bBoundToParent=true
+        bScaleToParent=true
+        bNoTeletype=true
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+    End Object
+    RecapText=oRecapText
+
+    Begin Object Class=GUIScrollTextBox Name=oServerText
+        WinLeft=0.028
+        WinTop=0.277
+        WinWidth=0.514
+        WinHeight=0.074
+        bBoundToParent=true
+        bScaleToParent=true
+        bNoTeletype=true
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+    End Object
+    ServerText=oServerText
+
+    Begin Object Class=GUIButton Name=oLinkButton
+        WinLeft=0.028
+        WinTop=0.355
+        WinWidth=0.23
+        WinHeight=0.044
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        Caption="Server Link"
+        OnClick=OpenServerLink
+    End Object
+    LinkButton=oLinkButton
+
+    Begin Object Class=BTGUI_LevelItemsListBox Name=oTrophyList
+        WinLeft=0.028
+        WinTop=0.477
+        WinWidth=0.514
+        WinHeight=0.38
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    TrophyList=oTrophyList
+
+    Begin Object Class=GUIImage Name=oTrophyDetailsBackground
+        WinLeft=0.03
+        WinTop=0.865
+        WinWidth=0.51
+        WinHeight=0.103
+        bBoundToParent=true
+        bScaleToParent=true
+        Image=Texture'Engine.WhiteTexture'
+        ImageColor=(R=12,G=36,B=56,A=0)
+        ImageStyle=ISTY_Stretched
+        ImageRenderStyle=MSTY_Alpha
+        RenderWeight=0.2
+    End Object
+    TrophyDetailsBackground=oTrophyDetailsBackground
+
+    Begin Object Class=GUIScrollTextBox Name=oTrophyDetails
+        WinLeft=0.039
+        WinTop=0.875
+        WinWidth=0.492
+        WinHeight=0.082
+        bBoundToParent=true
+        bScaleToParent=true
+        bNoTeletype=true
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+    End Object
+    TrophyDetails=oTrophyDetails
+
+    Begin Object Class=GUIButton Name=oTrophiesButton
+        WinLeft=0.402
+        WinTop=0.921
+        WinWidth=0.128
+        WinHeight=0.036
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        Caption="My Trophies"
+        Hint="Open your trophy collection."
+        OnClick=OpenTrophyCollection
+    End Object
+    TrophiesButton=oTrophiesButton
+
+    Begin Object Class=GUIImage Name=oWeeklyPreview
+        WinLeft=0.582
+        WinTop=0.278
+        WinWidth=0.389
+        WinHeight=0.255
+        bBoundToParent=true
+        bScaleToParent=true
+        ImageStyle=ISTY_Scaled
+        ImageRenderStyle=MSTY_Normal
+        bVisible=false
+    End Object
+    WeeklyPreview=oWeeklyPreview
+
+    Begin Object Class=GUILabel Name=oPreviewStatus
+        WinLeft=0.582
+        WinTop=0.382
+        WinWidth=0.389
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=218,G=231,B=244,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+        TextAlign=TXTA_Center
+        Caption="No screenshot available"
+    End Object
+    PreviewStatus=oPreviewStatus
+
+    Begin Object Class=GUILabel Name=oWeeklyTitle
+        WinLeft=0.582
+        WinTop=0.545
+        WinWidth=0.389
+        WinHeight=0.055
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=218,G=231,B=244,A=255)
+        FontScale=FNS_Medium
+        bVisible=false
+    End Object
+    WeeklyTitle=oWeeklyTitle
+
+    Begin Object Class=GUILabel Name=oWeeklyAuthor
+        WinLeft=0.582
+        WinTop=0.608
+        WinWidth=0.389
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=218,G=231,B=244,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+    End Object
+    WeeklyAuthor=oWeeklyAuthor
+
+    Begin Object Class=GUILabel Name=oWeeklyPersonalBest
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=232,G=242,B=250,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+    End Object
+    WeeklyPersonalBest=oWeeklyPersonalBest
+
+    Begin Object Class=GUILabel Name=oWeeklyRank
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=163,G=190,B=210,A=255)
+        TextAlign=TXTA_Right
+        FontScale=FNS_Small
+        bVisible=false
+    End Object
+    WeeklyRank=oWeeklyRank
+
+    Begin Object Class=GUILabel Name=oWeeklyTarget
+        bBoundToParent=true
+        bScaleToParent=true
+        TextColor=(R=250,G=213,B=131,A=255)
+        FontScale=FNS_Small
+        bVisible=false
+    End Object
+    WeeklyTarget=oWeeklyTarget
+
+    Begin Object Class=GUIButton Name=oWeeklyRecordsButton
+        WinLeft=0.783
+        WinTop=0.919
+        WinWidth=0.188
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        Caption="View Records"
+        bVisible=false
+        OnClick=OpenWeeklyRecords
+    End Object
+    WeeklyRecordsButton=oWeeklyRecordsButton
+
+    Begin Object Class=GUIButton Name=oCurrentTrialPlayButton
+        WinLeft=0.79
+        WinTop=0.914
+        WinWidth=0.186
+        WinHeight=0.061
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bAutoShrink=false
+        RenderWeight=0.4
+        bVisible=false
+        OnClick=PlayCurrentTrial
+    End Object
+    CurrentTrialPlayButton=oCurrentTrialPlayButton
+
+    Begin Object Class=BTGUI_PersonalGhostToggle Name=oCurrentTrialRaceCheck
+        WinWidth=0.0
+        WinHeight=0.0
+        RenderWeight=0.4
+        bVisible=false
+    End Object
+    CurrentTrialRaceCheck=oCurrentTrialRaceCheck
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oCurrentTrialPlayActionIcon
+        ActionIcon=OAI_Play
+    End Object
+    CurrentTrialPlayActionIcon=oCurrentTrialPlayActionIcon
+}

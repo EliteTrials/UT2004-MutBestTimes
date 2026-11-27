@@ -69,6 +69,8 @@ var private float
     DrawnTimer;
 
 var private bool bTimerPaused;
+var private bool bOpenedArrivalBriefing;
+var private float NextArrivalBriefingAttempt;
 var private float ElapsedTimer;
 var private BTClient_LevelReplication ElapsedTimerLevel;
 var private BTClient_ClientReplication ElapsedTimerClient;
@@ -547,10 +549,46 @@ exec function ShowLevelsMenu()
     GUIController(ViewportOwner.Actor.Player.GUIController).OpenMenu(string(class'BTGUI_LevelMenu'));
 }
 
+exec function ShowTrophies()
+{
+    local GUIController controller;
+    local UnrealPlayer player;
+    local UT2K4PlayerLoginMenu menu;
+    local BTClient_Menu competitor;
+    local GUITabPanel trophies;
+
+    player = UnrealPlayer(ViewportOwner.Actor);
+    controller = GUIController(ViewportOwner.GUIController);
+    if (player == none || controller == none) {
+        return;
+    }
+    menu = UT2K4PlayerLoginMenu(controller.ActivePage);
+    if (menu == none) {
+        if (!controller.OpenMenu(player.LoginMenuClass)) {
+            return;
+        }
+        menu = UT2K4PlayerLoginMenu(controller.ActivePage);
+    }
+    if (menu == none || menu.c_Main == none) {
+        return;
+    }
+    if (!bMenuModified) {
+        ModifyMenu();
+    }
+    competitor = BTClient_Menu(menu.c_Main.FindPanelClass(class'BTClient_Menu'));
+    if (competitor != none && competitor.c_Tabs != none) {
+        trophies = competitor.c_Tabs.FindPanelClass(class'BTGUI_Trophies');
+        if (trophies != none && menu.c_Main.ActivateTabByPanel(competitor, true)) {
+            competitor.c_Tabs.ActivateTabByPanel(trophies, true);
+        }
+    }
+}
+
 event Tick( float DeltaTime )
 {
     local xPawn p;
     local BTClient_LevelReplication lastActiveLevel;
+    local GUIController controller;
 
     // Wait for replication
     if( ViewportOwner.Actor.PlayerReplicationInfo != none )
@@ -613,6 +651,18 @@ event Tick( float DeltaTime )
         if (MRI.CR == none)
         {
             return;
+        }
+
+        if (MRI.CR.bOpenTrialBriefing && !bOpenedArrivalBriefing
+            && ViewportOwner.Actor.Level.TimeSeconds >= NextArrivalBriefingAttempt) {
+            NextArrivalBriefingAttempt = ViewportOwner.Actor.Level.TimeSeconds + 0.5;
+            controller = GUIController(ViewportOwner.GUIController);
+            if (controller != none) {
+                if (UT2K4PlayerLoginMenu(controller.ActivePage) != none) {
+                    controller.CloseMenu(true);
+                }
+                bOpenedArrivalBriefing = controller.OpenMenu(string(class'BTGUI_BriefingMenu'));
+            }
         }
 
         if (MRI.bSoloMap) {
@@ -1275,6 +1325,7 @@ private function ModifyMenu()
     local BTClient_Menu myMenu;
     local BTClient_RankingsPanel rankingsPanel;
     local BTGUI_LevelSelectionPanel levelsPanel;
+    local BTGUI_Briefing briefingPanel;
     local BTGUI_Store storeMenu;
 
     Menu = UT2K4PlayerLoginMenu(GUIController(ViewportOwner.Actor.Player.GUIController).FindPersistentMenuByName( UnrealPlayer(ViewportOwner.Actor).LoginMenuClass ));
@@ -1298,6 +1349,19 @@ private function ModifyMenu()
             if (levelsPanel != none) {
                 levelsPanel.MyButton.StyleName = "AdvancedButton";
                 levelsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle("AdvancedButton", levelsPanel.FontScale);
+            }
+        }
+
+        if (Menu.c_Main.TabIndex("Briefing") == -1) {
+            briefingPanel = BTGUI_Briefing(Menu.c_Main.InsertTab(
+                1,
+                "Briefing",
+                string(class'BTGUI_Briefing'),,
+                "Liandri Trial Briefing"
+            ));
+            if (briefingPanel != none) {
+                briefingPanel.MyButton.StyleName = "AdvancedButton";
+                briefingPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle("AdvancedButton", briefingPanel.FontScale);
             }
         }
 
@@ -1331,6 +1395,8 @@ private function ModifyMenu()
 event NotifyLevelChange()
 {
     super.NotifyLevelChange();
+    bOpenedArrivalBriefing = false;
+    NextArrivalBriefingAttempt = 0.0;
     LocalGamePanel = none;
     MRI = none;
     myHUD = none;

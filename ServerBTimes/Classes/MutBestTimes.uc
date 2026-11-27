@@ -708,6 +708,7 @@ final function PlayerEarnedTrophy( int playerSlot, BTChallenges.sChallenge chall
 
     if( Left( challenge.ID, 3 ) ~= "MAP" )
     {
+        rep.InvalidateTrialBriefing();
         PDatManager.ProgressAchievementByType( playerSlot, 'FinishDailyChallenge', 1 );
     }
 }
@@ -1476,6 +1477,11 @@ function ModifyPlayer( Pawn other )
         return;
     }
 
+    if (CRI.bBriefingSpawnPending) {
+        class'BTTrialBriefing'.static.HidePendingPawn(other);
+        return;
+    }
+
     if (CRI.myPawn == other) {
         return;
     }
@@ -1706,7 +1712,7 @@ event PostBeginPlay()
     AchievementsManager = class'BTAchievements'.static.Load();
     AchievementsManager.InitForMap( self, CurrentMapName, Level.Title );
     ChallengesManager = class'BTChallenges'.static.Load();
-    ChallengesManager.GenerateTodayChallenges( Level, RDat );
+    ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
 
     if( bShowRankings )
     {
@@ -5132,6 +5138,7 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[PLi] = newSoloRecord;
 
         SetSoloRecordTime( PC, mapIndex, PLi, playTime );
+        ++PDat.Player[playerIndex].PersonalBestsSet;
         CR.ClientSetPersonalTime( playTime );
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
@@ -5503,11 +5510,17 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
         {
             CR = Spawn( Class'BTClient_ClientReplication', Other.Owner );
             CR.MRI = MRI;
+            if (ModeIsTrials() && DeathMatch(Level.Game) != none && DeathMatch(Level.Game).MaxLives == 0) {
+                CR.bBriefingSpawnPending = true;
+                PlayerReplicationInfo(Other).bOutOfLives = true;
+            }
 
             CR.OnRequestAchievementCategories = InternalOnRequestAchievementCategories;
             CR.OnRequestAchievementsByCategory = InternalOnRequestAchievementsByCategory;
             CR.OnRequestAchievementSummary = InternalOnRequestAchievementSummary;
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
+            CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
+            CR.OnFinishTrialBriefing = InternalOnFinishTrialBriefing;
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
@@ -6339,91 +6352,28 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
         }
         Store.ModifyPlayer( PC, PDat, CRI );
     }
-    WelcomePlayer( PC, CRI );
+    class'BTTrialBriefing'.static.CaptureLoginRecap(self, CRI);
+    if (PDat.Player[playerIndex].RecentLostRecords.Length >= 5) {
+        PDatManager.ProgressAchievementByID(playerIndex, 'records_1');
+    }
+    PDat.Player[playerIndex].RecentLostRecords.Length = 0;
+
+    if (PC.PlayerReplicationInfo.bOnlySpectator) {
+        CRI.bBriefingSpawnPending = false;
+    } else if (CRI.bBriefingSpawnPending) {
+        CRI.bOpenTrialBriefing = true;
+        CRI.NetUpdateTime = Level.TimeSeconds - 1.0;
+    }
 }
 
-private function WelcomePlayer( PlayerController PC, BTClient_ClientReplication CR )
+private function InternalOnFinishTrialBriefing(BTClient_ClientReplication client, bool bPlay, bool bRace)
 {
-    local bool suppressMotd;
-    local int i, playerSlot;
-    local float diff;
-    local int packetNum, rankShift;
+    class'BTTrialBriefing'.static.FinishArrival(self, client, bPlay, bRace);
+}
 
-    playerSlot = CR.myPlayerSlot;
-    if( playerSlot+1 != PDat.Player.Length )
-    {
-        CR.ClientSendText( "Welcome back" @ PC.GetHumanReadableName()$"!" );
-        CR.ClientSendText( "" );
-        CR.ClientSendText( cLight$"Checkout the latest maps by using console command \"RecentMaps\"." );
-        CR.ClientSendText( cLight$"We also have \"ShowMissingRecords\", \"ShowBadRecords\", and \"RecentRecords\", etc." );
-        CR.ClientSendText( cLight$"You can also checkout a player's profile with \"Player <Name/Id>\", or \"Map <Name>\" for map stats." );
-    }
-    else
-    {
-        // new player
-        CR.ClientSendText( "Welcome to our server" @ PC.GetHumanReadableName()$"!" );
-        CR.ClientSendText( "" );
-        CR.ClientSendText( cLight$"You can set a CheckPoint by typing !cp in the chat!" );
-        CR.ClientSendText( cLight$"Type it again if you want to turn it off!" );
-    }
-
-    // Check whether user lost some records since he logged off
-    packetNum = PDat.Player[playerSlot].RecentLostRecords.Length;
-    if( packetNum > 0 )
-    {
-        CR.ClientSendText( "" );
-        if( packetNum >= 5 )
-        {
-            // Timeout
-            PDatManager.ProgressAchievementByID( playerSlot, 'records_1' );
-        }
-
-        CR.ClientSendText( "You lost"@packetNum@"top record(s) since your last login!" );
-        for( i = 0; i < packetNum; ++ i )
-            CR.ClientSendText( PDat.Player[playerSlot].RecentLostRecords[i] );
-
-        PDat.Player[playerSlot].RecentLostRecords.Length = 0;
-        suppressMotd = true;
-    }
-
-    if( bShowRankings && PDat.Player[playerSlot].PLARank-1 != -1 )
-    {
-        diff = PDat.Player[playerSlot].PLPoints[0] - PDat.Player[playerSlot].LastKnownPoints;
-        rankShift = (PDat.Player[playerSlot].LastKnownRank) - (PDat.Player[playerSlot].PLARank-1);
-        if( diff != 0.00 || rankShift != 0 )
-        {
-            CR.ClientSendText( "" );
-        }
-        if( diff != 0.00 )
-        {
-            if( diff > 0 )
-            {
-                CR.ClientSendText( "Your rank ELO has increased by" @ "+"$cGreen$diff @ cWhite$"since your last login!");
-            }
-            else
-            {
-                CR.ClientSendText( "Your rank ELO has decreased by" @ "-"$cRed$Abs(diff) @ cWhite$"since your last login!");
-            }
-            suppressMotd = true;
-        }
-        if( rankShift != 0 )
-        {
-            if( rankShift > 0 )
-            {
-                CR.ClientSendText( "Your rank went up" @ "+"$cGreen$rankShift @ cWhite$"ranks since your last login!");
-            }
-            else
-            {
-                CR.ClientSendText( "Your rank went down" @ cRed$int(Abs(rankShift)) @ cWhite$"ranks since your last login!");
-            }
-            suppressMotd = true;
-        }
-    }
-
-    if( EventDescription != "" && !suppressMotd )
-    {
-        SendEventDescription( CR );
-    }
+private function InternalOnRequestTrialBriefing(BTClient_ClientReplication client)
+{
+    class'BTTrialBriefing'.static.SendBriefing(self, client);
 }
 
 private function BuildEventDescription( out array<string> messages )
@@ -6543,8 +6493,10 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     local Controller C;
     local BTClient_ClientReplication rep;
     local BTClient_LevelReplication myLevel;
+    local bool bWeeklyTrial;
 
     myLevel = GetObjectiveLevelByIndex( mapIndex );
+    bWeeklyTrial = RDat.Rec[mapIndex].TMN ~= class'BTTrialBriefing'.default.WeeklyMap;
     if( myLevel != none )
     {
         RefreshLevelTopRecords(myLevel);
@@ -6557,6 +6509,10 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
         rep = GetRep( PlayerController(C) );
         if (rep == none)
             continue;
+
+        if (bWeeklyTrial || rep.bOpenTrialBriefing) {
+            rep.InvalidateTrialBriefing();
+        }
 
         if (myLevel != none && (rep.PlayingLevel == myLevel || MRI.MapLevel == myLevel)) {
             ReplicateLevelState(rep, myLevel);

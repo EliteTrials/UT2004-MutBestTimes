@@ -150,6 +150,47 @@ struct sCompetitorStats
 };
 
 var transient sCompetitorStats CompetitorStats;
+
+struct sBriefingRecap
+{
+    var bool bHasBaseline;
+    var int RankChange, PersonalBests, LostLeads;
+    var float RatingChange;
+    var string LostMaps;
+};
+
+struct sTrialBriefing
+{
+    var string ServerName, Headline, Message, LinkLabel, LinkURL;
+    var string WeeklyMap, PreviewMap, TargetMedal;
+    var string CurrentMap, ImproveLevel, ImproveMedal;
+    var bool bArrival, bImprove, bCanRacePersonalBest, bHasImproveRecord;
+    var float ImprovePersonalTime, ImproveTargetTime;
+    var int RankedRecords, RequiredRecords, Rank, ImproveRank, WeeklyRank, WeeklyMapId, GhostPlayerId;
+    var int DailyTrophiesResetSeconds;
+    var float Rating, PersonalTime, TargetTime;
+    var sBriefingRecap Recap;
+    var byte ImproveRecordMedal;
+};
+
+struct sDailyTrophy
+{
+    var string MapName, Description;
+    var int Credits;
+    var bool bEarned;
+};
+
+var transient sBriefingRecap BriefingRecap;
+var transient sTrialBriefing TrialBriefing;
+var transient array<sDailyTrophy> DailyTrophies;
+var transient float DailyTrophiesResetAt;
+var transient int TrialBriefingSerial;
+var private transient sTrialBriefing IncomingTrialBriefing;
+var private transient array<sDailyTrophy> IncomingDailyTrophies;
+var private transient float NextBriefingRequest, NextBriefingRefresh;
+var private transient bool bSentTrialBriefing, bTrialBriefingDirty;
+var transient bool bBriefingSpawnPending, bOpenTrialBriefing;
+var transient int BriefingGhostMapId;
 //==============================================================================
 
 //==============================================================================
@@ -337,7 +378,8 @@ replication
         PersonalLevelRecords;
 
     reliable if( bNetOwner )
-        bAllowDodgePerk, ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart;
+        bAllowDodgePerk, ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart,
+        bOpenTrialBriefing;
 
     reliable if( Role == ROLE_Authority )
         // Reset Timer
@@ -351,6 +393,10 @@ replication
         ClientBeginPlayerItems, ClientSendItemsCompleted, ClientSendStoreItemsCompleted, ClientSendItemMeta,
         ClientShowKeyActivationFeedback,
         ClientSendPlayerItem, ClientNotifyItemUpdated, ClientNotifyItemRemoved;
+
+    reliable if (Role == ROLE_Authority)
+        ClientBeginTrialBriefing, ClientSetBriefingMessage, ClientSetBriefingLink, ClientSetBriefingLostMaps,
+        ClientReceiveDailyTrophy, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
@@ -374,6 +420,7 @@ replication
         ServerRequestAchievementSummary, ServerRequestCompetitorStats,
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems,
+        ServerRequestTrialBriefing, ServerFinishTrialBriefing,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
@@ -408,6 +455,9 @@ delegate OnRequestAchievementCategories( PlayerController requester, BTClient_Cl
 delegate OnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID );
 delegate OnRequestAchievementSummary(BTClient_ClientReplication client);
 delegate OnRequestCompetitorStats(BTClient_ClientReplication client);
+delegate OnRequestTrialBriefing(BTClient_ClientReplication client);
+delegate OnFinishTrialBriefing(BTClient_ClientReplication client, bool bPlay, bool bRace);
+
 
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
@@ -472,6 +522,17 @@ simulated event PostNetReceive()
     }
 }
 
+function Reset()
+{
+    local PlayerController player;
+
+    super.Reset();
+    player = PlayerController(Owner);
+    if (bBriefingSpawnPending && player != none && player.PlayerReplicationInfo != none) {
+        player.PlayerReplicationInfo.bOutOfLives = true;
+    }
+}
+
 simulated function InitializeClient( optional BTClient_Interaction myInter )
 {
     Options = class'BTClient_Config'.static.FindSavedData();
@@ -486,6 +547,10 @@ simulated function InitializeClient( optional BTClient_Interaction myInter )
 function bool SetActiveLevel( BTClient_LevelReplication myLevel )
 {
     local Pawn p;
+
+    if (bBriefingSpawnPending) {
+        return false;
+    }
 
     if( !MRI.OnPlayerChangeLevel( Controller(Owner), self, myLevel ) )
         return false;
@@ -872,6 +937,87 @@ final function ServerRequestCompetitorStats()
 final simulated function ClientReceiveCompetitorStats(sCompetitorStats stats)
 {
     CompetitorStats = stats;
+}
+
+final function ServerRequestTrialBriefing()
+{
+    if (myPlayerSlot >= 0 && Level.TimeSeconds >= NextBriefingRequest) {
+        NextBriefingRequest = Level.TimeSeconds + 1.0;
+        bSentTrialBriefing = true;
+        OnRequestTrialBriefing(self);
+    }
+}
+
+final simulated function bool HasFreshTrialBriefing()
+{
+    return TrialBriefingSerial != 0 && !bTrialBriefingDirty
+        && TrialBriefing.bArrival == bOpenTrialBriefing && Level.TimeSeconds < DailyTrophiesResetAt;
+}
+
+final simulated function RequestTrialBriefingRefresh()
+{
+    if (Level.TimeSeconds >= NextBriefingRefresh) {
+        NextBriefingRefresh = Level.TimeSeconds + 4.0;
+        ServerRequestTrialBriefing();
+    }
+}
+
+final function InvalidateTrialBriefing()
+{
+    if (bSentTrialBriefing) {
+        bSentTrialBriefing = false;
+        ClientInvalidateTrialBriefing();
+    }
+}
+
+final simulated function ClientInvalidateTrialBriefing()
+{
+    bTrialBriefingDirty = true;
+}
+
+final function ServerFinishTrialBriefing(bool bPlay, bool bRace)
+{
+    if (bOpenTrialBriefing && bBriefingSpawnPending) {
+        OnFinishTrialBriefing(self, bPlay, bRace);
+    }
+}
+
+final simulated function ClientBeginTrialBriefing(sTrialBriefing briefing)
+{
+    IncomingTrialBriefing = briefing;
+    IncomingDailyTrophies.Length = 0;
+}
+
+final simulated function ClientReceiveDailyTrophy(sDailyTrophy trophy)
+{
+    IncomingDailyTrophies[IncomingDailyTrophies.Length] = trophy;
+}
+
+final simulated function ClientSetBriefingMessage(string headline, string message)
+{
+    IncomingTrialBriefing.Headline = headline;
+    IncomingTrialBriefing.Message = message;
+}
+
+final simulated function ClientSetBriefingLink(string label, string url)
+{
+    IncomingTrialBriefing.LinkLabel = label;
+    IncomingTrialBriefing.LinkURL = url;
+}
+
+final simulated function ClientSetBriefingLostMaps(string lostMaps)
+{
+    IncomingTrialBriefing.Recap.LostMaps = lostMaps;
+}
+
+final simulated function ClientEndTrialBriefing()
+{
+    TrialBriefing = IncomingTrialBriefing;
+    DailyTrophies = IncomingDailyTrophies;
+    IncomingDailyTrophies.Length = 0;
+    DailyTrophiesResetAt = Level.TimeSeconds + TrialBriefing.DailyTrophiesResetSeconds;
+    bTrialBriefingDirty = false;
+    ++TrialBriefingSerial;
 }
 
 final function ServerRequestPlayerRanks(int firstRank, byte ranksId, optional int rowCount)

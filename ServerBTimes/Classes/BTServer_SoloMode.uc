@@ -62,7 +62,8 @@ private function string InternalOnSelectTrialLevel(BTClient_ClientReplication CR
     local string prerequisite;
 
     player = PlayerController(CRI.Owner);
-    if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator) {
+    if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator
+        || CRI.bBriefingSpawnPending) {
         return "Join the match to play a level.";
     }
 
@@ -399,7 +400,11 @@ private function int ParseGhostRank(string token)
     return int(token);
 }
 
-private function bool CmdGhost(PlayerController sender, string value, optional bool bWatchReplay)
+private function bool CmdGhost(
+    PlayerController sender,
+    string value,
+    optional bool bWatchReplay,
+    optional bool bStartPersonalBest)
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
@@ -415,7 +420,7 @@ private function bool CmdGhost(PlayerController sender, string value, optional b
     }
 
     bPersonalBest = value == "";
-    if (bPersonalBest && !bWatchReplay && GhostManager.KillGhostFor(sender)) {
+    if (bPersonalBest && !bWatchReplay && !bStartPersonalBest && GhostManager.KillGhostFor(sender)) {
         SendSucceedMessage(sender, "Ghost playback stopped.");
         return true;
     }
@@ -590,6 +595,7 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
 {
     local int i;
     local TeamInfo attackingTeam;
+    local BTClient_LevelReplication activeTrial;
 
     if (GhostManager != none) {
         GhostManager.KillGhostFor(c, true);
@@ -644,6 +650,17 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
         else if( CRI.AmountToWage == 0 )
         {
             CRI.BTWage = 0;
+        }
+    }
+
+    if (CRI.BriefingGhostMapId > 0) {
+        activeTrial = CRI.PlayingLevel;
+        if (activeTrial == none) {
+            activeTrial = MRI.MapLevel;
+        }
+        if (activeTrial != none && activeTrial.MapIndex + 1 == CRI.BriefingGhostMapId) {
+            CRI.BriefingGhostMapId = 0;
+            CmdGhost(PlayerController(c), "", false, true);
         }
     }
 

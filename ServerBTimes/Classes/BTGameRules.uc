@@ -18,6 +18,7 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     local Controller scorerController;
     local Pawn P;
     local int i, max;
+    local BTClient_ClientReplication client;
 
     if (!BT.ModeIsTrials()) {
         super.ScoreObjective(scorer, score);
@@ -25,6 +26,10 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     }
 
     if (scorer != none) {
+        client = class'BTClient_ClientReplication'.static.GetCRI(scorer);
+        if (client != none && client.bBriefingSpawnPending) {
+            return;
+        }
         scorerController = Controller(scorer.Owner);
         if (scorerController != none && BT.CheckPointHandler != none
             && (BT.CheckPointHandler.IsRestrictedCheckpointPawn(scorerController.Pawn)
