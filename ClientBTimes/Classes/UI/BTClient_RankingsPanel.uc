@@ -1,13 +1,13 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_RankingsPanel extends MidGamePanel;
 
-var private automated BTGUI_PreviewCanvas TableFrame;
+var private automated BTGUI_SectionPanel TableFrame;
 var private automated GUITabControl Tabs;
 var private automated BTGUI_QueryPanel QueryPanel;
 var private BTGUI_PlayerRankingsScoreboard PlayersScoreboard;
 var private BTGUI_RecordRankingsScoreboard RecordsScoreboard;
 
-var private BTClient_ClientReplication CRI;
+var private BTClient_ClientReplication Client;
 
 event Free()
 {
@@ -82,25 +82,25 @@ private function Connect()
         player.SetPause(false);
     }
 
-    if (CRI == none || CRI.bDeleteMe) {
+    if (Client == none || Client.bDeleteMe) {
         if (player.PlayerReplicationInfo == none) {
             return;
         }
-        CRI = class'BTClient_ClientReplication'.static.GetRep(player);
+        Client = class'BTClient_ClientReplication'.static.GetRep(player);
     }
 
-    if (CRI == none || CRI.RankingsView == self) {
+    if (Client == none || Client.RankingsView == self) {
         return;
     }
 
-    if (CRI.RankingsView != none) {
-        CRI.RankingsView.Disconnect();
+    if (Client.RankingsView != none) {
+        Client.RankingsView.Disconnect();
     }
 
-    CRI.RankingsView = self;
+    Client.RankingsView = self;
     Tabs.SetVisibility(true);
     InternalOnRankingsTabChanged(Tabs);
-    RecordsScoreboard.Connect(CRI);
+    RecordsScoreboard.Connect(Client);
 }
 
 private function bool IsPlayersTabActive()
@@ -111,27 +111,27 @@ private function bool IsPlayersTabActive()
 
 private function InternalOnRankingsTabChanged(GUIComponent sender)
 {
-    if (CRI == none || CRI.RankingsView != self) {
+    if (Client == none || Client.RankingsView != self) {
         return;
     }
 
     if (IsPlayersTabActive()) {
-        PlayersScoreboard.Connect(CRI);
+        PlayersScoreboard.Connect(Client);
     } else {
-        PlayersScoreboard.Disconnect(CRI);
+        PlayersScoreboard.Disconnect(Client);
     }
 }
 
 private function Disconnect()
 {
-    if (CRI != none && CRI.RankingsView == self) {
-        PlayersScoreboard.Disconnect(CRI);
-        RecordsScoreboard.Disconnect(CRI);
-        CRI.RankingsView = none;
+    if (Client != none && Client.RankingsView == self) {
+        PlayersScoreboard.Disconnect(Client);
+        RecordsScoreboard.Disconnect(Client);
+        Client.RankingsView = none;
         Tabs.SetVisibility(false);
     }
 
-    CRI = none;
+    Client = none;
 }
 
 function ReplicationReady(BTGUI_ScoreboardReplicationInfo source)
@@ -178,7 +178,7 @@ private function InternalOnQueryPlayerRecord(coerce string mapId, coerce string 
 function ShowMapRecords(string mapName)
 {
     Connect();
-    if (mapName == "" || CRI == none || !Tabs.ActivateTabByPanel(RecordsScoreboard, false)) {
+    if (mapName == "" || Client == none || !Tabs.ActivateTabByPanel(RecordsScoreboard, false)) {
         return;
     }
 
@@ -242,7 +242,7 @@ defaultproperties
     PropagateVisibility=false
     OnPreDraw=InternalOnPreDraw
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oTableFrame
+    Begin Object Class=BTGUI_SectionPanel Name=oTableFrame
         WinWidth=0.640
         WinLeft=0.000
         WinTop=0.010

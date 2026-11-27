@@ -7,7 +7,7 @@ class BTGUI_Achievements extends BTGUI_StatsTab
 var() const Texture TileMat;
 
 var automated BTGUI_CategoryTreeListBox CategoriesListBox;
-var automated BTGUI_PreviewCanvas AchievementsBackground, CategoriesBackground;
+var automated BTGUI_SectionPanel AchievementsBackground, CategoriesBackground;
 var automated GUIVertImageListBox   AchievementsListBox;
 var automated GUIEditBox SearchBox;
 var automated BTGUI_ComboBox StatusFilter;
@@ -1140,7 +1140,7 @@ defaultproperties
     OnKeyEvent=OnKeyEvent
     TileMat=Texture'BTScoreBoardBG'
 
-    begin object class=BTGUI_PreviewCanvas name=oCategoriesBackground
+    begin object class=BTGUI_SectionPanel name=oCategoriesBackground
         WinWidth=0.290
         WinHeight=0.94
         WinLeft=0.0
@@ -1175,7 +1175,7 @@ defaultproperties
     End Object
     AccoladePointsPanel=oAccoladePointsPanel
 
-    begin object class=BTGUI_PreviewCanvas name=oAchievementsBackground
+    begin object class=BTGUI_SectionPanel name=oAchievementsBackground
         WinWidth=0.700000
         WinHeight=0.94
         WinLeft=0.300000

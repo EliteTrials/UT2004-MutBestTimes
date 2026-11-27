@@ -2,8 +2,8 @@
 class BTGUI_RecordQueryDataPanel extends BTGUI_QueryDataPanel;
 
 var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton, WatchGhostButton;
-var private automated BTGUI_PreviewCanvas MapSectionBackground;
-var private automated BTGUI_PreviewCanvas RecordInfoBackground;
+var private automated BTGUI_SectionPanel MapSectionBackground;
+var private automated BTGUI_SectionPanel RecordInfoBackground;
 var private automated GUIImage MapSummaryCanvas;
 
 var private string PlayerId, MapId, RecordMapName, RecordPlayerName, RecordTimeText, RecordDateText;
@@ -302,7 +302,7 @@ defaultproperties
     SummaryCardValueColor=(R=255,G=209,B=104,A=255)
     SummaryCardNoteColor=(R=159,G=182,B=200,A=255)
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oMapSectionBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oMapSectionBackground
         Caption="MAP"
         HeaderHeight=25
         bAcceptsInput=false
@@ -317,7 +317,7 @@ defaultproperties
     End Object
     MapSummaryCanvas=oMapSummaryCanvas
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oRecordInfoBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oRecordInfoBackground
         Caption="RECORD INFO"
         HeaderHeight=25
         bAcceptsInput=false

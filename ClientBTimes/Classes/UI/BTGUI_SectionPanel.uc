@@ -1,10 +1,12 @@
 //=============================================================================
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_PreviewCanvas extends GUIImage;
+class BTGUI_SectionPanel extends GUIImage;
 
 var() string Caption;
-var const float HeaderHeight;
+var() float HeaderHeight;
+var() bool bUseGradient, bDrawBody, bDrawBorder;
+var() Color HeaderTint, BodyTint, GradientTint, BorderTint;
 
 function bool InternalOnDraw(Canvas C)
 {
@@ -37,29 +39,45 @@ function bool InternalOnDraw(Canvas C)
     C.bCenter = false;
     C.Style = 1;
 
-    C.DrawColor = #0x06182BDF;
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+    if (bDrawBody) {
+        C.DrawColor = BodyTint;
+        C.SetPos(0, 0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+        if (bUseGradient) {
+            C.Style = 5;
+            C.DrawColor = GradientTint;
+            C.SetPos(0, 0);
+            C.DrawTileClipped(Texture'HUDBackgroundGradientTintable', width, height, 0, 0, 512, 256);
+            C.Style = 1;
+        }
+    }
 
     if (HeaderHeight > 0) {
-        C.DrawColor = #0x0C4770F5;
+        C.DrawColor = HeaderTint;
         C.SetPos(0, 0);
         C.DrawTileClipped(Texture'Engine.WhiteTexture', width, HeaderHeight, 0, 0, 1, 1);
     }
 
-    C.DrawColor = #0x46A7D7B8;
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
-    C.SetPos(width - 1, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
-    C.SetPos(0, height - 1);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+    if (bDrawBorder) {
+        C.DrawColor = BorderTint;
+        C.SetPos(0, 0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+        C.SetPos(0, 0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
+        C.SetPos(width - 1, 0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
+        C.SetPos(0, height - 1);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+    }
 
     if (HeaderHeight > 0) {
-        C.SetPos(0, HeaderHeight - 1);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+        if (bDrawBorder) {
+            C.Style = 5;
+            C.DrawColor = BorderTint;
+            C.SetPos(0, HeaderHeight - 1);
+            C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+            C.Style = 1;
+        }
 
         C.TextSize(Caption, textWidth, textHeight);
         C.DrawColor = #0xEDF5FCFF;
@@ -80,9 +98,17 @@ function bool InternalOnDraw(Canvas C)
     return true;
 }
 
+#include classes/BTColorHashUtil.uci
+
 defaultproperties
 {
     HeaderHeight=30
+    bDrawBody=true
+    bDrawBorder=true
+    HeaderTint=(R=12,G=71,B=112,A=245)
+    BodyTint=(R=6,G=24,B=43,A=223)
+    GradientTint=(R=16,G=47,B=72,A=255)
+    BorderTint=(R=70,G=167,B=215,A=184)
     Image=none
     ImageColor=(R=255,G=255,B=255,A=0)
     ImageRenderStyle=MSTY_Alpha
@@ -90,5 +116,3 @@ defaultproperties
     RenderWeight=0.1
     OnDraw=InternalOnDraw
 }
-
-#include classes/BTColorHashUtil.uci

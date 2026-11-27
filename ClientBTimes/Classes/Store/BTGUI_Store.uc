@@ -8,7 +8,7 @@ var automated BTGUI_CurrencyDisplay CurrencyDisplay;
 var automated GUIVertImageListBox lb_ItemsListBox;
 var automated GUIButton b_Buy, b_RedeemKey;
 var automated GUIImage i_ItemIcon;
-var automated BTGUI_PreviewCanvas sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
+var automated BTGUI_SectionPanel sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
 var automated GUIScrollTextBox eb_ItemDescription;
 var automated BTGUI_CategoryTreeListBox CategoriesListBox;
 var automated GUILabel ItemsCountLabel;
@@ -663,7 +663,7 @@ defaultproperties
     End Object
     CurrencyDisplay=oCurrencyDisplay
 
-    Begin Object class=BTGUI_PreviewCanvas name=oItemsBackground
+    Begin Object class=BTGUI_SectionPanel name=oItemsBackground
         Caption="EXCHANGE ITEMS"
         WinWidth=0.52
         WinHeight=0.94
@@ -721,7 +721,7 @@ defaultproperties
     End Object
     ItemsCountLabel=oItemsCountLabel
 
-    Begin Object class=BTGUI_PreviewCanvas name=oCategoriesBackground
+    Begin Object class=BTGUI_SectionPanel name=oCategoriesBackground
         Caption="CATEGORIES"
         WinHeight=0.94
         WinLeft=0.0
@@ -741,7 +741,7 @@ defaultproperties
     End Object
     CategoriesListBox=oCategoriesListBox
 
-    Begin Object class=BTGUI_PreviewCanvas name=render
+    Begin Object class=BTGUI_SectionPanel name=render
         Caption="ITEM DETAILS"
         WinHeight=0.94
         WinLeft=0.76

@@ -2,6 +2,7 @@
 class BTGUI_LevelMenu extends BTGUI_ScoreboardBase;
 
 var private automated BTGUI_LevelSelectionPanel LevelsPanel;
+var private automated BTGUI_SectionPanel WindowBackground;
 
 function bool InternalOnPreDraw(Canvas C)
 {
@@ -36,6 +37,23 @@ defaultproperties
     bMoveAllowed=false
     bResizeWidthAllowed=false
     bResizeHeightAllowed=false
+
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
+        bUseGradient=true
+        bDrawBody=true
+        bDrawBorder=false
+        BodyTint=(R=16,G=42,B=61,A=204)
+        GradientTint=(R=16,G=42,B=61,A=204)
+        HeaderHeight=0
+        RenderWeight=0.05
+    End Object
+    WindowBackground=oWindowBackground
 
     Begin Object Class=BTGUI_LevelSelectionPanel Name=oLevelsPanel
         WinLeft=0

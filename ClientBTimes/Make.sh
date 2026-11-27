@@ -79,7 +79,7 @@ done
 for texture_name in AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
-for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon; do
+for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon TrialActionIcon TrialActionIcons; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
 

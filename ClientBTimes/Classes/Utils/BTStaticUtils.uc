@@ -261,3 +261,134 @@ final static function string FitMessageText(Canvas C, string text, float width, 
 
     return "";
 }
+
+final static function DrawTrophyCard(
+    Canvas C,
+    Texture trophyIcon,
+    string title,
+    float X,
+    float Y,
+    float W,
+    float H,
+    bool bEarned,
+    bool bSelected,
+    optional bool bTile,
+    optional string earnedLabel,
+    optional string availableLabel)
+{
+    local float iconSize, iconX, iconY, contentX, contentWidth, titleY, statusY, textWidth, textHeight;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor, borderColor;
+    local Font oldFont;
+    if (W < 36.0 || H <= 0.0) {
+        return;
+    }
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldStyle = C.Style;
+    oldDrawColor = C.DrawColor;
+    oldFont = C.Font;
+    oldCenter = C.bCenter;
+
+    C.SetOrigin(int(X), int(Y));
+    C.SetClip(W, H);
+    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    C.bCenter = false;
+    C.Style = 1;
+    C.SetPos(0, 0);
+    C.DrawColor = #0x091E31FF;
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+
+    if (bSelected) {
+        borderColor = #0xFFCD32FF;
+    } else if (bEarned) {
+        borderColor = #0x2C8F72FF;
+    } else {
+        borderColor = #0x285573FF;
+    }
+
+    iconSize = FMin(54, H*0.58);
+    iconX = 12.0;
+    iconY = (H - iconSize)*0.5;
+    contentX = iconSize + 28;
+    contentWidth = W - contentX - 14;
+    titleY = FMin(10.0, H*0.15);
+    statusY = H - FMin(26.0, H*0.43);
+    if (bTile) {
+        iconSize = FMin(54.0, FMin(W*0.42, H*0.44));
+        iconX = (W - iconSize)*0.5;
+        iconY = H*0.12;
+        contentX = 6.0;
+        contentWidth = W - 2.0*contentX;
+        titleY = H*0.61;
+        statusY = H*0.78;
+    }
+
+    C.Style = 5;
+    C.DrawColor = class'HUD'.default.WhiteColor;
+    C.SetPos(iconX, iconY);
+    C.DrawTileClipped(TrophyIcon, iconSize, iconSize, 0, 0, TrophyIcon.USize, TrophyIcon.VSize);
+
+    C.Style = 1;
+    C.DrawColor = #0xF2F6FCFF;
+    title = FitMessageText(C, title, contentWidth);
+    if (bTile) {
+        C.StrLen(title, textWidth, textHeight);
+        C.SetPos((W - textWidth)*0.5, titleY);
+    } else {
+        C.SetPos(contentX, titleY);
+    }
+    C.DrawTextClipped(title);
+
+    C.DrawColor = #0xACC5D6FF;
+    if (bEarned) {
+        C.DrawColor = #0x7CE9BCFF;
+    }
+    if (statusY - titleY >= 13.0) {
+        if (bEarned) {
+            title = FitMessageText(C, Eval(earnedLabel != "", earnedLabel, "EARNED"), contentWidth);
+        } else {
+            title = FitMessageText(C, Eval(availableLabel != "", availableLabel, "AVAILABLE"), contentWidth);
+        }
+        if (bTile) {
+            C.StrLen(title, textWidth, textHeight);
+            C.SetPos((W - textWidth)*0.5, statusY);
+        } else {
+            C.SetPos(contentX, statusY);
+        }
+        C.DrawTextClipped(title);
+    }
+    C.DrawColor = borderColor;
+    C.SetPos(contentX, H - 5);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', contentWidth, 1, 0, 0, 1, 1);
+
+    C.DrawColor = borderColor;
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
+    C.SetPos(0, H - 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
+    C.SetPos(W - 1, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.Style = oldStyle;
+    C.DrawColor = oldDrawColor;
+    C.Font = oldFont;
+    C.bCenter = oldCenter;
+}
+
+#include classes/BTColorHashUtil.uci

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 512 64">
+    <g fill="none" stroke="#09283B" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+        <g transform="translate(0 0)">
+            <path d="M44 19 A20 20 0 1 0 48 38" />
+            <path d="M35 13 L47 13 L46 25" />
+        </g>
+        <g transform="translate(64 0)">
+            <path d="M18 53 L18 12 M12 53 L37 53 M18 15 L46 23 L18 32 Z" />
+            <path d="M44 38 L44 50 M38 44 L50 44" />
+        </g>
+        <g transform="translate(128 0)">
+            <path d="M18 53 L18 12 M12 53 L37 53 M18 15 L46 23 L18 32 Z" />
+            <path d="M39 39 L49 49 M49 39 L39 49" />
+        </g>
+        <g transform="translate(192 0)">
+            <path d="M45 17 L53 17 L53 50 L45 50 Z M11 32 L37 32 M27 22 L38 32 L27 42" />
+        </g>
+        <g transform="translate(256 0)">
+            <path d="M11 29 L32 11 L53 29 M17 26 L17 52 L47 52 L47 26 M28 52 L28 38 L37 38 L37 52" />
+            <path d="M53 42 L45 42 M49 38 L45 42 L49 46" />
+        </g>
+        <g transform="translate(320 0)">
+            <path d="M14 12 L50 12 L50 52 L14 52 Z M25 23 L42 23 M25 32 L42 32 M25 41 L42 41" />
+            <path d="M18 22 L19 23 L21 19 M18 31 L19 32 L21 28 M18 40 L19 41 L21 37" />
+        </g>
+    </g>
+    <g fill="none" stroke="#7DDEE9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <g transform="translate(0 0)">
+            <path d="M44 19 A20 20 0 1 0 48 38" />
+            <path d="M35 13 L47 13 L46 25" />
+        </g>
+        <g transform="translate(64 0)">
+            <path d="M18 53 L18 12 M12 53 L37 53 M18 15 L46 23 L18 32 Z" />
+            <path d="M44 38 L44 50 M38 44 L50 44" />
+        </g>
+        <g transform="translate(128 0)">
+            <path d="M18 53 L18 12 M12 53 L37 53 M18 15 L46 23 L18 32 Z" />
+            <path d="M39 39 L49 49 M49 39 L39 49" />
+        </g>
+        <g transform="translate(192 0)">
+            <path d="M45 17 L53 17 L53 50 L45 50 Z M11 32 L37 32 M27 22 L38 32 L27 42" />
+        </g>
+        <g transform="translate(256 0)">
+            <path d="M11 29 L32 11 L53 29 M17 26 L17 52 L47 52 L47 26 M28 52 L28 38 L37 38 L37 52" />
+            <path d="M53 42 L45 42 M49 38 L45 42 L49 46" />
+        </g>
+        <g transform="translate(320 0)">
+            <path d="M14 12 L50 12 L50 52 L14 52 Z M25 23 L42 23 M25 32 L42 32 M25 41 L42 41" />
+            <path d="M18 22 L19 23 L21 19 M18 31 L19 32 L21 28 M18 40 L19 41 L21 37" />
+        </g>
+    </g>
+</svg>

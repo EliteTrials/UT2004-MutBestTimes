@@ -3,7 +3,7 @@
 //=============================================================================
 class BTGUI_CompetitorHero extends BTGUI_TabBase;
 
-var automated BTGUI_PreviewCanvas PreviewCanvas;
+var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
 
@@ -361,7 +361,7 @@ defaultproperties
     bAcceptsInput=true
     bTabStop=true
 
-    Begin Object class=BTGUI_PreviewCanvas name=oPreviewCanvas
+    Begin Object class=BTGUI_SectionPanel name=oPreviewCanvas
         WinWidth=0.300000
         WinHeight=0.94
         WinLeft=0.0

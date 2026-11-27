@@ -8,9 +8,10 @@ var automated GUIEditBox MapNameFilter;
 var automated BTClient_MapPanel MapPanel;
 
 var automated BTGUI_ComboBox ComboGameType;
-var private automated BTGUI_PreviewCanvas MapsFrame, DetailsFrame, VotesFrame;
+var private automated BTGUI_SectionPanel MapsFrame, DetailsFrame, VotesFrame;
 var private automated GUILabel MapCountLabel, EmptyMapsLabel, EmptyVotesLabel;
 var private automated GUIButton PlayButton, ViewRecordsButton;
+var private automated BTGUI_OutlineActionIcon ViewRecordsIcon;
 var private bool bLocalMaps, bBrowserReady;
 
 // Removed i_FrameBG access
@@ -29,6 +30,7 @@ function InitComponent( GUIController MyController, GUIComponent MyOwner )
         }
     }
     t_WindowTitle.SetCaption(WindowName);
+    ViewRecordsIcon.TargetButton = ViewRecordsButton;
     if ( bMoveAllowed )
     {
         t_WindowTitle.bAcceptsInput = true;
@@ -669,7 +671,7 @@ defaultproperties
     End Object
     EmptyMapsLabel=oLocalEmptyLabel
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oLocalMapListFrame
+    Begin Object Class=BTGUI_SectionPanel Name=oLocalMapListFrame
         Caption="MAPS"
         WinLeft=0.015
         WinTop=0.066
@@ -681,7 +683,7 @@ defaultproperties
     End Object
     MapsFrame=oLocalMapListFrame
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oLocalMapDetailsFrame
+    Begin Object Class=BTGUI_SectionPanel Name=oLocalMapDetailsFrame
         Caption="MAP DETAILS"
         WinLeft=0.663
         WinTop=0.066
@@ -693,7 +695,7 @@ defaultproperties
     End Object
     DetailsFrame=oLocalMapDetailsFrame
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oVotesFrame
+    Begin Object Class=BTGUI_SectionPanel Name=oVotesFrame
         Caption="LIVE VOTES"
         bScaleToParent=true
         bBoundToParent=true
@@ -741,6 +743,11 @@ defaultproperties
         OnClick=ViewSelectedMapRecords
     End Object
     ViewRecordsButton=oViewMapRecords
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oViewRecordsIcon
+        ActionIcon=OAI_RankedRecords
+    End Object
+    ViewRecordsIcon=oViewRecordsIcon
 
     f_Chat=none
     i_MapCountListBackground=none

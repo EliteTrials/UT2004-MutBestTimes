@@ -1,7 +1,7 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_Settings extends BTGUI_TabBase;
 
-var private automated BTGUI_PreviewCanvas TimersHeading, DisplayHeading, SoundHeading, GameplayHeading;
+var private automated BTGUI_SectionPanel TimersHeading, DisplayHeading, SoundHeading, GameplayHeading;
 var private automated GUILabel TickSoundLabel, LastTickSoundLabel, ToggleKeyLabel;
 
 var automated GUIButton
@@ -137,7 +137,7 @@ private function SaveBTConfig()
 
 defaultproperties
 {
-    Begin Object Class=BTGUI_PreviewCanvas Name=oTimersHeading
+    Begin Object Class=BTGUI_SectionPanel Name=oTimersHeading
         Caption="TIMERS"
         WinLeft=0.000
         WinTop=0.01
@@ -244,7 +244,7 @@ defaultproperties
     End Object
     cb_DisplayFireRate=DisplayFireRate
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oDisplayHeading
+    Begin Object Class=BTGUI_SectionPanel Name=oDisplayHeading
         Caption="DISPLAY"
         WinLeft=0.000
         WinTop=0.570
@@ -303,7 +303,7 @@ defaultproperties
     End Object
     cb_DisplayPlayerExperience=DisplayPlayerExperience
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oSoundHeading
+    Begin Object Class=BTGUI_SectionPanel Name=oSoundHeading
         Caption="SOUNDS"
         WinLeft=0.505
         WinTop=0.01
@@ -453,7 +453,7 @@ defaultproperties
     End Object
     eb_SucceedSound=SucceedSound
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oGameplayHeading
+    Begin Object Class=BTGUI_SectionPanel Name=oGameplayHeading
         Caption="GAMEPLAY"
         WinLeft=0.505
         WinTop=0.510

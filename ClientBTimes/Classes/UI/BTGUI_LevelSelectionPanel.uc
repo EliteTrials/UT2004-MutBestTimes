@@ -2,7 +2,7 @@
 class BTGUI_LevelSelectionPanel extends BTGUI_TabBase
     dependson(BTClient_ClientReplication);
 
-var private automated BTGUI_PreviewCanvas ListBackground, DetailsBackground;
+var private automated BTGUI_SectionPanel ListBackground, DetailsBackground;
 var private automated BTGUI_LevelItemsListBox LevelsListBox;
 var private automated GUILabel CountLabel, EmptyLabel;
 var private automated GUIEditBox SearchBox;
@@ -1171,7 +1171,7 @@ defaultproperties
     OnTimer=InternalOnTimer
     OnPreDraw=InternalOnPreDrawLayout
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oListBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oListBackground
         Caption="LEVELS"
         WinLeft=0.000
         WinTop=0.010
@@ -1181,7 +1181,7 @@ defaultproperties
     End Object
     ListBackground=oListBackground
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oDetailsBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oDetailsBackground
         Caption="LEVEL DETAILS"
         WinLeft=0.598
         WinTop=0.010

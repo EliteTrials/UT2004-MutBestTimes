@@ -20,6 +20,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RecordGhostIcon file="Resources/RecordGhostIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=HUDBackgroundGradientTintable file="Resources/HUDBackgroundGradientTintable.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierRatingIcon file="Resources/DossierRatingIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierExperienceIcon file="Resources/DossierExperienceIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierHoursIcon file="Resources/DossierHoursIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -54,6 +55,8 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=CompetitorTrophyIcon file="Resources/CompetitorTrophyIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=CompetitorAccoladesIcon file="Resources/CompetitorAccoladesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=CompetitorLockerIcon file="Resources/CompetitorLockerIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=TrialActionIcon file="Resources/TrialActionIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=TrialActionIcons file="Resources/TrialActionIcons.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 
 #exec font import file="Resources/BTTimerFontTiny.bmp" name=BTTimerFontTiny
 #exec font import file="Resources/BTTimerFont8.bmp" name=BTTimerFont8
@@ -91,6 +94,8 @@ var const Texture CompetitorSettingsIcon;
 var const Texture CompetitorTrophyIcon;
 var const Texture CompetitorAccoladesIcon;
 var const Texture CompetitorLockerIcon;
+var const Texture TrialActionIcon;
+var const Texture TrialActionIcons;
 
 // Shares ERecordMedal's order without depending on the server enum; zero means no medal.
 var const Texture MedalIcons[8];
@@ -202,6 +207,8 @@ defaultproperties
     CompetitorTrophyIcon=Texture'CompetitorTrophyIcon'
     CompetitorAccoladesIcon=Texture'CompetitorAccoladesIcon'
     CompetitorLockerIcon=Texture'CompetitorLockerIcon'
+    TrialActionIcon=Texture'TrialActionIcon'
+    TrialActionIcons=Texture'TrialActionIcons'
 
     MedalIcons(0)=none
     MedalIcons(1)=Texture'MedalSapphire'

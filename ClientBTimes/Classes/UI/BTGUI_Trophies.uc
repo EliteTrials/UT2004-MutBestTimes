@@ -9,7 +9,7 @@ var const Texture TrophyIcon;
 var automated GUIButton b_Exchange;
 var automated GUIEditBox eb_Amount;
 var automated GUILabel TrophyCountLabel;
-var automated BTGUI_PreviewCanvas TrophiesBackground, DetailsBackground;
+var automated BTGUI_SectionPanel TrophiesBackground, DetailsBackground;
 var automated GUIVertImageListBox TrophiesListBox;
 var automated GUIImage DetailsImage;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
@@ -142,13 +142,6 @@ function InternalOnDrawTrophyItem(Canvas C, int Item, float X, float Y, float W,
 {
     local GUIVertImageList list;
     local int listIndex, relativeItem;
-    local float iconSize, contentX;
-    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
-    local byte oldStyle;
-    local bool oldCenter;
-    local Color oldDrawColor, borderColor;
-    local Font oldFont;
-    local string title;
 
     if (CRI == none || Item < 0 || Item >= CRI.Trophies.Length) {
         return;
@@ -169,72 +162,7 @@ function InternalOnDrawTrophyItem(Canvas C, int Item, float X, float Y, float W,
         return;
     }
 
-    oldClipX = C.ClipX;
-    oldClipY = C.ClipY;
-    oldOrgX = C.OrgX;
-    oldOrgY = C.OrgY;
-    oldCurX = C.CurX;
-    oldCurY = C.CurY;
-    oldStyle = C.Style;
-    oldDrawColor = C.DrawColor;
-    oldFont = C.Font;
-    oldCenter = C.bCenter;
-
-    C.SetOrigin(int(X), int(Y));
-    C.SetClip(W, H);
-    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
-    C.bCenter = false;
-    C.Style = 1;
-    C.SetPos(0, 0);
-    C.DrawColor = #0x091E31FF;
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-
-    if (bSelected || bPending) {
-        borderColor = #0xFFCD32FF;
-    } else {
-        borderColor = #0x2C8F72FF;
-    }
-
-    iconSize = FMin(54, H - 24);
-    C.Style = 5;
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.SetPos(12, (H - iconSize) * 0.5);
-    C.DrawTileClipped(TrophyIcon, iconSize, iconSize, 0, 0, TrophyIcon.USize, TrophyIcon.VSize);
-
-    contentX = iconSize + 28;
-    C.Style = 1;
-    C.DrawColor = #0xF2F6FCFF;
-    C.SetPos(contentX, 10);
-    title = class'BTStaticUtils'.static.FitMessageText(C, CRI.Trophies[Item].Title, W - contentX - 14);
-    C.DrawTextClipped(title);
-
-    C.DrawColor = #0x7CE9BCFF;
-    C.SetPos(contentX, H - 26);
-    C.DrawTextClipped("EARNED");
-    C.DrawColor = #0x2C8F72FF;
-    C.SetPos(contentX, H - 5);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W - contentX - 14, 1, 0, 0, 1, 1);
-
-    C.DrawColor = borderColor;
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
-    C.SetPos(0, H - 1);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, 1, 0, 0, 1, 1);
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
-    C.SetPos(W - 1, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
-
-    C.ClipX = oldClipX;
-    C.ClipY = oldClipY;
-    C.OrgX = oldOrgX;
-    C.OrgY = oldOrgY;
-    C.CurX = oldCurX;
-    C.CurY = oldCurY;
-    C.Style = oldStyle;
-    C.DrawColor = oldDrawColor;
-    C.Font = oldFont;
-    C.bCenter = oldCenter;
+    class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon, CRI.Trophies[Item].Title, X, Y, W, H, true, bSelected || bPending);
 }
 
 function bool InternalOnDrawDetails(Canvas C)
@@ -350,7 +278,7 @@ defaultproperties
 {
     TrophyIcon=Texture'CompetitorTrophyIcon'
 
-    Begin Object class=BTGUI_PreviewCanvas name=oTrophiesBackground
+    Begin Object class=BTGUI_SectionPanel name=oTrophiesBackground
         Caption="TROPHIES"
         WinWidth=0.70
         WinHeight=0.94
@@ -379,7 +307,7 @@ defaultproperties
     End Object
     TrophiesListBox=oTrophiesListBox
 
-    Begin Object class=BTGUI_PreviewCanvas name=oDetailsBackground
+    Begin Object class=BTGUI_SectionPanel name=oDetailsBackground
         Caption="TROPHY DETAILS"
         WinHeight=0.94
         WinLeft=0.71

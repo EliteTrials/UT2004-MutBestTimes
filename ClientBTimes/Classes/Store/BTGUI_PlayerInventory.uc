@@ -16,12 +16,12 @@ var() const Texture FooterTexture;
 var() const Texture CheckedTexture, UnCheckedTexture;
 
 var automated GUITreeListBox                CategoriesListBox;
-var automated BTGUI_PreviewCanvas           ItemsBackground;
+var automated BTGUI_SectionPanel           ItemsBackground;
 var automated GUISectionBackground          CategoriesBackground;
 var automated BTGUI_PlayerItemsListBox      ItemsListBox;
 var GUIContextMenu                          ItemsContextMenu;
 
-var automated BTGUI_PreviewCanvas           PreviewCanvas;
+var automated BTGUI_SectionPanel           PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent    PawnPreview;
 
 var() const Color RarityColor[7];
@@ -493,7 +493,7 @@ defaultproperties
     CheckedTexture=InventoryCheckedIcon
     UnCheckedTexture=InventoryInactiveIcon
 
-    begin object class=BTGUI_PreviewCanvas name=oPreviewCanvas
+    begin object class=BTGUI_SectionPanel name=oPreviewCanvas
         WinWidth=0.300000
         WinHeight=0.94
         WinLeft=0.0
@@ -514,7 +514,7 @@ defaultproperties
     end object
     PawnPreview=oPawnPreview
 
-    Begin Object class=BTGUI_PreviewCanvas name=oItemsBackground
+    Begin Object class=BTGUI_SectionPanel name=oItemsBackground
         Caption="LOCKER ITEMS"
         WinWidth=0.690000
         WinHeight=0.94

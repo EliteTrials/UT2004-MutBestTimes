@@ -13,6 +13,7 @@ var automated GUIButton
     b_ToggleRanking,
     b_RevoteMap;
 
+var automated BTGUI_OutlineActionIcon SetCheckpointIcon, ClearCheckpointIcon;
 var automated GUIEditBox eb_ShowMapInfo, eb_ShowPlayerInfo;
 var automated GUIScrollTextBox eb_Desc;
 
@@ -246,4 +247,16 @@ defaultproperties
         bNeverFocus=true
     End Object
     eb_Desc=oDescription
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oSetCheckpointIcon
+        ActionIcon=OAI_SetCheckpoint
+        TargetButton=oSetClientSpawn
+    End Object
+    SetCheckpointIcon=oSetCheckpointIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oClearCheckpointIcon
+        ActionIcon=OAI_ClearCheckpoint
+        TargetButton=oDeleteClientSpawn
+    End Object
+    ClearCheckpointIcon=oClearCheckpointIcon
 }

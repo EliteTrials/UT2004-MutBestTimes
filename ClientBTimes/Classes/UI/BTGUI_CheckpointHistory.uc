@@ -1,12 +1,21 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_CheckpointHistory extends BTGUI_ScoreboardBase;
 
+var private automated BTGUI_SectionPanel WindowBackground;
 var private automated GUIListBox Checkpoints;
 var private automated GUILabel PracticeNotice, StatusLabel;
 var private automated GUIButton RestoreButton, ClearButton;
-var private BTClient_ClientReplication CRI;
+var private automated BTGUI_OutlineActionIcon RestoreActionIcon, ClearActionIcon;
+
+var private BTClient_ClientReplication Client;
 var private int HistoryRequestId, ActionRequestId, HistoryRetries;
 var private bool bSavedCheckpoint, bRetryHistory;
+
+event Free()
+{
+    super.Free();
+    Client = none;
+}
 
 function InitComponent(GUIController myController, GUIComponent myOwner)
 {
@@ -42,26 +51,26 @@ event Opened(GUIComponent sender)
 
     Checkpoints.List.Clear();
     bSavedCheckpoint = false;
-    CRI = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
-    if (CRI == none) {
+    Client = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    if (Client == none) {
         StatusLabel.Caption = "Checkpoint history is unavailable.";
         return;
     }
 
-    CRI.CheckpointHistoryView = self;
-    CRI.OnCheckpointHistoryEntry = ReceiveCheckpoint;
-    CRI.OnCheckpointHistoryComplete = FinishHistory;
-    CRI.OnCheckpointActionResult = FinishAction;
+    Client.CheckpointHistoryView = self;
+    Client.OnCheckpointHistoryEntry = ReceiveCheckpoint;
+    Client.OnCheckpointHistoryComplete = FinishHistory;
+    Client.OnCheckpointActionResult = FinishAction;
     HistoryRetries = 0;
     RequestHistory();
 }
 
 private function RequestHistory()
 {
-    HistoryRequestId = ++CRI.CheckpointHistoryRequestSerial;
+    HistoryRequestId = ++Client.CheckpointHistoryRequestSerial;
     StatusLabel.Caption = "Loading checkpoint history...";
     SetTimer(5.0, false);
-    CRI.ServerRequestCheckpointHistory(HistoryRequestId);
+    Client.ServerRequestCheckpointHistory(HistoryRequestId);
 }
 
 event Closed(GUIComponent sender, bool bCancelled)
@@ -70,13 +79,13 @@ event Closed(GUIComponent sender, bool bCancelled)
     HistoryRequestId = 0;
     ActionRequestId = 0;
     bRetryHistory = false;
-    if (CRI != none && CRI.CheckpointHistoryView == self) {
-        CRI.CheckpointHistoryView = none;
-        CRI.OnCheckpointHistoryEntry = none;
-        CRI.OnCheckpointHistoryComplete = none;
-        CRI.OnCheckpointActionResult = none;
+    if (Client != none && Client.CheckpointHistoryView == self) {
+        Client.CheckpointHistoryView = none;
+        Client.OnCheckpointHistoryEntry = none;
+        Client.OnCheckpointHistoryComplete = none;
+        Client.OnCheckpointActionResult = none;
     }
-    CRI = none;
+    Client = none;
     super.Closed(sender, bCancelled);
 }
 
@@ -137,7 +146,7 @@ private function SelectionChanged(GUIComponent sender)
 {
     local bool bCanAct;
 
-    bCanAct = CRI != none && HistoryRequestId == 0 && ActionRequestId == 0
+    bCanAct = Client != none && HistoryRequestId == 0 && ActionRequestId == 0
         && Checkpoints.List != none && Checkpoints.ItemCount() > 0;
     if (bCanAct) {
         ClearButton.EnableMe();
@@ -161,7 +170,7 @@ private function bool RestoreSelectedCheckpoint(GUIComponent sender)
         return false;
     }
 
-    CRI.ServerRestoreCheckpointHistory(ActionRequestId, int(snapshotId));
+    Client.ServerRestoreCheckpointHistory(ActionRequestId, int(snapshotId));
     return true;
 }
 
@@ -171,17 +180,17 @@ private function bool ClearCheckpoint(GUIComponent sender)
         return false;
     }
 
-    CRI.ServerClearCheckpoint(ActionRequestId);
+    Client.ServerClearCheckpoint(ActionRequestId);
     return true;
 }
 
 private function bool BeginAction(string status)
 {
-    if (CRI == none || HistoryRequestId != 0 || ActionRequestId != 0 || Checkpoints.ItemCount() == 0) {
+    if (Client == none || HistoryRequestId != 0 || ActionRequestId != 0 || Checkpoints.ItemCount() == 0) {
         return false;
     }
 
-    ActionRequestId = ++CRI.CheckpointHistoryRequestSerial;
+    ActionRequestId = ++Client.CheckpointHistoryRequestSerial;
     StatusLabel.Caption = status;
     SelectionChanged(Checkpoints);
     SetTimer(5.0, false);
@@ -207,7 +216,7 @@ private function FinishAction(int requestId, string errorText)
 
 private function RequestTimedOut(GUIComponent sender)
 {
-    if (bRetryHistory && CRI != none) {
+    if (bRetryHistory && Client != none) {
         bRetryHistory = false;
         RequestHistory();
         return;
@@ -245,6 +254,23 @@ defaultproperties
     bAllowedAsLast=true
     bCaptureInput=true
     OnTimer=RequestTimedOut
+
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
+        bUseGradient=true
+        bDrawBody=true
+        bDrawBorder=false
+        BodyTint=(R=16,G=42,B=61,A=204)
+        GradientTint=(R=16,G=42,B=61,A=204)
+        HeaderHeight=0
+        RenderWeight=0.05
+    End Object
+    WindowBackground=oWindowBackground
 
     Begin Object Class=GUILabel Name=oPracticeNotice
         Caption="Restoring an earlier checkpoint switches this run to practice."
@@ -323,4 +349,16 @@ defaultproperties
         OnClick=ClearCheckpoint
     End Object
     ClearButton=oClearButton
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oRestoreActionIcon
+        ActionIcon=OAI_RestoreCheckpoint
+        TargetButton=oRestoreButton
+    End Object
+    RestoreActionIcon=oRestoreActionIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oClearActionIcon
+        ActionIcon=OAI_ClearCheckpoint
+        TargetButton=oClearButton
+    End Object
+    ClearActionIcon=oClearActionIcon
 }

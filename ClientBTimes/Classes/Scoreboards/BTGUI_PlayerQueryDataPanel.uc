@@ -1,12 +1,19 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerQueryDataPanel extends BTGUI_QueryDataPanel;
 
-var private automated BTGUI_PreviewCanvas PlayerSectionBackground;
-var private automated BTGUI_PreviewCanvas RankingInfoBackground;
+var private automated BTGUI_SectionPanel PlayerSectionBackground;
+var private automated BTGUI_SectionPanel RankingInfoBackground;
 var private automated GUILabel PlayerNameLabel, PlayerCountryLabel;
 var private automated GUIButton ViewRankedRecordsButton;
+var private automated BTGUI_OutlineActionIcon ViewRankedRecordsIcon;
 
 var private string PlayerId;
+
+event InitComponent(GUIController controller, GUIComponent owner)
+{
+    super.InitComponent(controller, owner);
+    ViewRankedRecordsIcon.TargetButton = ViewRankedRecordsButton;
+}
 
 function bool InternalOnPreDrawLayout(Canvas C)
 {
@@ -97,7 +104,7 @@ defaultproperties
     DataRows(11)=(Caption="Solo Completions",Bind=NumFinishes,Format=F_Numeric)
     DataRows(12)=(Caption="Accolade Points",Bind=AchievementPoints)
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oPlayerSectionBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oPlayerSectionBackground
         Caption="PLAYER"
         HeaderHeight=25
         bAcceptsInput=false
@@ -127,7 +134,7 @@ defaultproperties
     End Object
     PlayerCountryLabel=oPlayerCountryLabel
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oRankingInfoBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oRankingInfoBackground
         Caption="RANKING INFO"
         HeaderHeight=25
         bAcceptsInput=false
@@ -138,8 +145,13 @@ defaultproperties
     Begin Object Class=GUIButton Name=oViewRankedRecordsButton
         FontScale=FNS_Small
         StyleName="BTButton"
-        Caption="View Ranked Records"
+        Caption="View Records"
         OnClick=InternalOnClick
     End Object
     ViewRankedRecordsButton=oViewRankedRecordsButton
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oViewRankedRecordsIcon
+        ActionIcon=OAI_RankedRecords
+    End Object
+    ViewRankedRecordsIcon=oViewRankedRecordsIcon
 }

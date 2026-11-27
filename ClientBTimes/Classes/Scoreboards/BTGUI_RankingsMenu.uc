@@ -2,6 +2,7 @@
 class BTGUI_RankingsMenu extends BTGUI_ScoreboardBase;
 
 var automated BTClient_RankingsPanel RankingsPanel;
+var private automated BTGUI_SectionPanel WindowBackground;
 
 event bool NotifyLevelChange()
 {
@@ -42,6 +43,23 @@ defaultproperties
     FadeTime=1.0
     MinPageHeight=0.4
     MinPageWidth=0.8
+
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
+        bUseGradient=true
+        bDrawBody=true
+        bDrawBorder=false
+        BodyTint=(R=16,G=42,B=61,A=204)
+        GradientTint=(R=16,G=42,B=61,A=204)
+        HeaderHeight=0
+        RenderWeight=0.05
+    End Object
+    WindowBackground=oWindowBackground
 
     Begin Object Class=BTClient_RankingsPanel Name=oRankingsPanel
         WinLeft=0.01

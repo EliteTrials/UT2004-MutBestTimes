@@ -1,11 +1,18 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_MapQueryDataPanel extends BTGUI_QueryDataPanel;
 
-var private automated BTGUI_PreviewCanvas MapSectionBackground, RecordInfoBackground;
+var private automated BTGUI_SectionPanel MapSectionBackground, RecordInfoBackground;
 var private automated GUILabel MapNameLabel, MapStatusLabel;
 var private automated GUIButton ViewRecordsButton;
+var private automated BTGUI_OutlineActionIcon ViewRecordsIcon;
 
 var private string MapId;
+
+event InitComponent(GUIController controller, GUIComponent owner)
+{
+    super.InitComponent(controller, owner);
+    ViewRecordsIcon.TargetButton = ViewRecordsButton;
+}
 
 function bool InternalOnPreDrawLayout(Canvas C)
 {
@@ -89,7 +96,7 @@ defaultproperties
     DataRows(6)=(Caption="Record Hijacks",Bind=HijackedCount,Format=F_Numeric)
     DataRows(7)=(Caption="Failed Sessions",Bind=FailedCount,Format=F_Numeric)
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oMapSectionBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oMapSectionBackground
         Caption="MAP"
         HeaderHeight=25
         bAcceptsInput=false
@@ -119,7 +126,7 @@ defaultproperties
     End Object
     MapStatusLabel=oMapStatusLabel
 
-    Begin Object Class=BTGUI_PreviewCanvas Name=oRecordInfoBackground
+    Begin Object Class=BTGUI_SectionPanel Name=oRecordInfoBackground
         Caption="MAP INFO"
         HeaderHeight=25
         bAcceptsInput=false
@@ -135,4 +142,9 @@ defaultproperties
         OnClick=InternalOnClick
     End Object
     ViewRecordsButton=oViewRecordsButton
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oViewRecordsIcon
+        ActionIcon=OAI_RankedRecords
+    End Object
+    ViewRecordsIcon=oViewRecordsIcon
 }
