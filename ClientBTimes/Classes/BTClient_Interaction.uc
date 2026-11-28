@@ -4155,7 +4155,7 @@ static final function string FormatTimeCompact( float time, optional bool filter
         output = hourString $ ":";
 
     // Commented out, let's always display the "00:" as that immediately signals this a timer.
-    if( minutes != 0 || !filterMinutePart )
+    if( hours != 0 || minutes != 0 || !filterMinutePart )
         output $= minuteString $ ":";
 
     if( time < 0 )
