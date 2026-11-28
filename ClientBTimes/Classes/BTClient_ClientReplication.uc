@@ -2,7 +2,8 @@
 // Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
 class BTClient_ClientReplication extends LinkedReplicationInfo
-    dependson(BTClient_LevelReplication);
+    dependson(BTClient_LevelReplication)
+    dependson(BTClient_DodgeTiming);
 
 //==============================================================================
 // Structs
@@ -197,7 +198,6 @@ var transient int BriefingGhostMapId;
 
 //==============================================================================
 // REPLICATED VARIABLES
-var bool bAllowDodgePerk;
 
 /** The states of all achievements that this player is working on. */
 var(DEBUG) array<sAchievementState> AchievementsStates;
@@ -234,7 +234,6 @@ var(DEBUG) string Title;
 
 // Pawn of this user
 var Pawn myPawn;
-var Pawn LastPawn;
 
 struct sRunTimer
 {
@@ -257,6 +256,8 @@ struct sSpectatorFireTiming
 var transient sSpectatorFireTiming SpectatorFireTiming;
 var private transient float NextFireTimingUpdate;
 var private transient Weapon FireTimingWeapon;
+var transient BTClient_DodgeTiming.sDodgeTiming SpectatorDodgeTiming;
+var private transient float NextDodgeTimingUpdate;
 
 struct sLevelMenuEntry
 {
@@ -375,7 +376,7 @@ replication
         PersonalLevelRecords;
 
     reliable if( bNetOwner )
-        bAllowDodgePerk, ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart,
+        ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart,
         bOpenTrialBriefing;
 
     reliable if( Role == ROLE_Authority )
@@ -423,10 +424,10 @@ replication
         ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
 
     unreliable if( Role < ROLE_Authority )
-        ServerUpdateFireTiming, ServerRequestRunTimerClock;
+        ServerUpdateFireTiming, ServerUpdateDodgeTiming, ServerRequestRunTimerClock;
 
     unreliable if (Role == ROLE_Authority)
-        ClientReceiveSpectatorFireTiming, ClientReceiveRunTimerClock;
+        ClientReceiveSpectatorFireTiming, ClientReceiveSpectatorDodgeTiming, ClientReceiveRunTimerClock;
 }
 
 static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
@@ -759,20 +760,62 @@ private final function RelaySpectatorFireTiming(
     int deltaMilliseconds)
 {
     local Controller controller;
-    local PlayerController viewer;
     local BTClient_ClientReplication client;
 
     for (controller = Level.ControllerList; controller != none; controller = controller.NextController) {
-        viewer = PlayerController(controller);
-        if (viewer == none || viewer.Player == none || viewer == Owner
-            || (viewer.ViewTarget != sourcePawn && viewer.ViewTarget != Owner
-                && viewer.ViewTarget != sourcePawn.PlayerReplicationInfo && viewer.RealViewTarget != Owner)) {
-            continue;
-        }
-
-        client = GetCRI(viewer.PlayerReplicationInfo);
+        client = GetTimingViewer(PlayerController(controller), sourcePawn);
         if (client != none) {
             client.ClientReceiveSpectatorFireTiming(sourcePawn, eventAge, packedCooldown, deltaMilliseconds);
+        }
+    }
+}
+
+private final function BTClient_ClientReplication GetTimingViewer(PlayerController viewer, Pawn sourcePawn)
+{
+    if (viewer == none || viewer.Player == none || viewer == Owner
+        || (viewer.ViewTarget != sourcePawn && viewer.ViewTarget != Owner
+            && viewer.ViewTarget != sourcePawn.PlayerReplicationInfo && viewer.RealViewTarget != Owner)) {
+        return none;
+    }
+    return GetCRI(viewer.PlayerReplicationInfo);
+}
+
+final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+{
+    local PlayerController player;
+    local Controller controller;
+    local BTClient_ClientReplication client;
+
+    player = PlayerController(Owner);
+    if (player == none || sourcePawn == none || sourcePawn != player.Pawn
+        || sourcePawn.Health <= 0 || Level.TimeSeconds < NextDodgeTimingUpdate
+        || packed < 0 || packed >= (1 << 25) || ((packed >> 12) & 7) > 4
+        || ((packed >> 23) & 3) > 2
+        || deltaMilliseconds < -1000 || deltaMilliseconds > 3600000) {
+        return;
+    }
+
+    NextDodgeTimingUpdate = Level.TimeSeconds + 0.075*Level.TimeDilation;
+    if (Level.NetMode == NM_ListenServer) {
+        class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds, SpectatorDodgeTiming);
+    }
+    for (controller = Level.ControllerList; controller != none; controller = controller.NextController) {
+        client = GetTimingViewer(PlayerController(controller), sourcePawn);
+        if (client != none) {
+            client.ClientReceiveSpectatorDodgeTiming(sourcePawn, packed, deltaMilliseconds);
+        }
+    }
+}
+
+private final simulated function ClientReceiveSpectatorDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+{
+    local BTClient_ClientReplication source;
+
+    if (sourcePawn != none && Role < ROLE_Authority) {
+        source = GetCRI(sourcePawn.PlayerReplicationInfo);
+        if (source != none) {
+            class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds,
+                source.SpectatorDodgeTiming);
         }
     }
 }

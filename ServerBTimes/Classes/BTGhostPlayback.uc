@@ -448,7 +448,7 @@ private function PlayNextFrame()
         p.SetCollision( false, false, false );
     }
 
-    if( !GhostData.PerformNextMove(NextFrameIndex, BTClient_Ghost(p), SpawnOffset) )
+    if( !PerformNextMove(NextFrameIndex, BTClient_Ghost(p), SpawnOffset) )
     {
         p.Velocity = vect( 0, 0, 0 );
         // Give the final watched frame one interval before returning the camera.
@@ -456,6 +456,46 @@ private function PlayNextFrame()
             FinishPlayback();
         }
     }
+}
+
+/**
+ * Plays the next movement for Ghost.
+ * Returns true if more moves are available.
+ */
+final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector spawnOffset)
+{
+    local BTGhostData.sGhostFrameDataType move;
+    local Rotator rot;
+
+    if (GhostData.GetMoveCount() == 0) {
+        nextMove = 0;
+    }
+
+    if (nextMove >= GhostData.GetMoveCount()) {
+        return false;
+    }
+
+    GhostData.GetMoveData(nextMove, move);
+
+    if (p.Health != move.H) {
+        p.Health = move.H;
+        p.bHidden = p.Health <= 0;
+    }
+
+    // Pawns don't use pitch!
+    rot = move.R;
+    rot.Pitch = 0;
+    p.SetLocation(move.P + spawnOffset);
+    p.SetRotation(rot);
+    p.SetViewRotation(move.R);
+    p.Velocity = move.V;
+    if (p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
+        p.SetPhysics(PHYS_Falling);
+    }
+    p.Acceleration = move.A;
+    p.NetUpdateTime = p.Level.TimeSeconds - 1.0;
+
+    return !(++nextMove >= GhostData.GetMoveCount());
 }
 
 private function FinishPlayback()

@@ -6,6 +6,7 @@ class BTGhostData extends Object;
 // Data structure changelog:
 //      Version 6:
 //          Stores move indices and changed-only velocity, acceleration, and rotation values.
+//          Only used in development so far.
 const Version = 6;
 const FrameBufferGrowth = 256;
 
@@ -43,6 +44,64 @@ struct sGhostFrameDataType
     var Rotator R;
     var int H;
 };
+
+// blueprint for V7 (We can probably capture a bunch of these from a SavedMove)
+enum MoveDeltaFrameType
+{
+    // Spawned in (received a new pawn)
+    FT_Spawn,
+    // Position, velocity, accel etc (sGhostMoveDataType)
+    FT_Move,
+    // And shield etc
+    // We also could have a ghost effect here to display this health change, e.g. clone the ghost's mesh and skin, increase size by 1, together with a nice effect will go far!
+    FT_HealthChange,
+    // Landed, falling, crouched etc
+    FT_PhysicsChange,
+    // Full path of vehicle, so we can emulate a ghost vehicle and have the ghost possess it
+    // And a ghost-skin like look :)
+    // Ensure the path of the vehicle class is only stored once into an array of unique vehicle classes used.
+    FT_EnterVehicle,
+    // Fade out and remove (silent) the ghost vehicle
+    FT_ExitVehicle,
+    // Full path of the weapon class; we'll have a GhostWeapon that bridges the correct weapon, but overrides world interactable causes.
+    // And a ghost-skin like look :)
+    // Ensure the path of the weapon class is only stored once into an array of unique weapon classes used.
+    FT_SwitchWeapon,
+    // Toggled behind view state
+    FT_BehindView,
+    // Jump event, including jump time
+    FT_Jump,
+    // DoubleClickDir change, including dodge time (from when it came available)
+    FT_Dodge,
+    // Double jump and Edge jump event, including jump time
+    FT_DoubleJump,
+    // Current weapon was fired, a ghost could create a fake ghost version of the weapon firing, one that does not interact with world interactions.
+    FT_Fire,
+    // Pawn became none
+    FT_Died,
+    // more???
+};
+
+// blueprint for V7
+// When timer >= Move[i].Time perform move, even when there are multiple in sequence.
+struct sGhostMoveDeltaFrame
+{
+    // Timestamp relative to the recording start time.
+    var float TimeStamp;
+
+    // Compact these as one int?
+    // var MoveDeltaFrameType Type;
+    // var int Index;
+    var int PackedIndex; // Type and Index
+};
+
+// sGhostMoveDeltaFrame realized as two arrays to reduce FProperty tag count
+var array<float> Deltas;
+// Type and Index to frame type.
+var array<int> PackedIndices; // Type (1byte) and Index (3byte); must take into consideration max indices length.
+
+// Various arrays, an array for each frame type
+// var array<SwitchWeaponFrame> WeaponSwitchFrames;
 
 // Legacy frames stay in MO so pre-v6 packages can still be loaded and converted.
 var array<sMovesDataType> MO "LegacyMoves";
@@ -110,46 +169,6 @@ final function GetFrame(int frameIndex, out vector location, out rotator rotatio
     GetMoveData(frameIndex, move);
     location = move.P + spawnOffset;
     rotation = move.R;
-}
-
-/**
- * Plays the next movement for Ghost.
- * Returns true if more moves are available.
- */
-final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector spawnOffset)
-{
-    local sGhostFrameDataType move;
-    local Rotator rot;
-
-    if (GetMoveCount() == 0) {
-        nextMove = 0;
-    }
-
-    if (nextMove >= GetMoveCount()) {
-        return false;
-    }
-
-    GetMoveData(nextMove, move);
-
-    if (p.Health != move.H) {
-        p.Health = move.H;
-        p.bHidden = p.Health <= 0;
-    }
-
-    // Pawns don't use pitch!
-    rot = move.R;
-    rot.Pitch = 0;
-    p.SetLocation(move.P + spawnOffset);
-    p.SetRotation(rot);
-    p.SetViewRotation(move.R);
-    p.Velocity = move.V;
-    if (p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
-        p.SetPhysics(PHYS_Falling);
-    }
-    p.Acceleration = move.A;
-    p.NetUpdateTime = p.Level.TimeSeconds - 1.0;
-
-    return !(++nextMove >= GetMoveCount());
 }
 
 final function int GetMoveCount()

@@ -49,6 +49,9 @@ struct sItem
         /** The item is exclusive. */
         Private,
 
+        /** The item is no longer in use and remains just for archiving purposes */
+        Vaulted,
+
         /** The item can only be found as a drop. */
         Drop,
     } Access;
@@ -531,10 +534,6 @@ final function ItemToggled( int playerSlot, string itemID, bool status )
     {
         switch( itemID )
         {
-            case "perk_dodge_assistance":
-                CRI.bAllowDodgePerk = status;
-                break;
-
             case "perk_press_assistance":
                 CRI.bAutoPress = status;
                 break;
@@ -568,11 +567,6 @@ final function ItemRemoved( int playerSlot, string itemID )
 {
     switch( itemID )
     {
-        case "perk_dodge_assistance":
-            // Stimulate as if the item got toggled off.
-            ItemToggled( playerSlot, itemID, false ); // FIXME: Dangerous code.
-            break;
-
         case "perk_press_assistance":
             // Stimulate as if the item got toggled off.
             ItemToggled( playerSlot, itemID, false ); // FIXME: Dangerous code.
@@ -612,10 +606,6 @@ final function ItemActivated( Actor other, BTClient_ClientReplication CRI, strin
                     break;
                 }
             }
-            break;
-
-        case "perk_dodge_assistance":
-            CRI.bAllowDodgePerk = true;
             break;
 
         case "perk_press_assistance":
@@ -806,6 +796,11 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
             return false;
             break;
 
+        case Vaulted:
+            msg = "Sorry" @ Items[index].Name @ "has been vaulted and can no longer be bought!";
+            return false;
+            break;
+
         case Drop:
             msg = "Sorry" @ Items[index].Name @ "is drop only item!";
             return false;
@@ -858,7 +853,7 @@ defaultproperties
     Items(8)=(Name="Grade D Skin",Id="skin_grade_d",Type="Skin",Rarity=Fine,ItemClass="Engine.Pawn",Cost=2000,Access=Drop,Desc="Official Wire Skin D",IMG="TextureBTimes.GradeD",Vars=("OverlayMat:TextureBTimes.GradeD"))
 
     // Player Perks
-    Items(9)=(Name="Dodge Assistance",ID="perk_dodge_assistance",Type="Perk_Dodge",Access=Free,Desc="Assists the player with timing dodges",IMG="TextureBTimes.PerkIcons.matrix",ApplyOn=T_Player)
+    Items(9)=(Name="Dodge Assistance",ID="perk_dodge_assistance",Type="Perk_Dodge",Access=Vaulted,Desc="Assists the player with timing dodges",IMG="TextureBTimes.PerkIcons.matrix",ApplyOn=T_Player)
     Items(10)=(Name="Press Assistance",ID="perk_press_assistance",Type="Perk_Press",Access=Free,Desc="Auto presses for the player upon touch of any objective",IMG="TextureBTimes.PerkIcons.trollface",ApplyOn=T_Player)
 
     // Vehicle Skins

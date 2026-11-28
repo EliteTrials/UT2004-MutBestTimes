@@ -34,6 +34,9 @@ var() globalconfig
     bDisplaySpeed,
     bDisplaySpeedZUnit,
     bDisplayFireRate,
+    bDisplayDodgeTiming,
+    bDodgeTimerAboveSpeed,
+    bShowDodgeDirectionalArrows,
     bDisplayPlayerExperience;
 
 #exec obj load file="MenuSounds.uax"
@@ -173,6 +176,9 @@ final function ResetSavedData()
     bDisplaySpeed                   = default.bDisplaySpeed;
     bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
     bDisplayFireRate                = default.bDisplayFireRate;
+    bDisplayDodgeTiming             = default.bDisplayDodgeTiming;
+    bDodgeTimerAboveSpeed           = default.bDodgeTimerAboveSpeed;
+    bShowDodgeDirectionalArrows     = default.bShowDodgeDirectionalArrows;
     bDisplayPlayerExperience        = default.bDisplayPlayerExperience;
     SaveConfig();
 }
@@ -199,6 +205,9 @@ defaultproperties
     bDisplaySpeed=true
     bDisplaySpeedZUnit=false
     bDisplayFireRate=true
+    bDisplayDodgeTiming=true
+    bDodgeTimerAboveSpeed=false
+    bShowDodgeDirectionalArrows=true
     bDisplayPlayerExperience=false
 
     bDisplayFail=true

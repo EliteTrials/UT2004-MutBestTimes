@@ -23,7 +23,8 @@ var automated moCheckBox
     cb_ABV,
     cb_RenderPathTimers, cb_RenderPathTimerIndexes,
     cb_DisplaySpeed, cb_DisplaySpeedZUnit,
-    cb_DisplayFireRate, cb_DisplayPlayerExperience;
+    cb_DisplayFireRate, cb_DisplayDodgeTiming, cb_DodgeTimerAboveSpeed,
+    cb_ShowDodgeDirectionalArrows, cb_DisplayPlayerExperience;
 
 var automated GUIEditBox
     eb_TickSound,
@@ -98,6 +99,9 @@ private function LoadBTConfig()
     cb_DisplaySpeed.Checked(btConfig.bDisplaySpeed);
     cb_DisplaySpeedZUnit.Checked(btConfig.bDisplaySpeedZUnit);
     cb_DisplayFireRate.Checked(btConfig.bDisplayFireRate);
+    cb_DisplayDodgeTiming.Checked(btConfig.bDisplayDodgeTiming);
+    cb_DodgeTimerAboveSpeed.Checked(btConfig.bDodgeTimerAboveSpeed);
+    cb_ShowDodgeDirectionalArrows.Checked(btConfig.bShowDodgeDirectionalArrows);
     cb_DisplayPlayerExperience.Checked(btConfig.bDisplayPlayerExperience);
 }
 
@@ -129,6 +133,9 @@ private function SaveBTConfig()
     btConfig.bDisplaySpeed = cb_DisplaySpeed.IsChecked();
     btConfig.bDisplaySpeedZUnit = cb_DisplaySpeedZUnit.IsChecked();
     btConfig.bDisplayFireRate = cb_DisplayFireRate.IsChecked();
+    btConfig.bDisplayDodgeTiming = cb_DisplayDodgeTiming.IsChecked();
+    btConfig.bDodgeTimerAboveSpeed = cb_DodgeTimerAboveSpeed.IsChecked();
+    btConfig.bShowDodgeDirectionalArrows = cb_ShowDodgeDirectionalArrows.IsChecked();
     btConfig.bDisplayPlayerExperience = cb_DisplayPlayerExperience.IsChecked();
     btConfig.SaveConfig();
 
@@ -142,7 +149,7 @@ defaultproperties
         WinLeft=0.000
         WinTop=0.01
         WinWidth=0.495
-        WinHeight=0.550
+        WinHeight=0.597
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
@@ -152,7 +159,7 @@ defaultproperties
         WinTop=0.085
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Countdown Timer"
         Hint="Count down from the top time or your personal best when Relative Timer is enabled"
         bAutoSizeCaption=true
@@ -161,10 +168,10 @@ defaultproperties
     cb_TimeCountDown=TimeCountDown
 
     Begin Object class=moCheckBox name=PT
-        WinTop=0.145
+        WinTop=0.132
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Relative Timer"
         Hint="The record timer will start based off of your personal record time"
         bAutoSizeCaption=True
@@ -173,10 +180,10 @@ defaultproperties
     cb_PT=PT
 
     Begin Object class=moCheckBox name=DFT
-        WinTop=0.205
+        WinTop=0.179
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Render Full Timer"
         Hint="The record timer will render all decimals, even if they are null e.g. 00:00:10.41"
         bAutoSizeCaption=True
@@ -185,10 +192,10 @@ defaultproperties
     cb_DFT=DFT
 
     Begin Object class=moCheckBox name=FadeTextColors
-        WinTop=0.265
+        WinTop=0.226
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Animate Timer Colors"
         Hint="Timer colors will be animated"
         bAutoSizeCaption=True
@@ -197,10 +204,10 @@ defaultproperties
     cb_FadeTextColors=FadeTextColors
 
     Begin Object class=moCheckBox name=cbRenderPathTimers
-        WinTop=0.325
+        WinTop=0.273
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Draw Path Timers"
         Hint="Path Timers of the #1 Ghost's path will be drawn"
         bAutoSizeCaption=True
@@ -209,10 +216,10 @@ defaultproperties
     cb_RenderPathTimers=cbRenderPathTimers
 
     Begin Object class=moCheckBox name=cbRenderPathTimerIndex
-        WinTop=0.385
+        WinTop=0.320
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Draw Path Timer Index"
         Hint="Path Timers will be drawn with their index number next to its time"
         bAutoSizeCaption=True
@@ -221,10 +228,10 @@ defaultproperties
     cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
 
     Begin Object class=moCheckBox name=ShowGhostMarkerArrows
-        WinTop=0.445
+        WinTop=0.367
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Draw Path Timer Directional Arrows"
         Hint="Show the direction of travel above ghost path timers"
         bAutoSizeCaption=True
@@ -233,10 +240,10 @@ defaultproperties
     cb_ShowGhostMarkerArrows=ShowGhostMarkerArrows
 
     Begin Object class=moCheckBox name=DisplayFireRate
-        WinTop=0.505
+        WinTop=0.414
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Show Weapon Cooldown"
         Hint="Show cooldown brackets and your last shot timing below the crosshair"
         bAutoSizeCaption=True
@@ -244,22 +251,58 @@ defaultproperties
     End Object
     cb_DisplayFireRate=DisplayFireRate
 
+    Begin Object Class=moCheckBox Name=DisplayDodgeTiming
+        WinTop=0.461
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.043
+        Caption="Show Dodge Timing"
+        Hint="Show dodge recovery and early input timing"
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayDodgeTiming=DisplayDodgeTiming
+
+    Begin Object Class=moCheckBox Name=DodgeTimerAboveSpeed
+        WinTop=0.508
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.043
+        Caption="Dodge Timer Above Speed"
+        Hint="Place the dodge timer above the speed widget"
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    cb_DodgeTimerAboveSpeed=DodgeTimerAboveSpeed
+
+    Begin Object Class=moCheckBox Name=ShowDodgeDirectionalArrows
+        WinTop=0.555
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.043
+        Caption="Show Dodge Directional Arrows"
+        Hint="Show which directions you can wall dodge"
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    cb_ShowDodgeDirectionalArrows=ShowDodgeDirectionalArrows
+
     Begin Object Class=BTGUI_SectionPanel Name=oDisplayHeading
         Caption="DISPLAY"
         WinLeft=0.000
-        WinTop=0.570
+        WinTop=0.620
         WinWidth=0.495
-        WinHeight=0.295
+        WinHeight=0.245
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     DisplayHeading=oDisplayHeading
 
     Begin Object class=moCheckBox name=ShowZoneActors
-        WinTop=0.635
+        WinTop=0.673
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Show Zone Actors"
         Hint="Common invisible actors within your current zone will be drawn in wireframe or as an icon if no mesh is available"
         bAutoSizeCaption=True
@@ -268,10 +311,10 @@ defaultproperties
     cb_ShowZoneActors=ShowZoneActors
 
     Begin Object class=moCheckBox name=DisplaySpeed
-        WinTop=0.695
+        WinTop=0.720
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Show Speed"
         Hint="Display your horizontal movement speed on the HUD"
         bAutoSizeCaption=True
@@ -280,10 +323,10 @@ defaultproperties
     cb_DisplaySpeed=DisplaySpeed
 
     Begin Object class=moCheckBox name=DisplaySpeedZUnit
-        WinTop=0.755
+        WinTop=0.767
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Show Vertical Speed"
         Hint="Add vertical speed and the uu/s unit to the HUD speed display"
         bAutoSizeCaption=True
@@ -292,10 +335,10 @@ defaultproperties
     cb_DisplaySpeedZUnit=DisplaySpeedZUnit
 
     Begin Object class=moCheckBox name=DisplayPlayerExperience
-        WinTop=0.815
+        WinTop=0.814
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.043
         Caption="Show Level and Experience"
         Hint="Display the player's level, experience progress, and recent experience changes"
         bAutoSizeCaption=True
