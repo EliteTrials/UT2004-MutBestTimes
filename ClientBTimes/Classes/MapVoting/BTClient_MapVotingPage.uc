@@ -8,11 +8,14 @@ var automated GUIEditBox MapNameFilter;
 var automated BTClient_MapPanel MapPanel;
 
 var automated BTGUI_ComboBox ComboGameType;
+var private automated BTGUI_ComboBox ComboCategory;
 var private automated BTGUI_SectionPanel MapsFrame, DetailsFrame, VotesFrame;
 var private automated GUILabel MapCountLabel, EmptyMapsLabel, EmptyVotesLabel;
 var private automated GUIButton PlayButton, ViewRecordsButton;
 var private automated BTGUI_OutlineActionIcon ViewRecordsIcon;
-var private bool bLocalMaps, bBrowserReady;
+var private bool bLocalMaps, bBrowserReady, bUpdatingCatalogControls;
+var private int PreferredVoteModeIndex, LastItemUpdateSerial;
+var private byte SelectedCategoryId;
 
 // Removed i_FrameBG access
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
@@ -78,91 +81,140 @@ function bool SystemMenuPreDraw(canvas Canvas)
 
 function Free()
 {
-    if (BTClient_VRI(MVRI) != none && bBrowserReady) {
-        BTClient_VRI(MVRI).OnReceiveMapInfo = none;
+    if (bBrowserReady && BTClient_VRI(MVRI) != none) {
+        BTClient_VRI(MVRI).OnMapVoteCatalogChanged = none;
+        BTClient_VRI(MVRI).OnMapVoteScoresChanged = none;
+        BTClient_VRI(MVRI).CloseMapVoteCatalog();
     }
     bBrowserReady = false;
     super.Free();
 }
 
-function InternalOnReceiveMapInfo(VotingHandler.MapVoteMapList mapInfo)
-{
-    local BTClient_MapVoteMultiColumnList list;
-    local int modeIndex;
-
-    modeIndex = GetVoteModeIndex();
-    if (!bBrowserReady || modeIndex < 0) {
-        return;
-    }
-    list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
-    list.AddOnlineMap(MVRI.MapList.Length - 1, modeIndex);
-    if (MapPanel.SelectedMapName == "" && list.ItemCount > 0) {
-        if (list.Index < 0) {
-            list.SetIndex(0);
-        }
-        MapSelectionChanged(list);
-    }
-    UpdateMapListStatus(list);
-}
-
-// >> Ugly copy from MapVotingPage, necessary to add a few specific modifications to it!.
 function InternalOnOpen()
 {
-    local int i, d;
+    local BTClient_VRI voteRI;
     local BTClient_MapVoteMultiColumnList list;
 
     if (bBrowserReady) {
         return;
     }
-
     if (bLocalMaps) {
         OpenLocalMaps();
         return;
     }
 
-    if( MVRI == none || (MVRI != none && !MVRI.bMapVote) )
-    {
+    voteRI = BTClient_VRI(MVRI);
+    if (voteRI == none || !voteRI.bMapVote) {
         Controller.OpenMenu("GUI2K4.GUI2K4QuestionPage");
         GUIQuestionPage(Controller.TopPage()).SetupQuestion(lmsgMapVotingDisabled, QBTN_Ok, QBTN_Ok);
         GUIQuestionPage(Controller.TopPage()).OnButtonClick = OnOkButtonClick;
         return;
     }
 
-    if( MVRI.GameConfig.Length == 0 || MVRI.GameConfig.Length < MVRI.GameConfigCount )
-    {
-        Controller.OpenMenu("GUI2K4.GUI2K4QuestionPage");
-        GUIQuestionPage( Controller.TopPage() ).SetupQuestion( lmsgReplicationNotFinished, QBTN_Ok, QBTN_Ok );
-        GUIQuestionPage( Controller.TopPage() ).OnButtonClick = OnOkButtonClick;
+    voteRI.GetMapVoteSelection(PreferredVoteModeIndex, SelectedCategoryId);
+    t_WindowTitle.Caption = WindowName @ "(" $ lmsgMode[voteRI.Mode] $ ")";
+    ConfigureBrowser(false);
+    list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
+    list.SortColumn = 1;
+    list.SortDescending = false;
+    list.OnDblClick = MapListDblClick;
+    list.bDropSource = true;
+    InternalOnVoteScoresChanged();
+    lb_VoteCountListBox.List.OnDblClick = MapListDblClick;
+    lb_VoteCountListBox.List.bDropTarget = true;
+
+    ComboGameType.OnChange = GameTypeChanged;
+    ComboCategory.OnChange = CategoryChanged;
+    voteRI.OnMapVoteCatalogChanged = InternalOnCatalogChanged;
+    voteRI.OnMapVoteScoresChanged = InternalOnVoteScoresChanged;
+    InternalOnCatalogChanged();
+    voteRI.OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
+}
+
+private function InternalOnCatalogChanged()
+{
+    local int itemUpdateSerial;
+    local bool bRefreshCachedItems;
+
+    if (!bBrowserReady || bLocalMaps) {
         return;
     }
 
-    for( i=0; i<MVRI.GameConfig.Length; i++ )
-        ComboGameType.AddItem( MVRI.GameConfig[i].GameName, none, string(i));
-    ComboGameType.List.SortList();
-
-    // set starting gametype to current
-    d = ComboGameType.List.FindExtra(string(MVRI.CurrentGameConfig));
-    ComboGameType.SetIndex(Max(0, d));
-
-    t_WindowTitle.Caption = t_WindowTitle.Caption@"("$lmsgMode[MVRI.Mode]$")";
-
-    ConfigureBrowser(false);
-    list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
-    list.VRI = MVRI;
-    list.SortColumn = 1;
-    list.SortDescending = false;
-    MapVoteCountMultiColumnList(lb_VoteCountListBox.List).LoadList(MVRI);
-
-    lb_VoteCountListBox.List.OnDblClick = MapListDblClick;
-    lb_VoteCountListBox.List.bDropTarget = True;
-
-    list.OnDblClick = MapListDblClick;
-    list.bDropSource = true;
-    ComboGameType.OnChange = GameTypeChanged;
-    if (BTClient_VRI(MVRI) != none) {
-        BTClient_VRI(MVRI).OnReceiveMapInfo = InternalOnReceiveMapInfo;
+    itemUpdateSerial = BTClient_VRI(MVRI).MapVoteItemUpdateSerial;
+    bRefreshCachedItems = itemUpdateSerial != LastItemUpdateSerial;
+    LastItemUpdateSerial = itemUpdateSerial;
+    UpdateCatalogControls();
+    RefreshMapRows(false, bRefreshCachedItems);
+    if (bRefreshCachedItems) {
+        InternalOnVoteScoresChanged();
     }
-    InternalOnFilterChange(MapNameFilter);
+}
+
+private function InternalOnVoteScoresChanged()
+{
+    local MapVoteCountMultiColumnList voteList;
+
+    voteList = MapVoteCountMultiColumnList(lb_VoteCountListBox.List);
+    voteList.Clear();
+    voteList.LoadList(MVRI);
+    voteList.SortList();
+}
+
+private function UpdateCatalogControls()
+{
+    local int i, selection, modeIndex;
+    local string caption;
+    local array<BTClient_VRI.MapVoteCategory> categories;
+
+    bUpdatingCatalogControls = true;
+    if (ComboGameType.ItemCount() == 0 && MVRI.GameConfig.Length > 0
+        && MVRI.GameConfig.Length >= MVRI.GameConfigCount) {
+        for (i = 0; i < MVRI.GameConfig.Length; ++i) {
+            ComboGameType.AddItem(MVRI.GameConfig[i].GameName, none, string(i));
+        }
+        ComboGameType.List.SortList();
+        modeIndex = PreferredVoteModeIndex;
+        if (modeIndex < 0 || modeIndex >= MVRI.GameConfig.Length) {
+            modeIndex = Clamp(MVRI.CurrentGameConfig, 0, MVRI.GameConfig.Length - 1);
+        }
+        selection = ComboGameType.FindExtra(string(modeIndex), true);
+        ComboGameType.SetIndex(Max(0, selection));
+        ComboGameType.EnableMe();
+    }
+
+    if (BTClient_VRI(MVRI).GetMapVoteCategories(GetVoteModeIndex(), categories) && categories.Length > 0) {
+        if (ComboCategory.ItemCount() == categories.Length) {
+            for (i = 0; i < categories.Length; ++i) {
+                caption = categories[i].Label @ "(" $ categories[i].Count $ ")";
+                if (ComboCategory.GetItem(i) != caption) {
+                    break;
+                }
+            }
+        } else {
+            i = 0;
+        }
+        if (i < categories.Length) {
+            ComboCategory.Clear();
+            for (i = 0; i < categories.Length; ++i) {
+                ComboCategory.AddItem(categories[i].Label @ "(" $ categories[i].Count $ ")", none, string(categories[i].Id));
+            }
+            ComboCategory.SetIndex(Max(0, ComboCategory.FindExtra(string(SelectedCategoryId), true)));
+            if (byte(ComboCategory.GetExtra()) != SelectedCategoryId) {
+                SelectedCategoryId = byte(ComboCategory.GetExtra());
+                BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
+            }
+            ComboCategory.EnableMe();
+        }
+    } else if (ComboCategory.ItemCount() == 0) {
+        caption = "All Maps";
+        if (SelectedCategoryId != 0) {
+            caption = "Loading difficulty...";
+        }
+        ComboCategory.AddItem(caption, none, string(SelectedCategoryId));
+        ComboCategory.SetIndex(0);
+        ComboCategory.DisableMe();
+    }
+    bUpdatingCatalogControls = false;
 }
 
 private function OpenLocalMaps()
@@ -170,7 +222,7 @@ private function OpenLocalMaps()
     local PlayerController player;
     local BTClient_MutatorReplicationInfo MRI;
     local BTClient_MapVoteMultiColumnList list;
-    local array<VotingHandler.MapVoteMapList> maps;
+    local array<BTClient_VRI.MapVoteItem> maps;
     local string mapPrefix, currentMap;
     local int separator;
 
@@ -204,6 +256,7 @@ final function ConfigureBrowser(bool bOffline)
     bBrowserReady = true;
     lb_VoteCountListBox.SetVisibility(!bLocalMaps);
     ComboGameType.SetVisibility(!bLocalMaps);
+    ComboCategory.SetVisibility(!bLocalMaps);
     VotesFrame.SetVisibility(!bLocalMaps);
     MapsFrame.SetVisibility(true);
     DetailsFrame.SetVisibility(true);
@@ -211,6 +264,8 @@ final function ConfigureBrowser(bool bOffline)
     PlayButton.SetVisibility(true);
     if (!bLocalMaps) {
         PlayButton.Caption = "Vote";
+        ComboGameType.DisableMe();
+        ComboCategory.DisableMe();
     }
 
     MapPanel.ConfigureDetailsLayout();
@@ -232,7 +287,8 @@ private function LayoutBrowser()
     local float frameTop, frameBottom, listWidth, detailsLeft, detailsWidth;
     local float contentTop, controlHeight, listTop, bodyBottom, footerTop, footerHeight;
     local float listContentWidth, detailsContentWidth, playWidth, recordsWidth, gapY;
-    local float detailsBottom, actionTop, voteTop, voteListTop, modeWidth;
+    local float detailsBottom, actionTop, voteTop, voteListTop;
+    local float modeWidth, categoryWidth, searchWidth;
 
     pageWidth = ActualWidth();
     pageHeight = ActualHeight();
@@ -249,10 +305,8 @@ private function LayoutBrowser()
     detailsLeft = listWidth + 2.0*insetX;
     detailsWidth = 1.0 - detailsLeft - insetX;
     detailsBottom = frameBottom;
-    modeWidth = 0.0;
     if (!bLocalMaps) {
         detailsBottom = frameTop + (frameBottom - frameTop)*0.67;
-        modeWidth = listWidth*0.30;
         voteTop = detailsBottom + gapY;
         voteListTop = voteTop + VotesFrame.HeaderHeight/pageHeight + insetY;
         VotesFrame.SetPosition(detailsLeft, voteTop, detailsWidth, frameBottom - voteTop);
@@ -274,10 +328,15 @@ private function LayoutBrowser()
     listContentWidth = listWidth - 2.0*insetX;
     detailsContentWidth = detailsWidth - 2.0*insetX;
 
-    MapNameFilter.SetPosition(2.0*insetX, contentTop, listContentWidth - modeWidth, controlHeight);
+    searchWidth = listContentWidth;
     if (!bLocalMaps) {
-        ComboGameType.SetPosition(listWidth - modeWidth + insetX*2.0, contentTop, modeWidth - insetX*2.0, controlHeight);
+        modeWidth = listContentWidth*0.30;
+        categoryWidth = listContentWidth*0.26;
+        searchWidth -= modeWidth + categoryWidth + 2.0*insetX;
+        ComboGameType.SetPosition(3.0*insetX + searchWidth, contentTop, modeWidth, controlHeight);
+        ComboCategory.SetPosition(4.0*insetX + searchWidth + modeWidth, contentTop, categoryWidth, controlHeight);
     }
+    MapNameFilter.SetPosition(2.0*insetX, contentTop, searchWidth, controlHeight);
     lb_MapListBox.SetPosition(2.0*insetX, listTop, listContentWidth, FMax(0.0, bodyBottom - listTop));
     EmptyMapsLabel.SetPosition(2.0*insetX, (listTop + bodyBottom - controlHeight)*0.5, listContentWidth, controlHeight);
     MapCountLabel.SetPosition(2.0*insetX, footerTop, listContentWidth, 0.045);
@@ -292,28 +351,32 @@ private function LayoutBrowser()
         detailsContentWidth - 2.0*insetX - playWidth - recordsWidth, footerHeight);
 }
 
-private function AddInstalledMaps(PlayerController player, BTClient_MutatorReplicationInfo MRI,
-    string prefix, out array<VotingHandler.MapVoteMapList> maps)
+private function AddInstalledMaps(
+    PlayerController player,
+    BTClient_MutatorReplicationInfo MRI,
+    string prefix,
+    out array<BTClient_VRI.MapVoteItem> maps)
 {
-    local VotingHandler.MapVoteMapList mapEntry;
+    local BTClient_VRI.MapVoteItem mapEntry, emptyEntry;
     local string firstMap, mapFile, nextMap;
     local int extension, i;
 
     firstMap = player.GetMapName(prefix, "", 0);
     mapFile = firstMap;
     while (mapFile != "") {
+        mapEntry = emptyEntry;
         mapEntry.MapName = mapFile;
         extension = InStr(Caps(mapFile), ".UT2");
         if (extension != -1) {
             mapEntry.MapName = Left(mapFile, extension);
         }
         for (i = 0; i < maps.Length; ++i) {
-            if (class'BTClient_MapVoteMultiColumnList'.static.ParseMapName(maps[i].MapName) ~= mapEntry.MapName) {
+            if (maps[i].MapName ~= mapEntry.MapName) {
                 break;
             }
         }
         if (i == maps.Length && mapEntry.MapName != "") {
-            mapEntry.PlayCount = 0;
+            mapEntry.VoteIndex = maps.Length;
             mapEntry.bEnabled = true;
             if (MRI != none) {
                 MRI.OnGetLocalMapStats(mapEntry);
@@ -369,18 +432,40 @@ private function int GetVoteModeIndex()
 
 function GameTypeChanged(GUIComponent sender)
 {
-    InternalOnFilterChange(sender);
+    if (!bBrowserReady || bUpdatingCatalogControls || GetVoteModeIndex() < 0) {
+        return;
+    }
+
+    SelectedCategoryId = 0;
+    bUpdatingCatalogControls = true;
+    ComboCategory.Clear();
+    bUpdatingCatalogControls = false;
+    UpdateCatalogControls();
+    BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
+    RefreshMapRows(true);
+}
+
+private function CategoryChanged(GUIComponent sender)
+{
+    if (bBrowserReady && !bUpdatingCatalogControls && GetVoteModeIndex() >= 0) {
+        SelectedCategoryId = byte(ComboCategory.GetExtra());
+        BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
+        RefreshMapRows(true);
+    }
 }
 
 private function bool CanVoteForMap(int mapIndex)
 {
+    local BTClient_VRI.MapVoteItem mapEntry;
+    local BTClient_VRI voteRI;
     local PlayerController player;
 
-    if (MVRI == none || mapIndex < 0 || mapIndex >= MVRI.MapList.Length) {
+    voteRI = BTClient_VRI(MVRI);
+    if (voteRI == none || !voteRI.GetMapVoteItem(mapIndex, mapEntry)) {
         return false;
     }
     player = PlayerOwner();
-    return MVRI.MapList[mapIndex].bEnabled
+    return mapEntry.bEnabled
         || (player != none && player.PlayerReplicationInfo != none && player.PlayerReplicationInfo.bAdmin);
 }
 
@@ -414,49 +499,94 @@ function bool RandomClicked(GUIComponent sender)
         PlayerOwner().ClientMessage(lmsgMapDisabled);
         return false;
     }
-    MVRI.SendMapVote(randomMapIndex, modeIndex);
+    BTClient_VRI(MVRI).SendNamedMapVote(randomMapIndex, modeIndex);
     return true;
 }
 
 function InternalOnFilterChange(GUIComponent sender)
 {
-    local BTClient_MapVoteMultiColumnList list;
-    local int row, modeIndex;
+    if (bBrowserReady) {
+        RefreshMapRows(true);
+    }
+}
 
-    if (!bBrowserReady) {
-        return;
-    }
-    if (!bLocalMaps) {
-        modeIndex = GetVoteModeIndex();
-        if (modeIndex < 0) {
-            return;
-        }
-    }
+private function RefreshMapRows(bool bReset, optional bool bRefreshCachedItems)
+{
+    local BTClient_MapVoteMultiColumnList list;
+    local BTClient_VRI voteRI;
+    local array<int> voteIndices;
+    local int oldSelected, oldTop, row, topRow, modeIndex;
+    local bool bRowsChanged;
+
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
+    oldSelected = list.GetSelectedMapIndex();
+    oldTop = -1;
+    if (list.Top > 0) {
+        oldTop = list.GetMapIndexAtRow(list.Top);
+    }
     list.OnChange = none;
-    list.OnFilterVotingList(sender, MapNameFilter.GetText(), modeIndex);
-    if (list.ItemCount > 0) {
-        row = Max(0, list.FindMapRow(MapPanel.SelectedMapName));
+    if (bLocalMaps) {
+        list.FilterLocalList(MapNameFilter.GetText());
+        bRowsChanged = true;
+    } else {
+        voteRI = BTClient_VRI(MVRI);
+        modeIndex = GetVoteModeIndex();
+        voteRI.GetMapVoteQueryIndices(modeIndex, SelectedCategoryId, voteIndices);
+        bRowsChanged = list.UpdateOnlineList(voteRI, voteIndices, MapNameFilter.GetText(), bReset, bRefreshCachedItems);
+    }
+
+    if (bRowsChanged && list.ItemCount > 0) {
+        row = Max(0, list.FindMapRow(oldSelected));
+        topRow = Max(0, list.FindMapRow(oldTop));
         list.SetIndex(row);
-        if (row > 0) {
-            list.SetTopItem(row);
-        }
+        list.SetTopItem(topRow);
     }
     list.OnChange = MapSelectionChanged;
-    MapSelectionChanged(list);
+    if (bRowsChanged || bRefreshCachedItems || oldSelected == -1) {
+        MapSelectionChanged(list);
+    }
     UpdateMapListStatus(list);
 }
 
 private function UpdateMapListStatus(BTClient_MapVoteMultiColumnList list)
 {
-    MapCountLabel.Caption = string(list.ItemCount) $ " / " $ list.GetSourceMapCount() @ "MAPS";
+    local BTClient_VRI voteRI;
+    local int modeIndex, total, received;
+    local byte categoryId;
+    local bool bComplete;
+
     EmptyMapsLabel.Caption = "No matching maps.";
-    if (!bLocalMaps && MVRI != none && MVRI.MapList.Length < MVRI.MapCount) {
-        MapCountLabel.Caption @= "| Receiving maps...";
-        EmptyMapsLabel.Caption = "Receiving maps...";
+    if (bLocalMaps) {
+        total = list.GetLocalMapCount();
+        bComplete = true;
+    } else {
+        voteRI = BTClient_VRI(MVRI);
+        modeIndex = GetVoteModeIndex();
+        categoryId = SelectedCategoryId;
+        bComplete = voteRI.GetMapVoteQueryStatus(modeIndex, categoryId, received, total);
+        if (!bComplete) {
+            if (voteRI.GetMapVoteQueryError(modeIndex, categoryId)) {
+                EmptyMapsLabel.Caption = "Unable to load maps. Reopen to retry.";
+            } else if (modeIndex < 0) {
+                EmptyMapsLabel.Caption = "Loading game modes...";
+            } else if (total < 0) {
+                EmptyMapsLabel.Caption = "Loading maps...";
+            } else {
+                EmptyMapsLabel.Caption = "Loading" @ received $ " / " $ total @ "maps...";
+            }
+        }
     }
+
+    if (bComplete) {
+        MapCountLabel.Caption = string(list.ItemCount) $ " / " $ total @ "MAPS";
+    } else if (total >= 0) {
+        MapCountLabel.Caption = string(list.ItemCount) @ "SHOWN  |" @ EmptyMapsLabel.Caption;
+    } else {
+        MapCountLabel.Caption = EmptyMapsLabel.Caption;
+    }
+
     EmptyMapsLabel.SetVisibility(list.ItemCount == 0);
-    if (list.ItemCount > 0) {
+    if (bComplete && list.ItemCount > 0) {
         b_Random.EnableMe();
     } else {
         b_Random.DisableMe();
@@ -518,7 +648,7 @@ function SendVote(GUIComponent sender)
     if (MVRI == none) {
         return;
     }
-    if (sender == lb_VoteCountListBox.List) {
+    if (sender == lb_VoteCountListBox.List || sender == lb_VoteCountListBox) {
         voteList = MapVoteCountMultiColumnList(lb_VoteCountListBox.List);
         if (voteList.Index < 0 || voteList.Index >= voteList.ItemCount) {
             return;
@@ -533,7 +663,7 @@ function SendVote(GUIComponent sender)
         return;
     }
     if (CanVoteForMap(mapIndex)) {
-        MVRI.SendMapVote(mapIndex, modeIndex);
+        BTClient_VRI(MVRI).SendNamedMapVote(mapIndex, modeIndex);
     } else {
         PlayerOwner().ClientMessage(lmsgMapDisabled);
     }
@@ -626,6 +756,17 @@ defaultproperties
     End Object
     ComboGameType=GameTypeCombo
     co_Gametype=none
+
+    Begin Object Class=BTGUI_ComboBox Name=CategoryCombo
+        bScaleToParent=true
+        bBoundToParent=true
+        bIgnoreChangeWhenTyping=true
+        bReadOnly=true
+        bVisible=false
+        FontScale=FNS_Small
+        Hint="Filter maps by difficulty"
+    End Object
+    ComboCategory=CategoryCombo
 
     Begin Object class=GUIButton Name=oRandomButton
         WinWidth=0.100000

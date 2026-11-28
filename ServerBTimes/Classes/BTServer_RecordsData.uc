@@ -349,51 +349,49 @@ final function int FindRecord( string mapName )
     return -1;
 }
 
-final function string FormatMapSummary(
+final function PopulateMapVoteStats(
     int recordIndex,
     BTServer_PlayersData playerData,
-    optional int requesterPlayerId,
-    optional bool bDailyTrophy)
+    int requesterPlayerId,
+    bool bDailyTrophy,
+    out BTClient_VRI.MapVoteItem item)
 {
-    local int playerIndex, count, i, levelIndex;
-    local string data;
+    local int playerIndex, i, levelIndex;
     local bool bHasPersonalBest;
 
-    count = Rec[recordIndex].PSRL.Length;
+    item.bHasStats = true;
+    item.PlayCentihours = int(Rec[recordIndex].PlayHours*100.0);
+    item.Tier = Rec[recordIndex].MapTier;
+    item.RecordCount = Rec[recordIndex].PSRL.Length;
     bHasPersonalBest = FindRecordSlot(recordIndex, requesterPlayerId) != -1;
+
     // Trial times belong to individual levels, but their record counts can be combined.
     for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
         levelIndex = Rec[recordIndex].SubLevels[i];
         if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex) {
-            count += Rec[levelIndex].PSRL.Length;
+            item.RecordCount += Rec[levelIndex].PSRL.Length;
             if (!bHasPersonalBest) {
                 bHasPersonalBest = FindRecordSlot(levelIndex, requesterPlayerId) != -1;
             }
         }
     }
 
-    if (Rec[recordIndex].MapTier > 0) {
-        data = "R:" $ Rec[recordIndex].MapTier $ " ";
-    }
-    data $= "N:" $ count;
     if (bDailyTrophy) {
-        data $= " D:1";
+        item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_DailyTrophy;
     }
     if (bHasPersonalBest) {
-        data $= " B:1";
+        item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
     }
     if (Rec[recordIndex].PSRL.Length > 0) {
-        data $= " T:" $ Rec[recordIndex].PSRL[0].SRT;
-        if ((Rec[recordIndex].PSRL[0].Flags & 0x01 /* RFLAG_CP */) != 0) {
-            data $= " C:1";
+        item.BestTime = Rec[recordIndex].PSRL[0].SRT;
+        if ((Rec[recordIndex].PSRL[0].Flags & RFLAG_CP) != 0) {
+            item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_Checkpoint;
         }
         playerIndex = Rec[recordIndex].PSRL[0].PLs - 1;
         if (playerData != none && playerIndex >= 0 && playerIndex < playerData.Player.Length) {
-            data $= " P:" $ playerData.Player[playerIndex].PLName;
+            item.HolderName = playerData.Player[playerIndex].PLName;
         }
     }
-
-    return data;
 }
 
 final function int FindRecordMatch( string mapName )

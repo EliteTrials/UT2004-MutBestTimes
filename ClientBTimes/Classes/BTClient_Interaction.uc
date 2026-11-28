@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 389;
+const BTClientBuildRevision = 394;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -1435,10 +1435,10 @@ final function ObjectsInitialized( BTClient_MutatorReplicationInfo mutRep )
 private function ReplaceVotingMenu()
 {
     local GUIController c;
-    local VotingReplicationInfo vri;
+    local BTClient_VRI vri;
     local int menuIndex;
 
-    vri = VotingReplicationInfo(ViewportOwner.Actor.VoteReplicationInfo);
+    vri = BTClient_VRI(ViewportOwner.Actor.VoteReplicationInfo);
     if( vri == none || !vri.bMapVote )
         return;
 

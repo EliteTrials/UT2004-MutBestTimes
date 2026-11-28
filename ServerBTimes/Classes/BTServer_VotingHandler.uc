@@ -5,6 +5,28 @@ class BTServer_VotingHandler extends xVotingHandler;
 
 const COMPETITIVEMODE = "*-CompetitiveMode";
 const ASTERIKPREFIX = "*";
+const MAX_DIFFICULTY_CATEGORIES = 253;
+const VOTE_OPTIONS_CATEGORY = 255;
+const MAP_RECORD_BUCKETS = 257;
+
+struct sMapVoteDifficultyCategory
+{
+    var string Label;
+    var float MaxTier;
+};
+
+struct sMapVoteModeCatalog
+{
+    var array<int> VoteIndices;
+    var string Prefix;
+    var bool bBuilt;
+};
+
+var() globalconfig array<sMapVoteDifficultyCategory> MapVoteDifficultyCategories;
+var private transient array<sMapVoteModeCatalog> MapVoteModeCatalogs;
+var private transient array<int> MapVoteRecordIndices;
+var private transient BTServer_RecordsData MapVoteRecordsSource;
+var private transient int MapVoteRecordCount, MapVoteTrophyDate;
 
 var() globalconfig array<string> RandomMapModes;
 var() globalconfig int QuickStartLimit;
@@ -146,42 +168,61 @@ Function AddMapVoteReplicationInfo( PlayerController Player )
     }
 
     VRI.PlayerID = Player.PlayerReplicationInfo.PlayerID;
-    VRI.CRI = BT.GetRep(VRI.PlayerOwner);
-    VRI.InjectMapNameData = InjectMapNameData;
+    if (BT != none) {
+        VRI.CRI = BT.GetRep(Player);
+    }
+    VRI.BuildMapVoteItem = BuildMapVoteItem;
+    VRI.BuildMapVoteQuery = BuildMapVoteQuery;
+    VRI.BuildMapVoteCategories = BuildMapVoteCategories;
     MVRI[MVRI.Length] = VRI;
 }
 
-function bool IsValidVote( int mapIndex, int gameIndex )
+function bool IsValidVote(int mapIndex, int gameIndex)
 {
-    return !BT.bQuickStart && super.IsValidVote( mapIndex, gameIndex );
+    return BT != none && !BT.bQuickStart && IsVoteIndexValid(mapIndex) && IsVoteModeValid(gameIndex)
+        && MatchesVoteMode(mapIndex, gameIndex);
+}
+
+private function bool IsVoteIndexValid(int mapIndex)
+{
+    return mapIndex >= 0 && mapIndex < MapCount;
+}
+
+private function bool IsVoteModeValid(int gameIndex)
+{
+    return gameIndex >= 0 && gameIndex < GameConfig.Length;
+}
+
+private function bool MatchesVoteMode(int mapIndex, int gameIndex)
+{
+    return class'BTClient_MapVoteMultiColumnList'.static.MatchesVotingMode(
+        MapList[mapIndex].MapName, GameConfig[gameIndex].Prefix);
 }
 
 function SubmitMapVote(int MapIndex, int GameIndex, Actor Voter)
 {
     local int Index, VoteCount, PrevMapVote, PrevGameVote;
+    local PlayerController player;
 
-    if( Level.bLevelChange || bLevelSwitchPending )
-    {
-        // PlayerController(Voter).ClientMessage( "You can not vote while LevelSwitch pending is in progress!" );
+    player = PlayerController(Voter);
+    if (BT == none || Level.bLevelChange || bLevelSwitchPending || player == none
+        || player.PlayerReplicationInfo == none || !IsVoteIndexValid(MapIndex) || !IsVoteModeValid(GameIndex)) {
         return;
     }
 
-    if( BT.bQuickStart )
-    {
-        PlayerController(Voter).ClientMessage( "Voting is currently disabled, please try again in a moment!" );
+    if (BT.bQuickStart) {
+        player.ClientMessage("Voting is currently disabled, please try again in a moment!");
         return;
     }
 
-    // check for invalid vote from unpatch players
-    if( !IsValidVote(MapIndex, GameIndex) )
-    {
-        PlayerController(Voter).ClientMessage( "Map" @ MapList[MapIndex].MapName @ "doesn't match the current game(" @ GameConfig[GameIndex].GameName @ ") filter!" );
+    if (!MatchesVoteMode(MapIndex, GameIndex)) {
+        player.ClientMessage("Map" @ MapList[MapIndex].MapName @ "doesn't match the current game("
+            @ GameConfig[GameIndex].GameName @ ") filter!");
         return;
     }
 
-    Index = GetMVRIIndex(PlayerController(Voter));
-    if( MapIndex < 0 || MapIndex >= MapCount || GameIndex >= GameConfig.Length || (MVRI[Index].GameVote == GameIndex && MVRI[Index].MapVote == MapIndex) )
-    {
+    Index = GetMVRIIndex(player);
+    if (Index < 0 || (MVRI[Index].GameVote == GameIndex && MVRI[Index].MapVote == MapIndex)) {
         return;
     }
 
@@ -303,7 +344,7 @@ function LoadMapList()
     MapCount = 0;
 
     BT = class'BTUtils'.static.GetBT( Level );
-    if( BT.AllowCompetitiveMode() )
+    if( BT != none && BT.AllowCompetitiveMode() )
     {
         for( i = 0; i < GameConfig.Length; ++ i )
         {
@@ -349,48 +390,347 @@ function LoadMapList()
             Loader.LoadMapList(self);
 
             // AddRandomVotes();
+            AddOtherVotes();
             CheckMapData();
         }
     }
 
-    // NEW
-    for( i = 0; i < MapCount; ++ i )
-    {
-        AddMapInfoFor( i );
-    }
-    // ..
-
     Loader.Destroy();
+    MapVoteModeCatalogs.Length = 0;
+    InvalidateMapVoteCatalog(true);
 }
 
-function string InjectMapNameData( BTClient_VRI VRI, int mapIndex, int requesterPlayerId )
+private function CacheMapVoteRecordIndices()
 {
-    local int recordIndex;
+    local array<int> nextRecord;
+    local int firstRecord[257];
+    local int voteIndex, recordIndex, bucket;
 
-    if( Level.bLevelChange || BT.RDat == none )
-        return "";
-
-    recordIndex = BT.RDat.FindRecord( MapList[mapIndex].MapName );
-    if( recordIndex == -1 )
-    {
-        return "";
-    }
-
-    return BT.FormatVotingMapSummary(recordIndex, requesterPlayerId);
-}
-
-// FIXME: Duplicate record lookup, should add this together with the map injecting event.
-function AddMapInfoFor( int mapIndex )
-{
-    local int recordIndex;
-
-    recordIndex = BT.RDat.FindRecord( MapList[mapIndex].MapName );
-    if( recordIndex == -1 )
-    {
+    if (MapVoteRecordsSource == BT.RDat && MapVoteRecordCount == BT.RDat.Rec.Length
+        && MapVoteRecordIndices.Length == MapCount) {
         return;
     }
 
-    MapList[mapIndex].PlayCount = int(BT.RDat.Rec[recordIndex].PlayHours*100F);
+    MapVoteRecordsSource = BT.RDat;
+    MapVoteRecordCount = BT.RDat.Rec.Length;
+    nextRecord.Length = MapVoteRecordCount;
+    for (recordIndex = MapVoteRecordCount - 1; recordIndex >= 0; --recordIndex) {
+        bucket = GetMapRecordBucket(BT.RDat.Rec[recordIndex].TMN);
+        nextRecord[recordIndex] = firstRecord[bucket];
+        firstRecord[bucket] = recordIndex + 1;
+    }
+
+    MapVoteRecordIndices.Length = MapCount;
+    for (voteIndex = 0; voteIndex < MapCount; ++voteIndex) {
+        MapVoteRecordIndices[voteIndex] = -1;
+        bucket = GetMapRecordBucket(MapList[voteIndex].MapName);
+        for (recordIndex = firstRecord[bucket] - 1; recordIndex >= 0; recordIndex = nextRecord[recordIndex] - 1) {
+            if (BT.RDat.Rec[recordIndex].TMN ~= MapList[voteIndex].MapName) {
+                MapVoteRecordIndices[voteIndex] = recordIndex;
+                break;
+            }
+        }
+    }
+}
+
+private static function int GetMapRecordBucket(string mapName)
+{
+    mapName = Locs(mapName);
+    return (Len(mapName)*89 + Asc(mapName)*37 + Asc(Mid(mapName, 4, 1))*19 + Asc(Right(mapName, 1))) % MAP_RECORD_BUCKETS;
+}
+
+private function CacheMapVoteMode(int modeIndex)
+{
+    local int voteIndex, count;
+    local string prefix;
+
+    if (MapVoteModeCatalogs.Length < GameConfig.Length) {
+        MapVoteModeCatalogs.Length = GameConfig.Length;
+    }
+    prefix = GameConfig[modeIndex].Prefix;
+    if (MapVoteModeCatalogs[modeIndex].bBuilt && MapVoteModeCatalogs[modeIndex].Prefix == prefix) {
+        return;
+    }
+
+    MapVoteModeCatalogs[modeIndex].Prefix = prefix;
+    MapVoteModeCatalogs[modeIndex].bBuilt = true;
+    MapVoteModeCatalogs[modeIndex].VoteIndices.Length = 0;
+    for (voteIndex = 0; voteIndex < MapCount; ++voteIndex) {
+        if (MatchesVoteMode(voteIndex, modeIndex)) {
+            MapVoteModeCatalogs[modeIndex].VoteIndices[count++] = voteIndex;
+        }
+    }
+}
+
+// Set tier upper bounds in ascending order. The last category also takes higher tiers.
+private function byte GetTierCategory(float tier)
+{
+    local int difficulty, count;
+
+    count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
+    if (tier <= 0.0 || count == 0) {
+        return byte(count + 1);
+    }
+    for (difficulty = 0; difficulty < count - 1; ++difficulty) {
+        if (tier <= MapVoteDifficultyCategories[difficulty].MaxTier) {
+            return byte(difficulty + 1);
+        }
+    }
+
+    return byte(count);
+}
+
+private function byte GetMapVoteCategory(int voteIndex)
+{
+    local int recordIndex;
+    local string mapName;
+
+    mapName = MapList[voteIndex].MapName;
+    if (mapName == COMPETITIVEMODE || InStr(Locs(mapName), "-random:") != -1) {
+        return VOTE_OPTIONS_CATEGORY;
+    }
+    recordIndex = MapVoteRecordIndices[voteIndex];
+    if (recordIndex >= 0) {
+        return GetTierCategory(BT.RDat.Rec[recordIndex].MapTier);
+    }
+
+    return GetTierCategory(0.0);
+}
+
+private function bool CanBuildMapVoteCatalog()
+{
+    return bMapVote && BT != none && BT.RDat != none && !Level.bLevelChange;
+}
+
+private function RefreshMapVoteTrophies()
+{
+    local int today;
+
+    today = Level.Year*10000 + Level.Month*100 + Level.Day;
+    if (BT.ChallengesManager != none && MapVoteTrophyDate != today) {
+        MapVoteTrophyDate = today;
+        BT.ChallengesManager.GenerateTodayChallenges(Level, BT.RDat, BT.CurrentMapName);
+    }
+}
+
+private function bool BuildMapVoteCategories(
+    BTClient_VRI vri,
+    int modeIndex,
+    out array<BTClient_VRI.MapVoteCategory> categories)
+{
+    local int count, i;
+    local byte categoryId;
+
+    categories.Length = 0;
+    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)) {
+        return false;
+    }
+
+    RefreshMapVoteTrophies();
+    CacheMapVoteRecordIndices();
+    CacheMapVoteMode(modeIndex);
+    count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
+    categories.Length = count + 2;
+    categories[0].Label = "All Maps";
+    categories[0].Count = MapVoteModeCatalogs[modeIndex].VoteIndices.Length;
+    categories[count + 1].Id = byte(count + 1);
+    categories[count + 1].Label = "Unrated";
+    for (i = 0; i < count; ++i) {
+        categories[i + 1].Id = byte(i + 1);
+        categories[i + 1].Label = MapVoteDifficultyCategories[i].Label;
+    }
+    for (i = 0; i < MapVoteModeCatalogs[modeIndex].VoteIndices.Length; ++i) {
+        categoryId = GetMapVoteCategory(MapVoteModeCatalogs[modeIndex].VoteIndices[i]);
+        if (categoryId != VOTE_OPTIONS_CATEGORY) {
+            ++categories[categoryId].Count;
+        }
+    }
+
+    return true;
+}
+
+private function bool BuildMapVoteQuery(
+    BTClient_VRI vri,
+    int modeIndex,
+    byte categoryId,
+    out array<int> voteIndices)
+{
+    local int i, voteIndex;
+
+    voteIndices.Length = 0;
+    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)
+        || categoryId > Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES) + 1) {
+        return false;
+    }
+
+    RefreshMapVoteTrophies();
+    CacheMapVoteRecordIndices();
+    CacheMapVoteMode(modeIndex);
+    if (categoryId == 0) {
+        voteIndices = MapVoteModeCatalogs[modeIndex].VoteIndices;
+    } else {
+        for (i = 0; i < MapVoteModeCatalogs[modeIndex].VoteIndices.Length; ++i) {
+            voteIndex = MapVoteModeCatalogs[modeIndex].VoteIndices[i];
+            if (GetMapVoteCategory(voteIndex) == categoryId) {
+                voteIndices[voteIndices.Length] = voteIndex;
+            }
+        }
+    }
+
+    return true;
+}
+
+private function bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out BTClient_VRI.MapVoteItem item)
+{
+    local int requesterPlayerId;
+    local BTClient_VRI.MapVoteItem emptyItem;
+
+    item = emptyItem;
+    if (!CanBuildMapVoteCatalog() || vri == none || !IsVoteIndexValid(voteIndex)) {
+        return false;
+    }
+
+    CacheMapVoteRecordIndices();
+    if (vri.CRI == none && vri.PlayerOwner != none) {
+        vri.CRI = BT.GetRep(vri.PlayerOwner);
+    }
+    if (vri.CRI != none) {
+        requesterPlayerId = vri.CRI.PlayerId;
+    }
+    item.VoteIndex = voteIndex;
+    item.MapName = MapList[voteIndex].MapName;
+    item.Sequence = MapList[voteIndex].Sequence;
+    item.bEnabled = MapList[voteIndex].bEnabled;
+    PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex], requesterPlayerId, item);
+
+    return true;
+}
+
+static final function PopulateMapVoteStats(
+    MutBestTimes mutator,
+    int recordIndex,
+    int requesterPlayerId,
+    out BTClient_VRI.MapVoteItem item)
+{
+    local bool bDailyTrophy;
+
+    if (recordIndex < 0 || recordIndex >= mutator.RDat.Rec.Length) {
+        return;
+    }
+    if (mutator.ChallengesManager != none) {
+        bDailyTrophy = mutator.ChallengesManager.IsTodaysChallenge(mutator.RDat.Rec[recordIndex].TMN);
+    }
+    mutator.RDat.PopulateMapVoteStats(recordIndex, mutator.PDat, requesterPlayerId, bDailyTrophy, item);
+}
+
+final function InvalidateMapVoteCatalog(optional bool bRecordsRemapped)
+{
+    local int i;
+    local BTClient_VRI vri;
+
+    if (bRecordsRemapped) {
+        MapVoteRecordIndices.Length = 0;
+    }
+    for (i = 0; i < MVRI.Length; ++i) {
+        vri = BTClient_VRI(MVRI[i]);
+        if (vri != none) {
+            vri.NotifyMapVoteCatalogChanged();
+        }
+    }
+}
+
+final function NotifyMapVoteRecordChanged(int recordIndex)
+{
+    local int i, j, mapRecordIndex;
+
+    if (MapVoteRecordIndices.Length == 0 || !CanBuildMapVoteCatalog()
+        || recordIndex < 0 || recordIndex >= BT.RDat.Rec.Length) {
+        return;
+    }
+
+    CacheMapVoteRecordIndices();
+    for (i = 0; i < MapVoteRecordIndices.Length; ++i) {
+        mapRecordIndex = MapVoteRecordIndices[i];
+        if (mapRecordIndex == recordIndex) {
+            NotifyMapVoteItemChanged(i);
+        } else if (mapRecordIndex >= 0) {
+            // A hub row includes all of its levels' records.
+            for (j = 0; j < BT.RDat.Rec[mapRecordIndex].SubLevels.Length; ++j) {
+                if (BT.RDat.Rec[mapRecordIndex].SubLevels[j] == recordIndex) {
+                    NotifyMapVoteItemChanged(i);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+final function NotifyMapVoteTierChanged(int recordIndex, float previousTier)
+{
+    if (GetTierCategory(previousTier) != GetTierCategory(BT.RDat.Rec[recordIndex].MapTier)) {
+        InvalidateMapVoteCatalog();
+    } else {
+        NotifyMapVoteRecordChanged(recordIndex);
+    }
+}
+
+final function NotifyDailyMapVoteItemsChanged(array<string> previousMaps, array<string> currentMaps)
+{
+    local int i, j;
+    local bool bPrevious, bCurrent;
+
+    if (MapVoteRecordIndices.Length == 0 || !CanBuildMapVoteCatalog()) {
+        return;
+    }
+
+    for (i = 0; i < MapCount; ++i) {
+        bPrevious = false;
+        bCurrent = false;
+        for (j = 0; j < previousMaps.Length; ++j) {
+            if (MapList[i].MapName ~= previousMaps[j]) {
+                bPrevious = true;
+                break;
+            }
+        }
+        for (j = 0; j < currentMaps.Length; ++j) {
+            if (MapList[i].MapName ~= currentMaps[j]) {
+                bCurrent = true;
+                break;
+            }
+        }
+        if (bPrevious != bCurrent) {
+            NotifyMapVoteItemChanged(i);
+        }
+    }
+}
+
+private function NotifyMapVoteItemChanged(int voteIndex)
+{
+    local int i;
+    local BTClient_VRI vri;
+
+    for (i = 0; i < MVRI.Length; ++i) {
+        vri = BTClient_VRI(MVRI[i]);
+        if (vri != none) {
+            vri.NotifyMapVoteItemChanged(voteIndex);
+        }
+    }
+}
+
+function UpdateVoteCount(int mapIndex, int gameIndex, int count)
+{
+    local int i;
+    local BTClient_VRI vri;
+
+    super.UpdateVoteCount(mapIndex, gameIndex, count);
+    if (count > 0) {
+        for (i = 0; i < MVRI.Length; ++i) {
+            vri = BTClient_VRI(MVRI[i]);
+            if (vri != none) {
+                vri.NotifyMapVoteScoreAdded(mapIndex);
+            }
+        }
+    }
 }
 
 function TallyVotes(bool bForceMapSwitch)
@@ -406,8 +746,9 @@ function TallyVotes(bool bForceMapSwitch)
     local MapHistoryInfo MapInfo;
     local int j, k;
 
-    if(Level.bLevelChange)
+    if (Level.bLevelChange || MapCount == 0 || GameConfig.Length == 0) {
         return;
+    }
 
     VoteCount.Length = GameConfig.Length * MapCount;
 
@@ -572,6 +913,7 @@ function TallyVotes(bool bForceMapSwitch)
             }
             else Level.Game.Broadcast( Self, "QuickStart denied..." );
 
+            NotifyMapVoteItemChanged(i);
             CloseAllVoteWindows();
             ClearAllVotes();
             return;
@@ -582,6 +924,7 @@ function TallyVotes(bool bForceMapSwitch)
             {
                 Level.Game.Broadcast( self, "Competitive Mode is now enabled!" );
                 MapList[i].bEnabled = false;
+                NotifyMapVoteItemChanged(i);
             }
 
             CloseAllVoteWindows();
@@ -702,7 +1045,8 @@ function AddRandomVotes()
             {
                 MapList.Insert( 0, 1 );
                 MapList[0].bEnabled = true;
-                MapList[0].MapName = Left( MapList[p].MapName, InStr( MapList[p].MapName, "-" ) ) $ "-Random:" $ Left( RandomMapModes[i], InStr( RandomMapModes[i], "|" ) );
+                MapList[0].MapName = Left( MapList[p+1].MapName, InStr( MapList[p+1].MapName, "-" ) ) $ "-Random:" $ Left( RandomMapModes[i], InStr( RandomMapModes[i], "|" ) );
+                MapCount = MapList.Length;
             }
         }
     }
@@ -710,7 +1054,7 @@ function AddRandomVotes()
 
 function AddOtherVotes()
 {
-    if( !BT.bAllowCompetitiveMode || (!BT.bSoloMap || BT.bGroupMap) )
+    if( BT == none || !BT.bAllowCompetitiveMode || (!BT.bSoloMap || BT.bGroupMap) )
     {
         return;
     }
@@ -718,6 +1062,7 @@ function AddOtherVotes()
     MapList.Insert( 0, 1 );
     MapList[0].bEnabled = true;
     MapList[0].MapName = COMPETITIVEMODE;
+    MapCount = MapList.Length;
 }
 
 function CheckMapData()
@@ -780,6 +1125,12 @@ DefaultProperties
     bMapVote=True
 
     RepeatLimit=0   // We have our own system and better!
+
+    MapVoteDifficultyCategories(0)=(Label="Easy",MaxTier=2.0)
+    MapVoteDifficultyCategories(1)=(Label="Medium",MaxTier=4.0)
+    MapVoteDifficultyCategories(2)=(Label="Hard",MaxTier=6.0)
+    MapVoteDifficultyCategories(3)=(Label="Expert",MaxTier=8.0)
+    MapVoteDifficultyCategories(4)=(Label="Master")
 
     RandomMapModes(0)="Regular|AS|RTR"
     RandomMapModes(1)="Solo|AS-Solo|STR"

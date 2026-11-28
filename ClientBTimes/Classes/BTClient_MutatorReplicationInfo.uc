@@ -81,7 +81,7 @@ delegate bool OnPlayerChangeLevel( Controller other, BTClient_ClientReplication 
 
 delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
 
-delegate OnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry);
+delegate OnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry);
 
 delegate string OnSelectTrialLevel(
     BTClient_ClientReplication CRI,

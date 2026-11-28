@@ -1,10 +1,9 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_MapVoteMultiColumnList extends MapVoteMultiColumnList;
 
-var private string _CurrentFilter;
-var private array<VotingHandler.MapVoteMapList> LocalMaps;
+var private array<BTClient_VRI.MapVoteItem> LocalMaps;
 var private bool bLocalMaps;
-var private int ModeMapCount;
+var private int LoadedSourceCount;
 
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
@@ -27,24 +26,30 @@ function string GetSelectedMapName()
 
 final function string GetMapNameAtRow(int row)
 {
-    local VotingHandler.MapVoteMapList mapEntry;
+    local BTClient_VRI.MapVoteItem mapEntry;
 
-    if (row < 0 || row >= SortData.Length) {
-        return "";
+    if (row >= 0 && row < SortData.Length) {
+        mapEntry = GetMapEntry(SortData[row].SortItem);
     }
-
-    mapEntry = GetMapEntry(SortData[row].SortItem);
-    return ParseMapName(mapEntry.MapName);
+    return mapEntry.MapName;
 }
 
-final function int FindMapRow(string mapName)
+final function int GetMapIndexAtRow(int row)
 {
-    local int row;
+    if (row < 0 || row >= SortData.Length) {
+        return -1;
+    }
+    return MapVoteData[SortData[row].SortItem];
+}
 
-    if (mapName != "") {
-        for (row = 0; row < SortData.Length; ++row) {
-            if (GetMapNameAtRow(row) ~= mapName) {
-                return row;
+final function int FindMapRow(int mapIndex)
+{
+    local int itemIndex;
+
+    if (mapIndex >= 0) {
+        for (itemIndex = 0; itemIndex < MapVoteData.Length; ++itemIndex) {
+            if (MapVoteData[itemIndex] == mapIndex) {
+                return GetListIndex(itemIndex);
             }
         }
     }
@@ -52,130 +57,38 @@ final function int FindMapRow(string mapName)
     return -1;
 }
 
-final function int GetSourceMapCount()
+final function int GetLocalMapCount()
 {
-    if (bLocalMaps) {
-        return LocalMaps.Length;
-    }
-    return ModeMapCount;
+    return LocalMaps.Length;
 }
 
 function int GetSelectedMapIndex()
 {
-    if (Index < 0 || Index >= SortData.Length) {
-        return -1;
-    }
-    return super.GetSelectedMapIndex();
+    return GetMapIndexAtRow(Index);
 }
 
-private function VotingHandler.MapVoteMapList GetMapEntry(int itemIndex)
+private function BTClient_VRI.MapVoteItem GetMapEntry(int itemIndex)
 {
-    local VotingHandler.MapVoteMapList mapEntry;
+    local BTClient_VRI.MapVoteItem mapEntry;
 
     if (bLocalMaps) {
         return LocalMaps[MapVoteData[itemIndex]];
     }
     if (VRI != none) {
-        return VRI.MapList[MapVoteData[itemIndex]];
+        BTClient_VRI(VRI).GetMapVoteItem(MapVoteData[itemIndex], mapEntry);
     }
     return mapEntry;
-}
-
-final static function string ParseMapName(string mapName)
-{
-	local int idx;
-
-	idx = InStr(mapName, "$$");
-    if( idx != -1 )
-    {
-    	return Left(mapName, idx);
-    }
-    return mapName;
-}
-
-final static function string ParseMapNameData(
-    string mapName,
-    out string timeString,
-    out string recordsCount,
-    out string mapRating,
-    out string recordHolder,
-    optional out float recordTime,
-    optional out byte personalBest,
-    optional out byte checkpoint,
-    optional out byte dailyTrophy)
-{
-    local int i, holderPos, decimalPos;
-    local string data;
-    local array<string> props, prop;
-
-    personalBest = 0;
-    checkpoint = 0;
-    dailyTrophy = 0;
-    i = InStr(mapName, "$$");
-    if( i != -1 )
-    {
-        data = Mid(mapName, i + 2);
-        mapName = Left(mapName, i);
-        holderPos = InStr(data, " P:");
-        if (holderPos != -1) {
-            // The record holder is the final field and may contain spaces or colons.
-            recordHolder = Mid(data, holderPos + 3);
-            data = Left(data, holderPos);
-        }
-        Split(data, " ", props);
-        for( i = 0; i < props.Length; ++ i )
-        {
-            Split(props[i], ":", prop);
-            switch( prop[0] )
-            {
-                case "T":
-                    recordTime = float(prop[1]);
-                    timeString = class'BTClient_Interaction'.static.FormatTime(recordTime);
-                    break;
-
-                case "N":
-                    recordsCount = prop[1];
-                    break;
-
-                case "B":
-                    personalBest = byte(prop[1] == "1");
-                    break;
-
-                case "C":
-                    checkpoint = byte(prop[1] == "1");
-                    break;
-
-                case "D":
-                    dailyTrophy = byte(prop[1] == "1");
-                    break;
-
-                case "R":
-                    mapRating = prop[1];
-                    decimalPos = InStr(mapRating, ".");
-                    if (decimalPos != -1) {
-                        mapRating = Left(mapRating, decimalPos + 3);
-                    }
-                    break;
-
-                case "P":
-                    recordHolder = prop[1];
-                    break;
-            }
-        }
-    }
-    return mapName;
 }
 
 // Ugly copy from parent, to add additional column rendering style.
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local float CellLeft, CellWidth, recordTime, oldClipX;
+    local float CellLeft, CellWidth, oldClipX, trophySize;
     local GUIStyles DrawStyle;
-    local string mapTxt, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt;
+    local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt;
     local eMenuState oldState;
-    local VotingHandler.MapVoteMapList mapEntry;
-    local byte personalBest, checkpoint, dailyTrophy;
-    local float trophySize;
+    local BTClient_VRI.MapVoteItem mapEntry;
+    local int decimalPos;
     local Texture trophyIcon;
 
     mapEntry = GetMapEntry(SortData[i].SortItem);
@@ -183,20 +96,31 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         return;
     }
 
-    mapTxt = ParseMapNameData(mapEntry.MapName, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, recordTime,
-        personalBest, checkpoint, dailyTrophy);
-    hoursTxt = string(mapEntry.PlayCount/100)$"h";
-    if (recordsCountTxt == "") {
-        hoursTxt = "-";
-        recordsCountTxt = "-";
-    } else if (mapEntry.PlayCount > 0 && mapEntry.PlayCount < 100) {
-        hoursTxt = "<1h";
+    hoursTxt = "-";
+    recordsCountTxt = "-";
+    if (mapEntry.bHasStats) {
+        hoursTxt = string(mapEntry.PlayCentihours/100) $ "h";
+        if (mapEntry.PlayCentihours > 0 && mapEntry.PlayCentihours < 100) {
+            hoursTxt = "<1h";
+        }
+        recordsCountTxt = string(mapEntry.RecordCount);
+    }
+
+    holderTxt = mapEntry.HolderName;
+    if (mapEntry.BestTime > 0.0 || holderTxt != "") {
+        timeTxt = class'BTClient_Interaction'.static.FormatTime(mapEntry.BestTime);
     }
     if (holderTxt == "") {
         holderTxt = "-";
     }
-    if (float(mapRatingTxt) <= 0) {
-        mapRatingTxt = "-";
+
+    mapRatingTxt = "-";
+    if (mapEntry.Tier > 0.0) {
+        mapRatingTxt = string(mapEntry.Tier);
+        decimalPos = InStr(mapRatingTxt, ".");
+        if (decimalPos >= 0) {
+            mapRatingTxt = Left(mapRatingTxt, decimalPos + 3);
+        }
     }
     Y += 2;
     H -= 2;
@@ -232,7 +156,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         hoursTxt, FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
-    if (dailyTrophy != 0 && CellWidth >= 30.0 && H > 2.0) {
+    if ((mapEntry.Flags & class'BTClient_VRI'.default.MVF_DailyTrophy) != 0 && CellWidth >= 30.0 && H > 2.0) {
         trophyIcon = Texture'DossierTrophiesIcon';
         trophySize = FMin(16.0, H - 2.0);
         CellWidth -= trophySize + 6.0;
@@ -244,7 +168,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     DrawStyle.FontColors[0] = GetColumnColor( 1 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        mapTxt, FontScale );
+        mapEntry.MapName, FontScale );
 
     GetCellLeftWidth( 2, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 2 );
@@ -253,7 +177,9 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
-    DrawMapTime(C, DrawStyle, CellLeft, Y, CellWidth, H, timeTxt, personalBest != 0, checkpoint != 0);
+    DrawMapTime(C, DrawStyle, CellLeft, Y, CellWidth, H, timeTxt,
+        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_PersonalBest) != 0,
+        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_Checkpoint) != 0);
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
@@ -372,35 +298,29 @@ static function string MyPadLeft( string Src, byte StrLen, optional string PadSt
 
 function string GetSortString( int i )
 {
-    local string mapTxt, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt;
-    local VotingHandler.MapVoteMapList mapEntry;
-    local float recordTime;
+    local BTClient_VRI.MapVoteItem mapEntry;
 
     mapEntry = GetMapEntry(i);
-    mapTxt = ParseMapNameData(mapEntry.MapName, timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, recordTime);
     switch( SortColumn )
     {
         // MapRating
         case 5:
-            return MyPadLeft(string(int(float(mapRatingTxt)*100.0)), 12, "0");
+            return MyPadLeft(string(Max(0, int(mapEntry.Tier*100.0))), 12, "0");
 
         case 1:
-            return Caps(mapTxt);
+            return Caps(mapEntry.MapName);
 
         case 3:
-            if (timeTxt == "") {
-                return "";
-            }
-            return MyPadLeft(string(int(recordTime*100.0)), 12, "0");
+            return MyPadLeft(string(int(mapEntry.BestTime*100.0)), 12, "0");
 
         case 4:
-            return Caps(class'GUIComponent'.static.StripColorCodes(holderTxt));
+            return Caps(class'GUIComponent'.static.StripColorCodes(mapEntry.HolderName));
 
         case 0:
-            return MyPadLeft(string(mapEntry.PlayCount), 12, "0");
+            return MyPadLeft(string(mapEntry.PlayCentihours), 12, "0");
 
         case 2:
-            return MyPadLeft(recordsCountTxt, 4, "0");
+            return MyPadLeft(string(mapEntry.RecordCount), 12, "0");
 
         case 6:
             return MyPadLeft(string(mapEntry.Sequence), 8, "0");
@@ -409,9 +329,7 @@ function string GetSortString( int i )
     return MyPadLeft(string(i), 4, "0");
 }
 
-delegate OnFilterVotingList( GUIComponent sender, string filter, int gameTypeIndex );
-
-final function LoadLocalList(array<VotingHandler.MapVoteMapList> maps)
+final function LoadLocalList(array<BTClient_VRI.MapVoteItem> maps)
 {
     LocalMaps = maps;
     bLocalMaps = true;
@@ -433,62 +351,66 @@ final function LoadLocalList(array<VotingHandler.MapVoteMapList> maps)
     OnDrawItem = DrawItem;
 }
 
-function InternalOnFilterVotingList( GUIComponent sender, string filter, int gameTypeIndex )
+final function FilterLocalList(string filter)
 {
     local int i;
 
-    _CurrentFilter = filter;
+    filter = Caps(filter);
     Clear();
-    if (bLocalMaps) {
-        filter = Caps(filter);
-        for (i = 0; i < LocalMaps.Length; ++i) {
-            if (InStr(Caps(ParseMapName(LocalMaps[i].MapName)), filter) != -1 || filter == "") {
-                AddMapRow(i);
-            }
+    for (i = 0; i < LocalMaps.Length; ++i) {
+        if (filter == "" || InStr(Caps(LocalMaps[i].MapName), filter) >= 0) {
+            AddMapRow(i);
         }
-    } else {
-        LoadList(VRI, gameTypeIndex);
     }
     SortList();
 }
 
-final function AddMapRow(int mapIndex)
+final function bool UpdateOnlineList(
+    BTClient_VRI voteRI,
+    out array<int> voteIndices,
+    string filter,
+    bool bReset,
+    bool bRefreshCachedItems)
+{
+    local BTClient_VRI.MapVoteItem mapEntry;
+    local int i, previousItemCount;
+    local string mapName;
+
+    VRI = voteRI;
+    OnDrawItem = DrawItem;
+    bReset = bReset || voteIndices.Length < LoadedSourceCount;
+    if (bReset) {
+        Clear();
+        LoadedSourceCount = 0;
+    } else if (bRefreshCachedItems && SortColumn != 1) {
+        for (i = 0; i < MapVoteData.Length; ++i) {
+            UpdatedItem(i);
+        }
+    }
+
+    previousItemCount = ItemCount;
+    filter = Locs(filter);
+    for (i = LoadedSourceCount; i < voteIndices.Length; ++i) {
+        if (voteRI.GetMapVoteItem(voteIndices[i], mapEntry)) {
+            mapName = Locs(mapEntry.MapName);
+            if (filter == "" || InStr(mapName, filter) >= 0 || MatchesFilter(mapName, filter)) {
+                AddMapRow(voteIndices[i]);
+            }
+        }
+    }
+    LoadedSourceCount = voteIndices.Length;
+
+    if (ItemCount != previousItemCount || (bRefreshCachedItems && SortColumn != 1)) {
+        SortList();
+        return true;
+    }
+    return bReset;
+}
+
+private function AddMapRow(int mapIndex)
 {
     MapVoteData[MapVoteData.Length] = mapIndex;
     AddedItem();
-}
-
-// Copy from parent, to add filtering of map names.
-function LoadList(VotingReplicationInfo LoadVRI, int GameTypeIndex)
-{
-    local int m;
-
-    VRI = LoadVRI;
-    ModeMapCount = 0;
-    for (m = 0; m < VRI.MapList.Length; ++m) {
-        AddOnlineMap(m, GameTypeIndex);
-    }
-    OnDrawItem  = DrawItem;
-}
-
-final function AddOnlineMap(int mapIndex, int modeIndex)
-{
-    local string mapName, filter;
-
-    if (VRI == none || modeIndex < 0 || modeIndex >= VRI.GameConfig.Length
-        || mapIndex < 0 || mapIndex >= VRI.MapList.Length) {
-        return;
-    }
-
-    mapName = Locs(ParseMapName(VRI.MapList[mapIndex].MapName));
-    filter = Locs(_CurrentFilter);
-    if (!MatchesVotingMode(mapName, VRI.GameConfig[modeIndex].Prefix)) {
-        return;
-    }
-    ++ModeMapCount;
-    if (filter == "" || InStr(mapName, filter) != -1 || MatchesFilter(mapName, filter)) {
-        AddMapRow(mapIndex);
-    }
 }
 
 final static function bool MatchesVotingMode(string mapName, string prefixes)
@@ -592,6 +514,5 @@ defaultproperties
     ColumnHeadingHints(5)="Difficulty rating of this map."
     ColumnHeadingHints(6)="Sequence, The number of games that have been played since this map was last played."
 
-    OnFilterVotingList=InternalOnFilterVotingList
     GetItemHeight=InternalGetItemHeight
 }

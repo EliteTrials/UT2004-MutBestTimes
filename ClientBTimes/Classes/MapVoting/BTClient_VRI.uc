@@ -1,24 +1,134 @@
-//==============================================================================
-// BTClient_VRI.uc (C) 2007-2008 Eliot and .:..:. All Rights Reserved
-/* Tasks:
-            Replace MapVotingPage
-            Faster replication
-*/
-//  Coded by Eliot
-//  Updated @ XX/XX/2008
-//==============================================================================
+// Copyright 2026 Eliot Van Uytfanghe and .:..:. All Rights Reserved.
 class BTClient_VRI extends VotingReplicationInfo;
 
 const MapVotingPageClass = class'BTClient_MapVotingPage';
+const MapVotePageSize = 48;
+const MapVoteRowsPerTick = 4;
+const MapVoteRequestTimeout = 10.0;
 
-var BTClient_ClientReplication CRI;
-
-simulated function string GetMapNameString(int Index)
+struct MapVoteItem
 {
-    if(Index >= MapList.Length)
-        return "";
-    else
-        return class'BTClient_MapVoteMultiColumnList'.static.ParseMapName(MapList[Index].MapName);
+    var int VoteIndex;
+    var string MapName;
+    var int PlayCentihours, Sequence;
+    var bool bEnabled, bHasStats;
+    var int RecordCount;
+    var float Tier, BestTime;
+    var string HolderName;
+    var byte Flags;
+};
+
+struct MapVoteCategory
+{
+    var byte Id;
+    var string Label;
+    var int Count;
+};
+
+struct MapVoteQuery
+{
+    var int ModeIndex, Total;
+    var byte CategoryId;
+    var bool bFailed;
+    var array<int> VoteIndices;
+};
+
+struct MapVoteModeCategories
+{
+    var array<MapVoteCategory> Categories;
+    var bool bReady;
+};
+
+var const byte MVF_PersonalBest, MVF_Checkpoint, MVF_DailyTrophy;
+var BTClient_ClientReplication CRI;
+var int MapVoteItemUpdateSerial;
+var private array<MapVoteItem> MapVoteItems;
+var private array<MapVoteQuery> MapVoteQueries;
+var private array<MapVoteModeCategories> MapVoteCategories;
+var private int CatalogRevision, ActiveModeIndex, PendingQueryIndex, PendingRequestId, NextRequestId;
+var private byte ActiveCategoryId;
+var private float RequestDeadline;
+var private bool bCatalogOpen, bNotifyCatalogChanged, bNotifyScoresChanged, bRequestMapVotePage;
+
+var private int ServerCatalogRevision, ServerModeIndex, ServerRequestId, ServerCursor, ServerPageEnd, ServerCategoryCursor;
+var private byte ServerCategoryId;
+var private array<MapVoteCategory> ServerCategories;
+var private array<int> ServerVoteIndices;
+var private array<byte> ServerSentItems;
+var private bool bCatalogRequested;
+
+delegate bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out MapVoteItem item);
+delegate bool BuildMapVoteQuery(BTClient_VRI vri, int modeIndex, byte categoryId, out array<int> voteIndices);
+delegate bool BuildMapVoteCategories(BTClient_VRI vri, int modeIndex, out array<MapVoteCategory> categories);
+delegate OnMapVoteCatalogChanged();
+delegate OnMapVoteScoresChanged();
+
+replication
+{
+    reliable if (Role < ROLE_Authority)
+        ServerRequestMapVotePage, ServerSendNamedMapVote;
+
+    reliable if (Role == ROLE_Authority && bNetOwner)
+        ClientInvalidateMapVoteCatalog, ClientBeginMapVotePage, ClientReceiveMapVoteCategory,
+        ClientMapVoteCategoriesReady, ClientReceiveMapVoteItem, ClientReceiveMapVoteIndex, ClientFinishMapVotePage,
+        ClientResetMapVoteScores;
+}
+
+simulated function GetServerData()
+{
+    local int i;
+
+    super.GetServerData();
+    // Mode, kick and match setup data still use the inherited queue.
+    for (i = TickedReplicationQueue.Length - 1; i >= 0; --i) {
+        if (TickedReplicationQueue[i].DataType == REPDATATYPE_MapList
+            || TickedReplicationQueue[i].DataType == REPDATATYPE_MapVoteCount) {
+            TickedReplicationQueue.Remove(i, 1);
+        }
+    }
+}
+
+function TickedReplication_GameConfig(int index, bool bDedicated)
+{
+    super.TickedReplication_GameConfig(index, bDedicated);
+    if (!bDedicated) {
+        bNotifyCatalogChanged = true;
+        bRequestMapVotePage = true;
+    }
+}
+
+simulated function ReceiveGameConfig(VotingHandler.MapVoteGameConfigLite gameConfigItem)
+{
+    super.ReceiveGameConfig(gameConfigItem);
+    bNotifyCatalogChanged = true;
+    bRequestMapVotePage = true;
+}
+
+simulated event Tick(float deltaTime)
+{
+    super.Tick(deltaTime);
+
+    if (Role == ROLE_Authority && ServerRequestId != 0) {
+        SendMapVoteRows();
+    }
+    if (PendingRequestId != 0 && Level.TimeSeconds >= RequestDeadline) {
+        FailMapVotePage();
+    }
+    if (!bCatalogOpen) {
+        return;
+    }
+    if (bNotifyCatalogChanged) {
+        bNotifyCatalogChanged = false;
+        OnMapVoteCatalogChanged();
+    }
+    if (bCatalogOpen && bNotifyScoresChanged) {
+        bNotifyScoresChanged = false;
+        OnMapVoteScoresChanged();
+    }
+    if (bCatalogOpen && bRequestMapVotePage && PendingRequestId == 0) {
+        bRequestMapVotePage = false;
+        RequestActiveMapVotePage();
+    }
 }
 
 simulated function OpenWindow()
@@ -26,52 +136,454 @@ simulated function OpenWindow()
     local GUIController controller;
 
     controller = GetController();
-    if( controller.FindMenuByClass( MapVotingPageClass ) != none )
+    if (controller != none && controller.FindMenuByClass(MapVotingPageClass) == none) {
+        controller.OpenMenu(string(MapVotingPageClass));
+    }
+}
+
+simulated final function OpenMapVoteCatalog(int modeIndex, byte categoryId)
+{
+    local int queryIndex;
+
+    bCatalogOpen = true;
+    ActiveModeIndex = modeIndex;
+    ActiveCategoryId = categoryId;
+    if (modeIndex < 0 && GameConfig.Length > 0) {
+        modeIndex = Clamp(CurrentGameConfig, 0, GameConfig.Length - 1);
+    }
+    queryIndex = FindMapVoteQuery(modeIndex, categoryId);
+    if (queryIndex != -1) {
+        MapVoteQueries[queryIndex].bFailed = false;
+    }
+    bNotifyCatalogChanged = true;
+    bNotifyScoresChanged = true;
+    bRequestMapVotePage = true;
+}
+
+simulated final function CloseMapVoteCatalog()
+{
+    bCatalogOpen = false;
+}
+
+simulated final function GetMapVoteSelection(out int modeIndex, out byte categoryId)
+{
+    modeIndex = ActiveModeIndex;
+    categoryId = ActiveCategoryId;
+}
+
+simulated function string GetMapNameString(int index)
+{
+    if (index >= 0 && index < MapVoteItems.Length) {
+        return MapVoteItems[index].MapName;
+    }
+    return "";
+}
+
+simulated final function SendNamedMapVote(int mapIndex, int gameIndex)
+{
+    local string mapName;
+
+    mapName = GetMapNameString(mapIndex);
+    if (mapName != "") {
+        ServerSendNamedMapVote(mapIndex, gameIndex, mapName);
+    }
+}
+
+private final function ServerSendNamedMapVote(int mapIndex, int gameIndex, string mapName)
+{
+    if (PlayerOwner == none || VH == none || !bMapVote || Level.bLevelChange) {
         return;
+    }
+    // A catalog row echoes the canonical map name supplied by this server.
+    if (mapName == "" || mapIndex < 0 || mapIndex >= VH.MapCount || mapIndex >= VH.MapList.Length
+        || mapName != VH.MapList[mapIndex].MapName) {
+        PlayerOwner.ClientMessage("The map list changed. Choose a map and vote again.");
+        NotifyMapVoteCatalogChanged();
+        return;
+    }
 
-    controller.OpenMenu( string(MapVotingPageClass) );
+    super.SendMapVote(mapIndex, gameIndex);
 }
 
-// Hooked by BTServer_VotingHandler.
-delegate string InjectMapNameData(BTClient_VRI VRI, int mapIndex, int requesterPlayerId);
-delegate OnReceiveMapInfo(VotingHandler.MapVoteMapList MapInfo);
-
-// Ugly copy from parent, modified to, inject data into the MapName variable.
-function TickedReplication_MapList(int Index, bool bDedicated)
+function SendMapVote(int mapIndex, int gameIndex)
 {
-    local VotingHandler.MapVoteMapList MapInfo;
-    local string data;
-
-    MapInfo = VH.GetMapList(Index);
-    DebugLog("___Sending " $ Index $ " - " $ MapInfo.MapName);
-
-    data = InjectMapNameData(self, index, CRI.PlayerId);
-    if( data != "" )
-    {
-        MapInfo.MapName $= "$$" $ data;
-    }
-
-    if( bDedicated )
-    {
-        ReceiveMapInfo(MapInfo);  // replicate one map each tick until all maps are replicated.
-        bWaitingForReply = True;
-    }
-    else
-    {
-        MapList[MapList.Length] = MapInfo;
-        OnReceiveMapInfo(MapInfo);
+    // An index-only vote cannot be validated against the player's catalog.
+    if (PlayerOwner != none) {
+        PlayerOwner.ClientMessage("Open the BestTimes map voting menu to vote.");
     }
 }
 
-simulated function ReceiveMapInfo(VotingHandler.MapVoteMapList MapInfo)
+simulated final function bool GetMapVoteItem(int voteIndex, out MapVoteItem item)
 {
-   super.ReceiveMapInfo(MapInfo);
-   OnReceiveMapInfo(MapInfo);
+    if (voteIndex < 0 || voteIndex >= MapVoteItems.Length || MapVoteItems[voteIndex].MapName == "") {
+        return false;
+    }
+    item = MapVoteItems[voteIndex];
+    return true;
+}
+
+simulated final function bool GetMapVoteCategories(int modeIndex, out array<MapVoteCategory> categories)
+{
+    categories.Length = 0;
+    if (modeIndex < 0 || modeIndex >= MapVoteCategories.Length || !MapVoteCategories[modeIndex].bReady) {
+        return false;
+    }
+    categories = MapVoteCategories[modeIndex].Categories;
+    return true;
+}
+
+simulated final function bool GetMapVoteQueryStatus(int modeIndex, byte categoryId, out int received, out int total)
+{
+    local int queryIndex;
+
+    received = 0;
+    total = -1;
+    queryIndex = FindMapVoteQuery(modeIndex, categoryId);
+    if (queryIndex == -1) {
+        return false;
+    }
+    received = MapVoteQueries[queryIndex].VoteIndices.Length;
+    total = MapVoteQueries[queryIndex].Total;
+    return total >= 0 && received == total && !MapVoteQueries[queryIndex].bFailed;
+}
+
+simulated final function bool GetMapVoteQueryError(int modeIndex, byte categoryId)
+{
+    local int queryIndex;
+
+    queryIndex = FindMapVoteQuery(modeIndex, categoryId);
+    return queryIndex >= 0 && MapVoteQueries[queryIndex].bFailed;
+}
+
+simulated final function GetMapVoteQueryIndices(int modeIndex, byte categoryId, out array<int> voteIndices)
+{
+    local int queryIndex;
+
+    queryIndex = FindMapVoteQuery(modeIndex, categoryId);
+    if (queryIndex == -1) {
+        voteIndices.Length = 0;
+    } else {
+        voteIndices = MapVoteQueries[queryIndex].VoteIndices;
+    }
+}
+
+private simulated function int FindMapVoteQuery(int modeIndex, byte categoryId)
+{
+    local int i;
+
+    for (i = 0; i < MapVoteQueries.Length; ++i) {
+        if (MapVoteQueries[i].ModeIndex == modeIndex && MapVoteQueries[i].CategoryId == categoryId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+private simulated function RequestActiveMapVotePage()
+{
+    local int modeIndex, queryIndex, offset;
+    local bool bNeedCategories;
+
+    if (GameConfig.Length == 0 || GameConfig.Length < GameConfigCount) {
+        return;
+    }
+    modeIndex = ActiveModeIndex;
+    if (modeIndex < 0 || modeIndex >= GameConfig.Length) {
+        modeIndex = Clamp(CurrentGameConfig, 0, GameConfig.Length - 1);
+    }
+
+    queryIndex = FindMapVoteQuery(modeIndex, ActiveCategoryId);
+    if (queryIndex == -1) {
+        queryIndex = MapVoteQueries.Length;
+        MapVoteQueries.Length = queryIndex + 1;
+        MapVoteQueries[queryIndex].ModeIndex = modeIndex;
+        MapVoteQueries[queryIndex].CategoryId = ActiveCategoryId;
+        MapVoteQueries[queryIndex].Total = -1;
+    }
+    offset = MapVoteQueries[queryIndex].VoteIndices.Length;
+    if (MapVoteQueries[queryIndex].bFailed || offset == MapVoteQueries[queryIndex].Total) {
+        return;
+    }
+    bNeedCategories = modeIndex >= MapVoteCategories.Length || !MapVoteCategories[modeIndex].bReady;
+    PendingQueryIndex = queryIndex;
+    PendingRequestId = ++NextRequestId;
+    RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
+    ServerRequestMapVotePage(PendingRequestId, CatalogRevision, modeIndex, ActiveCategoryId, offset, bNeedCategories);
+}
+
+private simulated function FailMapVotePage()
+{
+    PendingRequestId = 0;
+    MapVoteQueries[PendingQueryIndex].bFailed = true;
+    bNotifyCatalogChanged = true;
+}
+
+final function ServerRequestMapVotePage(
+    int requestId,
+    int revision,
+    int modeIndex,
+    byte categoryId,
+    int offset,
+    bool bNeedCategories)
+{
+    local int i;
+
+    if (requestId <= 0 || PlayerOwner == none || VH == none || !bMapVote || Level.bLevelChange
+        || modeIndex < 0 || modeIndex >= VH.GameConfig.Length || offset < 0) {
+        return;
+    }
+    if (revision != ServerCatalogRevision) {
+        ClientInvalidateMapVoteCatalog(ServerCatalogRevision);
+        return;
+    }
+    if (ServerRequestId != 0) {
+        ClientFinishMapVotePage(requestId, false);
+        return;
+    }
+    if (modeIndex != ServerModeIndex || categoryId != ServerCategoryId) {
+        if (!BuildMapVoteQuery(self, modeIndex, categoryId, ServerVoteIndices)) {
+            ServerModeIndex = -1;
+            ServerRequestId = 0;
+            ClientFinishMapVotePage(requestId, false);
+            return;
+        }
+        ServerModeIndex = modeIndex;
+        ServerCategoryId = categoryId;
+    }
+    if (offset > ServerVoteIndices.Length) {
+        ClientFinishMapVotePage(requestId, false);
+        return;
+    }
+
+    ServerRequestId = requestId;
+    ServerCursor = offset;
+    ServerPageEnd = Min(offset + MapVotePageSize, ServerVoteIndices.Length);
+    ServerCategories.Length = 0;
+    ServerCategoryCursor = 0;
+    ClientBeginMapVotePage(requestId, ServerVoteIndices.Length);
+    if (bNeedCategories) {
+        BuildMapVoteCategories(self, modeIndex, ServerCategories);
+    }
+    if (!bCatalogRequested) {
+        bCatalogRequested = true;
+        ClientResetMapVoteScores();
+        for (i = 0; i < VH.MapVoteCount.Length; ++i) {
+            ReceiveMapVoteCount(VH.MapVoteCount[i], false);
+            NotifyMapVoteScoreAdded(VH.MapVoteCount[i].MapIndex);
+        }
+    }
+}
+
+private simulated final function ClientResetMapVoteScores()
+{
+    MapVoteCount.Length = 0;
+    bNotifyScoresChanged = true;
+}
+
+simulated function ReceiveMapVoteCount(VotingHandler.MapVoteScore score, bool bReply)
+{
+    local int i;
+
+    for (i = 0; i < MapVoteCount.Length; ++i) {
+        if (MapVoteCount[i].MapIndex == score.MapIndex && MapVoteCount[i].GameConfigIndex == score.GameConfigIndex) {
+            break;
+        }
+    }
+    if (score.VoteCount > 0 && (i == MapVoteCount.Length || MapVoteCount[i].VoteCount != score.VoteCount)) {
+        MapVoteCount[i] = score;
+        bNotifyScoresChanged = true;
+    } else if (score.VoteCount <= 0 && i < MapVoteCount.Length) {
+        MapVoteCount.Remove(i, 1);
+        bNotifyScoresChanged = true;
+    }
+    if (bReply) {
+        ReplicationReply();
+    }
+}
+
+private function SendMapVoteRows()
+{
+    local int rowsRemaining, endIndex, voteIndex, requestId;
+
+    rowsRemaining = MapVoteRowsPerTick;
+    while (ServerCategoryCursor < ServerCategories.Length && rowsRemaining > 0) {
+        ClientReceiveMapVoteCategory(ServerRequestId, ServerModeIndex, ServerCategories[ServerCategoryCursor++]);
+        --rowsRemaining;
+    }
+    if (ServerCategoryCursor < ServerCategories.Length) {
+        return;
+    }
+    if (ServerCategories.Length != 0) {
+        ServerCategories.Length = 0;
+        ClientMapVoteCategoriesReady(ServerRequestId, ServerModeIndex);
+    }
+    endIndex = Min(ServerCursor + rowsRemaining, ServerPageEnd);
+    while (ServerCursor < endIndex) {
+        voteIndex = ServerVoteIndices[ServerCursor++];
+        if (voteIndex < ServerSentItems.Length && ServerSentItems[voteIndex] != 0) {
+            ClientReceiveMapVoteIndex(ServerRequestId, voteIndex);
+        } else if (!SendMapVoteItem(ServerRequestId, voteIndex)) {
+            requestId = ServerRequestId;
+            ServerRequestId = 0;
+            ClientFinishMapVotePage(requestId, false);
+            return;
+        }
+    }
+    if (ServerCursor == ServerPageEnd) {
+        requestId = ServerRequestId;
+        ServerRequestId = 0;
+        ClientFinishMapVotePage(requestId, true);
+    }
+}
+
+private function bool SendMapVoteItem(int requestId, int voteIndex)
+{
+    local MapVoteItem item;
+
+    if (!BuildMapVoteItem(self, voteIndex, item)) {
+        return false;
+    }
+    ServerSentItems[voteIndex] = 1;
+    ClientReceiveMapVoteItem(requestId, ServerCatalogRevision, item);
+    return true;
+}
+
+final function NotifyMapVoteScoreAdded(int voteIndex)
+{
+    if (bCatalogRequested && voteIndex >= 0
+        && (voteIndex >= ServerSentItems.Length || ServerSentItems[voteIndex] == 0)) {
+        SendMapVoteItem(0, voteIndex);
+    }
+}
+
+final function NotifyMapVoteItemChanged(int voteIndex)
+{
+    if (voteIndex >= 0 && voteIndex < ServerSentItems.Length && ServerSentItems[voteIndex] != 0) {
+        SendMapVoteItem(0, voteIndex);
+    }
+}
+
+final function NotifyMapVoteIdentityChanged(BTClient_ClientReplication client)
+{
+    CRI = client;
+    if (bCatalogRequested) {
+        NotifyMapVoteCatalogChanged();
+    }
+}
+
+final function NotifyMapVoteCatalogChanged()
+{
+    ++ServerCatalogRevision;
+    ServerModeIndex = -1;
+    ServerRequestId = 0;
+    ServerVoteIndices.Length = 0;
+    ServerCategories.Length = 0;
+    ServerSentItems.Length = 0;
+    if (bCatalogRequested) {
+        bCatalogRequested = false;
+        ClientInvalidateMapVoteCatalog(ServerCatalogRevision);
+    }
+}
+
+private simulated final function ClientInvalidateMapVoteCatalog(int revision)
+{
+    if (revision <= CatalogRevision) {
+        return;
+    }
+    CatalogRevision = revision;
+    PendingRequestId = 0;
+    MapVoteItems.Length = 0;
+    MapVoteQueries.Length = 0;
+    MapVoteCategories.Length = 0;
+    bNotifyCatalogChanged = true;
+    bRequestMapVotePage = true;
+}
+
+private simulated final function ClientBeginMapVotePage(int requestId, int total)
+{
+    if (requestId == PendingRequestId) {
+        MapVoteQueries[PendingQueryIndex].Total = total;
+        RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
+        bNotifyCatalogChanged = true;
+    }
+}
+
+private simulated final function ClientReceiveMapVoteCategory(int requestId, int modeIndex, MapVoteCategory category)
+{
+    local int i;
+
+    if (requestId == PendingRequestId) {
+        if (modeIndex >= MapVoteCategories.Length) {
+            MapVoteCategories.Length = modeIndex + 1;
+        }
+        // Each manifest starts with All. Replace partial data left by a retry.
+        if (category.Id == 0) {
+            MapVoteCategories[modeIndex].Categories.Length = 0;
+        }
+        i = MapVoteCategories[modeIndex].Categories.Length;
+        MapVoteCategories[modeIndex].Categories[i] = category;
+        RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
+    }
+}
+
+private simulated final function ClientMapVoteCategoriesReady(int requestId, int modeIndex)
+{
+    if (requestId == PendingRequestId && modeIndex < MapVoteCategories.Length) {
+        MapVoteCategories[modeIndex].bReady = true;
+        bNotifyCatalogChanged = true;
+    }
+}
+
+private simulated final function ClientReceiveMapVoteItem(int requestId, int revision, MapVoteItem item)
+{
+    if (revision != CatalogRevision || item.VoteIndex < 0) {
+        return;
+    }
+    MapVoteItems[item.VoteIndex] = item;
+    bNotifyCatalogChanged = true;
+    if (requestId != 0) {
+        ClientReceiveMapVoteIndex(requestId, item.VoteIndex);
+    } else {
+        ++MapVoteItemUpdateSerial;
+    }
+}
+
+private simulated final function ClientReceiveMapVoteIndex(int requestId, int voteIndex)
+{
+    local int i;
+
+    if (requestId != PendingRequestId || requestId == 0) {
+        return;
+    }
+    i = MapVoteQueries[PendingQueryIndex].VoteIndices.Length;
+    MapVoteQueries[PendingQueryIndex].VoteIndices[i] = voteIndex;
+    RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
+    bNotifyCatalogChanged = true;
+}
+
+private simulated final function ClientFinishMapVotePage(int requestId, bool bReceived)
+{
+    if (requestId != PendingRequestId) {
+        return;
+    }
+    if (bReceived) {
+        PendingRequestId = 0;
+        bNotifyCatalogChanged = true;
+        bRequestMapVotePage = true;
+    } else {
+        FailMapVotePage();
+    }
 }
 
 defaultproperties
 {
+    MVF_PersonalBest=1
+    MVF_Checkpoint=2
+    MVF_DailyTrophy=4
+    CatalogRevision=1
+    ServerCatalogRevision=1
+    ActiveModeIndex=-1
+    ServerModeIndex=-1
     NetPriority=1.5
     NetUpdateFrequency=2
 }
-

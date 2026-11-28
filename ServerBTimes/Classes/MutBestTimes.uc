@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 394;
+const BTServerBuildRevision             = 418;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1171,7 +1171,7 @@ final function bool IsTrialLevelLocked(
     return true;
 }
 
-private function InternalOnGetLocalMapStats(out VotingHandler.MapVoteMapList mapEntry)
+private function InternalOnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry)
 {
     local PlayerController player;
     local BTClient_ClientReplication CRI;
@@ -1193,19 +1193,7 @@ private function InternalOnGetLocalMapStats(out VotingHandler.MapVoteMapList map
             requesterPlayerId = CRI.PlayerId;
         }
     }
-    mapEntry.PlayCount = int(RDat.Rec[recordIndex].PlayHours*100.0);
-    mapEntry.MapName $= "$$" $ FormatVotingMapSummary(recordIndex, requesterPlayerId);
-}
-
-final function string FormatVotingMapSummary(int recordIndex, int requesterPlayerId)
-{
-    local bool bDailyTrophy;
-
-    if (ChallengesManager != none) {
-        bDailyTrophy = ChallengesManager.IsTodaysChallenge(RDat.Rec[recordIndex].TMN);
-    }
-
-    return RDat.FormatMapSummary(recordIndex, PDat, requesterPlayerId, bDailyTrophy);
+    class'BTServer_VotingHandler'.static.PopulateMapVoteStats(self, recordIndex, requesterPlayerId, mapEntry);
 }
 
 final function bool InternalOnPlayerChangeLevel( Controller other,
@@ -3237,6 +3225,9 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 }
             }
             Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all regular records" );
+            if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
+                BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
+            }
             SaveRecords();
             break;
 
@@ -3603,6 +3594,9 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
     if( UsedSlot > mapIndex )
         -- UsedSlot;
 
+    if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
+        BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
+    }
     SaveRecords();
 }
 
@@ -3739,7 +3733,9 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
 final private function bool DeveloperExecuted( PlayerController sender, string command, optional array<string> params )
 {
     local int i, j;
+    local float oldTier, newTier;
     local BTClient_ClientReplication rep;
+    local BTServer_VotingHandler voting;
 
     switch( command )
     {
@@ -3801,11 +3797,19 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             break;
 
         case "setmaprating":
-			RDat.Rec[UsedSlot].mapTier = float(params[0]);
-            RDatManager.MarkDirty();
+            oldTier = RDat.Rec[UsedSlot].MapTier;
+            newTier = float(params[0]);
+            if (oldTier != newTier) {
+                RDat.Rec[UsedSlot].MapTier = newTier;
+                RDatManager.MarkDirty();
+                voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+                if (voting != none) {
+                    voting.NotifyMapVoteTierChanged(UsedSlot, oldTier);
+                }
+            }
 
-			sender.ClientMessage(Class'HUD'.default.GoldColor $ "Changed map rating to " $ float(params[0]));
-			break;
+            sender.ClientMessage(class'HUD'.default.GoldColor $ "Changed map rating to " $ newTier);
+            break;
 
         case "deleterecord": case "resetrecord":
             if( RDat.Rec[UsedSlot].PSRL.Length == 0 )
@@ -3918,6 +3922,10 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 if( RDat.Rec[i].TMN ~= params[0] )
                 {
                     RDat.Rec[i].TMN = params[1];
+                    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+                    if (voting != none) {
+                        voting.InvalidateMapVoteCatalog(true);
+                    }
                     AddHistory( params[0]@"was renamed to"@params[1]@"by"@Class'HUD'.default.GoldColor$sender.GetHumanReadableName() );
                     if( Notify != none )
                     {
@@ -6306,6 +6314,8 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
 private function InitClientReplication( PlayerController PC, int playerIndex )
 {
     local BTClient_ClientReplication CRI;
+    local BTClient_VRI voteRI;
+    local int previousPlayerId;
 
     FullLog( "initializing replication for:" @ PC.GetHumanReadableName() );
 
@@ -6317,7 +6327,12 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
     }
 
     CRI.myPlayerSlot = playerIndex;
+    previousPlayerId = CRI.PlayerId;
     CRI.PlayerId = playerIndex + 1;
+    voteRI = BTClient_VRI(PC.VoteReplicationInfo);
+    if (voteRI != none && previousPlayerId != CRI.PlayerId) {
+        voteRI.NotifyMapVoteIdentityChanged(CRI);
+    }
     if (CheckPointHandler != none) {
         CheckPointHandler.InitializeClient(CRI, PC.Pawn);
     }
@@ -6517,7 +6532,12 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     local BTClient_ClientReplication rep;
     local BTClient_LevelReplication myLevel;
     local bool bWeeklyTrial;
+    local BTServer_VotingHandler voting;
 
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none) {
+        voting.NotifyMapVoteRecordChanged(mapIndex);
+    }
     myLevel = GetObjectiveLevelByIndex( mapIndex );
     bWeeklyTrial = RDat.Rec[mapIndex].TMN ~= class'BTTrialBriefing'.default.WeeklyMap;
     if( myLevel != none )

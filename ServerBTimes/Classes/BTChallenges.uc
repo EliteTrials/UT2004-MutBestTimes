@@ -34,8 +34,9 @@ final static function BTChallenges Load()
 
 final function GenerateTodayChallenges(LevelInfo Level, BTServer_RecordsData RDat, string currentMap)
 {
-    local array<string> candidates;
+    local array<string> candidates, previousMaps;
     local string firstMap, mapFile, nextMap, mapName;
+    local BTServer_VotingHandler voting;
     local int index, extension, today;
 
     today = Level.Year*10000 + Level.Month*100 + Level.Day;
@@ -67,6 +68,10 @@ final function GenerateTodayChallenges(LevelInfo Level, BTServer_RecordsData RDa
         candidates[0] = currentMap;
     }
 
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none) {
+        previousMaps = TodayChallenges;
+    }
     TodayChallenges.Length = 0;
     while (TodayChallenges.Length < MaxDailyChallenges && candidates.Length > 0) {
         index = Rand(candidates.Length);
@@ -75,6 +80,9 @@ final function GenerateTodayChallenges(LevelInfo Level, BTServer_RecordsData RDa
     }
     ChallengesGeneratedTime = today;
     SaveConfig();
+    if (voting != none) {
+        voting.NotifyDailyMapVoteItemsChanged(previousMaps, TodayChallenges);
+    }
 }
 
 final function bool IsTodaysChallenge( string mapName )
