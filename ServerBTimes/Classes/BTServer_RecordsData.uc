@@ -4,10 +4,12 @@
 class BTServer_RecordsData extends Object
     hidedropdown;
 
-const VERSION = 4; // It was unnecessarily bumped to 4 by voltz, so here we are :/
+const VERSION = 5;
+const MEDAL_BACKFILL_VERSION = 5;
 const POINTS_VERSION = 2;
 const ACHIEVEMENTS_VERSION = 1;
-const MEDALS_VERSION = 1;
+const MIN_MAP_RECORDS = 5;
+const MAPFLAG_MEDALS_INITIALIZED = 0x01;
 
 const RFLAG_CP = 0x01;
 // ONLY USED DURING REPLICATION
@@ -23,6 +25,8 @@ const RFLAG_Bronze = 0x80;
 const RFLAG_Silver = 0x100;
 const RFLAG_Gold = 0x200;
 const RFLAG_Dev = 0x400;
+const RFLAG_MEDALS = 0x7F0;
+const RFLAG_MEDAL_SHIFT = 4;
 
 struct sSoloRecord
 {
@@ -155,7 +159,53 @@ struct long sBTRecordInfo
 var array<sBTRecordInfo> Rec "Maps";
 var int DataVersion;
 var int SavedPointsVersion;
+// Saved with the medal flags so player totals and their source records travel together.
+struct sPlayerMedalTotals
+{
+    var int Tiers[7];
+};
+var array<sPlayerMedalTotals> PlayerMedalTotals;
+var bool bMedalTierTotalsInitialized;
 var transient bool bCachVerified;
+
+static final function int GetEarnedMedalMask(int flags)
+{
+    return (flags & RFLAG_MEDALS) >> RFLAG_MEDAL_SHIFT;
+}
+
+final function AddRecordMedals(int mapIndex, int recordIndex, int mask)
+{
+    Rec[mapIndex].PSRL[recordIndex].Flags = Rec[mapIndex].PSRL[recordIndex].Flags | (mask << RFLAG_MEDAL_SHIFT);
+}
+
+static final function int GetPublicRecordFlags(int flags)
+{
+    return flags & ~(RFLAG_MEDALS | RFLAG_STAR | RFLAG_UNRANKED);
+}
+
+final function bool NeedsMedalBackfill(int mapIndex)
+{
+    return (Rec[mapIndex].RecordFlags & MAPFLAG_MEDALS_INITIALIZED) == 0;
+}
+
+final function SetMedalsInitialized(int mapIndex, bool bInitialized)
+{
+    if (bInitialized) {
+        Rec[mapIndex].RecordFlags = Rec[mapIndex].RecordFlags | MAPFLAG_MEDALS_INITIALIZED;
+    } else {
+        Rec[mapIndex].RecordFlags = Rec[mapIndex].RecordFlags & ~MAPFLAG_MEDALS_INITIALIZED;
+    }
+}
+
+static final function int GetMinMapRecords()
+{
+    return MIN_MAP_RECORDS;
+}
+
+final function bool IsRankedMap(int mapIndex)
+{
+    return Rec[mapIndex].bMapIsActive && !Rec[mapIndex].bIgnoreStats && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
+}
 
 final function Init( MutBestTimes mut )
 {
@@ -207,6 +257,14 @@ final function bool ConvertData()
             }
         }
     }
+    if (DataVersion < MEDAL_BACKFILL_VERSION) {
+        // Ranked maps are detected after load. Invalidate the caches so medals are backfilled then.
+        bMedalTierTotalsInitialized = false;
+        for (i = 0; i < Rec.Length; ++i) {
+            SetMedalsInitialized(i, false);
+        }
+    }
+
     DataVersion = VERSION;
     return true;
 }
@@ -251,6 +309,7 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
                 Rec[mapIdx].TMFinish += other.Rec[i].TMFinish;
             }
 
+            Rec[mapIdx].RecordFlags = Rec[mapIdx].RecordFlags & ~MAPFLAG_MEDALS_INITIALIZED;
             for( j = 0; j < other.Rec[i].PSRL.Length; ++ j )
             {
                 recIdx = FindRecordSlot( mapIdx, other.Rec[i].PSRL[j].PLs );
@@ -274,7 +333,8 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
                     Rec[mapIdx].PSRL[recIdx].SRD[2] = other.Rec[i].PSRL[j].SRD[2];
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
-                    Rec[mapIdx].PSRL[recIdx].Flags = other.Rec[i].PSRL[j].Flags;
+                    Rec[mapIdx].PSRL[recIdx].Flags = (other.Rec[i].PSRL[j].Flags & ~(RFLAG_STAR | RFLAG_UNRANKED))
+                        | (Rec[mapIdx].PSRL[recIdx].Flags & RFLAG_MEDALS);
 
                     // Our first record time was improved.
                     if( recIdx == 0 )
@@ -283,6 +343,8 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
                         bBestReplaced = true;
                     }
                 }
+                Rec[mapIdx].PSRL[recIdx].Flags = Rec[mapIdx].PSRL[recIdx].Flags
+                    | (other.Rec[i].PSRL[j].Flags & RFLAG_MEDALS);
             }
 
             if( bBestReplaced )

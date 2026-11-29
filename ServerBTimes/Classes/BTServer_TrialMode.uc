@@ -20,6 +20,7 @@ protected function InitializeMode()
     }
 
     FullLog( "Found map index:"$UsedSlot$" for "$CurrentMapName );
+    RDat.Rec[UsedSlot].bMapIsActive = true;
     RDat.Rec[UsedSlot].LastPlayedDate = RDat.MakeCompactDate( Level );
     MRI.OnRequestLevelMenu = InternalOnRequestLevelMenu;
 }

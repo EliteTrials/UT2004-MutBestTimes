@@ -276,7 +276,7 @@ private function float PlayFPS()
 private function UpdateReplayRecord(BTClient_Ghost ghost)
 {
     local int recordIndex;
-    local float recordTime, averageTime;
+    local float recordTime;
 
     if (ghost == none || GhostPlayerId <= 0 || GhostPlayerId > BT.PDat.Player.Length) {
         return;
@@ -291,12 +291,8 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
     recordIndex = BT.RDat.FindRecordSlot(GhostMapIndex, GhostPlayerId);
     if (recordIndex != -1) {
         recordTime = BT.RDat.Rec[GhostMapIndex].PSRL[recordIndex].SRT;
-        if (ghost.ReplayRank != recordIndex + 1 || ghost.ReplayRecordTime != recordTime) {
-            if (recordIndex >= 5) {
-                averageTime = BT.GetAverageRecordTime(GhostMapIndex);
-            }
-            ghost.ReplayMedal = class'BTMedals'.static.GetRecordMedal(recordIndex + 1, recordTime, averageTime);
-        }
+        ghost.ReplayMedal = class'BTMedals'.static.GetHighestMedal(
+            class'BTServer_RecordsData'.static.GetEarnedMedalMask(BT.RDat.Rec[GhostMapIndex].PSRL[recordIndex].Flags));
         ghost.ReplayRank = recordIndex + 1;
         ghost.ReplayRecordTime = recordTime;
     } else {

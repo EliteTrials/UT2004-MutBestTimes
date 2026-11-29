@@ -28,7 +28,8 @@ struct sLevelPlayerRecord
     var string PlayerName;
     var string CountryCode;
     var float RecordTime;
-    var byte Medal;
+    var byte MedalMask;
+    var bool bHasGhost;
 
     // This player record was set using a checkpoint.
     var bool bCheckpointTime;
@@ -55,7 +56,6 @@ var sLevelRecords TopRecords[3];
 // Retained for the level menu, countdown and round results.
 var string TopRanks;
 var float TopTime;
-var float RecordMedalAverageTime; // Server only.
 
 var int NumRecords;
 var float PrimaryGhostNumMoves;

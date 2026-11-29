@@ -28,6 +28,7 @@ struct sAchievementState
 
     var int Points;
     var bool bEarned;
+    var bool bCanUseAsTitle;
 
     var string CatId;
     var Color EffectColor;
@@ -145,6 +146,8 @@ struct sCompetitorStats
     var int AccoladePoints;
     var int Trophies;
     var int TrophiesExchanged;
+    var int MedalsEarned;
+    var int MedalsByTier[7];
     var int Level;
     var int Experience;
     var int Currency;
@@ -165,6 +168,7 @@ struct sTrialBriefing
 {
     var string ServerName, Headline, Message, LinkLabel, LinkURL;
     var string WeeklyMap, PreviewMap, TargetMedal;
+    var bool bWeeklyRanked;
     var string CurrentMap, ImproveLevel, ImproveMedal;
     var bool bArrival, bImprove, bCanRacePersonalBest, bHasImproveRecord;
     var float ImprovePersonalTime, ImproveTargetTime;
@@ -172,7 +176,7 @@ struct sTrialBriefing
     var int DailyTrophiesResetSeconds;
     var float Rating, PersonalTime, TargetTime;
     var sBriefingRecap Recap;
-    var byte ImproveRecordMedal;
+    var byte ImproveMedalMask;
 };
 
 struct sDailyTrophy
@@ -211,7 +215,14 @@ struct sRewardNotice
     var float ExpiresAt;
 };
 
+struct sPendingRecordMedalEvent
+{
+    var byte MedalMask, NewMedals;
+    var float DeliverAt;
+};
+
 var transient array<sRewardNotice> RewardNotices;
+var transient array<sPendingRecordMedalEvent> PendingRecordMedalEvents;
 
 /** The Trophies that this player has earned via Challenges. */
 var(DEBUG) array<sTrophyClient> Trophies;
@@ -233,6 +244,7 @@ var int PlayerId;
 // The rank position of this user, and the solo rank of this user
 var int Rank, SoloRank;
 var(DEBUG) string Title;
+var Color PersonalTitleEffectColor;
 
 // Pawn of this user
 var Pawn myPawn;
@@ -356,6 +368,9 @@ var transient string PendingRecordsSource, PendingRecordsQuery;
 
 var /**TEMP*/ string ClientMessage;
 var transient byte ClientMessageRecordMedal;
+var transient byte CompletionMedalMask, CompletionNewMedals;
+var transient byte CompletionMedalImpactMask;
+var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient int ClientMessageRecordRank;
 
 replication
@@ -367,7 +382,7 @@ replication
     reliable if( bNetDirty )
         PersonalTime, Rank, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
-        PreferedColor, bIsPremiumMember, Title, EventTeamIndex,
+        PreferedColor, bIsPremiumMember, Title, PersonalTitleEffectColor, EventTeamIndex,
         PlayingLevel,
         CPRI;
 
@@ -408,13 +423,14 @@ replication
         ClientOpenCheckpointMenu,
         ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
-        ClientReceiveCompetitorStats, ClientReceiveAchievementSummary,
+        ClientReceiveCompetitorStats, ClientReceiveAchievementSummary, ClientShowRecordMedals,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
 
     reliable if( Role < ROLE_Authority )
         ServerSetPreferedColor,
         ServerRequestAchievementCategories, ServerRequestAchievementsByCategory,
+        ServerSetPersonalTitle,
         ServerRequestAchievementSummary, ServerRequestCompetitorStats,
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems,
@@ -452,6 +468,7 @@ static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 // Server hooks
 delegate OnRequestAchievementCategories( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID );
+delegate OnSetPersonalTitle( BTClient_ClientReplication CRI, string title );
 delegate OnRequestAchievementSummary(BTClient_ClientReplication client);
 delegate OnRequestCompetitorStats(BTClient_ClientReplication client);
 delegate OnRequestTrialBriefing(BTClient_ClientReplication client);
@@ -917,6 +934,11 @@ final function ServerRequestAchievementsByCategory( string catID )
     OnRequestAchievementsByCategory( PlayerController(Owner), self, catID );
 }
 
+final function ServerSetPersonalTitle( string title )
+{
+    OnSetPersonalTitle( self, title );
+}
+
 final simulated function RequestAchievementSummary()
 {
     if (!bAchievementSummaryReady && !bAchievementSummaryPending) {
@@ -952,6 +974,79 @@ final simulated function ClientInvalidateAchievementSummary()
 final function ServerRequestCompetitorStats()
 {
     OnRequestCompetitorStats(self);
+}
+
+final simulated function ClientShowRecordMedals(byte medals, byte newMedals)
+{
+    local sPendingRecordMedalEvent pendingEvent;
+    local int eventIndex;
+
+    eventIndex = PendingRecordMedalEvents.Length;
+    PendingRecordMedalEvents.Length = eventIndex + 1;
+    pendingEvent.MedalMask = medals;
+    pendingEvent.NewMedals = newMedals;
+    pendingEvent.DeliverAt = Level.TimeSeconds + 1.0;
+    PendingRecordMedalEvents[eventIndex] = pendingEvent;
+
+    if (eventIndex == 0) {
+        SetTimer(1.0, false);
+    }
+}
+
+simulated event Timer()
+{
+    local sPendingRecordMedalEvent pendingEvent;
+    local float delay;
+
+    if (PendingRecordMedalEvents.Length == 0) {
+        return;
+    }
+
+    delay = PendingRecordMedalEvents[0].DeliverAt - Level.TimeSeconds;
+    if (delay > 0.0) {
+        SetTimer(delay, false);
+        return;
+    }
+
+    pendingEvent = PendingRecordMedalEvents[0];
+    PendingRecordMedalEvents.Remove(0, 1);
+    ApplyRecordMedalEvent(pendingEvent.MedalMask, pendingEvent.NewMedals);
+
+    if (PendingRecordMedalEvents.Length > 0) {
+        delay = PendingRecordMedalEvents[0].DeliverAt - Level.TimeSeconds;
+        SetTimer(FMax(delay, 0.01), false);
+    }
+}
+
+private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals)
+{
+    local int tier, earnedTiers;
+    local Sound medalSound;
+    local PlayerController player;
+
+    CompletionMedalMask = medals;
+    CompletionNewMedals = newMedals;
+    CompletionMedalImpactMask = 0;
+    CompletionMedalsStartedAt = Level.TimeSeconds;
+    CompletionMedalsUntil = Level.TimeSeconds + class'BTLevelCompletedMessage'.default.Lifetime;
+    if (newMedals == 0 || !class'BTClient_Config'.static.FindSavedData().bDisplayNew) {
+        return;
+    }
+
+    if ((newMedals & class'BTClient_Resources'.default.MedalStarMask) != 0) {
+        tier = 6;
+    } else {
+        earnedTiers = newMedals;
+        while (earnedTiers != 0) {
+            ++tier;
+            earnedTiers = earnedTiers >> 1;
+        }
+    }
+    medalSound = class'BTClient_Resources'.default.RecordMedalSounds[tier];
+    player = PlayerController(Owner);
+    if (player != none && medalSound != none) {
+        player.ClientPlaySound(medalSound, true, 1.4, SLOT_Talk);
+    }
 }
 
 final simulated function ClientReceiveCompetitorStats(sCompetitorStats stats)
@@ -1080,7 +1175,7 @@ final function ServerRequestRecordRanks( int pageIndex, optional string query )
     MRI.OnRequestRecordRanks( PlayerController(Owner), self, pageIndex, Level.Game.StripColor( query ) );
 }
 
-simulated final function ClientSendAchievementState( string title, string description, string icon, int progress, int count, int points, optional Color effectColor )
+simulated final function ClientSendAchievementState( string title, string description, string icon, int progress, int count, int points, optional Color effectColor, optional bool bCanUseAsTitle )
 {
     local int i;
     local sAchievementState achievement;
@@ -1092,6 +1187,7 @@ simulated final function ClientSendAchievementState( string title, string descri
     achievement.Count = count;
     achievement.Points = points;
     achievement.EffectColor = effectColor;
+    achievement.bCanUseAsTitle = bCanUseAsTitle;
     InitializeAchievementState(achievement);
     i = AchievementsStates.Length;
     AchievementsStates[i] = achievement;
@@ -1718,5 +1814,6 @@ defaultproperties
     LastObjectiveCompletedTime=-10
     myPlayerSlot=-1
     EventTeamIndex=-1
+    PersonalTitleEffectColor=(R=255,G=255,B=255,A=255)
     bSkipActorPropertyReplication=false
 }

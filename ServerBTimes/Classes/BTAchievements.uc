@@ -264,6 +264,20 @@ final function int FindAchievementByTitle( string title )
     return -1;
 }
 
+final function Color GetCategoryEffectColor(string categoryId)
+{
+    local int i;
+    local Color effectColor;
+
+    for (i = 0; i < Achievements.Length; ++i) {
+        if (Achievements[i].CatID ~= categoryId && Achievements[i].EffectColor.A > 0) {
+            return Achievements[i].EffectColor;
+        }
+    }
+
+    return effectColor;
+}
+
 final function int FindAchievementByID( name id )
 {
     local int i;

@@ -272,11 +272,8 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
             briefing.bHasImproveRecord = improveRecord >= 0;
             if (briefing.bHasImproveRecord) {
                 briefing.ImprovePersonalTime = BT.RDat.Rec[improveLevel.MapIndex].PSRL[improveRecord].SRT;
-                briefing.ImproveRank = improveRecord + 1;
-                briefing.ImproveRecordMedal = class'BTMedals'.static.GetRecordMedal(
-                    briefing.ImproveRank,
-                    briefing.ImprovePersonalTime,
-                    improveLevel.RecordMedalAverageTime);
+                briefing.ImproveRank = class'BTMedals'.static.GetTimeRank(BT.RDat, improveLevel.MapIndex, improveRecord);
+                briefing.ImproveMedalMask = class'BTMedals'.static.GetDisplayMask(BT.RDat, improveLevel.MapIndex, improveRecord);
             }
             briefing.ImproveTargetTime = GetTrialTarget(BT.RDat, improveLevel.MapIndex, improveRecord, briefing.ImproveMedal);
         }
@@ -326,17 +323,19 @@ private static final function float GetTrialTarget(
     int recordIndex,
     out string medal)
 {
-    local int targetIndex;
+    local int targetIndex, targetRank;
 
     medal = "";
-    if (recordIndex == 0 || records.Rec[mapIndex].PSRL.Length == 0) {
+    if (!records.IsRankedMap(mapIndex) || (recordIndex >= 0 && class'BTMedals'.static.IsLeadingTime(
+        records, mapIndex, records.Rec[mapIndex].PSRL[recordIndex].SRT))) {
         return 0.0;
     }
     targetIndex = Min(2, records.Rec[mapIndex].PSRL.Length - 1);
     if (recordIndex > 0) {
         targetIndex = Min(targetIndex, recordIndex - 1);
     }
-    medal = Eval(targetIndex == 0, "Gold", Eval(targetIndex == 1, "Silver", "Bronze"));
+    targetRank = class'BTMedals'.static.GetTimeRank(records, mapIndex, targetIndex);
+    medal = Eval(targetRank == 1, "Gold", Eval(targetRank == 2, "Silver", "Bronze"));
     return FMax(0.0, records.Rec[mapIndex].PSRL[targetIndex].SRT - 0.01);
 }
 
@@ -375,8 +374,9 @@ private static final function FillWeeklyChallenge(
     briefing.WeeklyMapId = mapIndex + 1;
 
     recordIndex = BT.RDat.FindRecordSlot(mapIndex, client.PlayerId);
-    briefing.WeeklyRank = recordIndex + 1;
+    briefing.bWeeklyRanked = BT.RDat.IsRankedMap(mapIndex);
     if (recordIndex >= 0) {
+        briefing.WeeklyRank = class'BTMedals'.static.GetTimeRank(BT.RDat, mapIndex, recordIndex);
         briefing.PersonalTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
     }
 

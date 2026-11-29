@@ -189,12 +189,13 @@ state SendMapRecords extends SendRecords
             RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[1],
             RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[0]
         );
-        recordRank.Flags        = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags;
+        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags);
+        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags));
         if( Client.CRI != none && recordRank.PlayerId == Client.CRI.PlayerId )
         {
             recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
         }
-        if( recordRank.Time == RecordsSource.Rec[SourceIndex].PSRL[0].SRT )
+        if (class'BTMedals'.static.IsLeadingTime(RecordsSource, SourceIndex, recordRank.Time))
         {
             recordRank.Flags = recordRank.Flags | 0x04/**RFLAG_STAR*/;
         }
@@ -248,7 +249,8 @@ state SendPlayerRecords extends SendRecords
             RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[1],
             RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[0]
         );
-        recordRank.Flags        = RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags;
+        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags);
+        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags));
         if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
         {
             recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
@@ -257,7 +259,7 @@ state SendPlayerRecords extends SendRecords
         {
             recordRank.Flags = recordRank.Flags | 0x02/**RFLAG_UNRANKED*/;
         }
-        if( recordRank.Time == RecordsSource.Rec[mapIndex].PSRL[0].SRT )
+        if (class'BTMedals'.static.IsLeadingTime(RecordsSource, mapIndex, recordRank.Time))
         {
             recordRank.Flags = recordRank.Flags | 0x04/**RFLAG_STAR*/;
         }

@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 437;
+const BTServerBuildRevision             = 473;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -71,6 +71,7 @@ var array<GameObjective>                            Objectives;                 
 var array<Triggers>                                 Triggers;                   // An array containig all triggers for ClientSpawn performance
 
 var BTRanks                                         Ranks;
+var BTMedals Medals;
 var private array<KeepScoreSE>                      KeepScoreTable;             // Backed up score from leaving players.
 
 var private const array<sCmdInfo>                   Commands;
@@ -798,6 +799,73 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
     SendAchievementCategoryData(CRI, catID);
 }
 
+private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, string title)
+{
+    local PlayerController requester;
+    local int playerSlot, achievementIndex;
+
+    if (CRI == none || PDat == none || PDatManager == none || AchievementsManager == none) {
+        return;
+    }
+
+    requester = PlayerController(CRI.Owner);
+    playerSlot = CRI.myPlayerSlot;
+    if (requester == none || playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+        return;
+    }
+
+    if (title == "") {
+        PDat.Player[playerSlot].Title = "";
+        CRI.Title = "";
+        CRI.PersonalTitleEffectColor = class'HUD'.default.WhiteColor;
+        PDatManager.Save();
+        SendSucceedMessage(requester, "Cleared your personal title.");
+        return;
+    }
+
+    achievementIndex = AchievementsManager.FindAchievementByTitle(title);
+    if (achievementIndex == -1 || !PDat.HasCompletedAchievement(self, playerSlot, achievementIndex)) {
+        SendErrorMessage(requester, "You can only use titles from accolades you have earned.");
+        return;
+    }
+
+    title = AchievementsManager.Achievements[achievementIndex].Title;
+    PDat.Player[playerSlot].Title = title;
+    CRI.Title = title;
+    CRI.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerSlot, title);
+    PDatManager.Save();
+    SendSucceedMessage(requester, "Your personal title is now" @ title);
+}
+
+private function Color GetPersonalTitleEffectColor(int playerSlot, string title)
+{
+    local int achievementIndex;
+    local Color effectColor;
+
+    effectColor = class'HUD'.default.WhiteColor;
+    if (PDat == none || AchievementsManager == none || playerSlot < 0) {
+        return effectColor;
+    }
+    if (title == "" || playerSlot >= PDat.Player.Length) {
+        return effectColor;
+    }
+
+    achievementIndex = AchievementsManager.FindAchievementByTitle(title);
+    if (achievementIndex != -1 && PDat.HasCompletedAchievement(self, playerSlot, achievementIndex)) {
+        effectColor = AchievementsManager.Achievements[achievementIndex].EffectColor;
+        if (effectColor.A == 0) {
+            effectColor = AchievementsManager.GetCategoryEffectColor(
+                AchievementsManager.Achievements[achievementIndex].CatID
+            );
+            if (effectColor.A == 0) {
+                effectColor = class'HUD'.default.WhiteColor;
+            }
+        }
+    }
+
+    return effectColor;
+}
+
 private function InternalOnRequestAchievementSummary(BTClient_ClientReplication client)
 {
     local int i;
@@ -892,7 +960,8 @@ private function SendAchievementCategoryData(BTClient_ClientReplication CRI, str
             Min( achSlot, AchievementsManager.Achievements[i].Count ),
             AchievementsManager.Achievements[i].Count,
             AchievementsManager.Achievements[i].Points,
-            AchievementsManager.Achievements[i].EffectColor
+            AchievementsManager.Achievements[i].EffectColor,
+            true
         );
     }
 
@@ -1052,6 +1121,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
     stats.AccoladePoints = PDat.Player[playerSlot].PLAchiev;
     stats.Trophies = PDat.Player[playerSlot].Trophies.Length;
     stats.TrophiesExchanged = PDat.Player[playerSlot].TrophiesExchanged;
+    Medals.FillPlayerTotals(playerSlot, stats);
     stats.Level = PDat.GetLevel(playerSlot);
     stats.Experience = PDat.Player[playerSlot].LevelData.Experience;
     stats.Currency = PDat.Player[playerSlot].LevelData.BTPoints;
@@ -1355,7 +1425,7 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
     mapData.HijackedCount = RDat.Rec[mapIndex].TMHijacks;
     mapData.FailedCount = RDat.Rec[mapIndex].TMFailures;
     mapData.PlayHours = RDat.Rec[mapIndex].PlayHours;
-    mapData.bIsRanked = Ranks.IsRankedMap(mapIndex);
+    mapData.bIsRanked = RDat.IsRankedMap(mapIndex);
     mapData.bMapIsActive = RDat.Rec[mapIndex].bMapIsActive;
     mapData.RegisterDate = RDat.Rec[mapIndex].RegisterDate;
     mapData.LastPlayedDate = RDat.Rec[mapIndex].LastPlayedDate;
@@ -1707,6 +1777,7 @@ final function UpdateRecordHoldersMessage()
 event PostBeginPlay()
 {
     local BroadcastHandler Bch;
+    local BTClient_LevelReplication myLevel;
 
     super.PostBeginPlay();
     CheckPointHandler = Spawn(Class'BTCheckpointHandler', self);
@@ -1737,6 +1808,12 @@ event PostBeginPlay()
 
         MRI.PlayersCount = PDat.TotalActivePlayersCount;
         MRI.MaxRecords = RDat.Rec.Length;
+    }
+
+    Medals = Spawn(class'BTMedals', self);
+    Medals.InitializeMedals();
+    for (myLevel = MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel) {
+        RefreshLevelTopRecords(myLevel);
     }
 
     ModeRules = Spawn( Class'BTGameRules', self );
@@ -2399,6 +2476,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             PDat.Player[Rep.myPlayerSlot].Title = s;
             Rep.Title = s;
+            Rep.PersonalTitleEffectColor = GetPersonalTitleEffectColor(Rep.myPlayerSlot, s);
             SendSucceedMessage( sender, "Changed your title to" @ s );
             break;
 
@@ -3604,6 +3682,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
         return;
     }
 
+    Medals.RemoveMapFromTotals(mapIndex);
     RDat.Rec.Remove( mapIndex, 1 );
     if( UsedSlot > mapIndex )
         -- UsedSlot;
@@ -3634,6 +3713,7 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     {
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
+    Medals.RemoveFromTotal(playerIndex, RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
     RDat.Rec[mapIndex].PSRL.Remove( recordIndex, 1 );
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
@@ -3770,6 +3850,9 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 {
     local int i, j;
     local float newTier;
+    local int medalTier;
+    local byte medalMask;
+    local string medalName;
     local BTClient_ClientReplication rep;
     local BTServer_VotingHandler voting;
 
@@ -3782,6 +3865,60 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
         case "testrecordtied":
         case "testrecordmissed":
             SendTestLevelMessage(sender, command, params);
+            break;
+
+        case "testmedalearned":
+            rep = GetRep(sender);
+            if (rep == none) {
+                sender.ClientMessage("Could not find your BestTimes client replication info.");
+                break;
+            }
+
+            medalMask = 0;
+            medalName = "";
+            if (params.Length == 0) {
+                medalMask = byte((1 << 6) - 1);
+                medalName = "Gold";
+            } else {
+                for (i = 0; i < params.Length; ++i) {
+                    if (params[i] ~= "sapphire") {
+                        medalTier = 1;
+                    } else if (params[i] ~= "iron") {
+                        medalTier = 2;
+                    } else if (params[i] ~= "copper") {
+                        medalTier = 3;
+                    } else if (params[i] ~= "bronze") {
+                        medalTier = 4;
+                    } else if (params[i] ~= "silver") {
+                        medalTier = 5;
+                    } else if (params[i] ~= "gold") {
+                        medalTier = 6;
+                    } else if (params[i] ~= "dev") {
+                        medalMask = byte(medalMask | (1 << 6));
+                    } else if (params[i] ~= "star") {
+                        medalMask = byte(medalMask | class'BTClient_Resources'.default.MedalStarMask);
+                    } else {
+                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire|iron|copper|bronze|silver|gold|dev|star] ...");
+                        break;
+                    }
+
+                    if (params[i] ~= "sapphire" || params[i] ~= "iron" || params[i] ~= "copper"
+                        || params[i] ~= "bronze" || params[i] ~= "silver" || params[i] ~= "gold") {
+                        medalMask = byte(medalMask | ((1 << medalTier) - 1));
+                    }
+
+                    if (medalName != "") {
+                        medalName = medalName $ ", ";
+                    }
+                    medalName = medalName $ params[i];
+                }
+                if (i < params.Length) {
+                    break;
+                }
+            }
+
+            rep.ClientShowRecordMedals(medalMask, medalMask);
+            sender.ClientMessage("Sent a test " $ medalName $ " medal earned event to your client; it displays after one second.");
             break;
 
         case "testachievementearned":
@@ -3855,6 +3992,8 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             }
 
             // Reset record related data.
+            Medals.RemoveMapFromTotals(UsedSlot);
+            RDat.SetMedalsInitialized(UsedSlot, false);
             RDat.Rec[UsedSlot].PSRL.Length = 0;
             RDat.Rec[UsedSlot].TMGhostDisabled = false;
             NotifyMapVoteProgressChanged();
@@ -4718,9 +4857,7 @@ final function BroadcastFinishMessage(
     Controller instigator,
     string message,
     optional byte failure,
-    optional byte recordMedal,
-    optional int recordRank
-)
+    optional bool bInstigatorAwardedMedals)
 {
     local Controller C;
 
@@ -4735,8 +4872,8 @@ final function BroadcastFinishMessage(
             message,
             failure,
             instigator.PlayerReplicationInfo,
-            recordMedal,
-            recordRank
+            0,
+            int(bInstigatorAwardedMedals && C == instigator)
         );
     }
 }
@@ -5039,12 +5176,12 @@ final private function bool SubmitPlayerTime(
     optional int xp,
     optional out byte bNewTopRecord )
 {
-    local bool wasHijacked, hasImprovised, bUsedPersonalCheckpoint;
+    local bool wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local string finishMsg, finishTime, coloredFinishTime, checkpointRecap;
     local int checkpoints, checkpointRespawns;
     local Color finishTimeColor;
     local int i, playerId, oldPLi, PLi, l, tmpSlot, playerIndex;
-    local byte recordMedal;
+    local byte oldMedals, recordMedals, newMedals;
     local float score, finishDiff;
     local int numObjectives;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
@@ -5097,10 +5234,12 @@ final private function bool SubmitPlayerTime(
         numObjectives = GetPlayerObjectives( PC );
     }
 
+    bWasRanked = RDat.IsRankedMap(mapIndex);
     PLi = RDat.FindRecordSlot( mapIndex, playerId );
     // Player was found!
     if( PLi != -1 )
     {
+        oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
         finishDiff = GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) - playTime;
 
         // Player has improved his/her existing record's time.
@@ -5112,6 +5251,7 @@ final private function bool SubmitPlayerTime(
         // Player has failed to improve his/her record time
         else
         {
+            CR.ClientShowRecordMedals(oldMedals, 0);
             ++ RDat.Rec[mapIndex].TMFailures;
             // Tie?
             if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) == playTime )
@@ -5192,6 +5332,10 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[PLi] = newSoloRecord;
 
         SetSoloRecordTime( PC, mapIndex, PLi, playTime );
+        Medals.AwardPersonalBest(mapIndex, PLi, bWasRanked);
+        recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
+        newMedals = byte(recordMedals & ~oldMedals);
+        CR.ClientShowRecordMedals(recordMedals, newMedals);
         ++PDat.Player[playerIndex].PersonalBestsSet;
         CR.ClientSetPersonalTime( playTime );
 
@@ -5208,12 +5352,6 @@ final private function bool SubmitPlayerTime(
 
             CR.SoloRank = PLi + 1;
         }
-
-        recordMedal = class'BTMedals'.static.GetRecordMedal(
-            PLi + 1,
-            playTime,
-            GetAverageRecordTime(mapIndex)
-        );
 
         // FIXME: point units have changed.
     	score = newSoloRecord.Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00;
@@ -5321,7 +5459,7 @@ final private function bool SubmitPlayerTime(
             }
             else
             {
-                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1);
+                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, newMedals != 0);
             }
         }
         else
@@ -5346,7 +5484,7 @@ final private function bool SubmitPlayerTime(
                     @ "out of"
                     @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
             }
-            BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, recordMedal, PLi + 1);
+            BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, newMedals != 0);
 
             if( CR.BTWage > 0 )
             {
@@ -5571,6 +5709,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
 
             CR.OnRequestAchievementCategories = InternalOnRequestAchievementCategories;
             CR.OnRequestAchievementsByCategory = InternalOnRequestAchievementsByCategory;
+            CR.OnSetPersonalTitle = InternalOnSetPersonalTitle;
             CR.OnRequestAchievementSummary = InternalOnRequestAchievementSummary;
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
@@ -6381,6 +6520,7 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
     }
 
     CRI.Title = PDat.Player[playerIndex].Title;
+    CRI.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerIndex, CRI.Title);
     CRI.CountryCode = PDat.Player[playerIndex].IpCountry;
     CRI.BTLevel = PDat.GetLevel( playerIndex, CRI.BTExperience );
     // Currency
@@ -6532,7 +6672,8 @@ private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(
     row.Rank = rank;
     row.RecordTime = recordTime.SRT;
     row.bCheckpointTime = (recordTime.Flags & 0x01 /**RFLAG_CP*/) != 0;
-    row.Medal = class'BTMedals'.static.GetRecordMedal(rank, row.RecordTime, myLevel.RecordMedalAverageTime);
+    row.MedalMask = class'BTMedals'.static.GetDisplayMask(RDat, myLevel.MapIndex, recordIndex);
+    row.bHasGhost = (recordTime.Flags & 0x08 /**RFLAG_GHOST*/) != 0;
     return row;
 }
 
@@ -6549,7 +6690,6 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
     if (myLevel.NumRecords > 0) {
         myLevel.TopTime = GetFixedTime(RDat.Rec[mapIndex].PSRL[0].SRT);
     }
-    myLevel.RecordMedalAverageTime = GetAverageRecordTime(mapIndex);
 
     for (place = 0; place < arraycount(myLevel.TopRecords); ++place) {
         myLevel.TopRecords[place] = emptyRecords;
@@ -6702,6 +6842,7 @@ private function bool MergeRecordsData( string uvxFileName )
     }
 
     RDat.MergeDataFrom( PDat, sourceRDat, false );
+    Medals.InitializeMedals(true);
     SaveRecords();
     return true;
 }
@@ -6738,6 +6879,7 @@ private function bool ImportRecordData( string MapName )
 {
     local BTServer_RecordObject tempRecObj;
     local int mapIdx;
+    local bool bWasActive;
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
     if( tempRecObj == None )
@@ -6750,19 +6892,17 @@ private function bool ImportRecordData( string MapName )
     mapIdx = RDat.FindRecord( MapName );
     if( mapIdx != -1 )
     {
-        // Update 'Rec' slot
+        bWasActive = RDat.Rec[mapIdx].bMapIsActive;
         RDat.Rec[mapIdx] = tempRecObj.Record;
+        RDat.Rec[mapIdx].bMapIsActive = bWasActive;
         Level.Game.DeletePackage( "BestTimes_RecordObject_"@MapName );
-        return true;
     }
     else
     {
-        mapIdx = RDat.Rec.Length - 1;
-        RDat.Rec.Insert( mapIdx, 1 );
-        RDat.Rec[mapIdx] = tempRecObj.Record;
-        return true;
+        RDat.Rec[RDat.Rec.Length] = tempRecObj.Record;
     }
-    return false;
+    Medals.InitializeMedals(true);
+    return true;
 }
 
 static final function bool IsSpectator( PlayerReplicationInfo PRI )

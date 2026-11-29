@@ -1,6 +1,5 @@
 class BTRanks extends Info;
 
-const MIN_MAP_RECORDS = 5;
 const MAX_MAP_RECORDS = 15;
 const MAX_RANKED_RECORDS = 15;
 const MIN_PLAYER_RECORDS = 10;
@@ -48,7 +47,7 @@ final function CacheRecord( int mapIndex )
     local bool isRanked;
     // local float time1;
 
-    isRanked = IsRankedMap( mapIndex );
+    isRanked = RDat.IsRankedMap( mapIndex );
     if( isRanked )
     {
         ++ BT.MRI.RecordsCount;
@@ -213,6 +212,12 @@ final function CacheRecordPoints()
 
 	for( i = 0; i < RDat.Rec.Length; ++ i )
 	{
+        if( !RDat.IsRankedMap( i ) )
+        {
+            ResetRecordCache( i );
+            continue;
+        }
+
 		CalcRecordPoints( i );
 	}
 }
@@ -360,12 +365,6 @@ final function CalcRecordPoints( int mapIndex )
 	local array<float> times;
 	local float timeMean, timeStd, timeMedian;
 
-	if( !IsRankedMap( mapIndex ) )
-	{
-		ResetRecordCache( mapIndex );
-		return;
-	}
-
 	LogTimes( mapIndex, times );
 	timeMean = Mean( times );
 	timeStd = FMax( Std( times, timeMean ), 0.000001 );
@@ -382,16 +381,6 @@ final function CalcRecordPoints( int mapIndex )
     }
     RDat.Rec[mapIndex].AverageRecordTime = Exp( Exp( timeMean ) );
     RDat.Rec[mapIndex].Rating = 1000.00 + FMax( timeMean - timeMedian, -1000.0);
-}
-
-final function bool IsRankedMap( int mapIndex )
-{
-	return !(RDat.Rec[mapIndex].bIgnoreStats || RDat.Rec[mapIndex].PSRL.Length < MIN_MAP_RECORDS || !RDat.Rec[mapIndex].bMapIsActive);
-}
-
-final function int GetMinMapRecords()
-{
-    return MIN_MAP_RECORDS;
 }
 
 final function int GetMaxMapRecords()

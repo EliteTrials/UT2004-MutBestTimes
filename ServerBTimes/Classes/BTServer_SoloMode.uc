@@ -211,6 +211,7 @@ protected function InitializeSoloSupreme()
             }
             RDat.Rec[UsedSlot].SubLevels[RDat.Rec[UsedSlot].SubLevels.Length] = mapIndex;
         }
+        RDat.Rec[mapIndex].bMapIsActive = true;
         myLevel.MapIndex = mapIndex;
         RefreshLevelTopRecords(myLevel);
     }

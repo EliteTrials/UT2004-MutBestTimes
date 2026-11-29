@@ -14,6 +14,7 @@ struct sRecordRank
     var int Other1;
     var int Date;
     var int Flags;
+    var byte MedalMask;
 };
 
 var() array<sRecordRank> RecordRanks;
