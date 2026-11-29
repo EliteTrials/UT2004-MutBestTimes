@@ -756,6 +756,7 @@ private function bool InternalOnSetCheckpoint(GUIComponent sender)
     RefreshCurrentLevel();
     UpdateActions();
     if (SetCheckpointButton.bVisible && SetCheckpointButton.MenuState != MSAT_Disabled) {
+        Controller.CloseAll(false, true);
         PlayerOwner().ConsoleCommand("SetClientSpawn");
     }
     return true;

@@ -45,6 +45,7 @@ defaultproperties
     MinPageWidth=0.8
 
     Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        HeaderHeight=0
         WinLeft=0.0
         WinTop=0.0
         WinWidth=1.0
@@ -52,11 +53,9 @@ defaultproperties
         bBoundToParent=true
         bScaleToParent=true
         bUseGradient=true
-        bDrawBody=true
         bDrawBorder=false
-        BodyTint=(R=16,G=42,B=61,A=204)
-        GradientTint=(R=16,G=42,B=61,A=204)
-        HeaderHeight=0
+        BodyTint=(R=16,G=42,B=61,A=124)
+        GradientTint=(R=16,G=42,B=61,A=124)
         RenderWeight=0.05
     End Object
     WindowBackground=oWindowBackground

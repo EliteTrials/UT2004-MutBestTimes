@@ -59,6 +59,7 @@ function bool InternalOnDraw(Canvas C)
     }
 
     if (bDrawBorder) {
+        C.Style = 5;
         C.DrawColor = BorderTint;
         C.SetPos(0, 0);
         C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
@@ -68,6 +69,7 @@ function bool InternalOnDraw(Canvas C)
         C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
         C.SetPos(0, height - 1);
         C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+        C.Style = 1;
     }
 
     if (HeaderHeight > 0) {
@@ -108,7 +110,7 @@ defaultproperties
     HeaderTint=(R=12,G=71,B=112,A=245)
     BodyTint=(R=6,G=24,B=43,A=223)
     GradientTint=(R=16,G=47,B=72,A=255)
-    BorderTint=(R=70,G=167,B=215,A=184)
+    BorderTint=(R=40,G=137,B=185,A=184)
     Image=none
     ImageColor=(R=255,G=255,B=255,A=0)
     ImageRenderStyle=MSTY_Alpha

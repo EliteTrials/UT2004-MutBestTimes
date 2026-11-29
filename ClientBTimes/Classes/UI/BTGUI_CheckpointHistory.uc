@@ -262,8 +262,8 @@ defaultproperties
         bUseGradient=true
         bDrawBody=true
         bDrawBorder=false
-        BodyTint=(R=16,G=42,B=61,A=204)
-        GradientTint=(R=16,G=42,B=61,A=204)
+        BodyTint=(R=16,G=42,B=61,A=124)
+        GradientTint=(R=16,G=42,B=61,A=124)
         HeaderHeight=0
         RenderWeight=0.05
     End Object

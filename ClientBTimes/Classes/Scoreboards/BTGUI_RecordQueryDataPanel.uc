@@ -31,7 +31,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
     bStackProfiles = width < 260;
     actionRows = 2 + 2*int(bStackProfiles);
     footerInset = 8;
-    mapSectionHeight = FMin(FClamp(C.SizeY * 0.18, 144, 176), height * 0.42);
+    mapSectionHeight = FMin(FClamp(C.SizeY * 0.18 + 18, 162, 194), height * 0.42);
     MapSectionBackground.SetPosition(x, y, width, mapSectionHeight, true);
     MapSummaryCanvas.SetPosition(
         x + 8, y + MapSectionBackground.HeaderHeight + 6, width - 16,
@@ -101,10 +101,11 @@ private function DrawRecordSummaryOutline(Canvas C, float X, float Y, float W, f
 
 private function DrawRecordSummaryCard(
     Canvas C, float X, float Y, float W, float H, string title, string value,
-    string note, bool bRecordTime, Font valueFont, Font labelFont, float labelHeight
+    string note, bool bRecordTime, Font valueFont, Font labelFont, float labelHeight,
+    float valueLineHeight, float timeResolutionScale
 )
 {
-    local float valueWidth, valueHeight, valueY, resolutionScale;
+    local float valueWidth, valueHeight, valueTop, valueLineTop, valueY, noteY;
 
     C.DrawColor = SummaryCardBackgroundColor;
     DrawRecordSummaryBlock(C, X, Y, W, H);
@@ -113,31 +114,38 @@ private function DrawRecordSummaryCard(
     C.Font = labelFont;
     C.DrawColor = SummaryCardLabelColor;
     DrawRecordSummaryText(C, X + 8, Y + 5, W - 16, title);
-    valueY = Y + labelHeight + 7;
+    valueTop = Y + labelHeight + 9;
+    noteY = Y + H - labelHeight - 6;
     if (bRecordTime) {
-        resolutionScale = 1.0;
-        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
-        if (valueWidth > W - 16) {
-            resolutionScale = 0.8;
-            class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
-        }
-        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-            C, X + 8, valueY + 2, value, SummaryCardValueColor, W - 16, resolutionScale
-        );
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(
+            C, value, valueWidth, valueHeight, timeResolutionScale);
     } else {
         C.Font = valueFont;
+        C.StrLen(value, valueWidth, valueHeight);
+    }
+    valueLineTop = valueTop + FMax(0.0, (noteY - 4 - valueTop - valueLineHeight)*0.5);
+    valueY = valueLineTop + valueLineHeight - valueHeight;
+    if (bRecordTime) {
+        class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
+            C, X + 8, valueY, value, SummaryCardValueColor, W - 16, timeResolutionScale
+        );
+    } else {
         C.DrawColor = SummaryCardValueColor;
         DrawRecordSummaryText(C, X + 8, valueY, W - 16, value);
     }
 
-    C.Font = labelFont;
-    C.DrawColor = SummaryCardNoteColor;
-    DrawRecordSummaryText(C, X + 8, Y + H - labelHeight - 4, W - 16, note);
+    if (noteY >= valueY + valueHeight + 4) {
+        C.Font = labelFont;
+        C.DrawColor = SummaryCardNoteColor;
+        DrawRecordSummaryText(C, X + 8, noteY, W - 16, note);
+    }
 }
 
 function bool InternalOnDrawMapSummary(Canvas C)
 {
     local float width, textWidth, height, titleHeight, labelHeight, cardY, cardHeight, cardWidth;
+    local float rankValueWidth, rankValueHeight, timeValueWidth, timeValueHeight;
+    local float valueLineHeight, timeResolutionScale;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY, oldCurYL;
     local byte oldStyle;
     local Color oldDrawColor;
@@ -188,11 +196,23 @@ function bool InternalOnDrawMapSummary(Canvas C)
     cardY = titleHeight + labelHeight + 16;
     cardHeight = height - cardY - 4;
     cardWidth = (width - 10) * 0.5;
+    C.Font = titleFont;
+    C.StrLen("#"$string(RecordRank), rankValueWidth, rankValueHeight);
+    timeResolutionScale = 1.0;
+    class'BTClient_Interaction'.static.MenuRecordTimeTextSize(
+        C, RecordTimeText, timeValueWidth, timeValueHeight, timeResolutionScale);
+    if (timeValueWidth > cardWidth - 16) {
+        timeResolutionScale = 0.8;
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(
+            C, RecordTimeText, timeValueWidth, timeValueHeight, timeResolutionScale);
+    }
+    valueLineHeight = FMax(rankValueHeight, timeValueHeight);
     DrawRecordSummaryCard(C, 0, cardY, cardWidth, cardHeight, "Rank",
-        "#"$string(RecordRank), "Map position", false, titleFont, labelFont, labelHeight);
+        "#"$string(RecordRank), "Map position", false, titleFont, labelFont, labelHeight,
+        valueLineHeight, timeResolutionScale);
     DrawRecordSummaryCard(C, cardWidth + 10, cardY, cardWidth, cardHeight,
         "Record Time", RecordTimeText, "Set "$RecordDateText, true,
-        titleFont, labelFont, labelHeight);
+        titleFont, labelFont, labelHeight, valueLineHeight, timeResolutionScale);
 
     C.ClipX = oldClipX;
     C.ClipY = oldClipY;

@@ -62,47 +62,100 @@ private function bool UpdateColumnTooltip(GUIComponent sender)
     return false;
 }
 
-/** Draws all header columns of @MyList. */
-function bool InternalOnDraw( Canvas C )
+function bool InternalOnDraw(Canvas C)
 {
-	local int i;
-	local float x, y, xl, yl, iconXL, textYL;
-	local eMenuState MState;
-	local float isNotLast;
-	local byte lastStyle;
+    local int i, step;
+    local float x, y, columnWidth, width, height, padding, textWidth, measuredWidth, textHeight, iconWidth, iconHeight, arrowY;
+    local byte oldStyle;
+    local color oldColor;
+    local eFontScale headingScale;
+    local bool bSorted;
+    local Material icon;
+    local string heading;
 
-	x = ActualLeft();
-	y = ActualTop();
-	yl = ActualHeight();
-	for( i = 0; i < MyList.ColumnWidths.Length; ++ i )
-	{
-		isNotLast = float(i != MyList.ColumnWidths.Length-1);
-		if( MyList.SortColumn == i )
-		{
-			MState = MSAT_Focused;
-		}
-		else
-		{
-			MState = MSAT_Blurry;
-		}
-		xl = MyList.ColumnWidths[i] - 4*isNotLast;
-		Style.Draw( C, MState, x, y, xl, yl );
-		Style.DrawText( C, MState, x + 2, y, xl - 4, yl, TXTA_Left, MyList.ColumnHeadings[i], FontScale );
-		if( i < HeadingIcons.Length && HeadingIcons[i] != none )
-		{
-			Style.TextSize( C, MState, "T", iconXL, textYL, FontScale );
-	        iconXL = HeadingIcons[i].MaterialUSize()/HeadingIcons[i].MaterialVSize()*textYL;
-	        C.SetPos( x + xl - iconXL - 2/**cellspacing*/, y + yl*0.5 - textYL*0.5 );
-	        C.DrawColor = class'HUD'.default.WhiteColor;
-	        lastStyle = C.Style;
-            C.Style = 5;
-	        C.DrawTile( HeadingIcons[i], iconXL, textYL, 0, 0, HeadingIcons[i].MaterialUSize(), HeadingIcons[i].MaterialVSize() );
-	        C.Style = lastStyle;
-		}
-		x += MyList.ColumnWidths[i];
-	}
-	return true;
+    if (MyList == none) {
+        return true;
+    }
+    x = ActualLeft();
+    y = ActualTop();
+    height = ActualHeight();
+    padding = FClamp(height*0.24, 4.0, 8.0) + 2.0;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    for (i = 0; i < MyList.ColumnWidths.Length; ++i) {
+        columnWidth = MyList.ColumnWidths[i];
+        width = columnWidth;
+        if (i + 1 < MyList.ColumnWidths.Length) {
+            width -= 2.0;
+        }
+        if (width <= 0.0) {
+            x += FMax(0.0, columnWidth);
+            continue;
+        }
+        bSorted = MyList.SortColumn == i;
+        C.Style = 1;
+        C.DrawColor = #0x0C2A42FF;
+        if (bSorted) {
+            C.DrawColor = #0x16445EFF;
+        }
+        C.SetPos(x, y);
+        C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+        C.DrawColor = #0x28516AFF;
+        C.SetPos(x, y + height - 1);
+        C.DrawTile(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+        if (bSorted) {
+            C.DrawColor = #0x71C9E8FF;
+            C.SetPos(x, y + height - 2);
+            C.DrawTile(Texture'Engine.WhiteTexture', width, 2, 0, 0, 1, 1);
+        }
+
+        textWidth = width - 2.0*padding;
+        icon = none;
+        if (i < HeadingIcons.Length) {
+            icon = HeadingIcons[i];
+        }
+        if (icon != none && icon.MaterialVSize() > 0) {
+            iconHeight = FMin(14.0, height - 6.0);
+            iconWidth = iconHeight*icon.MaterialUSize()/icon.MaterialVSize();
+            if (textWidth > iconWidth + 14.0 && iconHeight > 0.0) {
+                textWidth -= iconWidth + 4.0;
+                C.Style = 5;
+                C.DrawColor = class'HUD'.default.WhiteColor;
+                C.SetPos(x + padding + textWidth + 4.0, y + (height - iconHeight)*0.5);
+                C.DrawTile(icon, iconWidth, iconHeight, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
+            }
+        }
+        if (i < MyList.ColumnHeadings.Length && textWidth > 0.0) {
+            heading = MyList.ColumnHeadings[i];
+            headingScale = FontScale;
+            Style.TextSize(C, MSAT_Blurry, heading, measuredWidth, textHeight, headingScale);
+            if (measuredWidth > textWidth && headingScale > FNS_Small) {
+                headingScale = FNS_Small;
+                Style.TextSize(C, MSAT_Blurry, heading, measuredWidth, textHeight, headingScale);
+            }
+            if (bSorted && measuredWidth + 13.0 <= textWidth) {
+                textWidth -= 13.0;
+                C.Style = 1;
+                C.DrawColor = #0x9DE2F6FF;
+                for (step = 0; step < 3; ++step) {
+                    arrowY = y + height*0.5 + step - 1;
+                    if (MyList.SortDescending) {
+                        arrowY = y + height*0.5 - step + 1;
+                    }
+                    C.SetPos(x + padding + textWidth + 7.0 - step, arrowY);
+                    C.DrawTile(Texture'Engine.WhiteTexture', 1 + 2*step, 1, 0, 0, 1, 1);
+                }
+            }
+            Style.DrawText(C, MSAT_Blurry, x + padding, y, textWidth, height, TXTA_Left, heading, headingScale);
+        }
+        x += columnWidth;
+    }
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    return true;
 }
+
+#include classes/BTColorHashUtil.uci
 
 defaultproperties
 {
