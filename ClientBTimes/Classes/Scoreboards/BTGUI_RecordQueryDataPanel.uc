@@ -194,7 +194,8 @@ function bool InternalOnDrawMapSummary(Canvas C)
         "Record holder:" @ RecordPlayerName);
 
     cardY = titleHeight + labelHeight + 16;
-    cardHeight = height - cardY - 4;
+    cardHeight = FMin(height - cardY - 4, labelHeight*3 + 24);
+    cardY += (height - cardY - cardHeight - 4)*0.5;
     cardWidth = (width - 10) * 0.5;
     DrawRecordSummaryCard(C, 0, cardY, cardWidth, cardHeight, "Rank",
         "#"$string(RecordRank), "Map position", false, titleFont, labelFont, labelHeight);

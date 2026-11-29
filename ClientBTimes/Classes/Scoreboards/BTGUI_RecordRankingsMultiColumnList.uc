@@ -39,8 +39,10 @@ private function string GetHoveredRecordIconHint()
 {
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local BTClient_ClientReplication myCRI;
-    local int rowIndex, sortItem, flags;
+    local int rowIndex, sortItem, flags, medals;
     local float cellLeft, cellWidth, iconRight, iconLeft, smallIconSize, largeIconSize;
+    local float medalWidth, checkpointSize, flagWidth, flagHeight;
+    local string countryCode;
 
     if (!IsInClientBounds()) {
         return "";
@@ -65,32 +67,55 @@ private function string GetHoveredRecordIconHint()
         return "";
     }
 
+    countryCode = recordsPRI.RecordRanks[sortItem].CountryCode;
+    if (countryCode != "") {
+        GetCellLeftWidth(2, cellLeft, cellWidth);
+        flagHeight = FMax(0.0, ItemHeight - 8);
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(flagHeight, flagWidth, flagHeight);
+        if (Controller.MouseX >= cellLeft && Controller.MouseX <= cellLeft + flagWidth) {
+            return "Country: "$countryCode;
+        }
+    }
+
     GetCellLeftWidth(3, cellLeft, cellWidth);
     iconRight = cellLeft + cellWidth - 2;
     smallIconSize = FMax(0.0, ItemHeight - 8);
     largeIconSize = FMax(0.0, ItemHeight - 2);
     flags = recordsPRI.RecordRanks[sortItem].Flags;
+    medals = recordsPRI.RecordRanks[sortItem].MedalMask;
+    if ((flags & 0x04) != 0) {
+        medals = medals | class'BTClient_Resources'.default.MedalStarMask;
+    }
+
+    if (medals != 0) {
+        medalWidth = FMin(cellWidth*0.46,
+            class'BTStaticUtils'.static.GetCompactMedalWidth(medals, FMax(0.0, ItemHeight - 4)));
+        iconLeft = iconRight - medalWidth;
+        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
+            return GetRecordMedalHint(medals);
+        }
+        iconRight -= medalWidth;
+    }
 
     if ((flags & 0x10) != 0) {
         iconLeft = iconRight - smallIconSize;
         if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
-            return "You have a record on this map";
-        }
-        iconRight -= largeIconSize + 2;
-    }
-    if ((flags & 0x04) != 0) {
-        iconLeft = iconRight - largeIconSize;
-        if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
-            return "Fastest record on this map";
+            if (recordsPRI.RecordRanks[sortItem].PlayerId == myCRI.PlayerId) {
+                return "This is your record on this map";
+            }
+            return "You have a personal time on this map";
         }
         iconRight -= largeIconSize + 2;
     }
     if ((flags & 0x01) != 0) {
-        iconLeft = iconRight - smallIconSize;
+        checkpointSize = smallIconSize*1.25;
+        iconLeft = iconRight - checkpointSize;
         if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
             return "Time set using a checkpoint";
         }
-        iconRight -= largeIconSize + 2;
+        if ((flags & 0x08) != 0) {
+            iconRight -= checkpointSize + 5;
+        }
     }
     if ((flags & 0x08) != 0) {
         iconLeft = iconRight - smallIconSize;
@@ -99,6 +124,42 @@ private function string GetHoveredRecordIconHint()
         }
     }
 
+    return "";
+}
+
+private function string GetRecordMedalHint(int mask)
+{
+    local int i;
+    local string hint, medalName;
+
+    for (i = 0; i < 8; ++i) {
+        if ((mask & (1 << i)) == 0) {
+            continue;
+        }
+
+        switch (i) {
+            case 0: medalName = "Sapphire"; break;
+            case 1: medalName = "Iron"; break;
+            case 2: medalName = "Copper"; break;
+            case 3: medalName = "Bronze"; break;
+            case 4: medalName = "Silver"; break;
+            case 5: medalName = "Gold"; break;
+            case 6: medalName = "Dev"; break;
+            case 7: medalName = "Fastest record on this map"; break;
+        }
+
+        if (i < 7) {
+            medalName = medalName@"medal";
+        }
+        if (hint != "") {
+            hint $= ", ";
+        }
+        hint $= medalName;
+    }
+
+    if (hint != "") {
+        return "Record awards: "$hint;
+    }
     return "";
 }
 
@@ -145,12 +206,12 @@ event InitializeColumns(Canvas C)
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local float CellLeft, CellWidth, deltaTime, deltaWidth, timeWidth, reservedIconWidth;
-    local float oldClipX;
+    local float oldClipX, medalWidth;
     local GUIStyles DrawStyle;
     local float xl, yl;
     local string timeText, deltaText;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
-    local int sortItem;
+    local int sortItem, medals;
 
     if( CRI == none )
     {
@@ -266,17 +327,22 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if (bItemHasPersonalTime) {
         reservedIconWidth += H + 2;
     }
-    if (bItemHasStar) {
+    if (bItemIsClientSpawn || bItemhasGhost) {
         reservedIconWidth += H + 2;
-    }
-    if (bItemIsClientSpawn) {
-        reservedIconWidth += H + 2;
-    }
-    if (bItemhasGhost) {
-        reservedIconWidth += H + 2;
+        if (bItemIsClientSpawn && bItemhasGhost) {
+            reservedIconWidth += 5;
+        }
     }
 
-    timeWidth = FMax(0, CellWidth - reservedIconWidth - 2);
+    medals = recordsPRI.RecordRanks[sortItem].MedalMask;
+    if (bItemHasStar) {
+        medals = medals | class'BTClient_Resources'.default.MedalStarMask;
+    }
+    if (medals != 0) {
+        medalWidth = FMin(CellWidth*0.46, class'BTStaticUtils'.static.GetCompactMedalWidth(medals, H - 2));
+    }
+
+    timeWidth = FMax(0, CellWidth - reservedIconWidth - medalWidth - 2);
     timeText = class'BTClient_Interaction'.static.FormatTimeCompact(recordsPRI.RecordRanks[sortItem].Time);
     class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, xl, yl);
     if (timeWidth > 0) {
@@ -326,6 +392,20 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         }
     }
 
+    if (medalWidth > 0) {
+        class'BTStaticUtils'.static.DrawRecordMedals(
+            C,
+            medals,
+            CellLeft + CellWidth - medalWidth - 2,
+            Y + 1,
+            medalWidth,
+            H - 2,
+            class'HUD'.default.WhiteColor,
+            0,
+            true);
+        CellLeft -= medalWidth;
+    }
+
     if( bItemHasPersonalTime )
     {
         DrawStyle.TextSize( C, MenuState, "T", xl, yl, FontScale );
@@ -341,43 +421,15 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         CellLeft -= H + 2;
     }
 
-    if( bItemHasStar )
-    {
-        C.SetPos( CellLeft + (CellWidth - H) - 2/**cellspacing*/, Y );
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.Style = 5;
-        C.DrawTile( Texture'TopRecordIcon', H, H, 0, 0, 128, 128 );
-        C.Style = 1;
-
-        // Shifts the next icon.
-        CellLeft -= H + 2;
-    }
-
-    if( bItemIsClientSpawn )
-    {
-        DrawStyle.TextSize( C, MenuState, "T", xl, yl, FontScale );
-
-        xl = yl;
-        C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
-        C.DrawColor = Class'BTClient_Resources'.default.CheckpointDiscColor;
-        C.Style = 2;
-        C.DrawTile( Texture'CheckpointDiscIcon', xl, yl, 0f, 0f, 64f, 64f );
-        C.Style = 1;
-
-        // Shifts the next icon.
-        CellLeft -= H + 2;
-    }
-
-    if( bItemhasGhost )
-    {
-        DrawStyle.TextSize( C, MenuState, "T", xl, yl, FontScale );
-
-        xl = yl;
-        C.SetPos( CellLeft + (CellWidth - xl) - 2/**cellspacing*/, Y + H*0.5 - yl*0.5 );
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.Style = 5;
-        C.DrawTile(Texture'RecordGhostIcon', xl, yl, 0, 0, 64, 64);
-        C.Style = 1;
+    if (bItemhasGhost || bItemIsClientSpawn) {
+        DrawStyle.TextSize(C, MenuState, "T", xl, yl, FontScale);
+        class'BTStaticUtils'.static.DrawRecordIndicators(
+            C,
+            CellLeft + CellWidth - 2,
+            Y + (H - yl)*0.5,
+            yl,
+            bItemhasGhost,
+            bItemIsClientSpawn);
     }
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );

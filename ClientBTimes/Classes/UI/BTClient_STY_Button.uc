@@ -7,7 +7,7 @@ defaultproperties
     ImgColors(1)=(B=0,G=255,R=255,A=100)
     ImgColors(2)=(B=0,G=255,R=255,A=144)
     ImgColors(3)=(B=0,G=255,R=255,A=126)
-    ImgColors(4)=(B=0,G=128,R=128,A=60)
+    ImgColors(4)=(B=112,G=112,R=112,A=60)
 
     FontColors(2)=(R=255,G=255,B=255)
     FontColors(3)=(R=255,G=255,B=255)
