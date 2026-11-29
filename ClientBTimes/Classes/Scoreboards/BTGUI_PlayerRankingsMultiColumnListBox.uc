@@ -66,7 +66,7 @@ defaultproperties
     ColumnHeadings(1)="Player"
     ColumnHeadings(2)="Rating"
     ColumnHeadings(3)="Stars"
-    ColumnHeadings(4)="Ranked"
+    ColumnHeadings(4)="Records"
     ColumnHeadings(5)="AP"
 
     bDisplayHeader=true

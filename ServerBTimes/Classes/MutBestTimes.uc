@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 418;
+const BTServerBuildRevision             = 422;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -3621,6 +3621,7 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
     RDat.Rec[mapIndex].PSRL.Remove( recordIndex, 1 );
+    NotifyMapVoteProgressChanged(playerIndex + 1);
 
     if( GhostManager != none && hasGhost)
     {
@@ -3730,10 +3731,31 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
     }
 }
 
+final function SetMapTier(int recordIndex, float newTier)
+{
+    local float oldTier;
+    local BTServer_VotingHandler voting;
+
+    if (RDat == none || RDatManager == none || recordIndex < 0 || recordIndex >= RDat.Rec.Length) {
+        return;
+    }
+    oldTier = RDat.Rec[recordIndex].MapTier;
+    if (oldTier == newTier) {
+        return;
+    }
+
+    RDat.Rec[recordIndex].MapTier = newTier;
+    RDatManager.MarkDirty();
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none) {
+        voting.NotifyMapVoteTierChanged(recordIndex, oldTier);
+    }
+}
+
 final private function bool DeveloperExecuted( PlayerController sender, string command, optional array<string> params )
 {
     local int i, j;
-    local float oldTier, newTier;
+    local float newTier;
     local BTClient_ClientReplication rep;
     local BTServer_VotingHandler voting;
 
@@ -3797,17 +3819,8 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             break;
 
         case "setmaprating":
-            oldTier = RDat.Rec[UsedSlot].MapTier;
             newTier = float(params[0]);
-            if (oldTier != newTier) {
-                RDat.Rec[UsedSlot].MapTier = newTier;
-                RDatManager.MarkDirty();
-                voting = BTServer_VotingHandler(Level.Game.VotingHandler);
-                if (voting != none) {
-                    voting.NotifyMapVoteTierChanged(UsedSlot, oldTier);
-                }
-            }
-
+            SetMapTier(UsedSlot, newTier);
             sender.ClientMessage(class'HUD'.default.GoldColor $ "Changed map rating to " $ newTier);
             break;
 
@@ -3830,6 +3843,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             // Reset record related data.
             RDat.Rec[UsedSlot].PSRL.Length = 0;
             RDat.Rec[UsedSlot].TMGhostDisabled = false;
+            NotifyMapVoteProgressChanged();
 
             if( MRI.EndMsg != "" )
             {
@@ -5124,6 +5138,7 @@ final private function bool SubmitPlayerTime(
     {
         PLi = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
         RDat.Rec[mapIndex].PSRL[PLi].PLs = playerId;
+        NotifyMapVoteProgressChanged(playerId);
         PDat.AddExperience( self, playerIndex, EXP_FirstRecord + numObjectives );
 
         // Update the total set of solo records here because UpdateLevelReplicationState() is only called for visible records.
@@ -6523,6 +6538,16 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
             }
             ++i;
         }
+    }
+}
+
+private function NotifyMapVoteProgressChanged(optional int playerId)
+{
+    local BTServer_VotingHandler voting;
+
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none) {
+        voting.NotifyMapVoteProgressChanged(playerId);
     }
 }
 

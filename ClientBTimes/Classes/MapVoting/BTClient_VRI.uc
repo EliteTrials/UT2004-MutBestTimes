@@ -22,7 +22,8 @@ struct MapVoteCategory
 {
     var byte Id;
     var string Label;
-    var int Count;
+    var int Count, Completed;
+    var Color Tint;
 };
 
 struct MapVoteQuery
@@ -42,6 +43,7 @@ struct MapVoteModeCategories
 var const byte MVF_PersonalBest, MVF_Checkpoint, MVF_DailyTrophy;
 var BTClient_ClientReplication CRI;
 var int MapVoteItemUpdateSerial;
+var int MapVoteTierRequestSerial;
 var private array<MapVoteItem> MapVoteItems;
 var private array<MapVoteQuery> MapVoteQueries;
 var private array<MapVoteModeCategories> MapVoteCategories;
@@ -60,18 +62,29 @@ var private bool bCatalogRequested;
 delegate bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out MapVoteItem item);
 delegate bool BuildMapVoteQuery(BTClient_VRI vri, int modeIndex, byte categoryId, out array<int> voteIndices);
 delegate bool BuildMapVoteCategories(BTClient_VRI vri, int modeIndex, out array<MapVoteCategory> categories);
+delegate OnMapVoteTierResult(int requestId, string errorText);
 delegate OnMapVoteCatalogChanged();
 delegate OnMapVoteScoresChanged();
+
+delegate string ApplyMapVoteTier(
+    BTClient_VRI vri,
+    int voteIndex,
+    string mapName,
+    float previousTier,
+    float newTier)
+{
+    return "Map tier editing is unavailable.";
+}
 
 replication
 {
     reliable if (Role < ROLE_Authority)
-        ServerRequestMapVotePage, ServerSendNamedMapVote;
+        ServerRequestMapVotePage, ServerSendNamedMapVote, ServerSetMapVoteTier;
 
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientInvalidateMapVoteCatalog, ClientBeginMapVotePage, ClientReceiveMapVoteCategory,
         ClientMapVoteCategoriesReady, ClientReceiveMapVoteItem, ClientReceiveMapVoteIndex, ClientFinishMapVotePage,
-        ClientResetMapVoteScores;
+        ClientResetMapVoteScores, ClientInvalidateMapVoteProgress, ClientMapVoteTierResult;
 }
 
 simulated function GetServerData()
@@ -213,6 +226,41 @@ function SendMapVote(int mapIndex, int gameIndex)
     }
 }
 
+static final function bool IsMapVoteOption(string mapName)
+{
+    return Left(mapName, 1) == "*" || InStr(Locs(mapName), "-random:") != -1;
+}
+
+final function ServerSetMapVoteTier(
+    int requestId,
+    int voteIndex,
+    string mapName,
+    float previousTier,
+    float newTier)
+{
+    if (requestId <= 0 || PlayerOwner == none || PlayerOwner.PlayerReplicationInfo == none) {
+        return;
+    }
+    if (!PlayerOwner.PlayerReplicationInfo.bAdmin) {
+        ClientMapVoteTierResult(requestId, "Admin login is required.");
+        return;
+    }
+    if (!bMapVote || Level.bLevelChange) {
+        ClientMapVoteTierResult(requestId, "Map tier editing is unavailable.");
+        return;
+    }
+    if (!(newTier >= 0.0 && newTier <= 12.0)) {
+        ClientMapVoteTierResult(requestId, "Enter a tier from 0 to 12.");
+        return;
+    }
+    ClientMapVoteTierResult(requestId, ApplyMapVoteTier(self, voteIndex, mapName, previousTier, newTier));
+}
+
+private simulated final function ClientMapVoteTierResult(int requestId, string errorText)
+{
+    OnMapVoteTierResult(requestId, errorText);
+}
+
 simulated final function bool GetMapVoteItem(int voteIndex, out MapVoteItem item)
 {
     if (voteIndex < 0 || voteIndex >= MapVoteItems.Length || MapVoteItems[voteIndex].MapName == "") {
@@ -301,10 +349,10 @@ private simulated function RequestActiveMapVotePage()
         MapVoteQueries[queryIndex].Total = -1;
     }
     offset = MapVoteQueries[queryIndex].VoteIndices.Length;
-    if (MapVoteQueries[queryIndex].bFailed || offset == MapVoteQueries[queryIndex].Total) {
+    bNeedCategories = modeIndex >= MapVoteCategories.Length || !MapVoteCategories[modeIndex].bReady;
+    if (MapVoteQueries[queryIndex].bFailed || (offset == MapVoteQueries[queryIndex].Total && !bNeedCategories)) {
         return;
     }
-    bNeedCategories = modeIndex >= MapVoteCategories.Length || !MapVoteCategories[modeIndex].bReady;
     PendingQueryIndex = queryIndex;
     PendingRequestId = ++NextRequestId;
     RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
@@ -469,6 +517,28 @@ final function NotifyMapVoteIdentityChanged(BTClient_ClientReplication client)
     if (bCatalogRequested) {
         NotifyMapVoteCatalogChanged();
     }
+}
+
+final function NotifyMapVoteProgressChanged()
+{
+    if (!bCatalogRequested) {
+        return;
+    }
+    ClientInvalidateMapVoteProgress();
+    if (ServerCategories.Length > 0) {
+        BuildMapVoteCategories(self, ServerModeIndex, ServerCategories);
+        ServerCategoryCursor = 0;
+    }
+}
+
+private simulated final function ClientInvalidateMapVoteProgress()
+{
+    local int i;
+
+    for (i = 0; i < MapVoteCategories.Length; ++i) {
+        MapVoteCategories[i].bReady = false;
+    }
+    bRequestMapVotePage = true;
 }
 
 final function NotifyMapVoteCatalogChanged()

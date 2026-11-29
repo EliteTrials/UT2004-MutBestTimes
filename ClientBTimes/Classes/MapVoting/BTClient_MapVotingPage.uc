@@ -8,14 +8,17 @@ var automated GUIEditBox MapNameFilter;
 var automated BTClient_MapPanel MapPanel;
 
 var automated BTGUI_ComboBox ComboGameType;
-var private automated BTGUI_ComboBox ComboCategory;
-var private automated BTGUI_SectionPanel MapsFrame, DetailsFrame, VotesFrame;
+var private automated BTGUI_MapVoteCategoryListBox CategoryTabs;
+var private automated BTGUI_SectionPanel WindowBackground, CategoryFrame, MapsFrame, DetailsFrame, VotesFrame;
+var private automated GUILabel CategoryProgressLabel;
+var private automated GUIImage CategoryProgressTrack, CategoryProgressFill;
 var private automated GUILabel MapCountLabel, EmptyMapsLabel, EmptyVotesLabel;
 var private automated GUIButton PlayButton, ViewRecordsButton;
 var private automated BTGUI_OutlineActionIcon ViewRecordsIcon;
 var private bool bLocalMaps, bBrowserReady, bUpdatingCatalogControls;
-var private int PreferredVoteModeIndex, LastItemUpdateSerial;
+var private int PreferredVoteModeIndex, LastItemUpdateSerial, CategoryModeIndex;
 var private byte SelectedCategoryId;
+var private float CategoryProgress;
 
 // Removed i_FrameBG access
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
@@ -32,7 +35,7 @@ function InitComponent( GUIController MyController, GUIComponent MyOwner )
             MVRI = VotingReplicationInfo(player.VoteReplicationInfo);
         }
     }
-    t_WindowTitle.SetCaption(WindowName);
+    t_WindowTitle.SetCaption("BestTimes " $ WindowName);
     ViewRecordsIcon.TargetButton = ViewRecordsButton;
     if ( bMoveAllowed )
     {
@@ -112,7 +115,7 @@ function InternalOnOpen()
     }
 
     voteRI.GetMapVoteSelection(PreferredVoteModeIndex, SelectedCategoryId);
-    t_WindowTitle.Caption = WindowName @ "(" $ lmsgMode[voteRI.Mode] $ ")";
+    t_WindowTitle.SetCaption("BestTimes " $ WindowName @ "(" $ lmsgMode[voteRI.Mode] $ ")");
     ConfigureBrowser(false);
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
     list.SortColumn = 1;
@@ -124,7 +127,7 @@ function InternalOnOpen()
     lb_VoteCountListBox.List.bDropTarget = true;
 
     ComboGameType.OnChange = GameTypeChanged;
-    ComboCategory.OnChange = CategoryChanged;
+    CategoryTabs.OnChange = CategoryChanged;
     voteRI.OnMapVoteCatalogChanged = InternalOnCatalogChanged;
     voteRI.OnMapVoteScoresChanged = InternalOnVoteScoresChanged;
     InternalOnCatalogChanged();
@@ -163,8 +166,9 @@ private function InternalOnVoteScoresChanged()
 private function UpdateCatalogControls()
 {
     local int i, selection, modeIndex;
-    local string caption;
+    local byte resolvedCategoryId;
     local array<BTClient_VRI.MapVoteCategory> categories;
+    local BTGUI_MapVoteCategoryList tabList;
 
     bUpdatingCatalogControls = true;
     if (ComboGameType.ItemCount() == 0 && MVRI.GameConfig.Length > 0
@@ -182,39 +186,38 @@ private function UpdateCatalogControls()
         ComboGameType.EnableMe();
     }
 
-    if (BTClient_VRI(MVRI).GetMapVoteCategories(GetVoteModeIndex(), categories) && categories.Length > 0) {
-        if (ComboCategory.ItemCount() == categories.Length) {
-            for (i = 0; i < categories.Length; ++i) {
-                caption = categories[i].Label @ "(" $ categories[i].Count $ ")";
-                if (ComboCategory.GetItem(i) != caption) {
-                    break;
-                }
-            }
-        } else {
-            i = 0;
+    modeIndex = GetVoteModeIndex();
+    tabList = BTGUI_MapVoteCategoryList(CategoryTabs.List);
+    if (BTClient_VRI(MVRI).GetMapVoteCategories(modeIndex, categories)) {
+        resolvedCategoryId = tabList.SetCategories(categories, SelectedCategoryId);
+        if (resolvedCategoryId != SelectedCategoryId) {
+            SelectedCategoryId = resolvedCategoryId;
+            BTClient_VRI(MVRI).OpenMapVoteCatalog(modeIndex, SelectedCategoryId);
         }
-        if (i < categories.Length) {
-            ComboCategory.Clear();
-            for (i = 0; i < categories.Length; ++i) {
-                ComboCategory.AddItem(categories[i].Label @ "(" $ categories[i].Count $ ")", none, string(categories[i].Id));
-            }
-            ComboCategory.SetIndex(Max(0, ComboCategory.FindExtra(string(SelectedCategoryId), true)));
-            if (byte(ComboCategory.GetExtra()) != SelectedCategoryId) {
-                SelectedCategoryId = byte(ComboCategory.GetExtra());
-                BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
-            }
-            ComboCategory.EnableMe();
-        }
-    } else if (ComboCategory.ItemCount() == 0) {
-        caption = "All Maps";
-        if (SelectedCategoryId != 0) {
-            caption = "Loading difficulty...";
-        }
-        ComboCategory.AddItem(caption, none, string(SelectedCategoryId));
-        ComboCategory.SetIndex(0);
-        ComboCategory.DisableMe();
+    } else if (modeIndex != CategoryModeIndex) {
+        tabList.SetCategories(categories, SelectedCategoryId);
     }
+    CategoryModeIndex = modeIndex;
+    UpdateCategoryProgress();
     bUpdatingCatalogControls = false;
+}
+
+private function UpdateCategoryProgress()
+{
+    local BTClient_VRI.MapVoteCategory category;
+
+    CategoryProgress = 0.0;
+    if (BTGUI_MapVoteCategoryList(CategoryTabs.List).GetSelectedCategory(category)) {
+        CategoryProgressLabel.Caption = string(category.Completed) $ "/" $ string(category.Count) @ "completed";
+        if (category.Count > 0) {
+            CategoryProgress = FClamp(float(category.Completed)/float(category.Count), 0.0, 1.0);
+        }
+        CategoryProgressTrack.SetVisibility(true);
+    } else {
+        CategoryProgressLabel.Caption = "Loading categories...";
+        CategoryProgressTrack.SetVisibility(false);
+    }
+    CategoryProgressFill.SetVisibility(CategoryProgress > 0.0);
 }
 
 private function OpenLocalMaps()
@@ -256,7 +259,9 @@ final function ConfigureBrowser(bool bOffline)
     bBrowserReady = true;
     lb_VoteCountListBox.SetVisibility(!bLocalMaps);
     ComboGameType.SetVisibility(!bLocalMaps);
-    ComboCategory.SetVisibility(!bLocalMaps);
+    CategoryFrame.SetVisibility(!bLocalMaps);
+    CategoryTabs.SetVisibility(!bLocalMaps);
+    CategoryProgressLabel.SetVisibility(!bLocalMaps);
     VotesFrame.SetVisibility(!bLocalMaps);
     MapsFrame.SetVisibility(true);
     DetailsFrame.SetVisibility(true);
@@ -265,7 +270,6 @@ final function ConfigureBrowser(bool bOffline)
     if (!bLocalMaps) {
         PlayButton.Caption = "Vote";
         ComboGameType.DisableMe();
-        ComboCategory.DisableMe();
     }
 
     MapPanel.ConfigureDetailsLayout();
@@ -288,7 +292,7 @@ private function LayoutBrowser()
     local float contentTop, controlHeight, listTop, bodyBottom, footerTop, footerHeight;
     local float listContentWidth, detailsContentWidth, playWidth, recordsWidth, gapY;
     local float detailsBottom, actionTop, voteTop, voteListTop;
-    local float modeWidth, categoryWidth, searchWidth;
+    local float mapsLeft, modeWidth, categoryWidth, categoryFooter, progressWidth, barTop, searchWidth;
 
     pageWidth = ActualWidth();
     pageHeight = ActualHeight();
@@ -301,8 +305,13 @@ private function LayoutBrowser()
     gapY = insetY*0.75;
     frameTop = FMax(t_WindowTitle.WinHeight, t_WindowTitle.ActualHeight()/pageHeight) + insetY;
     frameBottom = 1.0 - insetY;
-    listWidth = (1.0 - 3.0*insetX)*0.66;
-    detailsLeft = listWidth + 2.0*insetX;
+    mapsLeft = insetX;
+    if (!bLocalMaps) {
+        categoryWidth = FMin(FClamp(pageWidth*0.16, 144.0, 220.0)/pageWidth, 0.24);
+        mapsLeft += categoryWidth + insetX;
+    }
+    listWidth = (1.0 - mapsLeft - 2.0*insetX)*0.66;
+    detailsLeft = mapsLeft + listWidth + insetX;
     detailsWidth = 1.0 - detailsLeft - insetX;
     detailsBottom = frameBottom;
     if (!bLocalMaps) {
@@ -316,7 +325,7 @@ private function LayoutBrowser()
             detailsWidth - 2.0*insetX, 24.0/pageHeight);
         EmptyVotesLabel.SetVisibility(lb_VoteCountListBox.List.ItemCount == 0);
     }
-    MapsFrame.SetPosition(insetX, frameTop, listWidth, frameBottom - frameTop);
+    MapsFrame.SetPosition(mapsLeft, frameTop, listWidth, frameBottom - frameTop);
     DetailsFrame.SetPosition(detailsLeft, frameTop, detailsWidth, detailsBottom - frameTop);
 
     contentTop = frameTop + MapsFrame.HeaderHeight/pageHeight + insetY;
@@ -331,15 +340,22 @@ private function LayoutBrowser()
     searchWidth = listContentWidth;
     if (!bLocalMaps) {
         modeWidth = listContentWidth*0.30;
-        categoryWidth = listContentWidth*0.26;
-        searchWidth -= modeWidth + categoryWidth + 2.0*insetX;
-        ComboGameType.SetPosition(3.0*insetX + searchWidth, contentTop, modeWidth, controlHeight);
-        ComboCategory.SetPosition(4.0*insetX + searchWidth + modeWidth, contentTop, categoryWidth, controlHeight);
+        searchWidth -= modeWidth + insetX;
+        ComboGameType.SetPosition(mapsLeft + 2.0*insetX + searchWidth, contentTop, modeWidth, controlHeight);
+
+        progressWidth = categoryWidth - 2.0*insetX;
+        barTop = frameBottom - insetY - 5.0/pageHeight;
+        categoryFooter = barTop - controlHeight;
+        CategoryFrame.SetPosition(insetX, frameTop, categoryWidth, frameBottom - frameTop);
+        CategoryTabs.SetPosition(2.0*insetX, contentTop, progressWidth, FMax(0.0, categoryFooter - gapY - contentTop));
+        CategoryProgressLabel.SetPosition(2.0*insetX, categoryFooter, progressWidth, controlHeight);
+        CategoryProgressTrack.SetPosition(2.0*insetX, barTop, progressWidth, 5.0/pageHeight);
+        CategoryProgressFill.SetPosition(2.0*insetX, barTop, progressWidth*CategoryProgress, 5.0/pageHeight);
     }
-    MapNameFilter.SetPosition(2.0*insetX, contentTop, searchWidth, controlHeight);
-    lb_MapListBox.SetPosition(2.0*insetX, listTop, listContentWidth, FMax(0.0, bodyBottom - listTop));
-    EmptyMapsLabel.SetPosition(2.0*insetX, (listTop + bodyBottom - controlHeight)*0.5, listContentWidth, controlHeight);
-    MapCountLabel.SetPosition(2.0*insetX, footerTop, listContentWidth, 0.045);
+    MapNameFilter.SetPosition(mapsLeft + insetX, contentTop, searchWidth, controlHeight);
+    lb_MapListBox.SetPosition(mapsLeft + insetX, listTop, listContentWidth, FMax(0.0, bodyBottom - listTop));
+    EmptyMapsLabel.SetPosition(mapsLeft + insetX, (listTop + bodyBottom - controlHeight)*0.5, listContentWidth, controlHeight);
+    MapCountLabel.SetPosition(mapsLeft + insetX, footerTop, listContentWidth, 0.045);
 
     actionTop = detailsBottom - insetY - footerHeight;
     MapPanel.SetPosition(detailsLeft + insetX, contentTop, detailsContentWidth, FMax(0.0, actionTop - gapY - contentTop));
@@ -437,9 +453,6 @@ function GameTypeChanged(GUIComponent sender)
     }
 
     SelectedCategoryId = 0;
-    bUpdatingCatalogControls = true;
-    ComboCategory.Clear();
-    bUpdatingCatalogControls = false;
     UpdateCatalogControls();
     BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
     RefreshMapRows(true);
@@ -447,8 +460,13 @@ function GameTypeChanged(GUIComponent sender)
 
 private function CategoryChanged(GUIComponent sender)
 {
-    if (bBrowserReady && !bUpdatingCatalogControls && GetVoteModeIndex() >= 0) {
-        SelectedCategoryId = byte(ComboCategory.GetExtra());
+    local BTClient_VRI.MapVoteCategory category;
+
+    if (bBrowserReady && !bUpdatingCatalogControls && GetVoteModeIndex() >= 0
+        && BTGUI_MapVoteCategoryList(CategoryTabs.List).GetSelectedCategory(category)
+        && category.Id != SelectedCategoryId) {
+        SelectedCategoryId = category.Id;
+        UpdateCategoryProgress();
         BTClient_VRI(MVRI).OpenMapVoteCatalog(GetVoteModeIndex(), SelectedCategoryId);
         RefreshMapRows(true);
     }
@@ -613,6 +631,35 @@ function MapSelectionChanged(GUIComponent sender)
     }
 }
 
+final function bool GetEditableMapTierItem(int voteIndex, out BTClient_VRI.MapVoteItem item)
+{
+    local PlayerController player;
+    local BTClient_VRI voteRI;
+
+    voteRI = BTClient_VRI(MVRI);
+    if (bLocalMaps || voteRI == none) {
+        return false;
+    }
+    player = PlayerOwner();
+    return player != none && player.PlayerReplicationInfo != none && player.PlayerReplicationInfo.bAdmin
+        && voteRI.GetMapVoteItem(voteIndex, item) && !class'BTClient_VRI'.static.IsMapVoteOption(item.MapName);
+}
+
+final function OpenMapTierEditor(int voteIndex, string mapName)
+{
+    local BTClient_VRI.MapVoteItem item;
+    local BTGUI_MapTierDialog dialog;
+
+    if (!GetEditableMapTierItem(voteIndex, item) || item.MapName != mapName
+        || !Controller.OpenMenu(string(class'BTGUI_MapTierDialog'))) {
+        return;
+    }
+    dialog = BTGUI_MapTierDialog(Controller.TopPage());
+    if (dialog != none) {
+        dialog.Setup(BTClient_VRI(MVRI), item);
+    }
+}
+
 function bool ViewSelectedMapRecords(GUIComponent sender)
 {
     local BTGUI_RankingsMenu rankings;
@@ -671,6 +718,23 @@ function SendVote(GUIComponent sender)
 
 defaultproperties
 {
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        HeaderHeight=0
+        bUseGradient=true
+        bDrawBorder=false
+        BodyTint=(R=6,G=24,B=43,A=255)
+        GradientTint=(R=14,G=43,B=64,A=255)
+        WinLeft=0.0
+        WinTop=0.038
+        WinWidth=1.0
+        WinHeight=0.962
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    WindowBackground=oWindowBackground
+
+    CategoryModeIndex=-1
     i_FrameBG=none
     Background=Texture'BTScoreBoardBG'
     BackgroundRStyle=MSTY_Normal
@@ -757,16 +821,54 @@ defaultproperties
     ComboGameType=GameTypeCombo
     co_Gametype=none
 
-    Begin Object Class=BTGUI_ComboBox Name=CategoryCombo
+    Begin Object Class=BTGUI_SectionPanel Name=oCategoryFrame
+        Caption="DIFFICULTY"
         bScaleToParent=true
         bBoundToParent=true
-        bIgnoreChangeWhenTyping=true
-        bReadOnly=true
         bVisible=false
-        FontScale=FNS_Small
-        Hint="Filter maps by difficulty"
     End Object
-    ComboCategory=CategoryCombo
+    CategoryFrame=oCategoryFrame
+
+    Begin Object Class=BTGUI_MapVoteCategoryListBox Name=oCategoryTabs
+        bScaleToParent=true
+        bBoundToParent=true
+        bVisible=false
+    End Object
+    CategoryTabs=oCategoryTabs
+
+    Begin Object Class=GUILabel Name=oCategoryProgressLabel
+        TextAlign=TXTA_Left
+        TextFont="UT2SmallFont"
+        TextColor=(R=183,G=199,B=213,A=255)
+        bScaleToParent=true
+        bBoundToParent=true
+        bVisible=false
+    End Object
+    CategoryProgressLabel=oCategoryProgressLabel
+
+    Begin Object Class=GUIImage Name=oCategoryProgressTrack
+        Image=Texture'Engine.WhiteTexture'
+        ImageColor=(R=24,G=57,B=80,A=255)
+        ImageStyle=ISTY_Stretched
+        ImageRenderStyle=MSTY_Normal
+        bScaleToParent=true
+        bBoundToParent=true
+        bVisible=false
+        RenderWeight=0.4
+    End Object
+    CategoryProgressTrack=oCategoryProgressTrack
+
+    Begin Object Class=GUIImage Name=oCategoryProgressFill
+        Image=Texture'Engine.WhiteTexture'
+        ImageColor=(R=44,G=203,B=144,A=255)
+        ImageStyle=ISTY_Stretched
+        ImageRenderStyle=MSTY_Normal
+        bScaleToParent=true
+        bBoundToParent=true
+        bVisible=false
+        RenderWeight=0.5
+    End Object
+    CategoryProgressFill=oCategoryProgressFill
 
     Begin Object class=GUIButton Name=oRandomButton
         WinWidth=0.100000
@@ -872,7 +974,7 @@ defaultproperties
     PlayButton=oPlayMap
 
     Begin Object Class=GUIButton Name=oViewMapRecords
-        Caption="View Records"
+        Caption="Records"
         WinLeft=0.57
         WinTop=0.94
         WinWidth=0.43

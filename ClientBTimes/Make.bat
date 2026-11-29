@@ -99,7 +99,7 @@ for %%T in (AchievementCategoryTrials AchievementCategoryRecords AchievementCate
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )
-for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon TrialActionIcon TrialActionIcons) do (
+for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon TrialActionIcon TrialActionIcons MapVoteTierIcon) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )

@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 394;
+const BTClientBuildRevision = 404;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;

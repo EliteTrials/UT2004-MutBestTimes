@@ -13,6 +13,7 @@ struct sMapVoteDifficultyCategory
 {
     var string Label;
     var float MaxTier;
+    var Color Tint;
 };
 
 struct sMapVoteModeCatalog
@@ -23,6 +24,7 @@ struct sMapVoteModeCatalog
 };
 
 var() globalconfig array<sMapVoteDifficultyCategory> MapVoteDifficultyCategories;
+var private array<sMapVoteDifficultyCategory> DefaultMapVoteDifficultyCategories;
 var private transient array<sMapVoteModeCatalog> MapVoteModeCatalogs;
 var private transient array<int> MapVoteRecordIndices;
 var private transient BTServer_RecordsData MapVoteRecordsSource;
@@ -174,6 +176,7 @@ Function AddMapVoteReplicationInfo( PlayerController Player )
     VRI.BuildMapVoteItem = BuildMapVoteItem;
     VRI.BuildMapVoteQuery = BuildMapVoteQuery;
     VRI.BuildMapVoteCategories = BuildMapVoteCategories;
+    VRI.ApplyMapVoteTier = ApplyMapVoteTier;
     MVRI[MVRI.Length] = VRI;
 }
 
@@ -321,6 +324,9 @@ function LoadMapList()
     local int i,EnabledMapCount;
     local MapListLoader Loader;
 
+    if (MapVoteDifficultyCategories.Length == 0 || UsesPreviousDifficultyDefaults()) {
+        MapVoteDifficultyCategories = DefaultMapVoteDifficultyCategories;
+    }
     MapList.Length = 0; // clear
     MapCount = 0;
 
@@ -462,6 +468,19 @@ private function CacheMapVoteMode(int modeIndex)
     }
 }
 
+private function bool UsesPreviousDifficultyDefaults()
+{
+    return MapVoteDifficultyCategories.Length == 5
+        && MapVoteDifficultyCategories[0].Label == "Easy" && MapVoteDifficultyCategories[0].MaxTier == 2.0
+        && MapVoteDifficultyCategories[1].Label == "Medium" && MapVoteDifficultyCategories[1].MaxTier == 4.0
+        && MapVoteDifficultyCategories[2].Label == "Hard" && MapVoteDifficultyCategories[2].MaxTier == 6.0
+        && MapVoteDifficultyCategories[3].Label == "Expert" && MapVoteDifficultyCategories[3].MaxTier == 8.0
+        && MapVoteDifficultyCategories[4].Label == "Master" && MapVoteDifficultyCategories[4].MaxTier == 0.0
+        && MapVoteDifficultyCategories[0].Tint.A == 0 && MapVoteDifficultyCategories[1].Tint.A == 0
+        && MapVoteDifficultyCategories[2].Tint.A == 0 && MapVoteDifficultyCategories[3].Tint.A == 0
+        && MapVoteDifficultyCategories[4].Tint.A == 0;
+}
+
 // Set tier upper bounds in ascending order. The last category also takes higher tiers.
 private function byte GetTierCategory(float tier)
 {
@@ -486,7 +505,7 @@ private function byte GetMapVoteCategory(int voteIndex)
     local string mapName;
 
     mapName = MapList[voteIndex].MapName;
-    if (mapName == COMPETITIVEMODE || InStr(Locs(mapName), "-random:") != -1) {
+    if (class'BTClient_VRI'.static.IsMapVoteOption(mapName)) {
         return VOTE_OPTIONS_CATEGORY;
     }
     recordIndex = MapVoteRecordIndices[voteIndex];
@@ -500,6 +519,47 @@ private function byte GetMapVoteCategory(int voteIndex)
 private function bool CanBuildMapVoteCatalog()
 {
     return bMapVote && BT != none && BT.RDat != none && !Level.bLevelChange;
+}
+
+private function string ApplyMapVoteTier(
+    BTClient_VRI vri,
+    int voteIndex,
+    string mapName,
+    float previousTier,
+    float newTier)
+{
+    local int recordIndex;
+    local float currentTier;
+
+    if (!CanBuildMapVoteCatalog() || BT.RDatManager == none) {
+        return "Map tier editing is unavailable.";
+    }
+    if (!IsVoteIndexValid(voteIndex) || voteIndex >= MapList.Length || mapName == "" || MapList[voteIndex].MapName != mapName) {
+        vri.NotifyMapVoteCatalogChanged();
+        return "The map list changed. Select the map again.";
+    }
+    if (class'BTClient_VRI'.static.IsMapVoteOption(mapName)) {
+        return "Only maps can have a tier.";
+    }
+
+    CacheMapVoteRecordIndices();
+    recordIndex = MapVoteRecordIndices[voteIndex];
+    if (recordIndex >= 0) {
+        currentTier = BT.RDat.Rec[recordIndex].MapTier;
+    }
+    if (currentTier == newTier) {
+        return "";
+    }
+    if (currentTier != previousTier) {
+        return "The tier changed. Reopen the editor to see the new value.";
+    }
+    if (recordIndex < 0) {
+        recordIndex = BT.RDat.CreateRecord(mapName, BT.RDat.MakeCompactDate(Level));
+    }
+    BT.SetMapTier(recordIndex, newTier);
+    Log(vri.PlayerOwner.GetHumanReadableName() @ "set the tier for" @ mapName @ "from" @ currentTier @ "to" @ newTier,
+        'MapVote');
+    return "";
 }
 
 private function RefreshMapVoteTrophies()
@@ -518,7 +578,7 @@ private function bool BuildMapVoteCategories(
     int modeIndex,
     out array<BTClient_VRI.MapVoteCategory> categories)
 {
-    local int count, i;
+    local int count, i, voteIndex, recordIndex, requesterPlayerId;
     local byte categoryId;
 
     categories.Length = 0;
@@ -529,20 +589,29 @@ private function bool BuildMapVoteCategories(
     RefreshMapVoteTrophies();
     CacheMapVoteRecordIndices();
     CacheMapVoteMode(modeIndex);
+    requesterPlayerId = GetMapVoteRequesterId(vri);
     count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
     categories.Length = count + 2;
     categories[0].Label = "All Maps";
-    categories[0].Count = MapVoteModeCatalogs[modeIndex].VoteIndices.Length;
+    categories[0].Tint = class'HUD'.default.WhiteColor;
     categories[count + 1].Id = byte(count + 1);
     categories[count + 1].Label = "Unrated";
     for (i = 0; i < count; ++i) {
         categories[i + 1].Id = byte(i + 1);
         categories[i + 1].Label = MapVoteDifficultyCategories[i].Label;
+        categories[i + 1].Tint = MapVoteDifficultyCategories[i].Tint;
     }
     for (i = 0; i < MapVoteModeCatalogs[modeIndex].VoteIndices.Length; ++i) {
-        categoryId = GetMapVoteCategory(MapVoteModeCatalogs[modeIndex].VoteIndices[i]);
+        voteIndex = MapVoteModeCatalogs[modeIndex].VoteIndices[i];
+        categoryId = GetMapVoteCategory(voteIndex);
         if (categoryId != VOTE_OPTIONS_CATEGORY) {
+            ++categories[0].Count;
             ++categories[categoryId].Count;
+            recordIndex = MapVoteRecordIndices[voteIndex];
+            if (requesterPlayerId > 0 && recordIndex >= 0 && BT.RDat.HasMapPersonalBest(recordIndex, requesterPlayerId)) {
+                ++categories[0].Completed;
+                ++categories[categoryId].Completed;
+            }
         }
     }
 
@@ -582,7 +651,6 @@ private function bool BuildMapVoteQuery(
 
 private function bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out BTClient_VRI.MapVoteItem item)
 {
-    local int requesterPlayerId;
     local BTClient_VRI.MapVoteItem emptyItem;
 
     item = emptyItem;
@@ -591,19 +659,37 @@ private function bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out BTCl
     }
 
     CacheMapVoteRecordIndices();
-    if (vri.CRI == none && vri.PlayerOwner != none) {
-        vri.CRI = BT.GetRep(vri.PlayerOwner);
-    }
-    if (vri.CRI != none) {
-        requesterPlayerId = vri.CRI.PlayerId;
-    }
     item.VoteIndex = voteIndex;
     item.MapName = MapList[voteIndex].MapName;
     item.Sequence = MapList[voteIndex].Sequence;
     item.bEnabled = MapList[voteIndex].bEnabled;
-    PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex], requesterPlayerId, item);
+    PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex], GetMapVoteRequesterId(vri), item);
 
     return true;
+}
+
+private function int GetMapVoteRequesterId(BTClient_VRI vri)
+{
+    if (vri.CRI == none && vri.PlayerOwner != none) {
+        vri.CRI = BT.GetRep(vri.PlayerOwner);
+    }
+    if (vri.CRI != none) {
+        return vri.CRI.PlayerId;
+    }
+    return 0;
+}
+
+final function NotifyMapVoteProgressChanged(optional int playerId)
+{
+    local int i;
+    local BTClient_VRI vri;
+
+    for (i = 0; i < MVRI.Length; ++i) {
+        vri = BTClient_VRI(MVRI[i]);
+        if (vri != none && (playerId == 0 || (vri.CRI != none && vri.CRI.PlayerId == playerId))) {
+            vri.NotifyMapVoteProgressChanged();
+        }
+    }
 }
 
 static final function PopulateMapVoteStats(
@@ -1126,11 +1212,12 @@ DefaultProperties
 
     RepeatLimit=0   // We have our own system and better!
 
-    MapVoteDifficultyCategories(0)=(Label="Easy",MaxTier=2.0)
-    MapVoteDifficultyCategories(1)=(Label="Medium",MaxTier=4.0)
-    MapVoteDifficultyCategories(2)=(Label="Hard",MaxTier=6.0)
-    MapVoteDifficultyCategories(3)=(Label="Expert",MaxTier=8.0)
-    MapVoteDifficultyCategories(4)=(Label="Master")
+    DefaultMapVoteDifficultyCategories(0)=(Label="Beginner",MaxTier=2.0,Tint=(R=244,G=248,B=252,A=255))
+    DefaultMapVoteDifficultyCategories(1)=(Label="Easy",MaxTier=4.0,Tint=(R=75,G=208,B=136,A=255))
+    DefaultMapVoteDifficultyCategories(2)=(Label="Intermediate",MaxTier=6.0,Tint=(R=255,G=161,B=82,A=255))
+    DefaultMapVoteDifficultyCategories(3)=(Label="Hard",MaxTier=8.0,Tint=(R=248,G=92,B=100,A=255))
+    DefaultMapVoteDifficultyCategories(4)=(Label="Expert",MaxTier=10.0,Tint=(R=182,G=131,B=247,A=255))
+    DefaultMapVoteDifficultyCategories(5)=(Label="Master",MaxTier=12.0,Tint=(R=12,G=13,B=16,A=255))
 
     RandomMapModes(0)="Regular|AS|RTR"
     RandomMapModes(1)="Solo|AS-Solo|STR"

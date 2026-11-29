@@ -197,7 +197,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if (!bLocalMaps) {
         GetCellLeftWidth(6, CellLeft, CellWidth);
         DrawStyle.FontColors[0] = GetColumnColor(6);
-        DrawStyle.DrawText(C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Right, string(mapEntry.Sequence), FontScale);
+        DrawStyle.DrawText(C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Right,
+            string(mapEntry.Sequence), FontScale);
     }
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
@@ -500,7 +501,7 @@ defaultproperties
 
     ColumnHeadings(0)="Hours"
     ColumnHeadings(1)="Map Name"
-    ColumnHeadings(2)="Ranked"
+    ColumnHeadings(2)="Records"
     ColumnHeadings(3)="Best Time"
     ColumnHeadings(4)="Set By"
 	ColumnHeadings(5)="Tier"

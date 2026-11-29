@@ -349,6 +349,26 @@ final function int FindRecord( string mapName )
     return -1;
 }
 
+final function bool HasMapPersonalBest(int recordIndex, int playerId)
+{
+    local int i, levelIndex;
+
+    if (playerId <= 0) {
+        return false;
+    }
+    if (FindRecordSlot(recordIndex, playerId) >= 0) {
+        return true;
+    }
+    for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
+        levelIndex = Rec[recordIndex].SubLevels[i];
+        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex
+            && FindRecordSlot(levelIndex, playerId) >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 final function PopulateMapVoteStats(
     int recordIndex,
     BTServer_PlayersData playerData,
@@ -357,29 +377,24 @@ final function PopulateMapVoteStats(
     out BTClient_VRI.MapVoteItem item)
 {
     local int playerIndex, i, levelIndex;
-    local bool bHasPersonalBest;
 
     item.bHasStats = true;
     item.PlayCentihours = int(Rec[recordIndex].PlayHours*100.0);
     item.Tier = Rec[recordIndex].MapTier;
     item.RecordCount = Rec[recordIndex].PSRL.Length;
-    bHasPersonalBest = FindRecordSlot(recordIndex, requesterPlayerId) != -1;
 
     // Trial times belong to individual levels, but their record counts can be combined.
     for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
         levelIndex = Rec[recordIndex].SubLevels[i];
         if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex) {
             item.RecordCount += Rec[levelIndex].PSRL.Length;
-            if (!bHasPersonalBest) {
-                bHasPersonalBest = FindRecordSlot(levelIndex, requesterPlayerId) != -1;
-            }
         }
     }
 
     if (bDailyTrophy) {
         item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_DailyTrophy;
     }
-    if (bHasPersonalBest) {
+    if (HasMapPersonalBest(recordIndex, requesterPlayerId)) {
         item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
     }
     if (Rec[recordIndex].PSRL.Length > 0) {
