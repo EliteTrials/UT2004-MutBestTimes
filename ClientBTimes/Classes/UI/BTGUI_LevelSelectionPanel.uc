@@ -424,6 +424,10 @@ private function RefreshLevelRecordData()
                 Levels[i].RecordCount = levelRep.NumRecords;
                 Levels[i].TopTime = levelRep.TopTime;
                 Levels[i].TopHolders = levelRep.TopRanks;
+                if (CRI.PersonalLevelRecords.RecordLevel == levelRep) {
+                    Levels[i].PersonalRank = CRI.PersonalLevelRecords.PersonalBest.Rank;
+                    Levels[i].PersonalTime = CRI.PersonalLevelRecords.PersonalBest.RecordTime;
+                }
                 break;
             }
         }
@@ -998,7 +1002,7 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
                 timeLabelWidth + 1, "Top time", #0x9FB6C8FF);
             class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
                 C, W - timeWidth - 10, textY + titleHeight + 4 + (labelHeight - timeHeight) * 0.5,
-                timeText, #0xFFD168FF, timeWidth + 1, 1.0);
+                timeText, class'BTStaticUtils'.default.RacingBestTimeColor, timeWidth + 1, 1.0);
             availableWidth -= timeBlockWidth + 16;
         }
     }
@@ -1183,9 +1187,9 @@ private function DrawTimeCard(
 
     valueY = Y + labelHeight + 12;
     labelColor = #0xC4D9E8FF;
-    timeColor = #0xFFD168FF;
+    timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
     if (bPersonalBest) {
-        labelColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+        labelColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
         timeColor = labelColor;
     }
     DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x0B2237FF);

@@ -115,9 +115,9 @@ defaultproperties
     bPersistent=false
     bAllowedAsLast=true
     bCaptureInput=true
-    bMoveAllowed=false
+    bMoveAllowed=true
     bResizeWidthAllowed=true
-    bResizeHeightAllowed=false
+    bResizeHeightAllowed=true
 
     WinLeft=0.15
     WinTop=0.10
@@ -125,7 +125,7 @@ defaultproperties
     WinHeight=0.80
     FadeTime=1.0
     MinPageHeight=0.4
-    MinPageWidth=0.8
+    MinPageWidth=0.3
 
     Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
         WinLeft=0.0

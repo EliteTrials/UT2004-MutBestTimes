@@ -530,11 +530,11 @@ private function ReceiveBriefing()
     PersonalBestLabel.Caption = "Personal Best";
     if (briefing.bImprove) {
         if (briefing.bHasImproveRecord) {
-            EarnedMedalStack.AddMedal(briefing.ImproveRecordMedal);
+            EarnedMedalStack.SetMedalMask(briefing.ImproveMedalMask);
             PersonalBestTimeLabel.Caption = class'BTClient_Interaction'.static.FormatTimeCompact(
                 briefing.ImprovePersonalTime);
-            PersonalBestLabel.TextColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
-            PersonalBestTimeLabel.TextColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
+            PersonalBestLabel.TextColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+            PersonalBestTimeLabel.TextColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
         } else {
             PersonalBestTimeLabel.Caption = "Not set";
             PersonalBestLabel.TextColor = class'Canvas'.static.MakeColor(198, 220, 236, 255);
@@ -563,8 +563,8 @@ private function ReceiveBriefing()
         PersonalBestTimeLabel.Caption = "Unavailable";
         PersonalBestLabel.TextColor = class'Canvas'.static.MakeColor(198, 220, 236, 255);
         PersonalBestTimeLabel.TextColor = class'Canvas'.static.MakeColor(164, 181, 192, 255);
-        TrialRankLabel.Caption = "Solo trial rank";
-        MedalProgressLabel.Caption = "Progress shown on solo trials";
+        TrialRankLabel.Caption = "Trial rank";
+        MedalProgressLabel.Caption = "Progress shown on trials";
     }
 
     PopulateBriefingItems();
@@ -588,7 +588,7 @@ private function ReceiveBriefing()
 
     if (bHasWeekly) {
         WeeklyRecordsButton.EnableMe();
-        WeeklyPersonalBest.Caption = "PB" @ Eval(briefing.WeeklyRank > 0,
+        WeeklyPersonalBest.Caption = "Personal Best" @ Eval(briefing.WeeklyRank > 0,
             class'BTClient_Interaction'.static.FormatTimeCompact(briefing.PersonalTime), "Not set");
         WeeklyRank.Caption = Eval(briefing.WeeklyRank > 0, "Rank #" $ briefing.WeeklyRank, "Unranked");
         WeeklyTarget.Caption = FormatWeeklyTarget(briefing);
@@ -601,6 +601,9 @@ private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBrie
     local int centiseconds;
     local string timeText;
 
+    if (!briefing.bWeeklyRanked) {
+        return "Medals available once the trial is ranked";
+    }
     if (briefing.WeeklyRank == 1) {
         return "Gold time held";
     }
