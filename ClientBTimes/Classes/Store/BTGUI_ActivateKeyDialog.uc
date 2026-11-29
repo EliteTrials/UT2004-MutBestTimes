@@ -1,7 +1,7 @@
 //=============================================================================
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_ActivateKeyDialog extends FloatingWindow;
+class BTGUI_ActivateKeyDialog extends BTGUI_ScoreboardBase;
 
 var automated GUILabel l_Instructions;
 var automated GUIEditBox eb_Key;

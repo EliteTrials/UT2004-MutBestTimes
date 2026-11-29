@@ -1,7 +1,7 @@
 //=============================================================================
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_KeyActivationFeedback extends FloatingWindow;
+class BTGUI_KeyActivationFeedback extends BTGUI_ScoreboardBase;
 
 var automated GUIScrollTextBox eb_Message;
 var automated GUIButton b_Ok;

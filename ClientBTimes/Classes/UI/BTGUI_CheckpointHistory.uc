@@ -31,10 +31,7 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
 function bool SystemMenuPreDraw(Canvas C)
 {
     BackgroundColor = class'Canvas'.static.MakeColor(7, 26, 42, 245);
-    b_ExitButton.SetPosition(
-        t_WindowTitle.ActualLeft() + t_WindowTitle.ActualWidth() - b_ExitButton.ActualWidth(),
-        t_WindowTitle.ActualTop(), t_WindowTitle.ActualHeight(), t_WindowTitle.ActualHeight(), true
-    );
+    BTGUI_WindowHeader(t_WindowTitle).PositionCloseButton();
     return true;
 }
 

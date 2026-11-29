@@ -21,39 +21,26 @@ function bool AlignFrame(Canvas C)
 
 function AddSystemMenu()
 {
-	b_ExitButton = GUIButton(t_WindowTitle.AddComponent( "XInterface.GUIButton" ));
-	b_ExitButton.Style = Controller.GetStyle( "BTCloseButton", t_WindowTitle.FontScale );
-	b_ExitButton.OnClick = XButtonClicked;
-	b_ExitButton.bNeverFocus=true;
-	b_ExitButton.FocusInstead = t_WindowTitle;
-	b_ExitButton.RenderWeight=1.0;
-	b_ExitButton.bScaleToParent=false;
-	b_ExitButton.bAutoShrink=false;
-	b_ExitButton.OnPreDraw = SystemMenuPreDraw;
-	b_ExitButton.Caption = "X";
-
-	// Do not want OnClick() called from MousePressed()
-	b_ExitButton.bRepeatClick = False;
+    b_ExitButton = BTGUI_WindowHeader(t_WindowTitle).CreateCloseButton(self);
+    b_ExitButton.OnClick = XButtonClicked;
+    b_ExitButton.OnPreDraw = SystemMenuPreDraw;
 }
 
 function bool SystemMenuPreDraw(canvas Canvas)
 {
     BackgroundColor = class'BTClient_Config'.static.FindSavedData().CTable;
-	b_ExitButton.SetPosition(
-        t_WindowTitle.ActualLeft() + t_WindowTitle.ActualWidth() - b_ExitButton.ActualWidth(),
-        t_WindowTitle.ActualTop(), t_WindowTitle.ActualHeight(),
-         t_WindowTitle.ActualHeight(), true
-    );
+    BTGUI_WindowHeader(t_WindowTitle).PositionCloseButton();
 	return true;
 }
 
 defaultproperties
 {
+    bDrawFocusedLast=false
 	i_FrameBG=none
 	Background=Texture'BTScoreBoardBG'
 	BackgroundRStyle=MSTY_Normal
 
-    Begin Object Class=GUIHeader Name=TitleBar
+    Begin Object Class=BTGUI_WindowHeader Name=TitleBar
         WinLeft=0.0
         WinWidth=1.0
         WinTop=0.0
@@ -64,7 +51,6 @@ defaultproperties
         TextIndent=4
         bUseTextHeight=false
         bAcceptsInput=True
-        bNeverFocus=False
         bBoundToParent=true
         bScaleToParent=true
         OnMousePressed=FloatingMousePressed

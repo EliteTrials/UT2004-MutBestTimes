@@ -4,8 +4,11 @@ defaultproperties
 {
 	KeyName="BTCloseButton"
 
-	ImgColors(0)=(B=0,G=0,R=255,A=140)
-    ImgColors(1)=(B=0,G=0,R=255,A=240)
+    ImgColors(0)=(R=37,G=65,B=84,A=240)
+    ImgColors(1)=(R=157,G=52,B=70,A=255)
+    ImgColors(2)=(R=157,G=52,B=70,A=255)
+    ImgColors(3)=(R=109,G=33,B=48,A=255)
+    ImgColors(4)=(R=30,G=47,B=63,A=180)
 
     FontNames(0)="UT2MidGameFont"
     FontNames(1)="UT2MidGameFont"
