@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 404;
+const BTClientBuildRevision = 431;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -4175,18 +4175,32 @@ static final function string CompactDateToString( int date )
 
 private static function string FixDate( int Date[3] )
 {
-    local string FixedDate;
+    local string dayText, monthName;
 
-    // Fix date
+    if( Date[0] <= 0 || Date[1] < 1 || Date[1] > 12 || Date[2] <= 0 )
+        return "N/A";
+
+    switch( Date[1] )
+    {
+        case 1: monthName = "jan"; break;
+        case 2: monthName = "feb"; break;
+        case 3: monthName = "mar"; break;
+        case 4: monthName = "apr"; break;
+        case 5: monthName = "may"; break;
+        case 6: monthName = "jun"; break;
+        case 7: monthName = "jul"; break;
+        case 8: monthName = "aug"; break;
+        case 9: monthName = "sep"; break;
+        case 10: monthName = "oct"; break;
+        case 11: monthName = "nov"; break;
+        case 12: monthName = "dec"; break;
+    }
+
     if( Date[0] < 10 )
-        FixedDate = "0"$Date[0];
-    else FixedDate = string(Date[0]);
+        dayText = "0" $ string(Date[0]);
+    else dayText = string(Date[0]);
 
-    if( Date[1] < 10 )
-        FixedDate $= "/0"$Date[1];
-    else FixedDate $= "/"$Date[1];
-
-    return FixedDate$"/"$Right( Date[2], 2 );
+    return dayText $ " " $ monthName $ " " $ string(Date[2]);
 }
 
 #include classes/BTColorHashUtil.uci

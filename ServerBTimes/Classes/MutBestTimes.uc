@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 422;
+const BTServerBuildRevision             = 433;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -6467,23 +6467,37 @@ private function SendEventDescription( BTClient_ClientReplication CR )
     }
 }
 
-// Merge a numeric date to a string date DD/MM/YY
+// Format a compact date as day abbreviated-month year.
 final function string MaskToDate( int date )
 {
     local int day, month, year;
-    local string FixedDate;
+    local string dayText, monthName;
 
     RDat.GetCompactDate( date, year, month, day );
-        // Fix date
+    if( day <= 0 || month < 1 || month > 12 || year <= 0 )
+        return "N/A";
+
+    switch( month )
+    {
+        case 1: monthName = "jan"; break;
+        case 2: monthName = "feb"; break;
+        case 3: monthName = "mar"; break;
+        case 4: monthName = "apr"; break;
+        case 5: monthName = "may"; break;
+        case 6: monthName = "jun"; break;
+        case 7: monthName = "jul"; break;
+        case 8: monthName = "aug"; break;
+        case 9: monthName = "sep"; break;
+        case 10: monthName = "oct"; break;
+        case 11: monthName = "nov"; break;
+        case 12: monthName = "dec"; break;
+    }
+
     if( day < 10 )
-        FixedDate = "0"$day;
-    else FixedDate = string(day);
+        dayText = "0" $ string(day);
+    else dayText = string(day);
 
-    if( month < 10 )
-        FixedDate $= "/0"$month;
-    else FixedDate $= "/"$month;
-
-    return FixedDate$"/"$Right( year, 2 );
+    return dayText $ " " $ monthName $ " " $ string(year);
 }
 
 private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(

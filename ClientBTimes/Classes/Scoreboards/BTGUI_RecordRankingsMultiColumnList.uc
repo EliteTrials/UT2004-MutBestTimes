@@ -382,7 +382,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
+    DrawStyle.DrawText( C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Right,
         class'BTClient_Interaction'.static.CompactDateToString( recordsPRI.RecordRanks[sortItem].Date ), FontScale );
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
@@ -485,14 +485,14 @@ defaultproperties
     ExpandLastColumn=true
     InitColumnPerc(0)=0.080
     InitColumnPerc(1)=0.125
-    InitColumnPerc(2)=0.330
-    InitColumnPerc(3)=0.315
-    InitColumnPerc(4)=0.14
+    InitColumnPerc(2)=0.315
+    InitColumnPerc(3)=0.300
+    InitColumnPerc(4)=0.17
     ColumnHeadingHints(0)="Position on the map for this time; Rank 1 is the fastest."
     ColumnHeadingHints(1)="Performance Rating. Based on the players performance relative to that of other players, and the map's rated difficulty. The performance is hidden and represented as (performance*best/10.00)."
     ColumnHeadingHints(2)="Name"
     ColumnHeadingHints(3)="Record time. Icons: ghost = replay available; disc = checkpoint used; medal = fastest time; check = your record on this map."
-    ColumnHeadingHints(4)="The date when the player did set this record time. In the following order Day/Month/Year."
+    ColumnHeadingHints(4)="The date when the player set this record time, shown as day abbreviated-month year."
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight

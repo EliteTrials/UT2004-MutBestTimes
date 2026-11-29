@@ -115,7 +115,7 @@ function bool InternalOnDraw(Canvas C)
             icon = HeadingIcons[i];
         }
         if (icon != none && icon.MaterialVSize() > 0) {
-            iconHeight = FMin(14.0, height - 6.0);
+            iconHeight = FMin(20.0, height - 4.0);
             iconWidth = iconHeight*icon.MaterialUSize()/icon.MaterialVSize();
             if (textWidth > iconWidth + 14.0 && iconHeight > 0.0) {
                 textWidth -= iconWidth + 4.0;
