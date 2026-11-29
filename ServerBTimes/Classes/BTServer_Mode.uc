@@ -82,7 +82,7 @@ function PlayerCompletedMap( PlayerController player, int playerSlot, float play
 {
     local name outTargetAchievementId;
 
-    if( AchievementsManager.TestMapTrigger( outTargetAchievementId, Level.Title, playSeconds ) )
+    if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playSeconds) )
     {
         PDatManager.ProgressAchievementByID( playerSlot, outTargetAchievementId );
     }

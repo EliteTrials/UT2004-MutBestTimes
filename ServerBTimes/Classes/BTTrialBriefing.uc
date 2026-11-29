@@ -314,6 +314,9 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
             client.ClientReceiveDailyTrophy(trophy);
         }
     }
+    if (BT.AchievementsManager != none) {
+        BT.AchievementsManager.SendMapAchievements(BT.PDat, client);
+    }
     client.ClientEndTrialBriefing();
 }
 

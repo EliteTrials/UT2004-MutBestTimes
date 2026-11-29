@@ -16,7 +16,7 @@ enum EBriefingAction
 var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame, ChallengeFrame;
 var private automated BTGUI_SectionPanel CurrentTrialFrame;
 var private automated GUIScrollTextBox RecapText, ServerText, TrophyDetails;
-var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, TrophiesButton;
+var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, CollectionButton;
 var private automated GUIButton CurrentTrialPlayButton;
 var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
 var private automated BTGUI_LevelItemsListBox TrophyList;
@@ -32,7 +32,7 @@ var private string SelectedTrophyMap, WelcomeText, ActionMap, ActionStatus;
 var private BTClient_ClientReplication Client;
 var private int DisplayedBriefingSerial, DailyTrophiesEarned, DailyTrophiesTotal;
 var private int LastDailyTrophyCountdown, LastTrophyHeaderWidth, LastWelcomeWidth;
-var private int PendingActionId;
+var private int PendingActionId, SelectedAchievementIndex;
 var private bool bArrivalPresentation, bShowing, bHasWeeklyTrial, bHasServerContent, bWeeklyAction;
 
 delegate OnBriefingLoaded(BTClient_ClientReplication client);
@@ -54,8 +54,8 @@ final function SetArrivalPresentation()
 function InitComponent(GUIController myController, GUIComponent myOwner)
 {
     super.InitComponent(myController, myOwner);
-    TrophyList.List.OnChange = SelectTrophy;
-    TrophyList.List.OnDrawItem = DrawDailyTrophy;
+    TrophyList.List.OnChange = SelectBriefingItem;
+    TrophyList.List.OnDrawItem = DrawBriefingItem;
     class'BTStaticUtils'.static.ApplyCompactScrollBar(TrophyList.MyScrollBar, myController);
     class'BTStaticUtils'.static.ApplyCompactScrollBars(RecapText, myController);
     class'BTStaticUtils'.static.ApplyCompactScrollBars(ServerText, myController);
@@ -104,6 +104,8 @@ private function bool RequestBriefing(Canvas C)
         ClearPendingAction();
         Client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
         DisplayedBriefingSerial = 0;
+        SelectedAchievementIndex = -1;
+        SelectedTrophyMap = "";
         ActionStatus = "";
         WelcomeLabel.Caption = "Loading your briefing...";
     }
@@ -149,7 +151,7 @@ private function UpdateDailyTrophyCountdown(Canvas C)
 {
     local int remaining, headerWidth;
     local float textWidth, textHeight;
-    local string progress, countdown, caption;
+    local string progress, countdown, caption, sectionTitle;
     local Font oldFont;
 
     if (DisplayedBriefingSerial == 0) {
@@ -164,17 +166,30 @@ private function UpdateDailyTrophyCountdown(Canvas C)
 
     LastDailyTrophyCountdown = remaining;
     LastTrophyHeaderWidth = headerWidth;
+    sectionTitle = "TODAY'S TROPHIES";
+    if (Client.BriefingAchievements.Length > 0) {
+        if (DailyTrophiesTotal == 0) {
+            TrophyFrame.Caption = "MAP ACHIEVEMENTS";
+            return;
+        }
+        sectionTitle = "TROPHIES & MAP ACHIEVEMENTS";
+    }
+
     progress = DailyTrophiesEarned $ "/" $ DailyTrophiesTotal;
     countdown = FormatDailyTrophyCountdown(remaining);
-    caption = "TODAY'S TROPHIES  |  " $ progress $ " EARNED  |  RESET IN " $ countdown;
+    caption = sectionTitle $ "  |  " $ progress $ " EARNED  |  RESET IN " $ countdown;
     oldFont = C.Font;
     C.Font = Font'UT2003Fonts.jFontSmallText800x600';
     C.TextSize(caption, textWidth, textHeight);
     if (textWidth > headerWidth) {
-        caption = "TODAY'S TROPHIES  |  " $ progress $ "  |  " $ countdown;
+        caption = sectionTitle $ "  |  " $ progress $ "  |  " $ countdown;
         C.TextSize(caption, textWidth, textHeight);
         if (textWidth > headerWidth) {
-            caption = "TROPHIES  |  " $ progress $ "  |  " $ countdown;
+            if (Client.BriefingAchievements.Length > 0) {
+                caption = "TROPHIES & ACHIEVEMENTS";
+            } else {
+                caption = "TROPHIES  |  " $ progress $ "  |  " $ countdown;
+            }
         }
     }
     C.Font = oldFont;
@@ -304,7 +319,7 @@ private function LayoutTrophies(
         listTop - TrophyList.VertBorder*0.5/panelHeight,
         width + TrophyList.HorzBorder/panelWidth, listHeight + TrophyList.VertBorder/panelHeight);
 
-    if (bHasWeeklyTrial) {
+    if (bHasWeeklyTrial && (Client == none || Client.BriefingAchievements.Length == 0)) {
         columns = Clamp(int(width*panelWidth/130.0), 1, 5);
         rows = Max(1, int(listHeight*panelHeight/98.0));
     } else {
@@ -324,7 +339,7 @@ private function LayoutTrophies(
         buttonWidth = (width - gapX)*0.5;
         TrophyActionButton.SetPosition(x, buttonTop, buttonWidth, actionHeight);
     }
-    TrophiesButton.SetPosition(x + width - buttonWidth, buttonTop, buttonWidth, actionHeight);
+    CollectionButton.SetPosition(x + width - buttonWidth, buttonTop, buttonWidth, actionHeight);
 }
 
 private function LayoutWeeklyTrial(
@@ -426,9 +441,9 @@ private function ReceiveBriefing()
 {
     local BTClient_ClientReplication.sTrialBriefing briefing;
     local CacheManager.MapRecord previewRecord;
-    local string text, previousTrophy;
+    local string text;
     local float medalGap;
-    local int i, remaining, selectedIndex, earnedTrophies;
+    local int remaining;
     local bool bHasLink, bHasWeekly, bHasChanges;
 
     if (!bShowing || Client == none) {
@@ -552,24 +567,7 @@ private function ReceiveBriefing()
         MedalProgressLabel.Caption = "Progress shown on solo trials";
     }
 
-    previousTrophy = SelectedTrophyMap;
-    TrophyList.List.Clear();
-    for (i = 0; i < Client.DailyTrophies.Length; ++i) {
-        TrophyList.List.Add(TrophyIcon, i, 0);
-        if (Client.DailyTrophies[i].bEarned) {
-            ++earnedTrophies;
-        }
-        if (Client.DailyTrophies[i].MapName == previousTrophy) {
-            selectedIndex = i;
-        }
-    }
-    DailyTrophiesEarned = earnedTrophies;
-    DailyTrophiesTotal = Client.DailyTrophies.Length;
-    LastDailyTrophyCountdown = -1;
-    if (TrophyList.List.ItemCount > 0) {
-        TrophyList.List.SetIndex(selectedIndex);
-    }
-    SelectTrophy(TrophyList.List);
+    PopulateBriefingItems();
 
     WeeklyPreview.Image = none;
     WeeklyAuthor.Caption = "";
@@ -684,7 +682,49 @@ private function bool PlayCurrentTrial(GUIComponent sender)
     return true;
 }
 
-private function DrawDailyTrophy(
+private function PopulateBriefingItems()
+{
+    local GUIVertImageList list;
+    local Material icon;
+    local string previousTrophy;
+    local int i, selectedIndex, achievementCount;
+
+    list = TrophyList.List;
+    previousTrophy = SelectedTrophyMap;
+    achievementCount = Client.BriefingAchievements.Length;
+    if (SelectedAchievementIndex >= 0 && SelectedAchievementIndex < achievementCount) {
+        selectedIndex = SelectedAchievementIndex;
+    }
+
+    list.Clear();
+    for (i = 0; i < achievementCount; ++i) {
+        icon = Material(DynamicLoadObject(Client.BriefingAchievements[i].Icon, class'Material', true));
+        if (icon == none) {
+            icon = class'BTUI_AchievementState'.default.AchievementDefaultIcon;
+        }
+        list.Add(icon, i, 0);
+    }
+
+    DailyTrophiesEarned = 0;
+    DailyTrophiesTotal = Client.DailyTrophies.Length;
+    for (i = 0; i < DailyTrophiesTotal; ++i) {
+        list.Add(TrophyIcon, achievementCount + i, 0);
+        if (Client.DailyTrophies[i].bEarned) {
+            ++DailyTrophiesEarned;
+        }
+        if (Client.DailyTrophies[i].MapName == previousTrophy) {
+            selectedIndex = achievementCount + i;
+        }
+    }
+
+    LastDailyTrophyCountdown = -1;
+    if (list.ItemCount > 0) {
+        list.SetIndex(selectedIndex);
+    }
+    SelectBriefingItem(list);
+}
+
+private function DrawBriefingItem(
     Canvas C,
     int item,
     float X,
@@ -695,14 +735,19 @@ private function DrawDailyTrophy(
     bool bPending)
 {
     local GUIVertImageList list;
-    local int relativeItem;
+    local int relativeItem, achievementCount, trophyIndex;
 
-    if (Client == none || item < 0 || item >= Client.DailyTrophies.Length) {
+    if (Client == none || item < 0) {
+        return;
+    }
+
+    achievementCount = Client.BriefingAchievements.Length;
+    if (item >= achievementCount + Client.DailyTrophies.Length) {
         return;
     }
 
     list = TrophyList.List;
-    relativeItem = list.FindItem(item) - list.Top;
+    relativeItem = item - list.Top;
     if (relativeItem < 0 || relativeItem >= list.NoVisibleRows * list.NoVisibleCols) {
         return;
     }
@@ -711,8 +756,34 @@ private function DrawDailyTrophy(
     Y = list.ClientBounds[1] + (relativeItem / list.NoVisibleCols)*list.ItemHeight + list.VertBorder*0.5;
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
-    class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon, TrophyCardTitle(Client.DailyTrophies[item].MapName),
-        X, Y, W, H, Client.DailyTrophies[item].bEarned, bSelected || bPending, bHasWeeklyTrial, "EARNED", "READY");
+
+    if (item < achievementCount) {
+        class'BTGUI_Achievements'.static.DrawAchievementCard(
+            C,
+            Client.BriefingAchievements[item],
+            list.Elements[item].Image,
+            X,
+            Y,
+            W,
+            H,
+            bSelected || bPending,
+            true);
+    } else {
+        trophyIndex = item - achievementCount;
+        class'BTStaticUtils'.static.DrawTrophyCard(
+            C,
+            TrophyIcon,
+            TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName),
+            X,
+            Y,
+            W,
+            H,
+            Client.DailyTrophies[trophyIndex].bEarned,
+            bSelected || bPending,
+            bHasWeeklyTrial && achievementCount == 0,
+            "EARNED",
+            "READY");
+    }
 }
 
 private function string TrophyCardTitle(string mapName)
@@ -731,19 +802,39 @@ private function string SignedNumber(float value)
     return string(value);
 }
 
-private function SelectTrophy(GUIComponent sender)
+private function SelectBriefingItem(GUIComponent sender)
 {
-    local int i;
+    local int item, achievementCount;
     local BTClient_ClientReplication.sDailyTrophy trophy;
+    local BTClient_ClientReplication.sAchievementState achievement;
 
-    i = TrophyList.List.GetItem();
-    if (Client == none || i < 0 || i >= Client.DailyTrophies.Length) {
-        SelectedTrophyMap = "";
+    SelectedTrophyMap = "";
+    SelectedAchievementIndex = -1;
+    CollectionButton.Caption = "My Trophies";
+    CollectionButton.SetHint("Open your trophy collection.");
+    item = TrophyList.List.GetItem();
+    if (Client != none) {
+        achievementCount = Client.BriefingAchievements.Length;
+    }
+    if (Client == none || item < 0 || item >= achievementCount + Client.DailyTrophies.Length) {
+        TrophyList.SetHint("");
         TrophyDetails.MyScrollText.SetContent("No daily trophies available.");
         return;
     }
 
-    trophy = Client.DailyTrophies[i];
+    if (item < achievementCount) {
+        achievement = Client.BriefingAchievements[item];
+        SelectedAchievementIndex = item;
+        CollectionButton.Caption = "My Achievements";
+        CollectionButton.SetHint("Open your achievements.");
+        TrophyList.SetHint(achievement.Title);
+        TrophyDetails.MyScrollText.SetContent(achievement.Title $ "|" $ achievement.Description $ "|"
+            $ class'BTGUI_Achievements'.static.GetAchievementStatusText(achievement.bEarned, achievement.Progress, achievement.Count)
+            $ "    " $ class'BTGUI_Achievements'.static.GetAchievementPointsText(achievement.Points));
+        return;
+    }
+
+    trophy = Client.DailyTrophies[item - achievementCount];
     SelectedTrophyMap = trophy.MapName;
     TrophyList.SetHint(trophy.MapName);
     TrophyDetails.MyScrollText.SetContent(trophy.MapName $ "|" $ Repl(trophy.Description, trophy.MapName, TrophyCardTitle(trophy.MapName)) $ "|"
@@ -907,9 +998,9 @@ private function ClearPendingAction()
     }
 }
 
-private function bool OpenTrophyCollection(GUIComponent sender)
+private function bool OpenCollection(GUIComponent sender)
 {
-    PlayerOwner().ConsoleCommand("ShowTrophies");
+    PlayerOwner().ConsoleCommand(Eval(SelectedAchievementIndex >= 0, "ShowAchievements", "ShowTrophies"));
     return true;
 }
 
@@ -950,6 +1041,7 @@ defaultproperties
     PropagateVisibility=false
     OnPreDraw=RequestBriefing
     OnTimer=TrialActionTimedOut
+    SelectedAchievementIndex=-1
     TrophyIcon=Texture'CompetitorTrophyIcon'
 
     Begin Object Class=BTGUI_SectionPanel Name=oRecapFrame
@@ -1267,7 +1359,7 @@ defaultproperties
     End Object
     TrophyActionFeedback=oTrophyActionFeedback
 
-    Begin Object Class=GUIButton Name=oTrophiesButton
+    Begin Object Class=GUIButton Name=oCollectionButton
         WinLeft=0.402
         WinTop=0.921
         WinWidth=0.128
@@ -1279,9 +1371,9 @@ defaultproperties
         bAutoShrink=false
         Caption="My Trophies"
         Hint="Open your trophy collection."
-        OnClick=OpenTrophyCollection
+        OnClick=OpenCollection
     End Object
-    TrophiesButton=oTrophiesButton
+    CollectionButton=oCollectionButton
 
     Begin Object Class=GUIImage Name=oWeeklyPreview
         WinLeft=0.582

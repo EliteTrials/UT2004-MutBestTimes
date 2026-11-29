@@ -764,7 +764,14 @@ final static preoperator Color #( int rgbInt )
     return c;
 }
 
-private function float DrawAchievementText(Canvas C, string text, float X, float Y, float width, int maxLines, optional bool bBold)
+private static final function float DrawAchievementText(
+    Canvas C,
+    string text,
+    float X,
+    float Y,
+    float width,
+    int maxLines,
+    optional bool bBold)
 {
     local array<string> lines;
     local int i, lineCount;
@@ -978,18 +985,8 @@ function bool InternalOnDrawAccoladePoints(Canvas C)
 
 function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local BTClient_ClientReplication.sAchievementState achievement;
     local GUIVertImageList list;
-    local Material icon;
-    local int listIndex, relativeItem, descriptionLines;
-    local float iconSize, contentX, contentWidth, titleHeight, footerTop;
-    local float pointsWidth, textHeight, progressRatio;
-    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
-    local byte oldStyle;
-    local bool oldCenter;
-    local Color oldDrawColor, borderColor;
-    local Font oldFont;
-    local string pointsText, statusText;
+    local int listIndex, relativeItem;
 
     if (CRI == none || Item < 0 || Item >= CRI.AchievementsStates.Length) {
         return;
@@ -1007,12 +1004,50 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
     Y = list.ClientBounds[1] + (relativeItem/list.NoVisibleCols)*list.ItemHeight + list.VertBorder*0.5;
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
+    DrawAchievementCard(C, CRI.AchievementsStates[Item], list.Elements[listIndex].Image, X, Y, W, H, bSelected || bPending);
+}
+
+static final function string GetAchievementStatusText(bool bEarned, int progress, int count)
+{
+    if (bEarned) {
+        return "Completed";
+    }
+    if (count > 0) {
+        return string(Clamp(progress, 0, count)) $ " / " $ string(count);
+    }
+    return "Not started";
+}
+
+static final function string GetAchievementPointsText(int points)
+{
+    return string(points) @ Eval(points == 1, "pt", "pts");
+}
+
+static final function DrawAchievementCard(
+    Canvas C,
+    BTClient_ClientReplication.sAchievementState achievement,
+    Material icon,
+    float X,
+    float Y,
+    float W,
+    float H,
+    bool bSelected,
+    optional bool bCompact)
+{
+    local int descriptionLines, titleLines;
+    local float iconSize, contentX, contentWidth, titleHeight, footerTop;
+    local float pointsWidth, textHeight, progressRatio;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor, borderColor;
+    local Font oldFont;
+    local string pointsText, statusText;
+
     if (W <= 0 || H <= 0) {
         return;
     }
 
-    achievement = CRI.AchievementsStates[Item];
-    icon = list.Elements[listIndex].Image;
     oldClipX = C.ClipX;
     oldClipY = C.ClipY;
     oldOrgX = C.OrgX;
@@ -1043,6 +1078,16 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
     contentX = iconSize + 24;
     contentWidth = FMax(0, W - contentX - 12);
     footerTop = H - 32;
+    titleLines = 2;
+    if (bCompact) {
+        iconSize = FMin(iconSize, 44);
+        contentX = iconSize + 20;
+        contentWidth = FMax(0, W - contentX - 12);
+        footerTop = H - 28;
+        if (H < 78) {
+            titleLines = 1;
+        }
+    }
 
     // Keep the animated effect visible behind the icon and soften it under text.
     C.SetPos(contentX - 8, 2);
@@ -1060,26 +1105,16 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
 
     C.Style = 1;
     C.DrawColor = #0xF4F7FAFF;
-    titleHeight = DrawAchievementText(C, achievement.Title, contentX, 12, contentWidth, 2, true);
-    C.StrLen("T", pointsWidth, textHeight);
-    descriptionLines = Clamp(int((footerTop - titleHeight - 28)/(textHeight + 3)), 0, 3);
-    C.DrawColor = #0xAFBECCFF;
-    DrawAchievementText(C, achievement.Description, contentX, titleHeight + 18, contentWidth, descriptionLines);
-
-    if (achievement.bEarned) {
-        statusText = "Completed";
-    } else if (achievement.Count > 0) {
-        statusText = string(Clamp(achievement.Progress, 0, achievement.Count)) $ " / " $ string(achievement.Count);
-    } else {
-        statusText = "Not started";
+    titleHeight = DrawAchievementText(C, achievement.Title, contentX, 12, contentWidth, titleLines, true);
+    if (!bCompact) {
+        C.StrLen("T", pointsWidth, textHeight);
+        descriptionLines = Clamp(int((footerTop - titleHeight - 28)/(textHeight + 3)), 0, 3);
+        C.DrawColor = #0xAFBECCFF;
+        DrawAchievementText(C, achievement.Description, contentX, titleHeight + 18, contentWidth, descriptionLines);
     }
 
-    pointsText = string(achievement.Points);
-    if (achievement.Points == 1) {
-        pointsText @= "pt";
-    } else {
-        pointsText @= "pts";
-    }
+    statusText = GetAchievementStatusText(achievement.bEarned, achievement.Progress, achievement.Count);
+    pointsText = GetAchievementPointsText(achievement.Points);
     C.StrLen(pointsText, pointsWidth, textHeight);
     C.DrawColor = #0xB1C6D8FF;
     if (achievement.bEarned) {
@@ -1106,7 +1141,7 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
         }
     }
 
-    if (bSelected || bPending) {
+    if (bSelected) {
         borderColor = #0xF0C44CFF;
     } else if (achievement.bEarned) {
         borderColor = #0x2C8F72FF;

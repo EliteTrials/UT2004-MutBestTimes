@@ -845,13 +845,8 @@ function PlayerCompletedMap( PlayerController player, int playerSlot, float play
         TeamFinishedMap( player, playSeconds );
     }
 
-    if( Left( Level.Title, 13 ) == "TechChallenge" )
-    {
-        PDatManager.ProgressAchievementByType( playerSlot, 'FinishTech', 1 );
-    }
-    else if( Left( Level.Title, 9 ) == "EgyptRuin" )
-    {
-        PDatManager.ProgressAchievementByType( playerSlot, 'FinishRuin', 1 );
+    if (AchievementsManager.MapCompletionAchievementType != '') {
+        PDatManager.ProgressAchievementByType(playerSlot, AchievementsManager.MapCompletionAchievementType, 1);
     }
 
     // Complete a Solo map

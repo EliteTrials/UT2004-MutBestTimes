@@ -70,6 +70,15 @@ struct sMapTrigger
 var() array<sMapTrigger> MapTriggers;
 var config array<sMapTrigger> CustomMapTriggers;
 
+struct sMapAchievement
+{
+    var name ID;
+    var BTClient_ClientReplication.sAchievementState State;
+};
+var private array<sMapAchievement> MapAchievements;
+var private array<int> ActiveMapTriggers;
+var name MapCompletionAchievementType;
+
 final function string GetCategoryIcon(string categoryId)
 {
     local int i;
@@ -130,16 +139,114 @@ final static function BTAchievements Load()
     return achievementsManager;
 }
 
-final function InitForMap( MutBestTimes BT, string mapName, string mapTitle )
+final function InitForMap(MutBestTimes BT, string mapTitle)
+{
+    local int i, j;
+    local name eventId;
+
+    for (i = 0; i < MapTriggers.Length; ++i) {
+        if (!CmpWithAsterik(MapTriggers[i].MapTitle, mapTitle)) {
+            continue;
+        }
+
+        // The first matching trigger for an event determines its achievement and time limit.
+        eventId = MapTriggers[i].Event;
+        for (j = 0; j < ActiveMapTriggers.Length; ++j) {
+            if (MapTriggers[ActiveMapTriggers[j]].Event == eventId) {
+                break;
+            }
+        }
+        if (j < ActiveMapTriggers.Length) {
+            continue;
+        }
+
+        ActiveMapTriggers[j] = i;
+        if (eventId != '') {
+            BT.Spawn(class'BTServer_AchievementListener', BT, eventId);
+        }
+        RegisterMapAchievement(MapTriggers[i].Target);
+    }
+
+    if (BT.bSoloMap && !BT.bGroupMap) {
+        if (Left(mapTitle, 13) == "TechChallenge") {
+            MapCompletionAchievementType = 'FinishTech';
+        } else if (Left(mapTitle, 9) == "EgyptRuin") {
+            MapCompletionAchievementType = 'FinishRuin';
+        }
+
+        if (MapCompletionAchievementType != '') {
+            RegisterMapAchievementType(MapCompletionAchievementType);
+        }
+    }
+}
+
+final function RegisterMapAchievement(name achievementId)
+{
+    local int index;
+    local sAchievement achievement;
+    local sMapAchievement entry;
+
+    if (HasMapAchievement(achievementId)) {
+        return;
+    }
+
+    index = FindAchievementByID(achievementId);
+    if (index < 0) {
+        return;
+    }
+
+    achievement = Achievements[index];
+    entry.ID = achievementId;
+    entry.State.Title = achievement.Title;
+    entry.State.Description = achievement.Description;
+    entry.State.Icon = achievement.Icon;
+    if (entry.State.Icon == "") {
+        entry.State.Icon = GetCategoryIcon(achievement.CatID);
+    }
+    entry.State.Count = achievement.Count;
+    entry.State.Points = achievement.Points;
+    entry.State.EffectColor = achievement.EffectColor;
+    MapAchievements[MapAchievements.Length] = entry;
+    if (achievement.CompletionType != '') {
+        RegisterMapAchievementType(achievement.CompletionType);
+    }
+}
+
+private final function RegisterMapAchievementType(name achievementType)
 {
     local int i;
 
-    for( i = 0; i < MapTriggers.Length; ++ i )
-    {
-        if( MapTriggers[i].Event != '' && MapTriggers[i].MapTitle == mapTitle )
-        {
-            BT.Spawn( class'BTServer_AchievementListener', BT, MapTriggers[i].Event );
+    for (i = 0; i < Achievements.Length; ++i) {
+        if (Achievements[i].Type == achievementType) {
+            RegisterMapAchievement(Achievements[i].ID);
         }
+    }
+}
+
+final function bool HasMapAchievement(name achievementId)
+{
+    local int i;
+
+    for (i = 0; i < MapAchievements.Length; ++i) {
+        if (MapAchievements[i].ID == achievementId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+final function SendMapAchievements(BTServer_PlayersData players, BTClient_ClientReplication client)
+{
+    local int i, achievementSlot;
+    local BTClient_ClientReplication.sAchievementState achievement;
+
+    for (i = 0; i < MapAchievements.Length; ++i) {
+        achievement = MapAchievements[i].State;
+        achievementSlot = players.FindAchievementStatusByID(client.myPlayerSlot, MapAchievements[i].ID);
+        if (achievementSlot >= 0) {
+            achievement.Progress = Min(players.Player[client.myPlayerSlot].Achievements[achievementSlot].Progress, achievement.Count);
+        }
+        client.ClientReceiveBriefingAchievement(achievement);
     }
 }
 
@@ -212,40 +319,23 @@ final static function bool CmpWithAsterik(string a, string b)
         || (asterik != -1 && Left( a, asterik ) ~= Left( b, asterik ));
 }
 
-final function bool TestMapTrigger( out name target, string title, optional float recordTime, optional name eventStr )
+final function bool TestMapTrigger(out name target, float recordTime, optional name eventId)
 {
-    local int i;
+    local int i, triggerIndex;
+    local float timeLimit;
 
-    if( eventStr != '' )
-    {
-        for( i = 0; i < MapTriggers.Length; ++ i )
-        {
-            if( MapTriggers[i].Event != eventStr )
-            {
-                continue;
-            }
-
-            if( CmpWithAsterik( MapTriggers[i].MapTitle, title) )
-            {
-                target = MapTriggers[i].Target;
-                return MapTriggers[i].Time <= 0 || recordTime <= MapTriggers[i].Time;
-            }
-        }
-        return false;
-    }
-
-    for( i = 0; i < MapTriggers.Length; ++ i )
-    {
-        if( MapTriggers[i].Event != '' )
-        {
+    for (i = 0; i < ActiveMapTriggers.Length; ++i) {
+        triggerIndex = ActiveMapTriggers[i];
+        if (MapTriggers[triggerIndex].Event != eventId) {
             continue;
         }
 
-        if( CmpWithAsterik( MapTriggers[i].MapTitle, title) )
-        {
-            target = MapTriggers[i].Target;
-            return recordTime <= MapTriggers[i].Time || MapTriggers[i].Time == -1;
+        target = MapTriggers[triggerIndex].Target;
+        timeLimit = MapTriggers[triggerIndex].Time;
+        if (eventId == '') {
+            return recordTime <= timeLimit || timeLimit == -1;
         }
+        return timeLimit <= 0 || recordTime <= timeLimit;
     }
     return false;
 }

@@ -185,11 +185,13 @@ struct sDailyTrophy
 var transient sBriefingRecap BriefingRecap;
 var transient sTrialBriefing TrialBriefing;
 var transient array<sDailyTrophy> DailyTrophies;
+var transient array<sAchievementState> BriefingAchievements;
 var transient float DailyTrophiesResetAt;
 var transient int TrialBriefingSerial;
 var transient int BriefingActionSerial;
 var private transient sTrialBriefing IncomingTrialBriefing;
 var private transient array<sDailyTrophy> IncomingDailyTrophies;
+var private transient array<sAchievementState> IncomingBriefingAchievements;
 var private transient float NextBriefingRequest, NextBriefingRefresh, NextBriefingAction;
 var private transient bool bSentTrialBriefing, bTrialBriefingDirty;
 var transient bool bBriefingSpawnPending, bOpenTrialBriefing;
@@ -394,7 +396,7 @@ replication
 
     reliable if (Role == ROLE_Authority)
         ClientBeginTrialBriefing, ClientSetBriefingMessage, ClientSetBriefingLink, ClientSetBriefingLostMaps,
-        ClientReceiveDailyTrophy, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
+        ClientReceiveDailyTrophy, ClientReceiveBriefingAchievement, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
@@ -1025,11 +1027,18 @@ final simulated function ClientBeginTrialBriefing(sTrialBriefing briefing)
 {
     IncomingTrialBriefing = briefing;
     IncomingDailyTrophies.Length = 0;
+    IncomingBriefingAchievements.Length = 0;
 }
 
 final simulated function ClientReceiveDailyTrophy(sDailyTrophy trophy)
 {
     IncomingDailyTrophies[IncomingDailyTrophies.Length] = trophy;
+}
+
+final simulated function ClientReceiveBriefingAchievement(sAchievementState achievement)
+{
+    InitializeAchievementState(achievement);
+    IncomingBriefingAchievements[IncomingBriefingAchievements.Length] = achievement;
 }
 
 final simulated function ClientSetBriefingMessage(string headline, string message)
@@ -1053,7 +1062,9 @@ final simulated function ClientEndTrialBriefing()
 {
     TrialBriefing = IncomingTrialBriefing;
     DailyTrophies = IncomingDailyTrophies;
+    BriefingAchievements = IncomingBriefingAchievements;
     IncomingDailyTrophies.Length = 0;
+    IncomingBriefingAchievements.Length = 0;
     DailyTrophiesResetAt = Level.TimeSeconds + TrialBriefing.DailyTrophiesResetSeconds;
     bTrialBriefingDirty = false;
     ++TrialBriefingSerial;
@@ -1072,26 +1083,30 @@ final function ServerRequestRecordRanks( int pageIndex, optional string query )
 simulated final function ClientSendAchievementState( string title, string description, string icon, int progress, int count, int points, optional Color effectColor )
 {
     local int i;
+    local sAchievementState achievement;
 
+    achievement.Title = title;
+    achievement.Description = description;
+    achievement.Icon = icon;
+    achievement.Progress = progress;
+    achievement.Count = count;
+    achievement.Points = points;
+    achievement.EffectColor = effectColor;
+    InitializeAchievementState(achievement);
     i = AchievementsStates.Length;
-    AchievementsStates.Length = i + 1;
-    AchievementsStates[i].Title = title;
-    AchievementsStates[i].Description = description;
-    AchievementsStates[i].Icon = icon;
-    AchievementsStates[i].Progress = progress;
-    AchievementsStates[i].Count = count;
-    AchievementsStates[i].Points = points;
-    AchievementsStates[i].bEarned = progress == -1 || (count > 0 && progress >= count);
-    if( effectColor.A == 0 )
-    {
-        // FIXME: Set to white when the effectMaterial has been recolored as gray.
-        effectColor.A = 255;
-        effectColor.R = 0;
-        effectColor.G = 255;
-        effectColor.B = 0;
-    }
-    AchievementsStates[i].EffectColor = effectColor;
+    AchievementsStates[i] = achievement;
     OnAchievementStateReceived( i );
+}
+
+private static final function InitializeAchievementState(out sAchievementState achievement)
+{
+    achievement.bEarned = achievement.Progress == -1 || (achievement.Count > 0 && achievement.Progress >= achievement.Count);
+    if (achievement.EffectColor.A == 0) {
+        achievement.EffectColor.A = 255;
+        achievement.EffectColor.R = 0;
+        achievement.EffectColor.G = 255;
+        achievement.EffectColor.B = 0;
+    }
 }
 
 simulated final function ClientSendAchievementCategory( sAchievementCategory cat )

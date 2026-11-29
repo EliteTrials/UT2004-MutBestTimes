@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 431;
+const BTClientBuildRevision = 437;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -547,11 +547,21 @@ exec function ShowLevelsMenu()
 
 exec function ShowTrophies()
 {
+    ShowCompetitorPanel(class'BTGUI_Trophies');
+}
+
+exec function ShowAchievements()
+{
+    ShowCompetitorPanel(class'BTGUI_Achievements');
+}
+
+private function ShowCompetitorPanel(class<GUITabPanel> panelClass)
+{
     local GUIController controller;
     local UnrealPlayer player;
     local UT2K4PlayerLoginMenu menu;
     local BTClient_Menu competitor;
-    local GUITabPanel trophies;
+    local GUITabPanel panel;
 
     player = UnrealPlayer(ViewportOwner.Actor);
     controller = GUIController(ViewportOwner.GUIController);
@@ -573,9 +583,9 @@ exec function ShowTrophies()
     }
     competitor = BTClient_Menu(menu.c_Main.FindPanelClass(class'BTClient_Menu'));
     if (competitor != none && competitor.c_Tabs != none) {
-        trophies = competitor.c_Tabs.FindPanelClass(class'BTGUI_Trophies');
-        if (trophies != none && menu.c_Main.ActivateTabByPanel(competitor, true)) {
-            competitor.c_Tabs.ActivateTabByPanel(trophies, true);
+        panel = competitor.c_Tabs.FindPanelClass(panelClass);
+        if (panel != none && menu.c_Main.ActivateTabByPanel(competitor, true)) {
+            competitor.c_Tabs.ActivateTabByPanel(panel, true);
         }
     }
 }

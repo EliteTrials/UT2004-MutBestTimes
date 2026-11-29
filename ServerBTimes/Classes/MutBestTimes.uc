@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 433;
+const BTServerBuildRevision             = 437;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -609,7 +609,7 @@ final function OnMapAchievementTrigger( name eventId, Pawn instigator )
     }
 
     playTime = GetFixedTime( Level.TimeSeconds - CRI.RunTimer.StartedAt );
-    if( AchievementsManager.TestMapTrigger( outTargetAchievementId, Level.Title, playTime, eventId ) )
+    if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playTime, eventId) )
     {
         PDatManager.ProgressAchievementByID( CRI.myPlayerSlot, outTargetAchievementId );
     }
@@ -660,6 +660,9 @@ final function AchievementEarned( int playerSlot, name id )
 
     rep.ClientInvalidateAchievementSummary();
     rep.ClientAchievementAccomplished( ach.Title, ach.Icon, ach.Points, ach.EffectColor );
+    if (AchievementsManager.HasMapAchievement(id)) {
+        rep.InvalidateTrialBriefing();
+    }
     rep.APoints = PDat.Player[playerSlot].PLAchiev;
 
     NotifyPlayers( PC,
@@ -729,6 +732,10 @@ final function AchievementProgressed( int playerSlot, name id )
     if( ach.Icon == "" )
     {
         ach.Icon = AchievementsManager.GetCategoryIcon( ach.CatID );
+    }
+
+    if (AchievementsManager.HasMapAchievement(id)) {
+        rep.InvalidateTrialBriefing();
     }
 
     rep.ClientAchievementProgressed(
@@ -1712,7 +1719,7 @@ event PostBeginPlay()
     }
 
     AchievementsManager = class'BTAchievements'.static.Load();
-    AchievementsManager.InitForMap( self, CurrentMapName, Level.Title );
+    AchievementsManager.InitForMap(self, Level.Title);
     ChallengesManager = class'BTChallenges'.static.Load();
     ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
 
@@ -1746,13 +1753,20 @@ event PostBeginPlay()
 final function PrepareMapAchievements()
 {
     local Decoration D;
+    local bool bHasSirDicky;
 
     foreach AllActors( class'Decoration', D )
     {
         if( D.IsA('SirDicky') )
         {
-            Spawn( class'BTAchievement_SirDicky', self,, D.Location, D.Rotation );
+            if (Spawn(class'BTAchievement_SirDicky', self,, D.Location, D.Rotation) != none) {
+                bHasSirDicky = true;
+            }
         }
+    }
+
+    if (bHasSirDicky) {
+        AchievementsManager.RegisterMapAchievement('sirdicky');
     }
 }
 

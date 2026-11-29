@@ -116,12 +116,12 @@ defaultproperties
     bAllowedAsLast=true
     bCaptureInput=true
     bMoveAllowed=false
-    bResizeWidthAllowed=false
+    bResizeWidthAllowed=true
     bResizeHeightAllowed=false
 
-    WinLeft=0.05
+    WinLeft=0.15
     WinTop=0.10
-    WinWidth=0.90
+    WinWidth=0.70
     WinHeight=0.80
     FadeTime=1.0
     MinPageHeight=0.4
