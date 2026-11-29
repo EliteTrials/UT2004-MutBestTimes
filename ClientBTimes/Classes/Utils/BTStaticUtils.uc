@@ -3,6 +3,9 @@
 //==============================================================================
 class BTStaticUtils extends Object;
 
+var const Color PersonalBestPulseColor, RacingBestTimeColor;
+var localized string PersonalBestLabel;
+
 final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
 {
     local GUIMultiComponent multiComponent;
@@ -392,3 +395,342 @@ final static function DrawTrophyCard(
 }
 
 #include classes/BTColorHashUtil.uci
+
+private static function Texture GetRecordMedalIcon(int index)
+{
+    if (index == 8) {
+        return Texture'TopRecordIcon';
+    }
+    return class'BTClient_Resources'.default.MedalIcons[index];
+}
+
+static final function float GetCompactMedalWidth(int mask, float height)
+{
+    local int count;
+
+    while (mask != 0) {
+        mask = mask & (mask - 1);
+        ++count;
+    }
+    return height*(2.0 + 0.25*(count - 1)) + 2.0;
+}
+
+static final function DrawRecordMedals(
+    Canvas C,
+    int mask,
+    float x,
+    float y,
+    float width,
+    float height,
+    Color tint,
+    optional int newMask,
+    optional bool bOverlap)
+{
+    local int i, count;
+    local float gap, step, iconAspect, maxAspect, totalAspect, iconHeight, iconWidth, availableWidth, drawX, drawY;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor;
+    local Font oldFont;
+    local Texture medal;
+
+    if (mask == 0 || width <= 0.0 || height <= 0.0) {
+        return;
+    }
+
+    if (bOverlap) {
+        step = 0.25;
+    }
+    for (i = 1; i <= 8; ++i) {
+        if ((mask & (1 << (i - 1))) != 0) {
+            medal = GetRecordMedalIcon(i);
+            if (medal != none && medal.MaterialVSize() > 0) {
+                iconAspect = float(medal.MaterialUSize())/medal.MaterialVSize();
+                if (bOverlap) {
+                    maxAspect = FMax(maxAspect, iconAspect);
+                } else {
+                    totalAspect += iconAspect;
+                }
+                ++count;
+            }
+        }
+    }
+    if (bOverlap) {
+        totalAspect = maxAspect + step*(count - 1);
+    }
+    if (count == 0 || totalAspect <= 0.0) {
+        return;
+    }
+
+    if (!bOverlap) {
+        gap = FMin(4.0, height*0.12);
+    }
+    availableWidth = width - gap*(count - 1);
+    iconHeight = FMin(height, availableWidth/totalAspect);
+    if (iconHeight <= 0.0) {
+        return;
+    }
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldStyle = C.Style;
+    oldDrawColor = C.DrawColor;
+    oldFont = C.Font;
+    oldCenter = C.bCenter;
+
+    C.SetOrigin(oldOrgX + x, oldOrgY + y);
+    C.SetClip(width, height);
+    C.Style = 5;
+    C.DrawColor = tint;
+    drawX = (width - iconHeight*totalAspect - gap*(count - 1))*0.5;
+    if (bOverlap) {
+        drawX = width - iconHeight*totalAspect;
+    }
+    drawY = (height - iconHeight)*0.5;
+    for (i = 1; i <= 8; ++i) {
+        if ((mask & (1 << (i - 1))) != 0) {
+            medal = GetRecordMedalIcon(i);
+            if (medal != none && medal.MaterialVSize() > 0) {
+                iconWidth = iconHeight*float(medal.MaterialUSize())/medal.MaterialVSize();
+                C.DrawColor.A = tint.A;
+                if (newMask != 0 && (newMask & (1 << (i - 1))) == 0) {
+                    C.DrawColor.A = byte(tint.A*0.5);
+                }
+                C.SetPos(drawX + (maxAspect*iconHeight - iconWidth)*0.5*int(bOverlap), drawY);
+                C.DrawTileClipped(medal, iconWidth, iconHeight, 0, 0,
+                    medal.MaterialUSize(), medal.MaterialVSize());
+                if (bOverlap) {
+                    drawX += iconHeight*step;
+                } else {
+                    drawX += iconWidth + gap;
+                }
+            }
+        }
+    }
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.Style = oldStyle;
+    C.DrawColor = oldDrawColor;
+    C.Font = oldFont;
+    C.bCenter = oldCenter;
+}
+
+static final function int DrawAnimatedRecordMedalStack(
+    Canvas C,
+    int mask,
+    int newMask,
+    float x,
+    float y,
+    float width,
+    float height,
+    Color tint,
+    float elapsed,
+    float revealInterval,
+    float fallDuration)
+{
+    local int i, visibleMask, visibleCount, visibleOrdinal, newOrdinal, landedMask;
+    local float maxAspect, iconAspect, iconHeight, iconWidth, stepX, stepY;
+    local float medalU, medalV, medalUL, medalVL;
+    local float pileWidth, pileHeight, fallDistance, flashMargin, finalX, finalY, drawX, drawY;
+    local float animationTime, progress, scale, alpha;
+    local float gleamElapsed;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor, drawColor;
+    local Font oldFont;
+    local Texture medal;
+    local Material drawMedal, medalGleam;
+
+    if (mask == 0 || newMask == 0 || width <= 0.0 || height <= 0.0) {
+        return 0;
+    }
+
+    for (i = 1; i <= 8; ++i) {
+        if ((mask & (1 << (i - 1))) != 0) {
+            medal = GetRecordMedalIcon(i);
+            if (medal != none && medal.MaterialVSize() > 0) {
+                if (i == 8) {
+                    // TopRecordIcon has transparent vertical padding around its emblem.
+                    iconAspect = 116.0/75.0;
+                } else {
+                    iconAspect = float(medal.MaterialUSize())/medal.MaterialVSize();
+                }
+                if ((newMask & (1 << (i - 1))) != 0) {
+                    if (elapsed >= newOrdinal*revealInterval) {
+                        visibleMask = visibleMask | (1 << (i - 1));
+                        ++visibleCount;
+                        maxAspect = FMax(maxAspect, iconAspect);
+                    }
+                    ++newOrdinal;
+                } else {
+                    visibleMask = visibleMask | (1 << (i - 1));
+                    ++visibleCount;
+                    maxAspect = FMax(maxAspect, iconAspect);
+                }
+            }
+        }
+    }
+    if (visibleCount == 0 || maxAspect <= 0.0) {
+        return 0;
+    }
+
+    iconHeight = FMin(height, width/(maxAspect + 0.12*(visibleCount - 1)));
+    if (iconHeight <= 0.0) {
+        return 0;
+    }
+
+    stepX = iconHeight*0.12;
+    stepY = iconHeight*0.18;
+    pileWidth = iconHeight*maxAspect + stepX*(visibleCount - 1);
+    pileHeight = iconHeight + stepY*(visibleCount - 1);
+    fallDistance = iconHeight*1.35;
+    flashMargin = iconHeight*0.4;
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldStyle = C.Style;
+    oldDrawColor = C.DrawColor;
+    oldFont = C.Font;
+    oldCenter = C.bCenter;
+
+    C.SetOrigin(oldOrgX + x, oldOrgY + y - fallDistance - flashMargin);
+    C.SetClip(width, pileHeight + fallDistance + flashMargin);
+    C.Style = 5;
+
+    newOrdinal = 0;
+    for (i = 1; i <= 8; ++i) {
+        if ((mask & (1 << (i - 1))) == 0) {
+            continue;
+        }
+
+        medal = GetRecordMedalIcon(i);
+        if (medal == none || medal.MaterialVSize() <= 0) {
+            continue;
+        }
+
+        if ((newMask & (1 << (i - 1))) != 0) {
+            animationTime = elapsed - newOrdinal*revealInterval;
+            ++newOrdinal;
+            if (animationTime < 0.0) {
+                continue;
+            }
+        }
+        if ((visibleMask & (1 << (i - 1))) == 0) {
+            continue;
+        }
+
+        if (i == 8) {
+            medalU = 6;
+            medalV = 27;
+            medalUL = 116;
+            medalVL = 75;
+        } else {
+            medalU = 0;
+            medalV = 0;
+            medalUL = medal.MaterialUSize();
+            medalVL = medal.MaterialVSize();
+        }
+        iconAspect = medalUL/medalVL;
+        iconWidth = iconHeight*iconAspect;
+        finalX = (width - pileWidth)*0.5 + visibleOrdinal*stepX
+            + (maxAspect*iconHeight - iconWidth)*0.5;
+        finalY = fallDistance + flashMargin + (visibleCount - visibleOrdinal - 1)*stepY;
+        drawX = finalX;
+        drawY = finalY;
+        scale = 1.0;
+        alpha = 1.0;
+
+        if ((newMask & (1 << (i - 1))) != 0) {
+            progress = FClamp(animationTime/fallDuration, 0.0, 1.0);
+            scale = 1.7 - 0.7*progress;
+            alpha = FMin(1.0, progress/0.12);
+            drawY -= fallDistance*(1.0 - progress)*(1.0 - progress);
+            if (progress >= 1.0) {
+                landedMask = landedMask | (1 << (i - 1));
+            }
+        } else {
+            alpha = 0.45;
+        }
+
+        drawMedal = medal;
+        if ((newMask & (1 << (i - 1))) != 0) {
+            gleamElapsed = animationTime - fallDuration;
+            if (gleamElapsed >= 0.0 && gleamElapsed < 2.5) {
+                medalGleam = class'BTClient_Resources'.default.MedalGleamMaterials[i];
+                if (medalGleam != none) {
+                    drawMedal = medalGleam;
+                }
+            }
+        }
+
+        drawX -= iconWidth*(scale - 1.0)*0.5;
+        drawY -= iconHeight*(scale - 1.0)*0.5;
+        drawColor = tint;
+        drawColor.A = byte(tint.A*alpha);
+        C.DrawColor = drawColor;
+        C.SetPos(drawX, drawY);
+        C.DrawTileClipped(drawMedal, iconWidth*scale, iconHeight*scale, medalU, medalV,
+            medalUL, medalVL);
+        ++visibleOrdinal;
+    }
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.Style = oldStyle;
+    C.DrawColor = oldDrawColor;
+    C.Font = oldFont;
+    C.bCenter = oldCenter;
+    return landedMask;
+}
+
+static final function DrawRecordIndicators(
+    Canvas C,
+    float right,
+    float y,
+    float size,
+    bool bGhost,
+    bool bCheckpoint)
+{
+    local float checkpointSize;
+
+    checkpointSize = size*1.25;
+    if (bGhost) {
+        C.SetPos(right - size - (checkpointSize + 5.0)*int(bCheckpoint), y);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.Style = 5;
+        C.DrawTile(Texture'RecordGhostIcon', size, size, 0, 0, 64, 64);
+    }
+    if (bCheckpoint) {
+        C.SetPos(right - checkpointSize, y - (checkpointSize - size)*0.5);
+        C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        C.Style = 2;
+        C.DrawTile(Texture'CheckpointDiscIcon', checkpointSize, checkpointSize, 0, 0, 64, 64);
+    }
+    C.Style = 1;
+}
+
+defaultproperties
+{
+    PersonalBestLabel="Personal Best"
+    PersonalBestPulseColor=(R=66,G=210,B=123,A=255)
+    RacingBestTimeColor=(R=255,G=209,B=104,A=255)
+}

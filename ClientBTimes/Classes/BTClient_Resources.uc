@@ -1,7 +1,6 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_Resources extends Engine.Resource;
 
-
 #exec audio import file="Resources/AchievementUnlocked.wav" name="AchievementUnlocked" group="Sounds"
 #exec audio import file="Resources/RecordFailed.wav" name="RecordFailed" group="Sounds"
 #exec audio import file="Resources/RecordTied.wav" name="RecordTied" group="Sounds"
@@ -38,6 +37,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=MedalSilver file="Resources/MedalSilver.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalGold file="Resources/MedalGold.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalDev file="Resources/MedalDev.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalGleamSweep file="Resources/MedalGleamSweep.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TopRecordIcon file="Resources/TopRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=AchievementCategoryTrials file="Resources/AchievementCategoryTrials.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=AchievementCategoryRecords file="Resources/AchievementCategoryRecords.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -85,6 +85,11 @@ var const Color CheckpointDiscColor;
 var const GUIFont RecordTimeFont;
 var const GUIFont RecordTimeBoldFont;
 var const Sound AchievementUnlockedSound;
+var const Sound RecordMedalImpactSound;
+var const TexPannerTriggered MedalGleamPanner;
+var const Material MedalGleamMaterials[9];
+var const byte MedalStarMask;
+
 var const Sound RecordMedalSounds[8];
 var const Texture RatingChangeUpIcon;
 var const Texture RatingChangeDownIcon;
@@ -141,8 +146,26 @@ private static final function int GetResolutionFontIndex(Canvas C, float Resolut
     if (scaledWidth < 1600.0) {
         ++ fontIndex;
     }
+    if (scaledWidth > 1920.0) {
+        -- fontIndex;
+    }
+    if (scaledWidth > 2560.0) {
+        -- fontIndex;
+    }
+    if (scaledWidth > 3200.0) {
+        -- fontIndex;
+    }
+    if (scaledWidth > 3840.0) {
+        -- fontIndex;
+    }
+    if (scaledWidth > 4480.0) {
+        -- fontIndex;
+    }
+    if (scaledWidth > 5120.0) {
+        -- fontIndex;
+    }
 
-    return Min(8, fontIndex);
+    return Max(0, Min(8, fontIndex));
 }
 
 static final function float GetCrosshairTextureBottom(Material crosshair, float spriteBottom)
@@ -208,6 +231,13 @@ static final function Font GetMenuRecordTimeFont(Canvas C, optional float Resolu
     return default.RecordTimeFont.LoadFont(fontIndex);
 }
 
+static final function TriggerMedalGleam(Actor triggerActor)
+{
+    if (triggerActor != none && default.MedalGleamPanner != none) {
+        default.MedalGleamPanner.Trigger(triggerActor, triggerActor);
+    }
+}
+
 defaultproperties
 {
     begin object name=oRecordTimeFont class=BTClient_TimerFont
@@ -220,6 +250,8 @@ defaultproperties
     RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
     RecordTimeBoldFont=BTClient_TimerFontBold'oRecordTimeBoldFont'
     AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'
+    RecordMedalImpactSound=Sound'WeaponSounds.ball_bounce_v3a'
+    MedalStarMask=128
     RecordMedalSounds(0)=none
     RecordMedalSounds(1)=Sound'Sounds.RecordMedalSapphire'
     RecordMedalSounds(2)=Sound'Sounds.RecordMedalIron'
@@ -248,6 +280,72 @@ defaultproperties
     MedalIcons(5)=Texture'MedalSilver'
     MedalIcons(6)=Texture'MedalGold'
     MedalIcons(7)=Texture'MedalDev'
+
+    begin object name=oMedalGleamPanner class=TexPannerTriggered
+        PanDirection=(Yaw=32768)
+        PanRate=0.4
+        StopAfterPeriod=2.5
+        Material=Texture'MedalGleamSweep'
+    end object
+    MedalGleamPanner=TexPannerTriggered'oMedalGleamPanner'
+
+    begin object name=oMedalGleamSapphire class=Shader
+        Diffuse=Texture'MedalSapphire'
+        Opacity=Texture'MedalSapphire'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamIron class=Shader
+        Diffuse=Texture'MedalIron'
+        Opacity=Texture'MedalIron'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamCopper class=Shader
+        Diffuse=Texture'MedalCopper'
+        Opacity=Texture'MedalCopper'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamBronze class=Shader
+        Diffuse=Texture'MedalBronze'
+        Opacity=Texture'MedalBronze'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamSilver class=Shader
+        Diffuse=Texture'MedalSilver'
+        Opacity=Texture'MedalSilver'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamGold class=Shader
+        Diffuse=Texture'MedalGold'
+        Opacity=Texture'MedalGold'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamDev class=Shader
+        Diffuse=Texture'MedalDev'
+        Opacity=Texture'MedalDev'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+    begin object name=oMedalGleamStar class=Shader
+        Diffuse=Texture'TopRecordIcon'
+        Opacity=Texture'TopRecordIcon'
+        SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
+        SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
+    end object
+
+    MedalGleamMaterials(1)=Shader'oMedalGleamSapphire'
+    MedalGleamMaterials(2)=Shader'oMedalGleamIron'
+    MedalGleamMaterials(3)=Shader'oMedalGleamCopper'
+    MedalGleamMaterials(4)=Shader'oMedalGleamBronze'
+    MedalGleamMaterials(5)=Shader'oMedalGleamSilver'
+    MedalGleamMaterials(6)=Shader'oMedalGleamGold'
+    MedalGleamMaterials(7)=Shader'oMedalGleamDev'
+    MedalGleamMaterials(8)=Shader'oMedalGleamStar'
 
     begin object name="EffectScaler" class=TexScaler
         M=(XPlane=(W=0.0000000,X=0.8333333,Y=0.0000000,Z=0.0000000),YPlane=(W=0.0000000,X=0.0000000,Y=0.8333333,Z=0.0000000),ZPlane=(W=0.0000000,X=0.2500000,Y=0.2500000,Z=1.0000000),WPlane=(W=1.0000000,X=0.0000000,Y=0.0000000,Z=0.0000000))

@@ -29,6 +29,9 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     AchievementsListBox.List.OnDrawItem = InternalOnDrawItem;
     AchievementsListBox.List.OnPreDraw = InternalOnAchievementsPreDraw;
     AchievementsListBox.List.OnChange = InternalOnAchievementSelected;
+    AchievementsListBox.List.OnRightClick = InternalOnAchievementRightClick;
+    AchievementsListBox.ContextMenu.OnOpen = InternalOnAchievementContextOpen;
+    AchievementsListBox.ContextMenu.OnSelect = InternalOnAchievementContextSelect;
     CategoriesListBox.ResolveCategoryIcon = GetCategoryIcon;
     SearchBox.OnChange = InternalOnFilterChanged;
 
@@ -305,7 +308,63 @@ function InternalOnAchievementSelected(GUIComponent sender)
 
     index = AchievementsListBox.List.GetItem();
     if (CRI != none && index >= 0 && index < CRI.AchievementsStates.Length) {
-        AchievementsListBox.SetHint(CRI.AchievementsStates[index].Title $ ": " $ CRI.AchievementsStates[index].Description);
+        AchievementsListBox.SetHint(CRI.AchievementsStates[index].Title $ ": "
+            $ CRI.AchievementsStates[index].Description
+            $ Eval(CRI.AchievementsStates[index].bEarned && CRI.AchievementsStates[index].bCanUseAsTitle,
+                " Right-click to manage your personal title.", ""));
+    }
+}
+
+private function bool InternalOnAchievementRightClick(GUIComponent sender)
+{
+    return false;
+}
+
+private function bool InternalOnAchievementContextOpen(GUIContextMenu sender)
+{
+    local int index;
+
+    index = AchievementsListBox.List.GetItem();
+    if (CRI == none || index < 0 || index >= CRI.AchievementsStates.Length
+        || !CRI.AchievementsStates[index].bEarned) {
+        return false;
+    }
+
+    sender.ContextItems.Length = 0;
+    if (CRI.Title ~= CRI.AchievementsStates[index].Title) {
+        sender.AddItem("Remove Personal Title");
+    } else {
+        if (CRI.AchievementsStates[index].bCanUseAsTitle) {
+            sender.AddItem("Use as Personal Title");
+        }
+        if (CRI.Title != "") {
+            sender.AddItem("Clear Personal Title");
+        }
+    }
+
+    return sender.ContextItems.Length > 0;
+}
+
+private function InternalOnAchievementContextSelect(GUIContextMenu sender, int clickIndex)
+{
+    local int index;
+
+    index = AchievementsListBox.List.GetItem();
+    if (CRI == none || index < 0 || index >= CRI.AchievementsStates.Length
+        || !CRI.AchievementsStates[index].bEarned) {
+        return;
+    }
+
+    if (clickIndex == 0) {
+        if (CRI.Title ~= CRI.AchievementsStates[index].Title) {
+            CRI.ServerSetPersonalTitle("");
+        } else if (CRI.AchievementsStates[index].bCanUseAsTitle) {
+            CRI.ServerSetPersonalTitle(CRI.AchievementsStates[index].Title);
+        } else {
+            return;
+        }
+    } else if (clickIndex == 1 && CRI.Title != "") {
+        CRI.ServerSetPersonalTitle("");
     }
 }
 
@@ -987,6 +1046,7 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
 {
     local GUIVertImageList list;
     local int listIndex, relativeItem;
+    local BTClient_ClientReplication.sAchievementState achievement;
 
     if (CRI == none || Item < 0 || Item >= CRI.AchievementsStates.Length) {
         return;
@@ -1004,7 +1064,9 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
     Y = list.ClientBounds[1] + (relativeItem/list.NoVisibleCols)*list.ItemHeight + list.VertBorder*0.5;
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
-    DrawAchievementCard(C, CRI.AchievementsStates[Item], list.Elements[listIndex].Image, X, Y, W, H, bSelected || bPending);
+    achievement = CRI.AchievementsStates[Item];
+    DrawAchievementCard(C, achievement, list.Elements[listIndex].Image, X, Y, W, H,
+        bSelected || bPending, false, achievement.bCanUseAsTitle && achievement.bEarned && CRI.Title ~= achievement.Title);
 }
 
 static final function string GetAchievementStatusText(bool bEarned, int progress, int count)
@@ -1032,11 +1094,13 @@ static final function DrawAchievementCard(
     float W,
     float H,
     bool bSelected,
-    optional bool bCompact)
+    optional bool bCompact,
+    optional bool bPersonalTitle)
 {
     local int descriptionLines, titleLines;
-    local float iconSize, contentX, contentWidth, titleHeight, footerTop;
-    local float pointsWidth, textHeight, progressRatio;
+    local float iconSize, contentX, contentWidth, titleWidth, titleHeight, footerTop;
+    local float pointsWidth, textHeight, progressRatio, badgeWidth, badgeHeight;
+    local float badgeTextWidth, badgeTextHeight;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
     local bool oldCenter;
@@ -1089,6 +1153,14 @@ static final function DrawAchievementCard(
         }
     }
 
+    titleWidth = contentWidth;
+    if (bPersonalTitle) {
+        C.StrLen("IN USE", badgeTextWidth, badgeTextHeight);
+        badgeWidth = badgeTextWidth + 12;
+        badgeHeight = badgeTextHeight + 4;
+        titleWidth = FMax(0, contentWidth - badgeWidth - 8);
+    }
+
     // Keep the animated effect visible behind the icon and soften it under text.
     C.SetPos(contentX - 8, 2);
     C.DrawColor = #0x071725BC;
@@ -1105,7 +1177,15 @@ static final function DrawAchievementCard(
 
     C.Style = 1;
     C.DrawColor = #0xF4F7FAFF;
-    titleHeight = DrawAchievementText(C, achievement.Title, contentX, 12, contentWidth, titleLines, true);
+    titleHeight = DrawAchievementText(C, achievement.Title, contentX, 12, titleWidth, titleLines, true);
+    if (bPersonalTitle) {
+        C.DrawColor = #0xFFD45CFF;
+        C.SetPos(W - badgeWidth - 10, 8);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', badgeWidth, badgeHeight, 0, 0, 1, 1);
+        C.DrawColor = #0x091E31FF;
+        C.SetPos(W - badgeWidth - 4, 9);
+        C.DrawTextClipped("IN USE");
+    }
     if (!bCompact) {
         C.StrLen("T", pointsWidth, textHeight);
         descriptionLines = Clamp(int((footerTop - titleHeight - 28)/(textHeight + 3)), 0, 3);
@@ -1325,6 +1405,11 @@ defaultproperties
     End Object
     RecentNextButton=oRecentNextButton
 
+    Begin Object Class=GUIContextMenu Name=oAchievementContextMenu
+        StyleName="BTContextMenu"
+        SelectionStyleName="BTListSelection"
+    End Object
+
     begin object class=GUIVertImageListBox name=oAchievementsListBox
         WinWidth=0.660000
         WinHeight=0.690000
@@ -1340,6 +1425,8 @@ defaultproperties
 
         VertBorder=8
         HorzBorder=8
+
+        ContextMenu=oAchievementContextMenu
     end object
     AchievementsListBox=oAchievementsListBox
 }

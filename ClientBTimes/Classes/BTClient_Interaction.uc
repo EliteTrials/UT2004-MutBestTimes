@@ -7,11 +7,13 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 437;
+const BTClientBuildRevision = 505;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
 const DodgeTimerMinHUDScale = 0.95;
+const CountdownTargetLabelLifetime = 1.75;
+const CountdownTargetLabelFlashDuration = 0.12;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -70,8 +72,13 @@ var private float
     LastTickTime,
     Delay,
     YOffsetScale,                               // Offset scale for EndMap tables
-    LastTime,
-    DrawnTimer;
+    DrawnTimer,
+    LastCountdownTimeLeft,
+    LastCountdownTargetTime,
+    LastCountdownSoundTime;
+
+var private int LastCountdownTickSecond;
+var private bool bHasCountdownTickSecond, bHasCountdownSoundTime;
 
 var private bool bTimerPaused;
 var private bool bOpenedArrivalBriefing;
@@ -79,6 +86,9 @@ var private float NextArrivalBriefingAttempt;
 var private float ElapsedTimer;
 var private BTClient_LevelReplication ElapsedTimerLevel;
 var private BTClient_ClientReplication ElapsedTimerClient;
+var private BTClient_LevelReplication CountdownTickLevel;
+var private BTClient_ClientReplication CountdownTickClient;
+var private LevelInfo CountdownSoundLevel;
 
 struct sHUDRecordFlag
 {
@@ -704,6 +714,8 @@ event Tick( float DeltaTime )
         {
             HUD_Assault(myHUD).CurrentObjective = none;
         }
+
+        UpdateCountdownTickEvent();
     }
 
     /* Speed Timer */
@@ -3138,7 +3150,7 @@ function PostRender( Canvas C )
     local float YP, XP;
     local float XP1;
     local PlayerController player;
-    local bool bUseBottomDodgeSlot;
+    local bool bUseBottomDodgeSlot, bShowCompletionMedals;
     local float ghostRecordsY, recordWidth;
     local float completionY, recapOffset;
     local vector completionSize;
@@ -3242,6 +3254,12 @@ function PostRender( Canvas C )
         return;
     }
 
+    bShowCompletionMedals = MRI.CR != none && MRI.CR.CompletionMedalMask != 0
+        && player.Level.TimeSeconds < MRI.CR.CompletionMedalsUntil;
+    if (bShowCompletionMedals && MRI.RecordState == RS_Active) {
+        DrawCompletionMedals(C, MRI.CR, C.ClipY*0.33);
+    }
+
     ghostRecordsY = 8.0;
     if (MRI.RecordState == RS_Active) {
         bTimerPaused = player.IsInState('GameEnded') || player.IsInState('RoundEnded')
@@ -3292,6 +3310,9 @@ function PostRender( Canvas C )
 
                 S = MRI.PointsReward;
                 DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15) + recapOffset, "Score", S, true, C.ClipX*0.65, 4.5);
+                if (bShowCompletionMedals) {
+                    DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20) + recapOffset);
+                }
                 break;
 
             case RS_Failure:
@@ -3305,6 +3326,71 @@ function PostRender( Canvas C )
                 break;
         }
     }
+}
+
+private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication client, float y)
+{
+    local int landedMask, impactMask, i;
+    local float medalHeight, elapsed;
+    local vector size;
+    local PlayerController localPlayer;
+    local bool bFirstMedalImpact;
+
+    if (client.CompletionNewMedals != 0) {
+        size = DrawElement(C, C.ClipX*0.5, y, "New medals earned", "", true, 220.0, 4.5, TimePrimaryColor);
+        y += size.Y + 2.0;
+
+        medalHeight = FClamp(C.ClipY*0.032, 18.0, 42.0);
+        elapsed = client.Level.TimeSeconds - client.CompletionMedalsStartedAt;
+        landedMask = class'BTStaticUtils'.static.DrawAnimatedRecordMedalStack(
+            C,
+            client.CompletionMedalMask,
+            client.CompletionNewMedals,
+            C.ClipX*0.35,
+            y,
+            C.ClipX*0.30,
+            medalHeight,
+            class'HUD'.default.WhiteColor,
+            elapsed,
+            0.30,
+            0.34);
+
+        impactMask = landedMask & client.CompletionNewMedals & ~client.CompletionMedalImpactMask;
+        if (impactMask != 0) {
+            bFirstMedalImpact = client.CompletionMedalImpactMask == 0;
+            client.CompletionMedalImpactMask = byte(client.CompletionMedalImpactMask | impactMask);
+            if (ViewportOwner != none) {
+                localPlayer = ViewportOwner.Actor;
+            }
+            if (bFirstMedalImpact && localPlayer != none) {
+                class'BTClient_Resources'.static.TriggerMedalGleam(localPlayer);
+            }
+            if (class'BTClient_Config'.static.FindSavedData().bDisplayNew) {
+                if (localPlayer != none) {
+                    for (i = 0; i < 8; ++i) {
+                        if ((impactMask & (1 << i)) != 0) {
+                            localPlayer.ClientPlaySound(
+                                class'BTClient_Resources'.default.RecordMedalImpactSound,
+                                true,
+                                0.45,
+                                SLOT_Misc);
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    class'BTStaticUtils'.static.DrawRecordMedals(
+        C,
+        client.CompletionMedalMask,
+        C.ClipX*0.35,
+        y,
+        C.ClipX*0.30,
+        FClamp(C.ClipY*0.032, 18.0, 42.0),
+        class'HUD'.default.WhiteColor,
+        client.CompletionNewMedals);
 }
 
 private function RenderHUDElements( Canvas C )
@@ -3507,7 +3593,7 @@ private function float GetHUDRecordWidth(Canvas C)
 {
     local float labelWidth, labelHeight, timeWidth, timeHeight;
 
-    C.StrLen(class'BTClient_Ghost'.default.PersonalBestLabel, labelWidth, labelHeight);
+    C.StrLen(class'BTStaticUtils'.default.PersonalBestLabel, labelWidth, labelHeight);
     RecordTimeTextSize(C, "00:00.00", timeWidth, timeHeight);
     return FMin(C.ClipX - COLUMN_PADDING_X*2, FMax(284, labelWidth + timeWidth + 120));
 }
@@ -3568,9 +3654,10 @@ private function float DrawRecordsWidget(Canvas C, out float recordWidth)
 
 private function DrawTimerWidget(Canvas C)
 {
-    local float targetTime, timeLeft;
+    local float targetTime, timeLeft, timerX, timerY, timerWidth, timerHeight;
+    local float tickDistance, tickPulse;
     local string timeText;
-    local Color timeColor;
+    local Color timeColor, tickColor;
     local byte oldStyle;
     local Font oldFont;
 
@@ -3588,11 +3675,27 @@ private function DrawTimerWidget(Canvas C)
         timeLeft = targetTime - ElapsedTimer;
         timeText = FormatTimeInverted(timeLeft);
         timeColor = TimePositiveColor;
+        if (BTConfig.bTimeCountDown) {
+            if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
+                && SpectatedClient.PersonalTime > 0.0) {
+                timeColor = GetFadingColor(class'BTStaticUtils'.default.PersonalBestPulseColor);
+            } else {
+                timeColor = GetFadingColor(class'BTStaticUtils'.default.RacingBestTimeColor);
+            }
+        }
         if (timeLeft < 0.0) {
             timeColor = TimeNegativeColor;
         }
-        if (BTConfig.bPlayTickSounds) {
-            PlayCountdownTick(timeLeft);
+        tickDistance = Ceil(timeLeft) - timeLeft;
+        tickPulse = 0.0;
+        if (timeLeft <= 10.0 && timeLeft > -0.25) {
+            tickPulse = FMax(0.0, 1.0 - tickDistance/0.25);
+        }
+        if (tickPulse > 0.0) {
+            tickColor = TimeTickColor;
+            timeColor.R = byte(float(timeColor.R) + (float(tickColor.R) - timeColor.R)*tickPulse);
+            timeColor.G = byte(float(timeColor.G) + (float(tickColor.G) - timeColor.G)*tickPulse);
+            timeColor.B = byte(float(timeColor.B) + (float(tickColor.B) - timeColor.B)*tickPulse);
         }
     } else {
         timeText = FormatTimeCompact(ElapsedTimer);
@@ -3602,12 +3705,127 @@ private function DrawTimerWidget(Canvas C)
     oldStyle = C.Style;
     C.Style = 5;
     oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.50f);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.5);
+    C.StrLen(timeText, timerWidth, timerHeight);
+    timerX = C.ClipX*0.5;
+    timerY = C.ClipY*0.105;
+    AvoidTimerMarkerArrows(
+        C,
+        (timerWidth + 64.0*myHUD.ResScaleX)*0.5,
+        (timerHeight + 8.0*myHUD.ResScaleY)*0.5,
+        timerX,
+        timerY
+    );
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
-    DrawTextWithBackground(C, timeText, timeColor, C.ClipX*0.5, C.ClipY*0.105, true);
+    DrawTextWithBackground(C, timeText, timeColor, timerX, timerY);
     C.Font = oldFont;
     C.Style = oldStyle;
+
+    if (BTConfig.bTimeCountDown && targetTime > 0.0 && !bTimerPaused
+        && ElapsedTimer >= 0.0 && ElapsedTimer < CountdownTargetLabelLifetime) {
+        DrawCountdownTargetLabel(C, timerX, timerY, timerWidth, timerHeight);
+    }
+}
+
+private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, float timerWidth, float timerHeight)
+{
+    local Color labelColor, oldDrawColor, arrowColor;
+    local float elapsed, fade, flash, labelX, labelY, labelWidth, labelHeight;
+    local float bodyX, bodyY, bodyWidth, bodyHeight, paddingX, paddingY;
+    local float arrowWidth, arrowOffsetX, arrowTipX, arrowCenterY;
+    local float oldCurX, oldCurY, oldCurYL;
+    local Font oldFont;
+    local byte oldStyle;
+    local string labelText;
+
+    elapsed = ElapsedTimer;
+    if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
+        && SpectatedClient.PersonalTime > 0.0) {
+        labelText = "Personal Best";
+        labelColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+    } else {
+        labelText = "Best Time";
+        labelColor = class'BTStaticUtils'.default.RacingBestTimeColor;
+    }
+
+    fade = FMax(0.0, 1.0 - elapsed/CountdownTargetLabelLifetime);
+    flash = FMax(0.0, 1.0 - elapsed/CountdownTargetLabelFlashDuration);
+    labelColor.R = byte(float(labelColor.R) + (255.0 - labelColor.R)*flash);
+    labelColor.G = byte(float(labelColor.G) + (255.0 - labelColor.G)*flash);
+    labelColor.B = byte(float(labelColor.B) + (255.0 - labelColor.B)*flash);
+    labelColor.A = byte(float(labelColor.A)*fade);
+
+    oldFont = C.Font;
+    oldDrawColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldCurYL = C.CurYL;
+    C.Font = myHUD.GetMediumFont(C.ClipX*myHUD.HUDScale*0.35);
+    C.StrLen(labelText, labelWidth, labelHeight);
+
+    labelX = timerX + timerWidth*0.5 + 12.0*myHUD.ResScaleX;
+    labelY = timerY - labelHeight*0.5;
+    paddingX = 4.0*myHUD.ResScaleX;
+    paddingY = 1.5*myHUD.ResScaleY;
+    if (labelX + labelWidth + paddingX > C.ClipX - 8.0*myHUD.ResScaleX) {
+        labelX = timerX - labelWidth*0.5;
+        labelY = timerY + timerHeight*0.5 + 6.0*myHUD.ResScaleY;
+    }
+
+    bodyX = labelX - paddingX;
+    bodyY = labelY - paddingY;
+    bodyWidth = labelWidth + paddingX*2.0;
+    bodyHeight = labelHeight + paddingY*2.0;
+    arrowWidth = bodyHeight*0.72;
+    arrowOffsetX = 4.0*myHUD.ResScaleX;
+    arrowTipX = bodyX + arrowOffsetX - arrowWidth;
+    arrowCenterY = bodyY + bodyHeight*0.5;
+
+    arrowColor = class'HUD'.default.WhiteColor;
+    C.Style = 5;
+    C.DrawColor = WidgetTileColor;
+    C.DrawColor.A = byte(120.0*fade);
+    C.SetPos(bodyX, bodyY);
+    C.DrawTile(Texture'HudContent.Generic.HUD', bodyWidth, bodyHeight, 168, 211, 166, 44);
+
+    if (flash > 0.0) {
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.DrawColor.A = byte(70.0*flash);
+        C.SetPos(bodyX, bodyY);
+        C.DrawTile(Texture'HudContent.Generic.HUD', bodyWidth, bodyHeight, 168, 211, 166, 44);
+    }
+
+    class'HUD'.static.StaticDrawCanvasLine(
+        C,
+        bodyX + arrowOffsetX,
+        bodyY,
+        arrowTipX,
+        arrowCenterY,
+        arrowColor);
+    class'HUD'.static.StaticDrawCanvasLine(
+        C,
+        arrowTipX,
+        arrowCenterY,
+        bodyX + arrowOffsetX,
+        bodyY + bodyHeight,
+        arrowColor);
+
+    C.Style = 5;
+    C.DrawColor = class'HUD'.default.BlackColor;
+    C.DrawColor.A = labelColor.A;
+    C.SetPos(labelX + 1.0, labelY + 1.0);
+    C.DrawTextClipped(labelText, false);
+    C.DrawColor = labelColor;
+    C.SetPos(labelX, labelY);
+    C.DrawTextClipped(labelText, false);
+    C.Font = oldFont;
+    C.DrawColor = oldDrawColor;
+    C.Style = oldStyle;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.CurYL = oldCurYL;
 }
 
 private function AvoidTimerMarkerArrows(
@@ -3675,22 +3893,94 @@ private function bool TimerWidgetOverlapsMarkerArrow(
     return false;
 }
 
-private function PlayCountdownTick(float timeLeft)
+private function UpdateCountdownTickEvent()
 {
+    local float targetTime, timeLeft;
+    local int tickSecond;
     local Actor viewTarget;
+    local PlayerController player;
 
-    viewTarget = ViewportOwner.Actor.ViewTarget;
-    if (bTimerPaused || MRI.Level.TimeSeconds < LastTime
-        || viewTarget == none || timeLeft <= -0.91 || timeLeft > 10.0) {
+    if (!BTConfig.bTimeCountDown
+        || MRI.RecordState != RS_Active || ActiveLevel == none
+        || (MRI.bSoloMap && SpectatedClient == none)) {
+        ResetCountdownTickEvent();
         return;
     }
 
-    LastTime = MRI.Level.TimeSeconds + 1.0;
+    targetTime = GetCountdownTargetTime();
+    if (targetTime <= 0.0) {
+        ResetCountdownTickEvent();
+        return;
+    }
+
+    if (CountdownTickLevel != ActiveLevel || CountdownTickClient != SpectatedClient
+        || LastCountdownTargetTime != targetTime) {
+        CountdownTickLevel = ActiveLevel;
+        CountdownTickClient = SpectatedClient;
+        LastCountdownTargetTime = targetTime;
+        bHasCountdownTickSecond = false;
+    }
+
+    player = ViewportOwner.Actor;
+    bTimerPaused = player == none;
+    if (player != none) {
+        bTimerPaused = player.IsInState('GameEnded') || player.IsInState('RoundEnded');
+    }
+    if (MRI.bSoloMap && (SpectatedClient == none || SpectatedClient.RunTimer.bStopped)) {
+        bTimerPaused = true;
+    }
+    if (bTimerPaused) {
+        return;
+    }
+
+    timeLeft = targetTime - GetElapsedRecordTime();
+    tickSecond = Ceil(timeLeft);
+    if (!bHasCountdownTickSecond || timeLeft > LastCountdownTimeLeft + 0.5) {
+        LastCountdownTickSecond = tickSecond;
+        LastCountdownTimeLeft = timeLeft;
+        bHasCountdownTickSecond = true;
+        return;
+    }
+
+    LastCountdownTimeLeft = timeLeft;
+    if (tickSecond >= LastCountdownTickSecond) {
+        return;
+    }
+    LastCountdownTickSecond = tickSecond;
+
+    if (!BTConfig.bPlayTickSounds || timeLeft <= -0.91 || timeLeft > 10.0) {
+        return;
+    }
+
+    viewTarget = ViewportOwner.Actor.ViewTarget;
+    if (viewTarget == none) {
+        return;
+    }
+    if (CountdownSoundLevel != MRI.Level) {
+        CountdownSoundLevel = MRI.Level;
+        bHasCountdownSoundTime = false;
+    }
+    if (bHasCountdownSoundTime && MRI.Level.TimeSeconds >= LastCountdownSoundTime
+        && MRI.Level.TimeSeconds - LastCountdownSoundTime < 0.75) {
+        return;
+    }
+
+    LastCountdownSoundTime = MRI.Level.TimeSeconds;
+    bHasCountdownSoundTime = true;
     if (timeLeft < 0.21) {
         viewTarget.PlayOwnedSound(BTConfig.LastTickSound, SLOT_Interact, 255);
     } else {
         viewTarget.PlayOwnedSound(BTConfig.TickSound, SLOT_Interact, 255);
     }
+}
+
+private function ResetCountdownTickEvent()
+{
+    bHasCountdownTickSecond = false;
+    LastCountdownTargetTime = 0.0;
+    LastCountdownTimeLeft = 0.0;
+    CountdownTickLevel = none;
+    CountdownTickClient = none;
 }
 
 private function float DrawHUDRecordRow(
@@ -3706,8 +3996,8 @@ private function float DrawHUDRecordRow(
 {
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
-    local float flagWidth, flagHeight, nameX, timeX, iconX, iconSize, medalWidth, medalHeight;
-    local Texture medal;
+    local float flagWidth, flagHeight, nameX, timeX, iconRight, iconSize, medalWidth, medalHeight;
+    local bool bHasGhost;
     local Color timeColor, nameColor;
 
     rankText = string(row.Rank);
@@ -3717,32 +4007,25 @@ private function float DrawHUDRecordRow(
     RecordTimeTextSize(C, timeText, timeWidth, timeHeight);
     height = FMax(textHeight, timeHeight) + 8.0;
     iconSize = FMax(textHeight, 12.0);
-    medal = class'BTClient_Resources'.default.MedalIcons[row.Medal];
-    if (bGhost) {
-        medal = Texture'RecordGhostIcon';
-    }
+    bHasGhost = bGhost || row.bHasGhost;
     medalHeight = FMin(iconSize*0.78, height - 2.0);
-    medalWidth = medalHeight*2.0;
-    // Keep the same time column for every medal, checkpoint, and ghost combination.
-    timeX = x + width - 14.0 - FMax(medalWidth, iconSize) - iconSize*0.6 - timeWidth;
-    if (medal == none || bGhost) {
-        medalHeight = iconSize;
-        medalWidth = iconSize;
-    }
-    iconX = x + width - 8.0 - medalWidth;
+    medalWidth = medalHeight*3.75 + 2;
+    iconRight = x + width - 8.0;
+    // Reserve a full stack and both indicators so every row shares the same time column.
+    timeX = iconRight - medalWidth - iconSize - 11.0 - timeWidth;
     timeColor = #0xCCCCAAFF; // TODO: Generalize to a default variable
     nameColor = class'HUD'.default.WhiteColor;
     if (bPersonalBest) {
-        playerName = class'BTClient_Ghost'.default.PersonalBestLabel;
-        nameColor = class'BTClient_Ghost'.default.PersonalBestPulseColor;
-        if (!bGhost) {
-            timeColor = nameColor;
-        }
+        playerName = class'BTStaticUtils'.default.PersonalBestLabel;
+        nameColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
     }
     if (row.bCheckpointTime) {
         timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     } else if (row.Rank == 1) {
-        timeColor = #0xFFD168FF;
+        timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
+    }
+    if (bPersonalBest) {
+        timeColor = nameColor;
     }
 
     DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
@@ -3771,24 +4054,29 @@ private function float DrawHUDRecordRow(
     C.DrawTextClipped(playerName);
     DrawRecordTimeText(C, timeX, y + (height - timeHeight)*0.5 + 1.0, timeText, timeColor);
 
-    if (row.bCheckpointTime) {
-        C.Style = 2;
-        C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
-        if (medal != none) {
-            C.SetPos(iconX - iconSize*0.6, y + (height - iconSize)*0.5);
-        } else {
-            C.SetPos(iconX, y + (height - iconSize)*0.5);
-        }
-        C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+    if (row.MedalMask != 0) {
+        medalWidth = class'BTStaticUtils'.static.GetCompactMedalWidth(row.MedalMask, medalHeight);
+        class'BTStaticUtils'.static.DrawRecordMedals(
+            C,
+            row.MedalMask,
+            iconRight - medalWidth,
+            y + (height - medalHeight)*0.5,
+            medalWidth,
+            medalHeight,
+            class'HUD'.default.WhiteColor,
+            0,
+            true);
+        iconRight -= medalWidth;
     }
-    if (medal != none) {
-        C.Style = 5;
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(iconX, y + (height - medalHeight)*0.5);
-        C.DrawTile(medal, medalWidth, medalHeight, 0, 0,
-            medal.MaterialUSize(), medal.MaterialVSize());
+    if (bHasGhost || row.bCheckpointTime) {
+        class'BTStaticUtils'.static.DrawRecordIndicators(
+            C,
+            iconRight,
+            y + (height - iconSize)*0.5,
+            iconSize,
+            bHasGhost,
+            row.bCheckpointTime);
     }
-    C.Style = 1;
     return y + height + COLUMN_PADDING_Y;
 }
 
@@ -3991,18 +4279,28 @@ private function float GetTopTime()
 
 private function float GetCountdownTargetTime()
 {
-    if (MRI.bSoloMap && BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient.PersonalTime > 0.0) {
-        return SpectatedClient.PersonalTime;
+    if (BTConfig.bBaseTimeLeftOnPersonal) {
+        if (SpectatedClient != none && SpectatedClient.PersonalTime > 0.0) {
+            return SpectatedClient.PersonalTime;
+        }
+        return 0.0;
     }
     return GetTopTime();
 }
 
 private function float GetTimeLeft()
 {
-    if (MRI.bSoloMap) {
-        return GetCountdownTargetTime() - GetElapsedRecordTime();
+    local float targetTime;
+
+    targetTime = GetCountdownTargetTime();
+    if (targetTime <= 0.0) {
+        targetTime = GetTopTime();
     }
-    return GetCountdownTargetTime() - (MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
+
+    if (MRI.bSoloMap) {
+        return targetTime - GetElapsedRecordTime();
+    }
+    return targetTime - (MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));
 }
 
 // Enhanced copy of HUD_Assault.uc

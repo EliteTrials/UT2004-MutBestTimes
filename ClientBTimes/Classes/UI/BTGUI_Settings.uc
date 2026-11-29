@@ -161,7 +161,7 @@ defaultproperties
         WinWidth=0.467
         WinHeight=0.043
         Caption="Countdown Timer"
-        Hint="Count down from the top time or your personal best when Relative Timer is enabled"
+        Hint="Show the remaining time to the map's best time, or your personal best on solo trials when enabled below."
         bAutoSizeCaption=true
         OnChange=InternalOnChange
     End Object
@@ -172,8 +172,8 @@ defaultproperties
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.043
-        Caption="Relative Timer"
-        Hint="The record timer will start based off of your personal record time"
+        Caption="Use Personal Best as Target"
+        Hint="When Countdown Timer is enabled, count down to your personal best on any trial where you have one; otherwise show elapsed time."
         bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object

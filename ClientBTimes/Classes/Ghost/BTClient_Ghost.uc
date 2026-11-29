@@ -26,8 +26,6 @@ var byte ReplayMedal;
 var bool bPersonalBest, bWatchReplay;
 
 var private const color MedalPulseColors[8];
-var const color PersonalBestPulseColor;
-var localized string PersonalBestLabel;
 var private transient byte RenderedMedal;
 var private transient bool bRenderedPersonalBest;
 var private transient string LoadedFlagCode;
@@ -163,10 +161,12 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
 private function Color GetPulseTint()
 {
     if (bPersonalBest) {
-        return PersonalBestPulseColor;
+        return class'BTStaticUtils'.default.PersonalBestPulseColor;
     } else if (ReplayMedal > 0 && ReplayMedal < ArrayCount(MedalPulseColors)) {
         return MedalPulseColors[ReplayMedal];
     }
+
+    return MedalPulseColors[1];
 }
 
 private simulated function UpdateReplayPulse()
@@ -313,7 +313,7 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     }
     label = ReplayPlayerName;
     if (bPersonalBest) {
-        label = default.PersonalBestLabel;
+        label = class'BTStaticUtils'.default.PersonalBestLabel;
     }
     C.StrLen("M", textWidth, textHeight);
     iconSize = FMax(12.0, textHeight);
@@ -346,7 +346,7 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     }
     // Center the visible SmallFont glyphs beside the flag.
     if (bPersonalBest) {
-        C.DrawColor = PersonalBestPulseColor;
+        C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
         C.DrawColor.A = byte(255.0*opacity);
     }
     C.SetPos(contentX + flagSpace, y + (height - textHeight)*0.5 + 2.0);
@@ -435,9 +435,6 @@ defaultproperties
     MedalPulseColors(4)=(R=191,G=128,B=65,A=255)
     MedalPulseColors(5)=(R=192,G=216,B=236,A=255)
     MedalPulseColors(6)=(R=242,G=185,B=55,A=255)
-    PersonalBestPulseColor=(R=66,G=210,B=123,A=255)
-    PersonalBestLabel="Personal Best"
-
     bScriptPostRender=true
     bSpecialCalcView=true
 

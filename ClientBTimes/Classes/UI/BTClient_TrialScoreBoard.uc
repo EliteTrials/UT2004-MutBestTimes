@@ -338,8 +338,8 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
 {
     local float rowTileX, rowTileY, rowTextY, xl, yl;
     local float rowSegmentHeight;
-    local float countryFlagWidth, countryFlagHeight, playerNameX;
-    local string s, countryCode;
+    local float countryFlagWidth, countryFlagHeight, playerNameX, titleX, titleWidth, personalTitleWidth;
+    local string s, countryCode, personalTitleText;
     local bool isSpectator;
     local int i;
 
@@ -432,8 +432,33 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     {
         s $= SecondaryColor$"";
     }
-    s $= player.GetLocationName();
-    C.DrawText( s );
+    if (CRI == none || CRI.Title == "") {
+        s $= player.GetLocationName();
+    }
+    if (CRI != none && CRI.Title != "") {
+        C.StrLen(s, xl, yl);
+        titleX = playerNameX;
+        titleWidth = OX - titleX - xl - 8;
+        if (titleWidth > 0) {
+            personalTitleText = class'BTStaticUtils'.static.FitMessageText(C, CRI.Title, titleWidth);
+            C.SetPos(titleX, rowTextY + rowSegmentHeight);
+            C.DrawColor = CRI.PersonalTitleEffectColor;
+            C.DrawText(personalTitleText);
+            C.StrLen(personalTitleText, personalTitleWidth, yl);
+            if (s != "") {
+                C.SetPos(titleX + personalTitleWidth + 4, rowTextY + rowSegmentHeight);
+                C.DrawColor = SecondaryColor;
+                C.DrawText(s);
+            }
+        } else {
+            C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
+            C.DrawColor = SecondaryColor;
+            C.DrawText(s);
+        }
+    } else {
+        C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
+        C.DrawText(s);
+    }
 
     // Draw Score
     if( !isSpectator )
@@ -474,7 +499,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
             TX + ColumnTextInset,
             rowTextY+rowSegmentHeight,
             class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ),
-            class'BTClient_Ghost'.default.PersonalBestPulseColor
+            class'BTStaticUtils'.default.PersonalBestPulseColor
         );
     }
 

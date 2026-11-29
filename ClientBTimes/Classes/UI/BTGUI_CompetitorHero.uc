@@ -3,6 +3,8 @@
 //=============================================================================
 class BTGUI_CompetitorHero extends BTGUI_TabBase;
 
+var private const string MedalTierLabels[7];
+
 var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
@@ -96,6 +98,39 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.SetPos(X + Width - iconSize - 4, Y + (Height - iconSize) * 0.5);
         C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
+    }
+}
+
+private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
+{
+    local int i, tier;
+    local float columnWidth, rowX, rowY, textWidth, textHeight;
+    local string count;
+    local Texture icon;
+
+    columnWidth = (Width - 8)*0.5;
+    for (i = 0; i < ArrayCount(MedalTierLabels); ++i) {
+        tier = 5 - i;
+        if (i == 6) {
+            tier = 6;
+        }
+        rowX = X + (i % 2)*(columnWidth + 8);
+        rowY = Y + (i / 2)*18;
+        icon = class'BTClient_Resources'.default.MedalIcons[tier + 1];
+        C.DrawColor = #0x071C30E8;
+        C.SetPos(rowX, rowY);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', columnWidth, 16, 0, 0, 1, 1);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.SetPos(rowX + 4, rowY + 2);
+        C.DrawTileClipped(icon, 24, 12, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
+        C.DrawColor = #0xB8C8D8FF;
+        C.SetPos(rowX + 32, rowY + 2);
+        C.DrawTextClipped(MedalTierLabels[tier]);
+        count = class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.MedalsByTier[tier]);
+        C.TextSize(count, textWidth, textHeight);
+        C.DrawColor = #0xFFE17AFF;
+        C.SetPos(rowX + columnWidth - textWidth - 6, rowY + 2);
+        C.DrawTextClipped(count);
     }
 }
 
@@ -234,7 +269,7 @@ function bool InternalOnDrawStats(Canvas C)
         columnWidth = (width - 42) * 0.5;
         leftX = 12;
         rightX = leftX + columnWidth + 18;
-        cardHeight = FMax(34, FMin(46, (height - 165) / 9));
+        cardHeight = FMax(34, FMin(46, (height - 227) / 9));
 
         y = 62;
         DrawSectionHeading(C, leftX, y, columnWidth, "RANKED STANDING");
@@ -345,6 +380,18 @@ function bool InternalOnDrawStats(Canvas C)
             class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.TrophiesExchanged),
             Texture'DossierTrophiesIcon'
         );
+        y += cardHeight + 5;
+        DrawStatCard(
+            C,
+            rightX,
+            y,
+            columnWidth,
+            cardHeight,
+            "Medals Earned",
+            class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.MedalsEarned),
+            Texture'DossierAccoladesIcon'
+        );
+        DrawMedalCounts(C, rightX, y + cardHeight + 5, columnWidth);
     }
 
     if ((StatsClient == none || !StatsClient.CompetitorStats.bReady)
@@ -369,6 +416,14 @@ function bool InternalOnDrawStats(Canvas C)
 
 defaultproperties
 {
+    MedalTierLabels(0)="Sapphire"
+    MedalTierLabels(1)="Iron"
+    MedalTierLabels(2)="Copper"
+    MedalTierLabels(3)="Bronze"
+    MedalTierLabels(4)="Silver"
+    MedalTierLabels(5)="Gold"
+    MedalTierLabels(6)="Dev"
+
     bAcceptsInput=true
     bTabStop=true
 

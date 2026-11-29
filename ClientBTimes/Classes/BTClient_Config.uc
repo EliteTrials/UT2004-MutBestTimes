@@ -202,7 +202,7 @@ defaultproperties
     bDisplayFullTime=false
     bRenderPathTimers=true
     bRenderPathTimerIndex=false
-    bDisplaySpeed=true
+    bDisplaySpeed=false
     bDisplaySpeedZUnit=false
     bDisplayFireRate=true
     bDisplayDodgeTiming=true
