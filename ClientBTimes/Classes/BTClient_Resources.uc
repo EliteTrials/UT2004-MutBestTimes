@@ -26,6 +26,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=DossierSoloFinishIcon file="Resources/DossierSoloFinishIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierTrophiesIcon file="Resources/DossierTrophiesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierAccoladesIcon file="Resources/DossierAccoladesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalsEarnedIcon file="Resources/MedalsEarnedIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RatingChangeUp file="Resources/RatingChangeUp.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RatingChangeDown file="Resources/RatingChangeDown.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=LiandriCreditsIcon file="Resources/LiandriCreditsIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -55,6 +56,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=CompetitorTrophyIcon file="Resources/CompetitorTrophyIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=CompetitorAccoladesIcon file="Resources/CompetitorAccoladesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=CompetitorLockerIcon file="Resources/CompetitorLockerIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalChallengesIcon file="Resources/MedalChallengesIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TrialActionIcon file="Resources/TrialActionIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TrialActionIcons file="Resources/TrialActionIcons.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MapVoteTierIcon file="Resources/MapVoteTierIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -95,6 +97,8 @@ var const Texture RatingChangeUpIcon;
 var const Texture RatingChangeDownIcon;
 var const Texture CurrencyIcon;
 var const Texture AccoladePointsIcon;
+var const Texture MedalsEarnedIcon;
+var const Texture MedalChallengesIcon;
 var const Texture CompetitorDossierIcon;
 var const Texture CompetitorSettingsIcon;
 var const Texture CompetitorTrophyIcon;
@@ -264,6 +268,8 @@ defaultproperties
     RatingChangeDownIcon=Texture'RatingChangeDown'
     CurrencyIcon=Texture'LiandriCreditsIcon'
     AccoladePointsIcon=Texture'AccoladePointsIcon'
+    MedalsEarnedIcon=Texture'MedalsEarnedIcon'
+    MedalChallengesIcon=Texture'MedalChallengesIcon'
     CompetitorDossierIcon=Texture'CompetitorDossierIcon'
     CompetitorSettingsIcon=Texture'CompetitorSettingsIcon'
     CompetitorTrophyIcon=Texture'CompetitorTrophyIcon'

@@ -149,7 +149,7 @@ final function AwardPersonalBest(int mapIndex, int recordIndex, bool bWasRanked)
 
     rank = GetTimeRank(RDat, mapIndex, recordIndex);
     if (rank > 5) {
-        averageTime = BT.GetAverageRecordTime(mapIndex);
+        averageTime = BT.MedalTarget.GetMeanTime(mapIndex);
     }
     AwardMedals(mapIndex, recordIndex, rank, averageTime);
 }
@@ -184,7 +184,7 @@ private function BackfillMap(int mapIndex, optional int submittingRecord, option
     local BTClient_ClientReplication client;
 
     count = RDat.Rec[mapIndex].PSRL.Length;
-    averageTime = BT.GetAverageRecordTime(mapIndex);
+    averageTime = BT.MedalTarget.GetMeanTime(mapIndex);
     for (i = 0; i < count; ++i) {
         time = class'MutBestTimes'.static.GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT);
         if (i == 0 || time != previousTime) {

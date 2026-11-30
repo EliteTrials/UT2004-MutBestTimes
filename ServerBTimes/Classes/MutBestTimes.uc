@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 473;
+const BTServerBuildRevision             = 491;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -72,6 +72,7 @@ var array<Triggers>                                 Triggers;                   
 
 var BTRanks                                         Ranks;
 var BTMedals Medals;
+var BTMedalTarget MedalTarget;
 var private array<KeepScoreSE>                      KeepScoreTable;             // Backed up score from leaving players.
 
 var private const array<sCmdInfo>                   Commands;
@@ -818,7 +819,7 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
         PDat.Player[playerSlot].Title = "";
         CRI.Title = "";
         CRI.PersonalTitleEffectColor = class'HUD'.default.WhiteColor;
-        PDatManager.Save();
+        PDatManager.MarkDirty();
         SendSucceedMessage(requester, "Cleared your personal title.");
         return;
     }
@@ -833,7 +834,7 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
     PDat.Player[playerSlot].Title = title;
     CRI.Title = title;
     CRI.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerSlot, title);
-    PDatManager.Save();
+    PDatManager.MarkDirty();
     SendSucceedMessage(requester, "Your personal title is now" @ title);
 }
 
@@ -1794,6 +1795,7 @@ event PostBeginPlay()
     ChallengesManager = class'BTChallenges'.static.Load();
     ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
 
+    MedalTarget = Spawn(class'BTMedalTarget', self);
     if( bShowRankings )
     {
         Ranks = Spawn( class'BTRanks', self );
@@ -1808,6 +1810,8 @@ event PostBeginPlay()
 
         MRI.PlayersCount = PDat.TotalActivePlayersCount;
         MRI.MaxRecords = RDat.Rec.Length;
+    } else {
+        MedalTarget.Rebuild();
     }
 
     Medals = Spawn(class'BTMedals', self);
@@ -2475,6 +2479,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             }
 
             PDat.Player[Rep.myPlayerSlot].Title = s;
+            PDatManager.MarkDirty();
             Rep.Title = s;
             Rep.PersonalTitleEffectColor = GetPersonalTitleEffectColor(Rep.myPlayerSlot, s);
             SendSucceedMessage( sender, "Changed your title to" @ s );
@@ -3666,6 +3671,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 {
     local string mapName;
+    local bool bPinsChanged;
 
     mapName = RDat.Rec[mapIndex].TMN;
     if( Notify != none )
@@ -3684,13 +3690,20 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     Medals.RemoveMapFromTotals(mapIndex);
     RDat.Rec.Remove( mapIndex, 1 );
+    RDatManager.MarkDirty();
+
+    bPinsChanged = PDat.RemoveMedalTargetMapId(mapIndex + 1);
+    MedalTarget.Rebuild();
     if( UsedSlot > mapIndex )
         -- UsedSlot;
 
     if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
         BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
     }
-    SaveRecords();
+
+    if (bPinsChanged) {
+        PDatManager.MarkDirty();
+    }
 }
 
 // Note: mapIndex and playerIndex are assumed valid.
@@ -3713,8 +3726,12 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     {
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
+    MedalTarget.UpdateMapTimeSum(mapIndex, -RDat.Rec[mapIndex].PSRL[recordIndex].SRT);
+    PDat.RemoveCachedRecord(playerIndex, mapIndex);
+    ++MedalTarget.Revision;
     Medals.RemoveFromTotal(playerIndex, RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
     RDat.Rec[mapIndex].PSRL.Remove( recordIndex, 1 );
+    RDatManager.MarkDirty();
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
     if( GhostManager != none && hasGhost)
@@ -3995,7 +4012,9 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             Medals.RemoveMapFromTotals(UsedSlot);
             RDat.SetMedalsInitialized(UsedSlot, false);
             RDat.Rec[UsedSlot].PSRL.Length = 0;
+            MedalTarget.Rebuild();
             RDat.Rec[UsedSlot].TMGhostDisabled = false;
+            RDatManager.MarkDirty();
             NotifyMapVoteProgressChanged();
 
             if( MRI.EndMsg != "" )
@@ -4089,6 +4108,8 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 if( RDat.Rec[i].TMN ~= params[0] )
                 {
                     RDat.Rec[i].TMN = params[1];
+                    RDatManager.MarkDirty();
+
                     voting = BTServer_VotingHandler(Level.Game.VotingHandler);
                     if (voting != none) {
                         voting.InvalidateMapVoteCatalog(true);
@@ -4099,7 +4120,6 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                         Notify.NotifyRecordMoved( params[0], params[1] );
                     }
                     sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed"@params[0]@"to"@params[1] );
-                    SaveRecords();
                     break;
                 }
             }
@@ -5176,13 +5196,13 @@ final private function bool SubmitPlayerTime(
     optional int xp,
     optional out byte bNewTopRecord )
 {
-    local bool wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
+    local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local string finishMsg, finishTime, coloredFinishTime, checkpointRecap;
     local int checkpoints, checkpointRespawns;
     local Color finishTimeColor;
     local int i, playerId, oldPLi, PLi, l, tmpSlot, playerIndex;
     local byte oldMedals, recordMedals, newMedals;
-    local float score, finishDiff;
+    local float previousRecordTime, score, finishDiff;
     local int numObjectives;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
@@ -5236,9 +5256,11 @@ final private function bool SubmitPlayerTime(
 
     bWasRanked = RDat.IsRankedMap(mapIndex);
     PLi = RDat.FindRecordSlot( mapIndex, playerId );
+    bFirstRecord = PLi == -1;
     // Player was found!
     if( PLi != -1 )
     {
+        previousRecordTime = RDat.Rec[mapIndex].PSRL[PLi].SRT;
         oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
         finishDiff = GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) - playTime;
 
@@ -5332,6 +5354,10 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[PLi] = newSoloRecord;
 
         SetSoloRecordTime( PC, mapIndex, PLi, playTime );
+        MedalTarget.UpdateMapTimeSum(mapIndex, playTime - previousRecordTime);
+        if (bFirstRecord) {
+            PDat.AppendCachedRecord(playerIndex, mapIndex, PLi);
+        }
         Medals.AwardPersonalBest(mapIndex, PLi, bWasRanked);
         recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
         newMedals = byte(recordMedals & ~oldMedals);
@@ -5713,6 +5739,8 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestAchievementSummary = InternalOnRequestAchievementSummary;
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
+            CR.OnRequestMedalTarget = MedalTarget.Request;
+            CR.OnMedalTargetAction = MedalTarget.Act;
             CR.OnFinishTrialBriefing = InternalOnFinishTrialBriefing;
             CR.OnPlayBriefingTrial = InternalOnPlayBriefingTrial;
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
@@ -6842,8 +6870,9 @@ private function bool MergeRecordsData( string uvxFileName )
     }
 
     RDat.MergeDataFrom( PDat, sourceRDat, false );
+    MedalTarget.Rebuild();
     Medals.InitializeMedals(true);
-    SaveRecords();
+    RDatManager.MarkDirty();
     return true;
 }
 
@@ -6901,6 +6930,7 @@ private function bool ImportRecordData( string MapName )
     {
         RDat.Rec[RDat.Rec.Length] = tempRecObj.Record;
     }
+    MedalTarget.Rebuild();
     Medals.InitializeMedals(true);
     return true;
 }
@@ -6989,6 +7019,7 @@ private function AddRecentSetRecordToPlayer( int playerIndex, string Text )
         -- j;
     }
     PDat.Player[playerIndex].RecentSetRecords[j] = Text;
+    PDatManager.MarkDirty();
 }
 
 private function int GetGroupTaskPoints( int groupIndex )

@@ -9,7 +9,8 @@ enum EOutlineActionIcon
     OAI_RestoreCheckpoint,
     OAI_Hub,
     OAI_RankedRecords,
-    OAI_Play
+    OAI_Play,
+    OAI_MedalTarget
 };
 
 var() EOutlineActionIcon ActionIcon;
@@ -37,7 +38,7 @@ private function float GetSourceX()
 
 function bool InternalOnPreDraw(Canvas C)
 {
-    local float iconSize, iconInset, buttonWidth, buttonHeight;
+    local float iconSize, iconInset, buttonWidth, buttonHeight, captionWidth, captionHeight;
 
     if (TargetButton == none || !TargetButton.bVisible) {
         return false;
@@ -58,6 +59,14 @@ function bool InternalOnPreDraw(Canvas C)
         iconInset = FClamp(buttonHeight*0.16, 4.0, 7.0);
     } else {
         iconInset = FClamp(buttonHeight*0.22, 7.0, 10.0);
+    }
+    if (ActionIcon == OAI_MedalTarget && TargetButton.Style != none) {
+        TargetButton.Style.TextSize(C, TargetButton.MenuState, TargetButton.Caption,
+            captionWidth, captionHeight, TargetButton.FontScale);
+        iconInset = (buttonWidth - captionWidth)*0.5 - iconSize - 10.0;
+        if (iconInset < 6.0) {
+            iconSize = 0.0;
+        }
     }
     SetPosition(
         TargetButton.ActualLeft() + iconInset,
@@ -110,6 +119,8 @@ function bool InternalOnDraw(Canvas C)
             64,
             64
         );
+    } else if (ActionIcon == OAI_MedalTarget) {
+        C.DrawTileClipped(Texture'DossierAccoladesIcon', width, height, 0, 0, 64, 64);
     } else if (ActionIcon == OAI_SetCheckpoint) {
         C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
         C.DrawTileClipped(

@@ -122,10 +122,17 @@ struct sBTPlayerInfo
     var bool bHasBriefingBaseline;
 };
 
+struct sMedalTargetPins
+{
+    var int PlayerId;
+    var array<int> MapIds; // One-based indices into the records data.
+};
+// Sorted by player ID and contains only players with saved pins.
+var array<sMedalTargetPins> PinnedMedalTargets;
+
 var array<sBTPlayerInfo> Player;
 var int TotalCurrencySpent;
 var int TotalItemsBought;
-var int DayTest;
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
 
@@ -538,7 +545,120 @@ final function int CreatePlayer( string guid, int loginDate )
     return j+1;
 }
 
+final function AppendCachedRecord(int playerIndex, int mapIndex, int recordIndex)
+{
+    local int i;
+
+    if (playerIndex >= 0 && playerIndex < Player.Length) {
+        i = Player[playerIndex].Records.Length;
+        Player[playerIndex].Records[i] = (mapIndex << 16) | (recordIndex & 0x0000FFFF);
+    }
+}
+
+final function RemoveCachedRecord(int playerIndex, int mapIndex)
+{
+    local int i;
+
+    for (i = 0; i < Player[playerIndex].Records.Length; ++i) {
+        if ((Player[playerIndex].Records[i] >>> 16) == mapIndex) {
+            Player[playerIndex].Records.Remove(i, 1);
+            return;
+        }
+    }
+}
+
+private function int FindMedalPinOwnerSlot(int playerId)
+{
+    local int first, last, middle;
+
+    last = PinnedMedalTargets.Length;
+    while (first < last) {
+        middle = (first + last)/2;
+        if (PinnedMedalTargets[middle].PlayerId < playerId) {
+            first = middle + 1;
+        } else {
+            last = middle;
+        }
+    }
+    return first;
+}
+
+private function int FindMedalPinSlot(int ownerSlot, int mapId)
+{
+    local int i;
+
+    for (i = 0; i < PinnedMedalTargets[ownerSlot].MapIds.Length; ++i) {
+        if (PinnedMedalTargets[ownerSlot].MapIds[i] == mapId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+final function bool IsMedalTargetPinned(int playerId, int mapId)
+{
+    local int ownerSlot;
+
+    ownerSlot = FindMedalPinOwnerSlot(playerId);
+    return ownerSlot < PinnedMedalTargets.Length && PinnedMedalTargets[ownerSlot].PlayerId == playerId
+        && FindMedalPinSlot(ownerSlot, mapId) >= 0;
+}
+
+final function bool ToggleMedalTargetPin(int playerId, int mapId)
+{
+    local int ownerSlot, pinSlot;
+
+    if (playerId <= 0 || playerId > Player.Length || mapId <= 0) {
+        return false;
+    }
+
+    ownerSlot = FindMedalPinOwnerSlot(playerId);
+    if (ownerSlot == PinnedMedalTargets.Length || PinnedMedalTargets[ownerSlot].PlayerId != playerId) {
+        PinnedMedalTargets.Insert(ownerSlot, 1);
+        PinnedMedalTargets[ownerSlot].PlayerId = playerId;
+    } else {
+        pinSlot = FindMedalPinSlot(ownerSlot, mapId);
+        if (pinSlot >= 0) {
+            PinnedMedalTargets[ownerSlot].MapIds.Remove(pinSlot, 1);
+            if (PinnedMedalTargets[ownerSlot].MapIds.Length == 0) {
+                PinnedMedalTargets.Remove(ownerSlot, 1);
+            }
+            return true;
+        }
+    }
+
+    pinSlot = PinnedMedalTargets[ownerSlot].MapIds.Length;
+    if (pinSlot >= 32) {
+        return false;
+    }
+    PinnedMedalTargets[ownerSlot].MapIds[pinSlot] = mapId;
+    return true;
+}
+
+final function bool RemoveMedalTargetMapId(int mapId)
+{
+    local int ownerSlot, pinSlot, pinnedMapId;
+    local bool bChanged;
+
+    for (ownerSlot = PinnedMedalTargets.Length - 1; ownerSlot >= 0; --ownerSlot) {
+        for (pinSlot = PinnedMedalTargets[ownerSlot].MapIds.Length - 1; pinSlot >= 0; --pinSlot) {
+            pinnedMapId = PinnedMedalTargets[ownerSlot].MapIds[pinSlot];
+            if (pinnedMapId == mapId) {
+                PinnedMedalTargets[ownerSlot].MapIds.Remove(pinSlot, 1);
+                bChanged = true;
+            } else if (pinnedMapId > mapId) {
+                PinnedMedalTargets[ownerSlot].MapIds[pinSlot] = pinnedMapId - 1;
+                bChanged = true;
+            }
+        }
+
+        if (PinnedMedalTargets[ownerSlot].MapIds.Length == 0) {
+            PinnedMedalTargets.Remove(ownerSlot, 1);
+        }
+    }
+    return bChanged;
+}
+
 defaultproperties
 {
-    DayTest=-1
 }

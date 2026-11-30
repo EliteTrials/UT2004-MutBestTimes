@@ -173,6 +173,8 @@ private function Texture GetCompetitorTabIcon(int index)
         case 3:
             return class'BTClient_Resources'.default.CompetitorTrophyIcon;
         case 4:
+            return class'BTClient_Resources'.default.MedalChallengesIcon;
+        case 5:
             return class'BTClient_Resources'.default.CompetitorSettingsIcon;
     }
 
@@ -190,7 +192,8 @@ defaultproperties
     BTTabs(1)=(Caption="Locker",TabClass=class'BTGUI_PlayerInventory',Hint="View owned items and activate your gear")
     BTTabs(2)=(Caption="Accolades",TabClass=class'BTGUI_Achievements',Hint="View your earned Tournament accolades")
     BTTabs(3)=(Caption="Trophies",TabClass=class'BTGUI_Trophies',Hint="View and claim your trophies!")
-    BTTabs(4)=(Caption="Settings",TabClass=class'BTGUI_Settings',Hint="View and edit your BestTimes settings!")
+    BTTabs(4)=(Caption="Medal Challenges",TabClass=class'BTGUI_MedalTarget',Hint="Find your closest medal targets")
+    BTTabs(5)=(Caption="Settings",TabClass=class'BTGUI_Settings',Hint="View and edit your BestTimes settings!")
 
     Begin Object class=GUITabControl name=oPageTabs
         WinWidth=0.950

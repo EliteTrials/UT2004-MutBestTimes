@@ -1,7 +1,7 @@
 //=============================================================================
 // Copyright 2018 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_PlayerItemsListBox extends GUIVertImageListBox;
+class BTGUI_PlayerItemsListBox extends BTGUI_VertImageListBox;
 
 defaultproperties
 {

@@ -29,6 +29,7 @@ final function CacheRecords()
 
     // Clock( time1 );
     BT.MRI.RecordsCount = 0;
+    BT.MedalTarget.BeginCache();
     j = RDat.Rec.Length;
     for( mapIndex = 0; mapIndex < j; ++ mapIndex )
     {
@@ -37,6 +38,7 @@ final function CacheRecords()
 
         CacheRecord( mapIndex );
     }
+    BT.MedalTarget.CacheMapParents();
     // UnClock( time1 );
     // Log( "CacheRecords() timespent" @ time1 $"ms" );
 }
@@ -45,6 +47,7 @@ final function CacheRecord( int mapIndex )
 {
     local int recordReference, recordIndex, playerSlot, j;
     local bool isRanked;
+    local float totalTime;
     // local float time1;
 
     isRanked = RDat.IsRankedMap( mapIndex );
@@ -57,13 +60,14 @@ final function CacheRecord( int mapIndex )
     j = RDat.Rec[mapIndex].PSRL.Length;
     for( recordIndex = 0; recordIndex < j; ++ recordIndex )
     {
+        totalTime += RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
         playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs;
-        if( playerSlot == 0 )
+        if (playerSlot <= 0 || playerSlot > PDat.Player.Length)
             continue;
 
         -- playerSlot;
         recordReference = (mapIndex << 16) | (recordIndex & 0x0000FFFF);
-        PDat.Player[playerSlot].Records[PDat.Player[playerSlot].Records.Length] = recordReference;
+        PDat.AppendCachedRecord(playerSlot, mapIndex, recordIndex);
 
         if( isRanked )
         {
@@ -74,6 +78,7 @@ final function CacheRecord( int mapIndex )
     		);
         }
     }
+    BT.MedalTarget.UpdateMapTimeSum(mapIndex, totalTime);
     // UnClock( time1 );
     // Log( "CacheRecord() timespent" @ time1 $"ms" );
 }

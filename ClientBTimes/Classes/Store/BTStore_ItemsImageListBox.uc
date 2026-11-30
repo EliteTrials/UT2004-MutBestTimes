@@ -1,7 +1,7 @@
 //=============================================================================
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTStore_ItemsImageListBox extends GUIVertImageListBox;
+class BTStore_ItemsImageListBox extends BTGUI_VertImageListBox;
 
 defaultproperties
 {

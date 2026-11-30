@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Medals Earned</title>
+  <g fill="none" stroke="#c2e0eb" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m10 35 3 23 8-5 8 5 3-23m4-1 3 24 8-5 8 5 3-24"/>
+  </g>
+  <g fill="#0c1927" stroke="#e7f1f5" stroke-width="3">
+    <circle cx="18" cy="27" r="9"/>
+    <circle cx="46" cy="27" r="9"/>
+  </g>
+  <path d="m18 20 1.9 3.9 4.3.6-3.1 3 .7 4.3-3.8-2-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="#7ed8e7"/>
+  <path d="m46 20 1.9 3.9 4.3.6-3.1 3 .7 4.3-3.8-2-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="#7ed8e7"/>
+  <path d="m22 39 3 19 7-5 7 5 3-19" fill="#0c1927" stroke="#c2e0eb" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="29" r="12" fill="#0c1927" stroke="#e7f1f5" stroke-width="3.5"/>
+  <path d="m32 20 2.5 5 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z" fill="#ffd15b" stroke="#dfaa36" stroke-width="1" stroke-linejoin="round"/>
+</svg>

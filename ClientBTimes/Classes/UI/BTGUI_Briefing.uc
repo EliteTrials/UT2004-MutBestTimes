@@ -17,11 +17,11 @@ var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, W
 var private automated BTGUI_SectionPanel CurrentTrialFrame;
 var private automated GUIScrollTextBox RecapText, ServerText, TrophyDetails;
 var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, CollectionButton;
-var private automated GUIButton CurrentTrialPlayButton;
+var private automated GUIButton CurrentTrialPlayButton, MedalTargetButton;
 var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
 var private automated BTGUI_LevelItemsListBox TrophyList;
 var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTrialPreview;
-var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon;
+var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon, MedalTargetActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
 var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
@@ -69,6 +69,7 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
     CurrentTrialPlayButton.DisableMe();
     CurrentTrialPlayButton.SetVisibility(false);
     CurrentTrialPlayActionIcon.TargetButton = CurrentTrialPlayButton;
+    MedalTargetActionIcon.TargetButton = MedalTargetButton;
     CurrentTrialRaceCheck.SetVisibility(false);
     EarnedMedalStack.ClearMedals();
     TargetMedalStack.ClearMedals();
@@ -212,7 +213,7 @@ private function LayoutBriefing()
 {
     local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
-    local float summaryHeight, bodyTop, actionHeight, labelHeight;
+    local float summaryHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth;
     local float textTop, textBottom, challengeHeight;
 
     panelWidth = ActualWidth();
@@ -242,16 +243,21 @@ private function LayoutBriefing()
         rightX = TrialTabDetailsLeft;
     }
     rightWidth = 1.0 - frameLeft - rightX;
-    summaryHeight = FClamp(panelHeight*0.19, 104.0, 144.0)/panelHeight;
+    summaryHeight = FClamp(panelHeight*0.21, 112.0, 168.0)/panelHeight;
     if (LinkButton.bVisible) {
         summaryHeight = FMax(summaryHeight, headerHeight + 2.0*insetY + actionHeight + gapY + 42.0/panelHeight);
     }
+    summaryHeight = FMax(summaryHeight, headerHeight + 2.0*insetY + labelHeight + actionHeight + gapY + 48.0/panelHeight);
     summaryHeight = FMin(0.34, summaryHeight);
     bodyTop = frameTop + summaryHeight + gapY;
 
     RecapFrame.SetPosition(rightX, frameTop, rightWidth, summaryHeight);
     textTop = frameTop + insetY + headerHeight;
     textBottom = RecapFrame.WinTop + summaryHeight - insetY;
+    medalTargetWidth = FMin(rightWidth - 2.0*insetX, 330.0/panelWidth);
+    MedalTargetButton.SetPosition(rightX + rightWidth - insetX - medalTargetWidth,
+        textBottom - actionHeight, medalTargetWidth, actionHeight);
+    textBottom -= actionHeight + gapY;
     WelcomeLabel.SetPosition(rightX + insetX, textTop, rightWidth - 2.0*insetX, labelHeight);
     RecapText.SetPosition(rightX + insetX, textTop + labelHeight, rightWidth - 2.0*insetX,
         FMax(0.0, textBottom - textTop - labelHeight));
@@ -546,13 +552,14 @@ private function ReceiveBriefing()
             if (briefing.bHasImproveRecord) {
                 medalGap = briefing.ImprovePersonalTime - briefing.ImproveTargetTime;
                 if (medalGap > 0.0) {
-                    MedalProgressLabel.Caption = class'BTClient_Interaction'.static.FormatTimeCompact(medalGap)
-                        @ "to" @ briefing.ImproveMedal;
+                    MedalProgressLabel.Caption = ColorMedalDelta(
+                        class'BTClient_Interaction'.static.FormatTimeCompact(medalGap),
+                        MedalProgressLabel.TextColor) @ "to" @ ColorMedalName(briefing.ImproveMedal, MedalProgressLabel.TextColor);
                 } else {
-                    MedalProgressLabel.Caption = briefing.ImproveMedal @ "target reached";
+                    MedalProgressLabel.Caption = ColorMedalName(briefing.ImproveMedal, MedalProgressLabel.TextColor) @ "target reached";
                 }
             } else {
-                MedalProgressLabel.Caption = briefing.ImproveMedal @ "target"
+                MedalProgressLabel.Caption = ColorMedalName(briefing.ImproveMedal, MedalProgressLabel.TextColor) @ "target"
                     @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.ImproveTargetTime);
             }
         } else {
@@ -596,6 +603,23 @@ private function ReceiveBriefing()
     OnBriefingLoaded(Client);
 }
 
+private function string ColorMedalDelta(string timeText, Color baseColor)
+{
+    return $class'BTClient_Interaction'.default.TimeCheckColor $ "-" $ timeText $ $baseColor;
+}
+
+private function string ColorMedalName(string medalName, Color baseColor)
+{
+    local int tier;
+
+    for (tier = 1; tier <= 6; ++tier) {
+        if (medalName == class'BTStaticUtils'.static.GetRecordMedalName(tier)) {
+            return $class'BTStaticUtils'.default.RecordMedalColors[tier] $ medalName $ $baseColor;
+        }
+    }
+    return medalName;
+}
+
 private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBriefing briefing)
 {
     local int centiseconds;
@@ -605,20 +629,20 @@ private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBrie
         return "Medals available once the trial is ranked";
     }
     if (briefing.WeeklyRank == 1) {
-        return "Gold time held";
+        return ColorMedalName("Gold", WeeklyTarget.TextColor) @ "time held";
     }
     if (briefing.TargetTime <= 0.0) {
-        return "Set the first time";
+        return Eval(briefing.WeeklyRank > 0, "All medal tiers earned", "Set the first time");
     }
     if (briefing.WeeklyRank == 0) {
-        return briefing.TargetMedal @ "target" @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.TargetTime);
+        return ColorMedalName(briefing.TargetMedal, WeeklyTarget.TextColor) @ "target" @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.TargetTime);
     }
     centiseconds = Max(0, Round((briefing.PersonalTime - briefing.TargetTime)*100.0));
     timeText = class'BTClient_Interaction'.static.FormatTimeCompact((float(centiseconds) + 0.5)*0.01, true);
     if (centiseconds < 6000) {
         timeText $= "s";
     }
-    return briefing.TargetMedal @ "|" @ timeText @ "faster";
+    return ColorMedalName(briefing.TargetMedal, WeeklyTarget.TextColor) @ "|" @ ColorMedalDelta(timeText, WeeklyTarget.TextColor) @ "faster";
 }
 
 private function Material FindMapScreenshot(string mapName)
@@ -1001,6 +1025,12 @@ private function ClearPendingAction()
     }
 }
 
+private function bool OpenMedalTarget(GUIComponent sender)
+{
+    PlayerOwner().ConsoleCommand("ShowMedalTarget");
+    return true;
+}
+
 private function bool OpenCollection(GUIComponent sender)
 {
     PlayerOwner().ConsoleCommand(Eval(SelectedAchievementIndex >= 0, "ShowAchievements", "ShowTrophies"));
@@ -1039,6 +1069,8 @@ private function bool OpenWeeklyRecords(GUIComponent sender)
     return true;
 }
 
+#include classes/BTStringColorUtils.uci
+
 defaultproperties
 {
     PropagateVisibility=false
@@ -1059,6 +1091,21 @@ defaultproperties
         bDrawBody=true
     End Object
     RecapFrame=oRecapFrame
+
+    Begin Object Class=GUIButton Name=oMedalTargetButton
+        Caption="Find a Medal Target"
+        StyleName="BTButton"
+        FontScale=FNS_Small
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=OpenMedalTarget
+    End Object
+    MedalTargetButton=oMedalTargetButton
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oMedalTargetActionIcon
+        ActionIcon=OAI_MedalTarget
+    End Object
+    MedalTargetActionIcon=oMedalTargetActionIcon
 
     Begin Object Class=BTGUI_SectionPanel Name=oServerFrame
         WinLeft=0.015

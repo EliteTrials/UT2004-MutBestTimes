@@ -25,7 +25,6 @@ var string ReplayCountryCode;
 var byte ReplayMedal;
 var bool bPersonalBest, bWatchReplay;
 
-var private const color MedalPulseColors[8];
 var private transient byte RenderedMedal;
 var private transient bool bRenderedPersonalBest;
 var private transient string LoadedFlagCode;
@@ -162,11 +161,11 @@ private function Color GetPulseTint()
 {
     if (bPersonalBest) {
         return class'BTStaticUtils'.default.PersonalBestPulseColor;
-    } else if (ReplayMedal > 0 && ReplayMedal < ArrayCount(MedalPulseColors)) {
-        return MedalPulseColors[ReplayMedal];
+    } else if (ReplayMedal > 0 && ReplayMedal < ArrayCount(class'BTStaticUtils'.default.RecordMedalColors)) {
+        return class'BTStaticUtils'.default.RecordMedalColors[ReplayMedal];
     }
 
-    return MedalPulseColors[1];
+    return class'BTStaticUtils'.default.RecordMedalColors[1];
 }
 
 private simulated function UpdateReplayPulse()
@@ -429,12 +428,6 @@ defaultproperties
     FadeColor1=(R=0,G=0,B=30,A=255)
     FadeColor2=(R=0,G=0,B=230,A=255)
 
-    MedalPulseColors(1)=(R=48,G=122,B=245,A=255)
-    MedalPulseColors(2)=(R=116,G=133,B=154,A=255)
-    MedalPulseColors(3)=(R=226,G=114,B=72,A=255)
-    MedalPulseColors(4)=(R=191,G=128,B=65,A=255)
-    MedalPulseColors(5)=(R=192,G=216,B=236,A=255)
-    MedalPulseColors(6)=(R=242,G=185,B=55,A=255)
     bScriptPostRender=true
     bSpecialCalcView=true
 

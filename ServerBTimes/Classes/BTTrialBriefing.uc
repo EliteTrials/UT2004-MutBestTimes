@@ -10,7 +10,6 @@ static final function string PlayTrial(MutBestTimes BT, BTClient_ClientReplicati
     local BTClient_LevelReplication activeLevel;
     local string travelMap, errorText;
     local int weeklyIndex;
-    local bool bPendingArrival;
 
     player = PlayerController(client.Owner);
     if (player == none || player.PlayerReplicationInfo == none || player.PlayerReplicationInfo.bOnlySpectator) {
@@ -59,15 +58,8 @@ static final function string PlayTrial(MutBestTimes BT, BTClient_ClientReplicati
     }
     if (weeklyIndex >= 0 && !(BT.RDat.Rec[weeklyIndex].TMN ~= travelMap)
         && (activeLevel == none || activeLevel.MapIndex != weeklyIndex)) {
-        bPendingArrival = client.bBriefingSpawnPending;
-        if (bPendingArrival) {
-            SetArrivalPending(client, player, false);
-        }
-        errorText = BT.MRI.OnSelectTrialLevel(client, weeklyIndex, false);
+        errorText = SelectTrialFromMenu(BT, client, weeklyIndex);
         if (errorText != "") {
-            if (bPendingArrival) {
-                SetArrivalPending(client, player, true);
-            }
             return errorText;
         }
     } else if (player.Pawn != none && player.Pawn.Health > 0) {
@@ -81,6 +73,28 @@ static final function string PlayTrial(MutBestTimes BT, BTClient_ClientReplicati
         }
     }
     return "";
+}
+
+static final function string SelectTrialFromMenu(
+    MutBestTimes BT,
+    BTClient_ClientReplication client,
+    int mapIndex,
+    optional bool bRace)
+{
+    local PlayerController player;
+    local string errorText;
+    local bool bPendingArrival;
+
+    player = PlayerController(client.Owner);
+    bPendingArrival = client.bBriefingSpawnPending;
+    if (bPendingArrival) {
+        SetArrivalPending(client, player, false);
+    }
+    errorText = BT.MRI.OnSelectTrialLevel(client, mapIndex, false, bRace);
+    if (errorText != "" && bPendingArrival) {
+        SetArrivalPending(client, player, true);
+    }
+    return errorText;
 }
 
 static final function HidePendingPawn(Pawn pendingPawn)
@@ -275,7 +289,7 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
                 briefing.ImproveRank = class'BTMedals'.static.GetTimeRank(BT.RDat, improveLevel.MapIndex, improveRecord);
                 briefing.ImproveMedalMask = class'BTMedals'.static.GetDisplayMask(BT.RDat, improveLevel.MapIndex, improveRecord);
             }
-            briefing.ImproveTargetTime = GetTrialTarget(BT.RDat, improveLevel.MapIndex, improveRecord, briefing.ImproveMedal);
+            briefing.ImproveTargetTime = GetTrialTarget(BT, client.PlayerId, improveLevel.MapIndex, improveRecord, briefing.ImproveMedal);
         }
     }
     today = BT.Level.Year*10000 + BT.Level.Month*100 + BT.Level.Day;
@@ -318,25 +332,23 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
 }
 
 private static final function float GetTrialTarget(
-    BTServer_RecordsData records,
+    MutBestTimes BT,
+    int playerId,
     int mapIndex,
     int recordIndex,
     out string medal)
 {
-    local int targetIndex, targetRank;
+    local float personalTime, targetTime;
+    local int mask;
+    local byte tier;
 
-    medal = "";
-    if (!records.IsRankedMap(mapIndex) || (recordIndex >= 0 && class'BTMedals'.static.IsLeadingTime(
-        records, mapIndex, records.Rec[mapIndex].PSRL[recordIndex].SRT))) {
-        return 0.0;
+    if (recordIndex >= 0) {
+        personalTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+        mask = class'BTServer_RecordsData'.static.GetEarnedMedalMask(BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
     }
-    targetIndex = Min(2, records.Rec[mapIndex].PSRL.Length - 1);
-    if (recordIndex > 0) {
-        targetIndex = Min(targetIndex, recordIndex - 1);
-    }
-    targetRank = class'BTMedals'.static.GetTimeRank(records, mapIndex, targetIndex);
-    medal = Eval(targetRank == 1, "Gold", Eval(targetRank == 2, "Silver", "Bronze"));
-    return FMax(0.0, records.Rec[mapIndex].PSRL[targetIndex].SRT - 0.01);
+    targetTime = BT.MedalTarget.GetNextTarget(mapIndex, playerId, personalTime, mask, tier);
+    medal = class'BTStaticUtils'.static.GetRecordMedalName(tier);
+    return targetTime;
 }
 
 private static final function string GetWeeklyTravelMap(BTServer_RecordsData records, int mapIndex)
@@ -380,7 +392,7 @@ private static final function FillWeeklyChallenge(
         briefing.PersonalTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
     }
 
-    briefing.TargetTime = GetTrialTarget(BT.RDat, mapIndex, recordIndex, briefing.TargetMedal);
+    briefing.TargetTime = GetTrialTarget(BT, client.PlayerId, mapIndex, recordIndex, briefing.TargetMedal);
 
     if (!BT.RDat.Rec[mapIndex].TMGhostDisabled) {
         for (i = 0; i < BT.RDat.Rec[mapIndex].PSRL.Length; ++i) {

@@ -60,6 +60,7 @@ copy /Y "Resources\DossierHoursIcon.tga" "..\..\%compiledPackageName%\Resources\
 copy /Y "Resources\DossierSoloFinishIcon.tga" "..\..\%compiledPackageName%\Resources\DossierSoloFinishIcon.tga" >NUL
 copy /Y "Resources\DossierTrophiesIcon.tga" "..\..\%compiledPackageName%\Resources\DossierTrophiesIcon.tga" >NUL
 copy /Y "Resources\DossierAccoladesIcon.tga" "..\..\%compiledPackageName%\Resources\DossierAccoladesIcon.tga" >NUL
+copy /Y "Resources\MedalsEarnedIcon.tga" "..\..\%compiledPackageName%\Resources\MedalsEarnedIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\AchievementUnlocked.wav" "..\..\%compiledPackageName%\Resources\AchievementUnlocked.wav" >NUL
 if errorlevel 1 exit /b 1
@@ -99,7 +100,7 @@ for %%T in (AchievementCategoryTrials AchievementCategoryRecords AchievementCate
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )
-for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon TrialActionIcon TrialActionIcons MapVoteTierIcon) do (
+for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon MedalChallengesIcon TrialActionIcon TrialActionIcons MapVoteTierIcon) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )

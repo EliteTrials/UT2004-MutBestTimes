@@ -4,6 +4,7 @@
 class BTStaticUtils extends Object;
 
 var const Color PersonalBestPulseColor, RacingBestTimeColor;
+var const Color RecordMedalColors[8];
 var localized string PersonalBestLabel;
 
 final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
@@ -396,6 +397,20 @@ final static function DrawTrophyCard(
 
 #include classes/BTColorHashUtil.uci
 
+static final function string GetRecordMedalName(int tier)
+{
+    switch (tier) {
+        case 1: return "Sapphire";
+        case 2: return "Iron";
+        case 3: return "Copper";
+        case 4: return "Bronze";
+        case 5: return "Silver";
+        case 6: return "Gold";
+        case 7: return "Dev";
+    }
+    return "";
+}
+
 private static function Texture GetRecordMedalIcon(int index)
 {
     if (index == 8) {
@@ -730,6 +745,12 @@ static final function DrawRecordIndicators(
 
 defaultproperties
 {
+    RecordMedalColors(1)=(R=48,G=122,B=245,A=255)
+    RecordMedalColors(2)=(R=116,G=133,B=154,A=255)
+    RecordMedalColors(3)=(R=226,G=114,B=72,A=255)
+    RecordMedalColors(4)=(R=191,G=128,B=65,A=255)
+    RecordMedalColors(5)=(R=192,G=216,B=236,A=255)
+    RecordMedalColors(6)=(R=242,G=185,B=55,A=255)
     PersonalBestLabel="Personal Best"
     PersonalBestPulseColor=(R=66,G=210,B=123,A=255)
     RacingBestTimeColor=(R=255,G=209,B=104,A=255)

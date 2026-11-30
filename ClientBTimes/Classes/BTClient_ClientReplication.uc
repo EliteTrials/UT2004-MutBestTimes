@@ -156,6 +156,26 @@ struct sCompetitorStats
 
 var transient sCompetitorStats CompetitorStats;
 
+struct sMedalTargetRow
+{
+    var int MapIndex;
+    var string MapName;
+    var float PersonalTime, TargetTime;
+    var byte MedalMask, TargetTier, Difficulty;
+    var bool bPinned, bHere, bCanRace;
+};
+
+struct sMedalTargetDifficulty
+{
+    var byte ID;
+    var string Label;
+};
+var transient array<sMedalTargetDifficulty> MedalTargetDifficulties;
+
+var transient int MedalTargetRequestSerial;
+var transient bool bSentMedalTargetDifficulties;
+var private transient float NextMedalTargetQuery, NextMedalTargetAction;
+
 struct sBriefingRecap
 {
     var bool bHasBaseline;
@@ -420,6 +440,8 @@ replication
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientBriefingActionResult,
+        ClientBeginMedalTargetPage, ClientAddMedalTargetRow, ClientEndMedalTargetPage,
+        ClientMedalTargetActionResult, ClientAddMedalTargetDifficulty,
         ClientOpenCheckpointMenu,
         ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
@@ -435,7 +457,7 @@ replication
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
-        ServerPlayBriefingTrial,
+        ServerPlayBriefingTrial, ServerRequestMedalTarget, ServerMedalTargetAction,
         ServerRequestPlayerRanks, ServerRequestRecordRanks,
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
@@ -478,6 +500,60 @@ delegate string OnPlayBriefingTrial(BTClient_ClientReplication client, string tr
     return "The selected trial is unavailable.";
 }
 delegate OnBriefingActionResult(int requestId, string status);
+delegate OnRequestMedalTarget(BTClient_ClientReplication client, int requestId, int page, byte tier, byte difficulty, bool bPinned);
+delegate OnMedalTargetAction(BTClient_ClientReplication client, int requestId, int mapIndex, string mapName, byte action);
+delegate OnBeginMedalTargetPage(int requestId, int page, int pages, int total);
+delegate OnAddMedalTargetRow(int requestId, sMedalTargetRow row);
+delegate OnEndMedalTargetPage(int requestId);
+delegate OnMedalTargetActionResult(int requestId, string status, bool bPinned);
+
+final function ServerRequestMedalTarget(int requestId, int page, byte tier, byte difficulty, bool bPinned)
+{
+    if (myPlayerSlot >= 0 && Level.TimeSeconds >= NextMedalTargetQuery) {
+        NextMedalTargetQuery = Level.TimeSeconds + 0.35;
+        OnRequestMedalTarget(self, requestId, page, tier, difficulty, bPinned);
+    }
+}
+
+final function ServerMedalTargetAction(int requestId, int mapIndex, string mapName, byte action)
+{
+    if (myPlayerSlot < 0 || Level.TimeSeconds < NextMedalTargetAction || action > 2) {
+        ClientMedalTargetActionResult(requestId, "Please try again.");
+        return;
+    }
+    NextMedalTargetAction = Level.TimeSeconds + 0.5;
+    OnMedalTargetAction(self, requestId, mapIndex, mapName, action);
+}
+
+final simulated function ClientBeginMedalTargetPage(int requestId, int page, int pages, int total)
+{
+    OnBeginMedalTargetPage(requestId, page, pages, total);
+}
+
+final simulated function ClientAddMedalTargetRow(int requestId, sMedalTargetRow row)
+{
+    OnAddMedalTargetRow(requestId, row);
+}
+
+final simulated function ClientEndMedalTargetPage(int requestId)
+{
+    OnEndMedalTargetPage(requestId);
+}
+
+final simulated function ClientMedalTargetActionResult(int requestId, string status, optional bool bPinned)
+{
+    OnMedalTargetActionResult(requestId, status, bPinned);
+}
+
+final simulated function ClientAddMedalTargetDifficulty(byte id, string label)
+{
+    local int index;
+
+    index = MedalTargetDifficulties.Length;
+    MedalTargetDifficulties.Length = index + 1;
+    MedalTargetDifficulties[index].ID = id;
+    MedalTargetDifficulties[index].Label = label;
+}
 
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );

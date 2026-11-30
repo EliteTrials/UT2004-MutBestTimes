@@ -482,7 +482,7 @@ private function bool UsesPreviousDifficultyDefaults()
 }
 
 // Set tier upper bounds in ascending order. The last category also takes higher tiers.
-private function byte GetTierCategory(float tier)
+final function byte GetTierCategory(float tier)
 {
     local int difficulty, count;
 

@@ -91,7 +91,7 @@ final function bool IsTodaysChallenge( string mapName )
 
     for( i = 0; i < TodayChallenges.Length; ++ i )
     {
-        if( TodayChallenges[i] == mapName )
+        if( TodayChallenges[i] ~= mapName )
             return true;
     }
     return false;

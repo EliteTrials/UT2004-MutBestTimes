@@ -91,6 +91,7 @@ final function ProgressAchievementByID( int playerSlot, name achievementId, opti
     if( achSlot == -1 )
     {
         achSlot = PDat.CreateAchievementStatus( playerSlot, achievementId );
+        MarkDirty();
     }
 
     ProgressAchievementBySlot( playerSlot, achSlot, count );
@@ -167,6 +168,8 @@ private function ProgressAchievementBySlot( int playerSlot, int achSlot, optiona
             BT.AchievementProgressed( playerSlot, achievementId );
         }
     }
+
+    MarkDirty();
 }
 
 defaultproperties

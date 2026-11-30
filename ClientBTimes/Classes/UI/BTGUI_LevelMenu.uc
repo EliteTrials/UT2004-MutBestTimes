@@ -21,7 +21,7 @@ function bool InternalOnPreDraw(Canvas C)
 
 defaultproperties
 {
-    WindowName="Level Selection"
+    WindowName="BestTimes Level Selection"
     bPersistent=false
     bAllowedAsLast=true
     bCaptureInput=true

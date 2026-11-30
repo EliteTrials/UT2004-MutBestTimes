@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 505;
+const BTClientBuildRevision = 541;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -563,6 +563,11 @@ exec function ShowTrophies()
 exec function ShowAchievements()
 {
     ShowCompetitorPanel(class'BTGUI_Achievements');
+}
+
+exec function ShowMedalTarget()
+{
+    ShowCompetitorPanel(class'BTGUI_MedalTarget');
 }
 
 private function ShowCompetitorPanel(class<GUITabPanel> panelClass)
@@ -1559,20 +1564,20 @@ private function ModifyMenu()
             }
         }
 
-        storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Liandri Exchange", string(Class'BTGUI_Store'),, "Browse and purchase items from the Liandri Exchange" ));
-        if( storeMenu != none )
-        {
-            storeMenu.MyButton.StyleName = "AdvancedButton";
-            storeMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", storeMenu.FontScale );
-            storeMenu.PostInitPanel();
-        }
-
         myMenu = BTClient_Menu(Menu.c_Main.AddTab( "Competitor", string(Class'BTClient_Menu'),, "Competitor Dossier" ));
         if( myMenu != none )
         {
             myMenu.MyButton.StyleName = "AdvancedButton";
             myMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", myMenu.FontScale );
             myMenu.PostInitPanel();
+        }
+
+        storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Liandri Exchange", string(Class'BTGUI_Store'),, "Browse and purchase items from the Liandri Exchange" ));
+        if( storeMenu != none )
+        {
+            storeMenu.MyButton.StyleName = "AdvancedButton";
+            storeMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", storeMenu.FontScale );
+            storeMenu.PostInitPanel();
         }
 
         rankingsPanel = BTClient_RankingsPanel(Menu.c_Main.AddTab( "Leaderboards", string(Class'BTClient_RankingsPanel'),, "View player rankings and map records" ));
@@ -2705,6 +2710,8 @@ final function Vector DrawElement(
     }
     rowHeight = Max(yl, iconSize);
     textOffsetY = (rowHeight - yl)*0.5;
+    v.X = xl + COLUMN_PADDING_X*2*scaling;
+    v.Y = rowHeight + COLUMN_PADDING_Y*2*scaling;
     if( tileColor.A == 0 )
     {
         C.DrawColor = WidgetTileColor;
@@ -2715,11 +2722,11 @@ final function Vector DrawElement(
     }
     if( bCenter )
     {
-        x = x - xl*0.5;
+        x = x - v.X*0.5;
     }
 
     C.Style = 3;
-    DrawLayer(C, x, y, xl + COLUMN_PADDING_X*2*scaling, rowHeight + COLUMN_PADDING_Y*2*scaling);
+    DrawLayer(C, x, y, v.X, v.Y);
     C.Style = 1;
 
     if( value != "" )
@@ -2762,12 +2769,10 @@ final function Vector DrawElement(
     }
     if( bCenter )
     {
-        x = x + xl*0.5;
+        x = x + v.X*0.5;
     }
     C.SetPos( x, y ); // Reset pushment from DrawText
 
-    v.x = xl + COLUMN_PADDING_X*2*scaling;
-    v.y = rowHeight + COLUMN_PADDING_Y*2*scaling;
     return v;
 }
 
@@ -3742,7 +3747,7 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     elapsed = ElapsedTimer;
     if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
         && SpectatedClient.PersonalTime > 0.0) {
-        labelText = "Personal Best";
+        labelText = class'BTStaticUtils'.default.PersonalBestLabel;
         labelColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
     } else {
         labelText = "Best Time";

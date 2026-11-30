@@ -56,6 +56,7 @@ cp -f "$project_dir/Resources/DossierHoursIcon.tga" "$build_dir/Resources/Dossie
 cp -f "$project_dir/Resources/DossierSoloFinishIcon.tga" "$build_dir/Resources/DossierSoloFinishIcon.tga"
 cp -f "$project_dir/Resources/DossierTrophiesIcon.tga" "$build_dir/Resources/DossierTrophiesIcon.tga"
 cp -f "$project_dir/Resources/DossierAccoladesIcon.tga" "$build_dir/Resources/DossierAccoladesIcon.tga"
+cp -f "$project_dir/Resources/MedalsEarnedIcon.tga" "$build_dir/Resources/MedalsEarnedIcon.tga"
 cp -f "$project_dir/Resources/AchievementUnlocked.wav" "$build_dir/Resources/AchievementUnlocked.wav"
 for sound_name in LadderClosedRemastered RecordFailed RecordTied RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned; do
     cp -f "$project_dir/Resources/$sound_name.wav" "$build_dir/Resources/$sound_name.wav"
@@ -79,7 +80,7 @@ done
 for texture_name in AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
-for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon TrialActionIcon TrialActionIcons MapVoteTierIcon; do
+for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon MedalChallengesIcon TrialActionIcon TrialActionIcons MapVoteTierIcon; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
 

@@ -290,7 +290,7 @@ defaultproperties
     End Object
     TrophiesBackground=oTrophiesBackground
 
-    Begin Object class=GUIVertImageListBox name=oTrophiesListBox
+    Begin Object class=BTGUI_VertImageListBox name=oTrophiesListBox
         WinWidth=0.670000
         WinHeight=0.750000
         WinLeft=0.015000

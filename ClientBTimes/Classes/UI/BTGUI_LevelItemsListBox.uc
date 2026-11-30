@@ -1,7 +1,7 @@
 //=============================================================================
 // Copyright 2018-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_LevelItemsListBox extends GUIVertImageListBox;
+class BTGUI_LevelItemsListBox extends BTGUI_VertImageListBox;
 
 final function SetGridSize(int columns, int rows)
 {

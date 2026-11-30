@@ -8,6 +8,7 @@ var private const string MedalTierLabels[7];
 var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
+var private automated GUIButton MedalTargetButton;
 
 var private BTClient_ClientReplication StatsClient;
 var private float LastStatsRequestTime, StatsLoadingSince;
@@ -52,6 +53,12 @@ function ShowPanel(bool bShow)
     } else if (PawnPreview != none) {
         PawnPreview.DestroyPawn3D();
     }
+}
+
+private function bool OpenMedalTarget(GUIComponent sender)
+{
+    PlayerOwner().ConsoleCommand("ShowMedalTarget");
+    return true;
 }
 
 private function DrawSectionHeading(Canvas C, float X, float Y, float Width, string Caption)
@@ -389,7 +396,7 @@ function bool InternalOnDrawStats(Canvas C)
             cardHeight,
             "Medals Earned",
             class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.MedalsEarned),
-            Texture'DossierAccoladesIcon'
+            class'BTClient_Resources'.default.MedalsEarnedIcon
         );
         DrawMedalCounts(C, rightX, y + cardHeight + 5, columnWidth);
     }
@@ -447,6 +454,19 @@ defaultproperties
         bScaleToParent=true
     End Object
     PawnPreview=oPawnPreview
+
+    Begin Object Class=GUIButton Name=oMedalTarget
+        Caption="View Medal Challenges"
+        StyleName="BTButton"
+        WinLeft=0.025
+        WinTop=0.855
+        WinWidth=0.25
+        WinHeight=0.06
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=OpenMedalTarget
+    End Object
+    MedalTargetButton=oMedalTarget
 
     Begin Object class=GUIImage name=oStatsCanvas
         WinWidth=0.690000

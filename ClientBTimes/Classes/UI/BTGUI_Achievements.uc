@@ -1410,7 +1410,7 @@ defaultproperties
         SelectionStyleName="BTListSelection"
     End Object
 
-    begin object class=GUIVertImageListBox name=oAchievementsListBox
+    begin object class=BTGUI_VertImageListBox name=oAchievementsListBox
         WinWidth=0.660000
         WinHeight=0.690000
         WinLeft=0.320000
