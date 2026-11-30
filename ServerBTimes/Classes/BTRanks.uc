@@ -12,7 +12,10 @@ var BTRanksList
 var private MutBestTimes BT;
 var protected BTServer_PlayersData PDat;
 var protected BTServer_RecordsData RDat;
-var private array<CacheManager.MapRecord> CachedMaps;
+
+// Flat score lookup used while building the ranked-record lists.
+var private transient array<int> ScoreOffsets;
+var private transient array<float> RecordScores;
 
 event PostBeginPlay()
 {
@@ -21,106 +24,92 @@ event PostBeginPlay()
 	RDat = BT.RDat;
 }
 
-/** Caches the awarded points for every map's times. */
+// Cache the personal and ranked record references for each player.
 final function CacheRecords()
 {
-    local int mapIndex, j;
-    // local float time1;
+    local int mapIndex, mapCount;
 
-    // Clock( time1 );
     BT.MRI.RecordsCount = 0;
     BT.MedalTarget.BeginCache();
-    j = RDat.Rec.Length;
-    for( mapIndex = 0; mapIndex < j; ++ mapIndex )
-    {
-    	if( !RDat.Rec[mapIndex].bMapIsActive && !BT.bDebugMode )
-    		continue;
-
-        CacheRecord( mapIndex );
+    mapCount = RDat.Rec.Length;
+    ScoreOffsets.Length = mapCount;
+    for (mapIndex = 0; mapIndex < mapCount; ++mapIndex) {
+        if (RDat.Rec[mapIndex].bMapIsActive || BT.bDebugMode) {
+            CacheRecord(mapIndex);
+        }
     }
     BT.MedalTarget.CacheMapParents();
-    // UnClock( time1 );
-    // Log( "CacheRecords() timespent" @ time1 $"ms" );
+    ScoreOffsets.Length = 0;
+    RecordScores.Length = 0;
 }
 
-final function CacheRecord( int mapIndex )
+private function CacheRecord(int mapIndex)
 {
-    local int recordReference, recordIndex, playerSlot, j;
-    local bool isRanked;
-    local float totalTime;
-    // local float time1;
+    local int recordReference, recordIndex, recordCount, playerIndex, playerCount, scoreOffset;
+    local bool bRanked;
+    local float totalTime, points;
 
-    isRanked = RDat.IsRankedMap( mapIndex );
-    if( isRanked )
-    {
-        ++ BT.MRI.RecordsCount;
+    playerCount = PDat.Player.Length;
+    recordCount = RDat.Rec[mapIndex].PSRL.Length;
+    bRanked = RDat.IsRankedMap(mapIndex);
+    if (bRanked) {
+        ++BT.MRI.RecordsCount;
+        scoreOffset = RecordScores.Length;
+        ScoreOffsets[mapIndex] = scoreOffset;
+        RecordScores.Length = scoreOffset + recordCount;
     }
 
-    // Clock( time1 );
-    j = RDat.Rec[mapIndex].PSRL.Length;
-    for( recordIndex = 0; recordIndex < j; ++ recordIndex )
-    {
+    for (recordIndex = 0; recordIndex < recordCount; ++recordIndex) {
         totalTime += RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
-        playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs;
-        if (playerSlot <= 0 || playerSlot > PDat.Player.Length)
+        playerIndex = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+        if (playerIndex < 0 || playerIndex >= playerCount) {
             continue;
+        }
 
-        -- playerSlot;
         recordReference = (mapIndex << 16) | (recordIndex & 0x0000FFFF);
-        PDat.AppendCachedRecord(playerSlot, mapIndex, recordIndex);
-
-        if( isRanked )
-        {
-        	InsertRankedRecord(
-        		PDat.Player[playerSlot].RankedRecords,
-        		recordReference,
-        		RDat.Rec[mapIndex].PSRL[recordIndex].Points
-    		);
+        PDat.Player[playerIndex].Records[PDat.Player[playerIndex].Records.Length] = recordReference;
+        if (bRanked) {
+            points = RDat.Rec[mapIndex].PSRL[recordIndex].Points;
+            RecordScores[scoreOffset + recordIndex] = points;
+            InsertRankedRecord(PDat.Player[playerIndex].RankedRecords, recordReference, points);
         }
     }
     BT.MedalTarget.UpdateMapTimeSum(mapIndex, totalTime);
-    // UnClock( time1 );
-    // Log( "CacheRecord() timespent" @ time1 $"ms" );
 }
 
-private function InsertRankedRecord( out array<int> rankedRecords, int recordReference, float recordPoints )
+private function InsertRankedRecord(out array<int> rankedRecords, int recordReference, float recordPoints)
 {
-	local int i, j, k;
-    local float p;
+    local int first, last, index, otherReference;
+    local float otherPoints;
 
-    if( rankedRecords.Length == 0 )
-    {
-    	RankedRecords[rankedRecords.Length] = recordReference;
-    	return;
+    if (rankedRecords.Length == 0) {
+        rankedRecords[0] = recordReference;
+        return;
     }
 
-    j = rankedRecords.Length - 1;
-    while( i <= j )
-    {
-    	k = (i + j)/2.0;
-    	p = RDat.Rec[rankedRecords[k] >> 16].PSRL[rankedRecords[k] & 0x0000FFFF].Points;
-    	if( recordPoints < p )
-    	{
-    		i = k + 1;
-    	}
-    	else if( recordPoints > p )
-    	{
-    		j = k - 1;
-    	}
-    	else break;
+    last = rankedRecords.Length - 1;
+    while (first <= last) {
+        index = (first + last)/2;
+        otherReference = rankedRecords[index];
+        otherPoints = RecordScores[ScoreOffsets[otherReference >>> 16] + (otherReference & 0x0000FFFF)];
+        if (recordPoints < otherPoints) {
+            first = index + 1;
+        } else if (recordPoints > otherPoints) {
+            last = index - 1;
+        } else {
+            break;
+        }
     }
-    k += int(recordPoints < p);
-	rankedRecords.Insert( k, 1 );
-	rankedRecords[k] = recordReference;
+    index += int(recordPoints < otherPoints);
+    rankedRecords.Insert(index, 1);
+    rankedRecords[index] = recordReference;
 }
 
-final function CachePlayers()
+private function CachePlayers()
 {
     local int i;
     local int ly, lm, ld;
-    local float time1;
 
-    Clock( time1 );
     PDat.TotalActivePlayersCount = 0;
     for( i = 0; i < PDat.Player.Length; ++ i )
     {
@@ -137,28 +126,35 @@ final function CachePlayers()
         }
 
         PDat.Player[i].bIsActive = true;
-        CachePlayer( i, PDat.Player[i].Records, PDat.Player[i].RankedRecords );
+        CachePlayer(i, PDat.Player[i].RankedRecords);
         ++ PDat.TotalActivePlayersCount;
+        if (PDat.Player[i].PLRankedRecords[0] >= MIN_PLAYER_RECORDS) {
+            OverallTopList.Items[OverallTopList.Items.Length] = i;
+        }
+        if (PDat.Player[i].PLRankedRecords[1] > 0) {
+            QuarterlyTopList.Items[QuarterlyTopList.Items.Length] = i;
+        }
+        if (PDat.Player[i].PLRankedRecords[2] > 0) {
+            DailyTopList.Items[DailyTopList.Items.Length] = i;
+        }
     }
-    UnClock( time1 );
-    Log( "CachePlayers() timespent" @ time1 $"ms" );
 }
 
-final function CachePlayer( int playerSlot, out array<int> records, out array<int> rankedRecords )
+private function CachePlayer(int playerIndex, out array<int> rankedRecords)
 {
 	local int mapIndex, recordIndex;
     local int i;
     local float meanRating;
 
-    PDat.Player[playerSlot].PLPoints[0] = 0;
-    PDat.Player[playerSlot].PLPoints[1] = 0;
-    PDat.Player[playerSlot].PLPoints[2] = 0;
-    PDat.Player[playerSlot].PLRankedRecords[0] = 0;
-    PDat.Player[playerSlot].PLRankedRecords[1] = 0;
-    PDat.Player[playerSlot].PLRankedRecords[2] = 0;
-    PDat.Player[playerSlot].PLTopRecords[0] = 0;
-    PDat.Player[playerSlot].PLTopRecords[1] = 0;
-    PDat.Player[playerSlot].PLTopRecords[2] = 0;
+    PDat.Player[playerIndex].PLPoints[0] = 0;
+    PDat.Player[playerIndex].PLPoints[1] = 0;
+    PDat.Player[playerIndex].PLPoints[2] = 0;
+    PDat.Player[playerIndex].PLRankedRecords[0] = 0;
+    PDat.Player[playerIndex].PLRankedRecords[1] = 0;
+    PDat.Player[playerIndex].PLRankedRecords[2] = 0;
+    PDat.Player[playerIndex].PLTopRecords[0] = 0;
+    PDat.Player[playerIndex].PLTopRecords[1] = 0;
+    PDat.Player[playerIndex].PLTopRecords[2] = 0;
 
     for( i = 0; i < rankedRecords.Length; ++ i )
     {
@@ -166,52 +162,51 @@ final function CachePlayer( int playerSlot, out array<int> records, out array<in
         recordIndex = rankedRecords[i] & 0x0000FFFF;
 
         // All time
-        CachePlayerRecord( playerSlot, mapIndex, recordIndex, 0, i < MAX_RANKED_RECORDS );
+        CachePlayerRecord( playerIndex, mapIndex, recordIndex, 0, i < MAX_RANKED_RECORDS );
         if( Level.Year == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2] ) // Yearly
         {
-            CachePlayerRecord( playerSlot, mapIndex, recordIndex, 1, PDat.Player[playerSlot].PLRankedRecords[1] < MAX_RANKED_RECORDS );
-            if( Level.Year == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2]
-                && Level.Month == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1] )
+            CachePlayerRecord( playerIndex, mapIndex, recordIndex, 1, PDat.Player[playerIndex].PLRankedRecords[1] < MAX_RANKED_RECORDS );
+            if (Level.Month == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1])
             {
-            	CachePlayerRecord( playerSlot, mapIndex, recordIndex, 2, PDat.Player[playerSlot].PLRankedRecords[2] < MAX_RANKED_RECORDS );
+            	CachePlayerRecord( playerIndex, mapIndex, recordIndex, 2, PDat.Player[playerIndex].PLRankedRecords[2] < MAX_RANKED_RECORDS );
             }
         }
     }
 
-    if( PDat.Player[playerSlot].RankedRecords.Length == 0 )
+    if( PDat.Player[playerIndex].RankedRecords.Length == 0 )
         return;
 
     for( i = 0; i < 3; ++ i )
     {
-        if( (i == 0 && PDat.Player[playerSlot].PLRankedRecords[i] < MIN_PLAYER_RECORDS)
-            || (i > 0 && PDat.Player[playerSlot].PLRankedRecords[i] < 1) )
+        if( (i == 0 && PDat.Player[playerIndex].PLRankedRecords[i] < MIN_PLAYER_RECORDS)
+            || (i > 0 && PDat.Player[playerIndex].PLRankedRecords[i] < 1) )
         {
-            PDat.Player[playerSlot].PLPoints[i] = 0.0;
+            PDat.Player[playerIndex].PLPoints[i] = 0.0;
             continue;
         }
 
-        meanRating = (PDat.Player[playerSlot].PLPoints[i] / Min( PDat.Player[playerSlot].PLRankedRecords[i], MIN_PLAYER_RECORDS ));
-		PDat.Player[playerSlot].PLPoints[i] = meanRating;
+        meanRating = (PDat.Player[playerIndex].PLPoints[i] / Min( PDat.Player[playerIndex].PLRankedRecords[i], MIN_PLAYER_RECORDS ));
+		PDat.Player[playerIndex].PLPoints[i] = meanRating;
     }
 }
 
-private function CachePlayerRecord( int playerSlot, int mapIndex, int recordIndex, int listIndex, optional bool bAddPoints )
+private function CachePlayerRecord( int playerIndex, int mapIndex, int recordIndex, int listIndex, optional bool bAddPoints )
 {
 	if( bAddPoints )
 	{
-    	PDat.Player[playerSlot].PLPoints[listIndex] += RDat.Rec[mapIndex].PSRL[recordIndex].Points;
+    	PDat.Player[playerIndex].PLPoints[listIndex] += RDat.Rec[mapIndex].PSRL[recordIndex].Points;
     }
 
-	++ PDat.Player[playerSlot].PLRankedRecords[listIndex];
+	++ PDat.Player[playerIndex].PLRankedRecords[listIndex];
     // If the personal best time equals that of the #1 ranked time then it counts as Top Record,
     // - i.e. tied times with the best player are considered #1 as well!
     if( RDat.Rec[mapIndex].PSRL[recordIndex].SRT == RDat.Rec[mapIndex].PSRL[0].SRT )
     {
-        ++ PDat.Player[playerSlot].PLTopRecords[listIndex];
+        ++ PDat.Player[playerIndex].PLTopRecords[listIndex];
     }
 }
 
-final function CacheRecordPoints()
+private function CacheRecordPoints()
 {
 	local int i;
 
@@ -227,7 +222,7 @@ final function CacheRecordPoints()
 	}
 }
 
-final function ResetRecordCache( int mapIndex )
+private function ResetRecordCache( int mapIndex )
 {
 	local int i;
 
@@ -237,44 +232,62 @@ final function ResetRecordCache( int mapIndex )
 	}
 }
 
-private function AppendIntArray( out array<int> newArray, out array<int> appendArray )
+// Return the slot for either the first matching map record or an empty bucket.
+private function int FindMapBucket(string mapName, out array<int> mapSlots)
 {
-    local int i;
+    local int i, nameLength, bucket, mask;
+    local string normalizedName;
 
-    for( i = 0; i < appendArray.Length; ++ i )
-    {
-        newArray[newArray.Length] = appendArray[i];
+    normalizedName = Caps(mapName);
+    nameLength = Len(normalizedName);
+    mask = mapSlots.Length - 1;
+    for (i = 0; i < nameLength; ++i) {
+        bucket = (bucket*31 + Asc(Mid(normalizedName, i, 1))) & mask;
     }
+    while (mapSlots[bucket] != 0 && !(RDat.Rec[mapSlots[bucket] - 1].TMN ~= mapName)) {
+        bucket = (bucket + 1) & mask;
+    }
+    return bucket;
+}
+
+private function CacheActiveMaps()
+{
+    local array<string> installedMaps;
+    local array<int> mapSlots;
+    local int i, j, mapIndex, slotCount, bucket;
+
+    BT.GetInstalledMaps(installedMaps);
+    slotCount = 1;
+    while (slotCount < RDat.Rec.Length*2) {
+        slotCount *= 2;
+    }
+    mapSlots.Length = slotCount;
+    for (i = 0; i < RDat.Rec.Length; ++i) {
+        bucket = FindMapBucket(RDat.Rec[i].TMN, mapSlots);
+        if (mapSlots[bucket] == 0) {
+            mapSlots[bucket] = i + 1;
+        }
+    }
+    for (i = 0; i < installedMaps.Length; ++i) {
+        bucket = FindMapBucket(installedMaps[i], mapSlots);
+        mapIndex = mapSlots[bucket] - 1;
+        if (mapIndex < 0) {
+            continue;
+        }
+
+        RDat.Rec[mapIndex].bMapIsActive = true;
+        for (j = 0; j < RDat.Rec[mapIndex].SubLevels.Length; ++j) {
+            RDat.Rec[RDat.Rec[mapIndex].SubLevels[j]].bMapIsActive = true;
+        }
+    }
+    RDat.bCachVerified = true;
 }
 
 final function CalcTopLists()
 {
-    local int i, mapIndex;
-    local array<int> subLevels;
-
     if( !RDat.bCachVerified )
     {
-        // Cache the points for all maps to reduce the time spent calculating stats.
-        // DebugLog("Caching record stats");
-    	class'CacheManager'.static.GetMapList( CachedMaps );
-    	for( i = 0; i < CachedMaps.Length; ++ i )
-    	{
-    		mapIndex = BT.RDat.FindRecord( CachedMaps[i].MapName );
-    		if( mapIndex == -1 )
-    			continue;
-
-    		BT.RDat.Rec[mapIndex].bMapIsActive = true;
-            if( BT.RDat.Rec[mapIndex].SubLevels.Length > 0 )
-            {
-                AppendIntArray( subLevels, BT.RDat.Rec[mapIndex].SubLevels );
-            }
-    	}
-        // Consider all sub levels active; (sublevels are not expected to be listed in the maps list.)
-        for( i = 0; i < SubLevels.Length; ++ i )
-        {
-            BT.RDat.Rec[SubLevels[i]].bMapIsActive = true;
-        }
-        RDat.bCachVerified = true;
+        CacheActiveMaps();
     }
 
     if( PDat.bCachedData )
@@ -288,46 +301,24 @@ final function CalcTopLists()
     	CacheRecordPoints();
     }
     CacheRecords();
-    CachePlayers();
-    PDat.bCachedData = true;
 
     OverallTopList = new class'BTRanksList';
     OverallTopList.RanksTable = 0;
-    for( i = 0; i < PDat.Player.Length; ++ i )
-    {
-        if( !PDat.Player[i].bIsActive || PDat.Player[i].PLRankedRecords[OverallTopList.RanksTable] < MIN_PLAYER_RECORDS )
-            continue;
-
-        OverallTopList.Items[OverallTopList.Items.Length] = i;
-    }
-    // DebugLog( "Sorting ranks" );
-    OverallTopList.Sort( BT );
-    BT.MRI.RankedPlayersCount = OverallTopList.Items.Length;
-
     QuarterlyTopList = new class'BTRanksList';
     QuarterlyTopList.RanksTable = 1;
-    for( i = 0; i < PDat.Player.Length; ++ i )
-    {
-        if( !PDat.Player[i].bIsActive || PDat.Player[i].PLRankedRecords[QuarterlyTopList.RanksTable] < 1 )
-            continue;
-
-        QuarterlyTopList.Items[QuarterlyTopList.Items.Length] = i;
-    }
-    QuarterlyTopList.Sort( BT );
-
     DailyTopList = new class'BTRanksList';
     DailyTopList.RanksTable = 2;
-    for( i = 0; i < PDat.Player.Length; ++ i )
-    {
-        if( !PDat.Player[i].bIsActive || PDat.Player[i].PLRankedRecords[DailyTopList.RanksTable] < 1 )
-            continue;
 
-        DailyTopList.Items[DailyTopList.Items.Length] = i;
-    }
+    CachePlayers();
+    PDat.bCachedData = true;
+
+    OverallTopList.Sort( BT );
+    BT.MRI.RankedPlayersCount = OverallTopList.Items.Length;
+    QuarterlyTopList.Sort( BT );
     DailyTopList.Sort( BT );
 }
 
-final function LogTimes( int mapIndex, out array<float> times )
+private function LogTimes( int mapIndex, out array<float> times )
 {
 	local int i;
 
@@ -338,7 +329,7 @@ final function LogTimes( int mapIndex, out array<float> times )
 	}
 }
 
-final static function float Mean( out array<float> values )
+private static function float Mean( out array<float> values )
 {
     local int i, j;
     local float mean;
@@ -351,7 +342,7 @@ final static function float Mean( out array<float> values )
     return mean/j;
 }
 
-final static function float Std( out array<float> values, float meanValue )
+private static function float Std( out array<float> values, float meanValue )
 {
 	local int i, j;
 	local float variance;

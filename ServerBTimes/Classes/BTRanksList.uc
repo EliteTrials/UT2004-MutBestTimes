@@ -2,37 +2,48 @@ class BTRanksList extends BTList;
 
 var() int RanksTable;
 
-function Sort( MutBestTimes BT )
+function Sort(MutBestTimes BT)
 {
-	local int i, z, y, tmp;
-	local BTServer_PlayersData PDat;
+    local array<float> points;
+    local int i, bestIndex, candidate, playerIndex, count;
+    local BTServer_PlayersData PDat;
 
-	PDat = BT.PDat;
-    for( i = 0; i < Items.Length - 1; ++ i )
-    {
-        // Log("Sorting item" @ i );
-        z = i;
-        for( y = i+1; y < Items.Length; ++ y )
-            if( PDat.Player[Items[y]].PLPoints[RanksTable] > PDat.Player[Items[z]].PLPoints[RanksTable] )
-                z = y;
+    count = Items.Length;
+    if (count < 2) {
+        return;
+    }
 
-        tmp = Items[z];
-        Items[z] = Items[i];
-        Items[i] = tmp;
+    PDat = BT.PDat;
+    points.Length = count;
+    for (i = 0; i < count; ++i) {
+        points[i] = PDat.Player[Items[i]].PLPoints[RanksTable];
+    }
 
-        switch( RanksTable )
-        {
-        	case 0:
-        		PDat.Player[tmp].PLARank = i+1;
-        		break;
+    for (i = 0; i < count - 1; ++i) {
+        bestIndex = i;
+        for (candidate = i + 1; candidate < count; ++candidate) {
+            if (points[candidate] > points[bestIndex]) {
+                bestIndex = candidate;
+            }
+        }
 
-        	case 1:
-        		PDat.Player[tmp].PLQRank = i+1;
-        		break;
+        playerIndex = Items[bestIndex];
+        Items[bestIndex] = Items[i];
+        Items[i] = playerIndex;
+        points[bestIndex] = points[i];
 
-        	case 2:
-        		PDat.Player[tmp].PLDRank = i+1;
-        		break;
+        switch (RanksTable) {
+            case 0:
+                PDat.Player[playerIndex].PLARank = i + 1;
+                break;
+
+            case 1:
+                PDat.Player[playerIndex].PLQRank = i + 1;
+                break;
+
+            case 2:
+                PDat.Player[playerIndex].PLDRank = i + 1;
+                break;
         }
     }
 }

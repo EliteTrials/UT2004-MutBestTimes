@@ -19,7 +19,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 491;
+const BTServerBuildRevision             = 494;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -138,6 +138,7 @@ var enum ERecordTeam
 } RecordByTeam;
 
 var string CurrentMapName;
+var private BTServer_MapInventory MapInventory;
 var int UsedSlot;
 var private float LastServerTravelTime;
 
@@ -1773,6 +1774,15 @@ final function string GetRecordTopHolders( int mapIndex )
 final function UpdateRecordHoldersMessage()
 {
     MRI.PlayersBestTimes = GetRecordTopHolders( UsedSlot );
+}
+
+final function GetInstalledMaps(out array<string> mapNames)
+{
+    if (MapInventory == none) {
+        MapInventory = new(self) class'BTServer_MapInventory';
+        MapInventory.Build(Level);
+    }
+    MapInventory.GetMaps(mapNames);
 }
 
 event PostBeginPlay()

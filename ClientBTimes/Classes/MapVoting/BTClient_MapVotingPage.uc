@@ -806,6 +806,7 @@ defaultproperties
         bIgnoreChangeWhenTyping=true
         bReadOnly=true
         FontScale=FNS_Small
+        RenderWeight=0.90
         Hint="Game mode to vote for"
     End Object
     ComboGameType=GameTypeCombo

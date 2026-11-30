@@ -367,7 +367,7 @@ function LoadMapList()
     if(Loader == None) // Failed to spawn MapListLoader
         Loader = spawn(class'DefaultMapListLoader'); // default
 
-    Loader.LoadMapList(self);
+    PopulateMapList(Loader);
 
     // NEW
     // AddRandomVotes();
@@ -393,7 +393,7 @@ function LoadMapList()
             MapList.Length = 0;
             MapCount = 0;
             SaveConfig();
-            Loader.LoadMapList(self);
+            PopulateMapList(Loader);
 
             // AddRandomVotes();
             AddOtherVotes();
@@ -404,6 +404,73 @@ function LoadMapList()
     Loader.Destroy();
     MapVoteModeCatalogs.Length = 0;
     InvalidateMapVoteCatalog(true);
+}
+
+private function PopulateMapList(MapListLoader loader)
+{
+    local DefaultMapListLoader stockLoader;
+    local array<string> installedMaps, prefixes;
+    local string mapPrefixes;
+    local int i, j;
+
+    stockLoader = DefaultMapListLoader(loader);
+    if (BT == none || loader.Class != class'DefaultMapListLoader' || stockLoader.bUseMapList) {
+        loader.LoadMapList(self);
+        return;
+    }
+
+    mapPrefixes = stockLoader.MapNamePrefixes;
+    if (mapPrefixes == "") {
+        for (i = 0; i < GameConfig.Length; ++i) {
+            if (i > 0) {
+                mapPrefixes $= ",";
+            }
+            mapPrefixes $= GameConfig[i].Prefix;
+        }
+    }
+    Split(Caps(mapPrefixes), ",", prefixes);
+    BT.GetInstalledMaps(installedMaps);
+    for (i = 0; i < prefixes.Length; ++i) {
+        for (j = 0; j < installedMaps.Length; ++j) {
+            if (MatchesInstalledMapPrefix(Caps(installedMaps[j]), prefixes[i])) {
+                AddMap(installedMaps[j], "", "");
+            }
+        }
+    }
+}
+
+private static function bool MatchesInstalledMapPrefix(string mapName, string prefix)
+{
+    local int mapPosition, prefixPosition, fallbackPrefix, fallbackMap;
+    local int mapLength, prefixLength;
+    local string token;
+
+    if (InStr(prefix, "*") < 0 && InStr(prefix, "?") < 0) {
+        return Left(mapName, Len(prefix)) == prefix;
+    }
+
+    mapLength = Len(mapName);
+    prefixLength = Len(prefix);
+    fallbackPrefix = -1;
+    while (mapPosition < mapLength && prefixPosition < prefixLength) {
+        token = Mid(prefix, prefixPosition, 1);
+        if (token == "*") {
+            fallbackPrefix = ++prefixPosition;
+            fallbackMap = mapPosition;
+        } else if (token == "?" || token == Mid(mapName, mapPosition, 1)) {
+            ++prefixPosition;
+            ++mapPosition;
+        } else if (fallbackPrefix >= 0) {
+            prefixPosition = fallbackPrefix;
+            mapPosition = ++fallbackMap;
+        } else {
+            return false;
+        }
+    }
+    while (prefixPosition < prefixLength && Mid(prefix, prefixPosition, 1) == "*") {
+        ++prefixPosition;
+    }
+    return prefixPosition == prefixLength;
 }
 
 private function CacheMapVoteRecordIndices()
