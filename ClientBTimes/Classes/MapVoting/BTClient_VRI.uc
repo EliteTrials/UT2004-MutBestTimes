@@ -2,8 +2,11 @@
 class BTClient_VRI extends VotingReplicationInfo;
 
 const MapVotingPageClass = class'BTClient_MapVotingPage';
-const MapVotePageSize = 48;
-const MapVoteRowsPerTick = 4;
+const MapVotePageSize = 96;
+const MapVoteRowsPerTick = 8;
+const MapVoteBytesPerTick = 1200;
+const MapVoteProgressRowsPerTick = 64;
+const MapVoteRefreshInterval = 0.125;
 const MapVoteRequestTimeout = 10.0;
 
 struct MapVoteItem
@@ -50,11 +53,14 @@ var private array<MapVoteQuery> MapVoteQueries;
 var private array<MapVoteModeCategories> MapVoteCategories;
 var private int CatalogRevision, ActiveModeIndex, PendingQueryIndex, PendingRequestId, NextRequestId;
 var private byte ActiveCategoryId;
-var private float RequestDeadline;
+var private float RequestDeadline, NextMapVoteRefreshAt;
+var private bool bMapVoteRowsChanged;
 var private bool bCatalogOpen, bNotifyCatalogChanged, bNotifyScoresChanged, bRequestMapVotePage;
 
 var private int ServerCatalogRevision, ServerModeIndex, ServerRequestId, ServerCursor, ServerPageEnd, ServerCategoryCursor;
+var private int ServerCategoryBuildCursor;
 var private byte ServerCategoryId;
+var private bool bServerBuildCategories;
 var private array<MapVoteCategory> ServerCategories;
 var private array<int> ServerVoteIndices;
 var private array<byte> ServerSentItems;
@@ -62,7 +68,13 @@ var private bool bCatalogRequested;
 
 delegate bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out MapVoteItem item);
 delegate bool BuildMapVoteQuery(BTClient_VRI vri, int modeIndex, byte categoryId, out array<int> voteIndices);
-delegate bool BuildMapVoteCategories(BTClient_VRI vri, int modeIndex, out array<MapVoteCategory> categories);
+delegate bool BuildMapVoteCategories(
+    BTClient_VRI vri,
+    int modeIndex,
+    out array<MapVoteCategory> categories,
+    out int cursor,
+    int rowBudget);
+delegate QueueMapVoteStream(BTClient_VRI vri);
 delegate OnMapVoteTierResult(int requestId, string errorText);
 delegate OnMapVoteCatalogChanged();
 delegate OnMapVoteScoresChanged();
@@ -82,7 +94,8 @@ replication
     reliable if (Role < ROLE_Authority)
         ServerRequestMapVotePage, ServerSendNamedMapVote, ServerSetMapVoteTier;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    // The VRI is owner-only. RPCs outside its own tick must not depend on bNetOwner.
+    reliable if (Role == ROLE_Authority)
         ClientInvalidateMapVoteCatalog, ClientBeginMapVotePage, ClientReceiveMapVoteCategory,
         ClientMapVoteCategoriesReady, ClientReceiveMapVoteItem, ClientReceiveMapVoteIndex, ClientFinishMapVotePage,
         ClientResetMapVoteScores, ClientInvalidateMapVoteProgress, ClientMapVoteTierResult;
@@ -122,17 +135,16 @@ simulated event Tick(float deltaTime)
 {
     super.Tick(deltaTime);
 
-    if (Role == ROLE_Authority && ServerRequestId != 0) {
-        SendMapVoteRows();
-    }
     if (PendingRequestId != 0 && Level.TimeSeconds >= RequestDeadline) {
         FailMapVotePage();
     }
     if (!bCatalogOpen) {
         return;
     }
-    if (bNotifyCatalogChanged) {
+    if (bNotifyCatalogChanged || (bMapVoteRowsChanged && Level.TimeSeconds >= NextMapVoteRefreshAt)) {
         bNotifyCatalogChanged = false;
+        bMapVoteRowsChanged = false;
+        NextMapVoteRefreshAt = Level.TimeSeconds + MapVoteRefreshInterval;
         OnMapVoteCatalogChanged();
     }
     if (bCatalogOpen && bNotifyScoresChanged) {
@@ -420,10 +432,10 @@ final function ServerRequestMapVotePage(
     ServerPageEnd = Min(offset + MapVotePageSize, ServerVoteIndices.Length);
     ServerCategories.Length = 0;
     ServerCategoryCursor = 0;
+    ServerCategoryBuildCursor = 0;
+    bServerBuildCategories = bNeedCategories;
     ClientBeginMapVotePage(requestId, ServerVoteIndices.Length);
-    if (bNeedCategories) {
-        BuildMapVoteCategories(self, modeIndex, ServerCategories);
-    }
+    QueueMapVoteStream(self);
     if (!bCatalogRequested) {
         bCatalogRequested = true;
         ClientResetMapVoteScores();
@@ -461,48 +473,79 @@ simulated function ReceiveMapVoteCount(VotingHandler.MapVoteScore score, bool bR
     }
 }
 
-private function SendMapVoteRows()
+// Called for one connection per server tick by the voting handler.
+final function bool StreamMapVotePage()
 {
-    local int rowsRemaining, endIndex, voteIndex, requestId;
+    local int rowsRemaining, endIndex, voteIndex, requestId, estimatedBytes, bytesRemaining;
 
-    rowsRemaining = MapVoteRowsPerTick;
-    while (ServerCategoryCursor < ServerCategories.Length && rowsRemaining > 0) {
-        ClientReceiveMapVoteCategory(ServerRequestId, ServerModeIndex, ServerCategories[ServerCategoryCursor++]);
-        --rowsRemaining;
+    if (ServerRequestId == 0 || PlayerOwner == none || Level.bLevelChange) {
+        return false;
     }
-    if (ServerCategoryCursor < ServerCategories.Length) {
-        return;
-    }
-    if (ServerCategories.Length != 0) {
-        ServerCategories.Length = 0;
-        ClientMapVoteCategoriesReady(ServerRequestId, ServerModeIndex);
-    }
-    endIndex = Min(ServerCursor + rowsRemaining, ServerPageEnd);
-    while (ServerCursor < endIndex) {
-        voteIndex = ServerVoteIndices[ServerCursor++];
-        if (voteIndex < ServerSentItems.Length && ServerSentItems[voteIndex] != 0) {
-            ClientReceiveMapVoteIndex(ServerRequestId, voteIndex);
-        } else if (!SendMapVoteItem(ServerRequestId, voteIndex)) {
+
+    if (bServerBuildCategories) {
+        bServerBuildCategories = !BuildMapVoteCategories(
+            self, ServerModeIndex, ServerCategories, ServerCategoryBuildCursor, MapVoteProgressRowsPerTick);
+        if (bServerBuildCategories && ServerCategories.Length == 0) {
             requestId = ServerRequestId;
             ServerRequestId = 0;
             ClientFinishMapVotePage(requestId, false);
-            return;
+            return false;
+        }
+        if (bServerBuildCategories && ServerCursor == ServerPageEnd) {
+            // This slice did work but has no rows to extend the client's request deadline.
+            ClientBeginMapVotePage(ServerRequestId, ServerVoteIndices.Length);
         }
     }
-    if (ServerCursor == ServerPageEnd) {
+
+    rowsRemaining = MapVoteRowsPerTick;
+    bytesRemaining = MapVoteBytesPerTick;
+    if (!bServerBuildCategories && ServerCategories.Length > 0) {
+        while (ServerCategoryCursor < ServerCategories.Length && rowsRemaining > 0 && bytesRemaining > 0) {
+            bytesRemaining -= 32 + 2*Len(ServerCategories[ServerCategoryCursor].Label);
+            ClientReceiveMapVoteCategory(ServerRequestId, ServerModeIndex, ServerCategories[ServerCategoryCursor++]);
+            --rowsRemaining;
+        }
+        if (ServerCategoryCursor == ServerCategories.Length) {
+            ServerCategories.Length = 0;
+            ClientMapVoteCategoriesReady(ServerRequestId, ServerModeIndex);
+        }
+    }
+
+    endIndex = Min(ServerCursor + rowsRemaining, ServerPageEnd);
+    while (ServerCursor < endIndex && bytesRemaining > 0) {
+        voteIndex = ServerVoteIndices[ServerCursor++];
+        if (voteIndex < ServerSentItems.Length && ServerSentItems[voteIndex] != 0) {
+            ClientReceiveMapVoteIndex(ServerRequestId, voteIndex);
+            bytesRemaining -= 16;
+        } else {
+            if (!SendMapVoteItem(ServerRequestId, voteIndex, estimatedBytes)) {
+                requestId = ServerRequestId;
+                ServerRequestId = 0;
+                ClientFinishMapVotePage(requestId, false);
+                return false;
+            }
+            bytesRemaining -= estimatedBytes;
+        }
+    }
+
+    if (ServerCursor == ServerPageEnd && !bServerBuildCategories && ServerCategories.Length == 0) {
         requestId = ServerRequestId;
         ServerRequestId = 0;
         ClientFinishMapVotePage(requestId, true);
+        return false;
     }
+    return true;
 }
 
-private function bool SendMapVoteItem(int requestId, int voteIndex)
+private function bool SendMapVoteItem(int requestId, int voteIndex, optional out int estimatedBytes)
 {
     local MapVoteItem item;
 
     if (!BuildMapVoteItem(self, voteIndex, item)) {
         return false;
     }
+    // Budget conservatively for UTF-16 strings and RPC overhead.
+    estimatedBytes = 64 + 2*(Len(item.MapName) + Len(item.HolderName));
     ServerSentItems[voteIndex] = 1;
     ClientReceiveMapVoteItem(requestId, ServerCatalogRevision, item);
     return true;
@@ -537,9 +580,11 @@ final function NotifyMapVoteProgressChanged()
         return;
     }
     ClientInvalidateMapVoteProgress();
-    if (ServerCategories.Length > 0) {
-        BuildMapVoteCategories(self, ServerModeIndex, ServerCategories);
+    if (ServerRequestId != 0 && (bServerBuildCategories || ServerCategories.Length > 0)) {
+        bServerBuildCategories = true;
         ServerCategoryCursor = 0;
+        ServerCategoryBuildCursor = 0;
+        ServerCategories.Length = 0;
     }
 }
 
@@ -584,9 +629,11 @@ private simulated final function ClientInvalidateMapVoteCatalog(int revision)
 private simulated final function ClientBeginMapVotePage(int requestId, int total)
 {
     if (requestId == PendingRequestId) {
-        MapVoteQueries[PendingQueryIndex].Total = total;
+        if (MapVoteQueries[PendingQueryIndex].Total != total) {
+            MapVoteQueries[PendingQueryIndex].Total = total;
+            bNotifyCatalogChanged = true;
+        }
         RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
-        bNotifyCatalogChanged = true;
     }
 }
 
@@ -622,10 +669,10 @@ private simulated final function ClientReceiveMapVoteItem(int requestId, int rev
         return;
     }
     MapVoteItems[item.VoteIndex] = item;
-    bNotifyCatalogChanged = true;
     if (requestId != 0) {
         ClientReceiveMapVoteIndex(requestId, item.VoteIndex);
     } else {
+        bNotifyCatalogChanged = true;
         ++MapVoteItemUpdateSerial;
     }
 }
@@ -640,7 +687,10 @@ private simulated final function ClientReceiveMapVoteIndex(int requestId, int vo
     i = MapVoteQueries[PendingQueryIndex].VoteIndices.Length;
     MapVoteQueries[PendingQueryIndex].VoteIndices[i] = voteIndex;
     RequestDeadline = Level.TimeSeconds + MapVoteRequestTimeout;
-    bNotifyCatalogChanged = true;
+    bMapVoteRowsChanged = true;
+    if (i == 0) {
+        bNotifyCatalogChanged = true;
+    }
 }
 
 private simulated final function ClientFinishMapVotePage(int requestId, bool bReceived)

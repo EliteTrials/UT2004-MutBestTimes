@@ -450,10 +450,16 @@ private function AddMapRow(int mapIndex)
 final static function bool MatchesVotingMode(string mapName, string prefixes)
 {
     local array<string> prefixList;
+
+    Split(Locs(prefixes), ",", prefixList);
+    return MatchesVotingPrefixes(mapName, prefixList);
+}
+
+final static function bool MatchesVotingPrefixes(string mapName, out array<string> prefixList)
+{
     local int i;
 
     mapName = Locs(mapName);
-    Split(Locs(prefixes), ",", prefixList);
     for (i = 0; i < prefixList.Length; ++i) {
         if (MatchesFilter(mapName, prefixList[i])) {
             return true;

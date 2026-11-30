@@ -16,8 +16,14 @@ struct sMapVoteDifficultyCategory
     var Color Tint;
 };
 
+struct sMapVoteCategoryCatalog
+{
+    var array<int> VoteIndices;
+};
+
 struct sMapVoteModeCatalog
 {
+    var array<sMapVoteCategoryCatalog> Categories;
     var array<int> VoteIndices;
     var string Prefix;
     var bool bBuilt;
@@ -27,6 +33,8 @@ var() globalconfig array<sMapVoteDifficultyCategory> MapVoteDifficultyCategories
 var private array<sMapVoteDifficultyCategory> DefaultMapVoteDifficultyCategories;
 var private transient array<sMapVoteModeCatalog> MapVoteModeCatalogs;
 var private transient array<int> MapVoteRecordIndices;
+var private transient array<BTClient_VRI> MapVoteStreams;
+var private int MapVoteStreamCursor;
 var private transient BTServer_RecordsData MapVoteRecordsSource;
 var private transient int MapVoteRecordCount, MapVoteTrophyDate;
 
@@ -48,6 +56,43 @@ var int ThisMapDSlot;
 var bool bThisMapHasD;
 
 var protected transient bool bAdminForced;
+
+private function QueueMapVoteStream(BTClient_VRI vri)
+{
+    local int i;
+
+    for (i = 0; i < MapVoteStreams.Length; ++i) {
+        if (MapVoteStreams[i] == vri) {
+            return;
+        }
+    }
+    MapVoteStreams[MapVoteStreams.Length] = vri;
+}
+
+event Tick(float deltaTime)
+{
+    local BTClient_VRI vri;
+
+    super.Tick(deltaTime);
+    while (MapVoteStreams.Length > 0) {
+        if (MapVoteStreamCursor >= MapVoteStreams.Length) {
+            MapVoteStreamCursor = 0;
+        }
+        vri = MapVoteStreams[MapVoteStreamCursor];
+        if (vri == none || vri.bDeleteMe) {
+            MapVoteStreams.Remove(MapVoteStreamCursor, 1);
+            continue;
+        }
+
+        if (vri.StreamMapVotePage()) {
+            ++MapVoteStreamCursor;
+        } else {
+            MapVoteStreams.Remove(MapVoteStreamCursor, 1);
+        }
+        // All active clients share one slice. Rotate the starting client for fairness.
+        return;
+    }
+}
 
 event Reset()
 {
@@ -176,6 +221,7 @@ Function AddMapVoteReplicationInfo( PlayerController Player )
     VRI.BuildMapVoteItem = BuildMapVoteItem;
     VRI.BuildMapVoteQuery = BuildMapVoteQuery;
     VRI.BuildMapVoteCategories = BuildMapVoteCategories;
+    VRI.QueueMapVoteStream = QueueMapVoteStream;
     VRI.ApplyMapVoteTier = ApplyMapVoteTier;
     MVRI[MVRI.Length] = VRI;
 }
@@ -402,8 +448,13 @@ function LoadMapList()
     }
 
     Loader.Destroy();
-    MapVoteModeCatalogs.Length = 0;
     InvalidateMapVoteCatalog(true);
+    if (CanBuildMapVoteCatalog()) {
+        CacheMapVoteRecordIndices();
+        for (i = 0; i < GameConfig.Length; ++i) {
+            CacheMapVoteMode(i);
+        }
+    }
 }
 
 private function PopulateMapList(MapListLoader loader)
@@ -514,7 +565,9 @@ private static function int GetMapRecordBucket(string mapName)
 
 private function CacheMapVoteMode(int modeIndex)
 {
-    local int voteIndex, count;
+    local array<string> prefixes;
+    local int voteIndex, count, categoryIndex;
+    local byte categoryId;
     local string prefix;
 
     if (MapVoteModeCatalogs.Length < GameConfig.Length) {
@@ -525,12 +578,20 @@ private function CacheMapVoteMode(int modeIndex)
         return;
     }
 
+    Split(Locs(prefix), ",", prefixes);
     MapVoteModeCatalogs[modeIndex].Prefix = prefix;
     MapVoteModeCatalogs[modeIndex].bBuilt = true;
     MapVoteModeCatalogs[modeIndex].VoteIndices.Length = 0;
+    MapVoteModeCatalogs[modeIndex].Categories.Length = 0;
+    MapVoteModeCatalogs[modeIndex].Categories.Length = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES) + 2;
     for (voteIndex = 0; voteIndex < MapCount; ++voteIndex) {
-        if (MatchesVoteMode(voteIndex, modeIndex)) {
+        if (class'BTClient_MapVoteMultiColumnList'.static.MatchesVotingPrefixes(MapList[voteIndex].MapName, prefixes)) {
             MapVoteModeCatalogs[modeIndex].VoteIndices[count++] = voteIndex;
+            categoryId = GetMapVoteCategory(voteIndex);
+            if (categoryId != VOTE_OPTIONS_CATEGORY) {
+                categoryIndex = MapVoteModeCatalogs[modeIndex].Categories[categoryId].VoteIndices.Length;
+                MapVoteModeCatalogs[modeIndex].Categories[categoryId].VoteIndices[categoryIndex] = voteIndex;
+            }
         }
     }
 }
@@ -663,46 +724,54 @@ private function RefreshMapVoteTrophies()
 private function bool BuildMapVoteCategories(
     BTClient_VRI vri,
     int modeIndex,
-    out array<BTClient_VRI.MapVoteCategory> categories)
+    out array<BTClient_VRI.MapVoteCategory> categories,
+    out int cursor,
+    int rowBudget)
 {
-    local int count, i, voteIndex, recordIndex, requesterPlayerId;
+    local int count, i, voteIndex, recordIndex, requesterPlayerId, endIndex;
     local byte categoryId;
 
-    categories.Length = 0;
     if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)) {
         return false;
     }
 
-    RefreshMapVoteTrophies();
-    CacheMapVoteRecordIndices();
-    CacheMapVoteMode(modeIndex);
     requesterPlayerId = GetMapVoteRequesterId(vri);
-    count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
-    categories.Length = count + 2;
-    categories[0].Label = "All Maps";
-    categories[0].Tint = class'HUD'.default.WhiteColor;
-    categories[count + 1].Id = byte(count + 1);
-    categories[count + 1].Label = "Unrated";
-    for (i = 0; i < count; ++i) {
-        categories[i + 1].Id = byte(i + 1);
-        categories[i + 1].Label = MapVoteDifficultyCategories[i].Label;
-        categories[i + 1].Tint = MapVoteDifficultyCategories[i].Tint;
+    if (categories.Length == 0) {
+        count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
+        categories.Length = count + 2;
+        categories[0].Label = "All Maps";
+        categories[0].Tint = class'HUD'.default.WhiteColor;
+        categories[count + 1].Id = byte(count + 1);
+        categories[count + 1].Label = "Unrated";
+        for (i = 0; i < count; ++i) {
+            categories[i + 1].Id = byte(i + 1);
+            categories[i + 1].Label = MapVoteDifficultyCategories[i].Label;
+            categories[i + 1].Tint = MapVoteDifficultyCategories[i].Tint;
+        }
+        for (i = 1; i < categories.Length; ++i) {
+            categories[i].Count = MapVoteModeCatalogs[modeIndex].Categories[i].VoteIndices.Length;
+            categories[0].Count += categories[i].Count;
+        }
     }
-    for (i = 0; i < MapVoteModeCatalogs[modeIndex].VoteIndices.Length; ++i) {
+    if (requesterPlayerId <= 0) {
+        return true;
+    }
+
+    endIndex = Min(cursor + rowBudget, MapVoteModeCatalogs[modeIndex].VoteIndices.Length);
+    for (i = cursor; i < endIndex; ++i) {
         voteIndex = MapVoteModeCatalogs[modeIndex].VoteIndices[i];
         categoryId = GetMapVoteCategory(voteIndex);
         if (categoryId != VOTE_OPTIONS_CATEGORY) {
-            ++categories[0].Count;
-            ++categories[categoryId].Count;
             recordIndex = MapVoteRecordIndices[voteIndex];
-            if (requesterPlayerId > 0 && recordIndex >= 0 && BT.RDat.HasMapPersonalBest(recordIndex, requesterPlayerId)) {
+            if (recordIndex >= 0 && BT.RDat.HasMapPersonalBest(recordIndex, requesterPlayerId)) {
                 ++categories[0].Completed;
                 ++categories[categoryId].Completed;
             }
         }
     }
 
-    return true;
+    cursor = endIndex;
+    return cursor == MapVoteModeCatalogs[modeIndex].VoteIndices.Length;
 }
 
 private function bool BuildMapVoteQuery(
@@ -711,8 +780,6 @@ private function bool BuildMapVoteQuery(
     byte categoryId,
     out array<int> voteIndices)
 {
-    local int i, voteIndex;
-
     voteIndices.Length = 0;
     if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)
         || categoryId > Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES) + 1) {
@@ -725,12 +792,7 @@ private function bool BuildMapVoteQuery(
     if (categoryId == 0) {
         voteIndices = MapVoteModeCatalogs[modeIndex].VoteIndices;
     } else {
-        for (i = 0; i < MapVoteModeCatalogs[modeIndex].VoteIndices.Length; ++i) {
-            voteIndex = MapVoteModeCatalogs[modeIndex].VoteIndices[i];
-            if (GetMapVoteCategory(voteIndex) == categoryId) {
-                voteIndices[voteIndices.Length] = voteIndex;
-            }
-        }
+        voteIndices = MapVoteModeCatalogs[modeIndex].Categories[categoryId].VoteIndices;
     }
 
     return true;
@@ -802,6 +864,7 @@ final function InvalidateMapVoteCatalog(optional bool bRecordsRemapped)
     local int i;
     local BTClient_VRI vri;
 
+    MapVoteModeCatalogs.Length = 0;
     if (bRecordsRemapped) {
         MapVoteRecordIndices.Length = 0;
     }
