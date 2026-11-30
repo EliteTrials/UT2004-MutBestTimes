@@ -5,7 +5,7 @@ class BTStaticUtils extends Object;
 
 var const Color PersonalBestPulseColor, RacingBestTimeColor;
 var const Color RecordMedalColors[8];
-var localized string PersonalBestLabel;
+var localized string PersonalBestLabel, CompactPersonalBestLabel;
 
 final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
 {
@@ -228,7 +228,12 @@ final static function Color Darken( Color c, float pct )
     return MakeColor( c.R*pct, c.G*pct, c.B*pct, c.A );
 }
 
-final static function string FitMessageText(Canvas C, string text, float width, optional bool bAppendEllipsis)
+final static function string FitMessageText(
+    Canvas C,
+    string text,
+    float width,
+    optional bool bAppendEllipsis,
+    optional bool bShortenPersonalBest)
 {
     local float textWidth, textHeight;
     local string candidate;
@@ -240,6 +245,14 @@ final static function string FitMessageText(Canvas C, string text, float width, 
     C.StrLen(Class'GameInfo'.static.StripColor(text), textWidth, textHeight);
     if (textWidth <= width && !bAppendEllipsis) {
         return text;
+    }
+
+    if (bShortenPersonalBest && textWidth > width && InStr(text, default.PersonalBestLabel) >= 0) {
+        text = Repl(text, default.PersonalBestLabel, default.CompactPersonalBestLabel, true);
+        C.StrLen(class'GameInfo'.static.StripColor(text), textWidth, textHeight);
+        if (textWidth <= width) {
+            return text;
+        }
     }
 
     candidate = text;
@@ -443,6 +456,7 @@ static final function DrawRecordMedals(
 {
     local int i, count;
     local float gap, step, iconAspect, maxAspect, totalAspect, iconHeight, iconWidth, availableWidth, drawX, drawY;
+    local float iconU, iconV, iconUL, iconVL;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
     local bool oldCenter;
@@ -461,7 +475,13 @@ static final function DrawRecordMedals(
         if ((mask & (1 << (i - 1))) != 0) {
             medal = GetRecordMedalIcon(i);
             if (medal != none && medal.MaterialVSize() > 0) {
-                iconAspect = float(medal.MaterialUSize())/medal.MaterialVSize();
+                iconUL = medal.MaterialUSize();
+                iconVL = medal.MaterialVSize();
+                if (bOverlap && i == 8) {
+                    iconUL = 112;
+                    iconVL = 71;
+                }
+                iconAspect = iconUL/iconVL;
                 if (bOverlap) {
                     maxAspect = FMax(maxAspect, iconAspect);
                 } else {
@@ -511,14 +531,24 @@ static final function DrawRecordMedals(
         if ((mask & (1 << (i - 1))) != 0) {
             medal = GetRecordMedalIcon(i);
             if (medal != none && medal.MaterialVSize() > 0) {
-                iconWidth = iconHeight*float(medal.MaterialUSize())/medal.MaterialVSize();
+                iconU = 0;
+                iconV = 0;
+                iconVL = medal.MaterialVSize();
+                iconUL = medal.MaterialUSize();
+                if (bOverlap && i == 8) {
+                    // Trim the star texture's transparent padding.
+                    iconU = 8;
+                    iconV = 28;
+                    iconUL = 112;
+                    iconVL = 71;
+                }
+                iconWidth = iconHeight*iconUL/iconVL;
                 C.DrawColor.A = tint.A;
                 if (newMask != 0 && (newMask & (1 << (i - 1))) == 0) {
                     C.DrawColor.A = byte(tint.A*0.5);
                 }
-                C.SetPos(drawX + (maxAspect*iconHeight - iconWidth)*0.5*int(bOverlap), drawY);
-                C.DrawTileClipped(medal, iconWidth, iconHeight, 0, 0,
-                    medal.MaterialUSize(), medal.MaterialVSize());
+                C.SetPos(drawX + (maxAspect*iconHeight - iconWidth)*int(bOverlap), drawY);
+                C.DrawTileClipped(medal, iconWidth, iconHeight, iconU, iconV, iconUL, iconVL);
                 if (bOverlap) {
                     drawX += iconHeight*step;
                 } else {
@@ -752,6 +782,7 @@ defaultproperties
     RecordMedalColors(5)=(R=192,G=216,B=236,A=255)
     RecordMedalColors(6)=(R=242,G=185,B=55,A=255)
     PersonalBestLabel="Personal Best"
+    CompactPersonalBestLabel="Pers. Best"
     PersonalBestPulseColor=(R=66,G=210,B=123,A=255)
     RacingBestTimeColor=(R=255,G=209,B=104,A=255)
 }

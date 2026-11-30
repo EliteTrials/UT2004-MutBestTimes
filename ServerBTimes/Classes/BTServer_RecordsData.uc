@@ -413,14 +413,14 @@ final function int FindRecord( string mapName )
 
 final function bool HasMapPersonalBest(int recordIndex, int playerId)
 {
+    return playerId > 0
+        && (FindRecordSlot(recordIndex, playerId) >= 0 || HasSubLevelPersonalBest(recordIndex, playerId));
+}
+
+private function bool HasSubLevelPersonalBest(int recordIndex, int playerId)
+{
     local int i, levelIndex;
 
-    if (playerId <= 0) {
-        return false;
-    }
-    if (FindRecordSlot(recordIndex, playerId) >= 0) {
-        return true;
-    }
     for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
         levelIndex = Rec[recordIndex].SubLevels[i];
         if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex
@@ -438,7 +438,7 @@ final function PopulateMapVoteStats(
     bool bDailyTrophy,
     out BTClient_VRI.MapVoteItem item)
 {
-    local int playerIndex, i, levelIndex;
+    local int playerIndex, i, levelIndex, personalRecordIndex;
 
     item.bHasStats = true;
     item.PlayCentihours = int(Rec[recordIndex].PlayHours*100.0);
@@ -456,8 +456,15 @@ final function PopulateMapVoteStats(
     if (bDailyTrophy) {
         item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_DailyTrophy;
     }
-    if (HasMapPersonalBest(recordIndex, requesterPlayerId)) {
-        item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
+    item.MedalMask = 0;
+    if (requesterPlayerId > 0) {
+        personalRecordIndex = FindRecordSlot(recordIndex, requesterPlayerId);
+        if (personalRecordIndex >= 0) {
+            item.MedalMask = class'BTMedals'.static.GetDisplayMask(self, recordIndex, personalRecordIndex);
+        }
+        if (personalRecordIndex >= 0 || HasSubLevelPersonalBest(recordIndex, requesterPlayerId)) {
+            item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
+        }
     }
     if (Rec[recordIndex].PSRL.Length > 0) {
         item.BestTime = Rec[recordIndex].PSRL[0].SRT;
@@ -465,7 +472,7 @@ final function PopulateMapVoteStats(
             item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_Checkpoint;
         }
         playerIndex = Rec[recordIndex].PSRL[0].PLs - 1;
-        if (playerData != none && playerIndex >= 0 && playerIndex < playerData.Player.Length) {
+        if (playerIndex >= 0 && playerIndex < playerData.Player.Length) {
             item.HolderName = playerData.Player[playerIndex].PLName;
         }
     }

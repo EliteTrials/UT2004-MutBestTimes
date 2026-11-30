@@ -90,6 +90,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local BTClient_VRI.MapVoteItem mapEntry;
     local int decimalPos;
     local Texture trophyIcon;
+    local Color tierTint, oldTierColor;
 
     mapEntry = GetMapEntry(SortData[i].SortItem);
     if (mapEntry.MapName == "") {
@@ -151,11 +152,6 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     GetCellLeftWidth( 0, CellLeft, CellWidth );
     CellLeft += 5;
     CellWidth -= 5;
-    DrawStyle.FontColors[0] = GetColumnColor( 0 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        hoursTxt, FontScale );
-
-    GetCellLeftWidth( 1, CellLeft, CellWidth );
     if ((mapEntry.Flags & class'BTClient_VRI'.default.MVF_DailyTrophy) != 0 && CellWidth >= 30.0 && H > 2.0) {
         trophyIcon = Texture'DossierTrophiesIcon';
         trophySize = FMin(16.0, H - 2.0);
@@ -166,33 +162,48 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         C.DrawTile(trophyIcon, trophySize, trophySize, 0, 0, trophyIcon.USize, trophyIcon.VSize);
         C.Style = 1;
     }
-    DrawStyle.FontColors[0] = GetColumnColor( 1 );
+    DrawStyle.FontColors[0] = GetColumnColor( 0 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         mapEntry.MapName, FontScale );
 
-    GetCellLeftWidth( 2, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 2 );
+    GetCellLeftWidth( 1, CellLeft, CellWidth );
+    DrawStyle.FontColors[0] = GetColumnColor( 1 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         recordsCountTxt, FontScale );
 
-    GetCellLeftWidth( 3, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 3 );
+    GetCellLeftWidth( 2, CellLeft, CellWidth );
+    DrawStyle.FontColors[0] = GetColumnColor( 2 );
     DrawMapTime(C, DrawStyle, CellLeft, Y, CellWidth, H, timeTxt,
         (mapEntry.Flags & class'BTClient_VRI'.default.MVF_PersonalBest) != 0,
-        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_Checkpoint) != 0);
+        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_Checkpoint) != 0, mapEntry.MedalMask);
 
-    GetCellLeftWidth( 4, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 4 );
+    GetCellLeftWidth( 3, CellLeft, CellWidth );
+    DrawStyle.FontColors[0] = GetColumnColor( 3 );
     oldClipX = C.ClipX;
     C.ClipX = FMin(oldClipX, CellLeft + FMax(0.0, CellWidth - 6.0));
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Left,
         holderTxt, FontScale );
     C.ClipX = oldClipX;
 
-    GetCellLeftWidth( 5, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 5 );
+    GetCellLeftWidth( 4, CellLeft, CellWidth );
+    DrawStyle.FontColors[0] = GetColumnColor( 4 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        mapRatingTxt, FontScale );
+        hoursTxt, FontScale );
+
+    GetCellLeftWidth( 5, CellLeft, CellWidth );
+    DrawStyle.FontColors[0] = GetColumnColor(5);
+    if (bLocalMaps) {
+        tierTint = mapEntry.LocalTierTint;
+    } else if (mapEntry.Tier > 0.0 && BTClient_VRI(VRI) != none) {
+        tierTint = BTClient_VRI(VRI).GetMapVoteTierTint(mapEntry.TierCategory);
+    }
+    oldTierColor = DrawStyle.FontColors[MenuState];
+    if (tierTint.A != 0) {
+        DrawStyle.FontColors[MenuState] = tierTint;
+    }
+    DrawStyle.DrawText(C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Right,
+        mapRatingTxt, FontScale);
+    DrawStyle.FontColors[MenuState] = oldTierColor;
 
     if (!bLocalMaps) {
         GetCellLeftWidth(6, CellLeft, CellWidth);
@@ -205,15 +216,38 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     MenuState = oldState;
 }
 
-private function DrawMapTime(Canvas C, GUIStyles drawStyle, float X, float Y, float W, float H,
-    string timeText, bool bHasPersonalBest, bool bCheckpoint)
+private function DrawMapTime(
+    Canvas C,
+    GUIStyles drawStyle,
+    float X,
+    float Y,
+    float W,
+    float H,
+    string timeText,
+    bool bHasPersonalBest,
+    bool bCheckpoint,
+    byte medalMask)
 {
-    local float textWidth, textHeight, availableWidth, iconSize, checkpointX;
+    local float textWidth, textHeight, availableWidth, iconSize, checkpointX, medalWidth;
     local Color timeColor;
 
     if (W <= 0.0) {
         return;
     }
+    if (timeText != "") {
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, textWidth, textHeight);
+    }
+    if (medalMask != 0 && H > 4.0) {
+        medalWidth = FMin(class'BTStaticUtils'.static.GetCompactMedalWidth(medalMask, H - 4.0),
+            FMin(W*0.40, W - textWidth - 6.0 - 20.0*(int(bHasPersonalBest) + int(bCheckpoint))));
+        if (medalWidth >= 10.0) {
+            W -= medalWidth + 4.0;
+            class'BTStaticUtils'.static.DrawRecordMedals(
+                C, medalMask, X + W + 2.0, Y + 2.0, medalWidth, H - 4.0,
+                class'HUD'.default.WhiteColor, 0, true);
+        }
+    }
+
     availableWidth = W;
     if ((bHasPersonalBest || bCheckpoint) && W >= 24.0) {
         iconSize = FClamp(H - 4.0, 0.0, FMin(16.0, W*0.20));
@@ -225,12 +259,11 @@ private function DrawMapTime(Canvas C, GUIStyles drawStyle, float X, float Y, fl
         }
     }
 
-    timeColor = GetColumnColor(3);
+    timeColor = GetColumnColor(2);
     if (bCheckpoint) {
         timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     }
     if (timeText != "") {
-        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, textWidth, textHeight);
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
             C, X, Y + (H - textHeight)*0.5, timeText, timeColor, availableWidth
         );
@@ -256,25 +289,25 @@ private function DrawMapTime(Canvas C, GUIStyles drawStyle, float X, float Y, fl
 
 function Color GetColumnColor( int column )
 {
-    if (column == 0 || column == 2 || column == 5 || column == 6) {
+    if (column == 4 || column == 1 || column == 5 || column == 6) {
         return #0x9AAFC1FF;
     }
 
     switch( column )
     {
-        case 0:
+        case 4:
             return #0x666666FF;
 
-        case 1:
+        case 0:
             return #0xFFFFFFFF;
 
-        case 2:
+        case 1:
             return #0x666666FF;
 
-        case 3:
+        case 2:
             return #0xCCCCAAFF;
 
-        case 4:
+        case 3:
             return #0xFFFFFFFF;
 
         case 5:
@@ -308,19 +341,19 @@ function string GetSortString( int i )
         case 5:
             return MyPadLeft(string(Max(0, int(mapEntry.Tier*100.0))), 12, "0");
 
-        case 1:
+        case 0:
             return Caps(mapEntry.MapName);
 
-        case 3:
+        case 2:
             return MyPadLeft(string(int(mapEntry.BestTime*100.0)), 12, "0");
 
-        case 4:
+        case 3:
             return Caps(class'GUIComponent'.static.StripColorCodes(mapEntry.HolderName));
 
-        case 0:
+        case 4:
             return MyPadLeft(string(mapEntry.PlayCentihours), 12, "0");
 
-        case 2:
+        case 1:
             return MyPadLeft(string(mapEntry.RecordCount), 12, "0");
 
         case 6:
@@ -337,17 +370,17 @@ final function LoadLocalList(array<BTClient_VRI.MapVoteItem> maps)
     ColumnHeadings.Length = 6;
     ColumnHeadingHints.Length = 6;
     InitColumnPerc.Length = 6;
-    InitColumnPerc[0] = 0.08;
-    InitColumnPerc[1] = 0.375;
-    InitColumnPerc[2] = 0.115;
-    InitColumnPerc[3] = 0.135;
-    InitColumnPerc[4] = 0.225;
+    InitColumnPerc[0] = 0.35;
+    InitColumnPerc[1] = 0.115;
+    InitColumnPerc[2] = 0.195;
+    InitColumnPerc[3] = 0.19;
+    InitColumnPerc[4] = 0.08;
     InitColumnPerc[5] = 0.07;
-    ColumnHeadings[3] = "Best Time";
-    ColumnHeadingHints[0] = "Play time saved in this installation.";
-    ColumnHeadingHints[2] = "Saved records across the map and its trial levels.";
-    ColumnHeadingHints[3] = "Best saved map time. The checkpoint icon marks a checkpoint run. The checkmark indicates your personal best on the map or one of its trials.";
-    SortColumn = 1;
+    ColumnHeadings[2] = "Best Time";
+    ColumnHeadingHints[4] = "Play time saved in this installation.";
+    ColumnHeadingHints[1] = "Saved records across the map and its trial levels.";
+    ColumnHeadingHints[2] = "Best saved map time. The checkpoint icon marks a checkpoint run. The checkmark indicates your personal best on the map or one of its trials.";
+    SortColumn = 0;
     SortDescending = false;
     OnDrawItem = DrawItem;
 }
@@ -383,7 +416,7 @@ final function bool UpdateOnlineList(
     if (bReset) {
         Clear();
         LoadedSourceCount = 0;
-    } else if (bRefreshCachedItems && SortColumn != 1) {
+    } else if (bRefreshCachedItems && SortColumn != 0) {
         for (i = 0; i < MapVoteData.Length; ++i) {
             UpdatedItem(i);
         }
@@ -401,7 +434,7 @@ final function bool UpdateOnlineList(
     }
     LoadedSourceCount = voteIndices.Length;
 
-    if (ItemCount != previousItemCount || (bRefreshCachedItems && SortColumn != 1)) {
+    if (ItemCount != previousItemCount || (bRefreshCachedItems && SortColumn != 0)) {
         SortList();
         return true;
     }
@@ -491,27 +524,27 @@ defaultproperties
     SelectedStyleName="BTListSelection"
     SelectedBKColor=(R=255,G=255,B=255,A=255)
 
-    InitColumnPerc(0)=0.085
-    InitColumnPerc(1)=0.325
-    InitColumnPerc(2)=0.095
-    InitColumnPerc(3)=0.155
-    InitColumnPerc(4)=0.19
-    InitColumnPerc(5)=0.075
-    InitColumnPerc(6)=0.075
+    InitColumnPerc(0)=0.325
+    InitColumnPerc(1)=0.095
+    InitColumnPerc(2)=0.205
+    InitColumnPerc(3)=0.165
+    InitColumnPerc(4)=0.070
+    InitColumnPerc(5)=0.070
+    InitColumnPerc(6)=0.070
 
-    ColumnHeadings(0)="Hours"
-    ColumnHeadings(1)="Map Name"
-    ColumnHeadings(2)="Records"
-    ColumnHeadings(3)="Best Time"
-    ColumnHeadings(4)="Set By"
-	ColumnHeadings(5)="Tier"
+    ColumnHeadings(0)="Map Name"
+    ColumnHeadings(1)="Records"
+    ColumnHeadings(2)="Best Time"
+    ColumnHeadings(3)="Set By"
+    ColumnHeadings(4)="Hours"
+    ColumnHeadings(5)="Tier"
     ColumnHeadings(6)="Seq"
 
-	ColumnHeadingHints(0)="Number of hours this map has been played for."
-    ColumnHeadingHints(1)="Map name. The trophy marks a daily reward."
-    ColumnHeadingHints(2)="Ranked personal bests that players have set."
-    ColumnHeadingHints(3)="Best time record on this map."
-    ColumnHeadingHints(4)="Best time set by."
+	ColumnHeadingHints(4)="Number of hours this map has been played for."
+    ColumnHeadingHints(0)="Map name. The trophy marks a daily reward."
+    ColumnHeadingHints(1)="Ranked personal bests that players have set."
+    ColumnHeadingHints(2)="Best time record on this map."
+    ColumnHeadingHints(3)="Best time set by."
     ColumnHeadingHints(5)="Difficulty rating of this map."
     ColumnHeadingHints(6)="Sequence, The number of games that have been played since this map was last played."
 

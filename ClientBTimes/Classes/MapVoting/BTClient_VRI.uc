@@ -15,7 +15,8 @@ struct MapVoteItem
     var int RecordCount;
     var float Tier, BestTime;
     var string HolderName;
-    var byte Flags;
+    var byte Flags, TierCategory, MedalMask;
+    var Color LocalTierTint;
 };
 
 struct MapVoteCategory
@@ -268,6 +269,17 @@ simulated final function bool GetMapVoteItem(int voteIndex, out MapVoteItem item
     }
     item = MapVoteItems[voteIndex];
     return true;
+}
+
+simulated final function Color GetMapVoteTierTint(byte categoryId)
+{
+    local Color tint;
+
+    if (categoryId > 0 && ActiveModeIndex >= 0 && ActiveModeIndex < MapVoteCategories.Length
+        && categoryId < MapVoteCategories[ActiveModeIndex].Categories.Length) {
+        tint = MapVoteCategories[ActiveModeIndex].Categories[categoryId].Tint;
+    }
+    return tint;
 }
 
 simulated final function bool GetMapVoteCategories(int modeIndex, out array<MapVoteCategory> categories)

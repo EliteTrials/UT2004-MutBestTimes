@@ -142,7 +142,6 @@ function InternalOnMapSelected( GUIComponent sender, string mapName )
         description = mapInfo.Description;
         if (!bDetailsLayout) {
             AddValue("Desc", description);
-            AddValue("LCA", Eval(Actor(DynamicLoadObject(mapName$".LevelConfigActor0", class'Actor', true)) != none, "True", "False"));
         }
 	}
 	else

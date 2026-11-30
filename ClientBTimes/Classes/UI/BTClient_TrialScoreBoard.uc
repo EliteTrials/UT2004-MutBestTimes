@@ -266,7 +266,7 @@ simulated function UpdateScoreBoard(Canvas C)
 
     C.SetPos(TX + ColumnTextInset, TY + YL + 2);
     C.DrawColor = SecondaryColor;
-    C.DrawText( SubHeader_Time );
+    C.DrawText(class'BTStaticUtils'.static.FitMessageText(C, SubHeader_Time, TXL + 4 - ColumnTextInset,, true));
 
     // if( OTHERX != 0 )
     // {

@@ -97,6 +97,7 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     local byte oldStyle;
     local Color oldDrawColor, separatorColor;
     local GUIStyles DrawStyle;
+    local string caption;
 
     Y += 2;
     H -= 2;
@@ -109,9 +110,17 @@ function InternalOnDrawRow( Canvas C, int i, float X, float Y, float W, float H,
     MenuState = MSAT_Blurry;
     DrawStyle = RowsListBox.List.Style;
     RowsListBox.List.GetCellLeftWidth(0, CellLeft, CellWidth);
+    caption = DataRows[i].Caption;
+    if (InStr(caption, class'BTStaticUtils'.default.PersonalBestLabel) >= 0) {
+        DrawStyle.TextSize(C, MSAT_Blurry, caption, valueWidth, valueHeight, RowsListBox.List.FontScale);
+        if (valueWidth > CellWidth - 20) {
+            caption = Repl(caption, class'BTStaticUtils'.default.PersonalBestLabel,
+                class'BTStaticUtils'.default.CompactPersonalBestLabel, true);
+        }
+    }
     DrawStyle.DrawText(
         C, MSAT_Blurry, CellLeft + 10, Y, CellWidth - 20, H, TXTA_Left,
-        DataRows[i].Caption,
+        caption,
         RowsListBox.List.FontScale
     );
 

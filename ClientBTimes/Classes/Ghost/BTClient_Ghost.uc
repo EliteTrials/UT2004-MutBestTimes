@@ -317,7 +317,7 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     C.StrLen("M", textWidth, textHeight);
     iconSize = FMax(12.0, textHeight);
     label = class'BTStaticUtils'.static.FitMessageText(C, label,
-        FMin(220.0, C.ClipX*0.35) - flagSpace - iconSize - 5.0);
+        FMin(220.0, C.ClipX*0.35) - flagSpace - iconSize - 5.0,, bPersonalBest);
     C.StrLen(label, textWidth, textHeight);
     width = textWidth + 21.0 + iconSize + flagSpace;
     height = FMax(textHeight, iconSize) + 6.0;

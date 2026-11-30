@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 543;
+const BTClientBuildRevision = 555;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -4053,7 +4053,7 @@ private function float DrawHUDRecordRow(
         C.DrawTile(flag, flagWidth, flagHeight, 0, 0, 128, 96);
     }
     nameX += flagWidth + 6.0;
-    playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0);
+    playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0,, bPersonalBest);
     C.DrawColor = nameColor;
     C.SetPos(nameX, y + (height - textHeight)*0.5);
     C.DrawTextClipped(playerName);

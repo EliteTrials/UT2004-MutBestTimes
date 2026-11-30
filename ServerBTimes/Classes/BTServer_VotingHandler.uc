@@ -324,7 +324,7 @@ function LoadMapList()
     local int i,EnabledMapCount;
     local MapListLoader Loader;
 
-    if (MapVoteDifficultyCategories.Length == 0 || UsesPreviousDifficultyDefaults()) {
+    if (MapVoteDifficultyCategories.Length == 0 || UsesPreviousDifficultyDefaults(MapVoteDifficultyCategories)) {
         MapVoteDifficultyCategories = DefaultMapVoteDifficultyCategories;
     }
     MapList.Length = 0; // clear
@@ -535,30 +535,49 @@ private function CacheMapVoteMode(int modeIndex)
     }
 }
 
-private function bool UsesPreviousDifficultyDefaults()
+private static function bool UsesPreviousDifficultyDefaults(out array<sMapVoteDifficultyCategory> categories)
 {
-    return MapVoteDifficultyCategories.Length == 5
-        && MapVoteDifficultyCategories[0].Label == "Easy" && MapVoteDifficultyCategories[0].MaxTier == 2.0
-        && MapVoteDifficultyCategories[1].Label == "Medium" && MapVoteDifficultyCategories[1].MaxTier == 4.0
-        && MapVoteDifficultyCategories[2].Label == "Hard" && MapVoteDifficultyCategories[2].MaxTier == 6.0
-        && MapVoteDifficultyCategories[3].Label == "Expert" && MapVoteDifficultyCategories[3].MaxTier == 8.0
-        && MapVoteDifficultyCategories[4].Label == "Master" && MapVoteDifficultyCategories[4].MaxTier == 0.0
-        && MapVoteDifficultyCategories[0].Tint.A == 0 && MapVoteDifficultyCategories[1].Tint.A == 0
-        && MapVoteDifficultyCategories[2].Tint.A == 0 && MapVoteDifficultyCategories[3].Tint.A == 0
-        && MapVoteDifficultyCategories[4].Tint.A == 0;
+    return categories.Length == 5
+        && categories[0].Label == "Easy" && categories[0].MaxTier == 2.0
+        && categories[1].Label == "Medium" && categories[1].MaxTier == 4.0
+        && categories[2].Label == "Hard" && categories[2].MaxTier == 6.0
+        && categories[3].Label == "Expert" && categories[3].MaxTier == 8.0
+        && categories[4].Label == "Master" && categories[4].MaxTier == 0.0
+        && categories[0].Tint.A == 0 && categories[1].Tint.A == 0
+        && categories[2].Tint.A == 0 && categories[3].Tint.A == 0
+        && categories[4].Tint.A == 0;
 }
 
 // Set tier upper bounds in ascending order. The last category also takes higher tiers.
 final function byte GetTierCategory(float tier)
 {
+    return FindTierCategory(tier, MapVoteDifficultyCategories);
+}
+
+static final function Color GetLocalTierTint(float tier)
+{
+    local int category;
+
+    if (default.MapVoteDifficultyCategories.Length == 0
+        || UsesPreviousDifficultyDefaults(default.MapVoteDifficultyCategories)) {
+        category = FindTierCategory(tier, default.DefaultMapVoteDifficultyCategories) - 1;
+        return default.DefaultMapVoteDifficultyCategories[category].Tint;
+    }
+
+    category = FindTierCategory(tier, default.MapVoteDifficultyCategories) - 1;
+    return default.MapVoteDifficultyCategories[category].Tint;
+}
+
+private static function byte FindTierCategory(float tier, out array<sMapVoteDifficultyCategory> categories)
+{
     local int difficulty, count;
 
-    count = Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES);
+    count = Min(categories.Length, MAX_DIFFICULTY_CATEGORIES);
     if (tier <= 0.0 || count == 0) {
         return byte(count + 1);
     }
     for (difficulty = 0; difficulty < count - 1; ++difficulty) {
-        if (tier <= MapVoteDifficultyCategories[difficulty].MaxTier) {
+        if (tier <= categories[difficulty].MaxTier) {
             return byte(difficulty + 1);
         }
     }
@@ -622,6 +641,7 @@ private function string ApplyMapVoteTier(
     }
     if (recordIndex < 0) {
         recordIndex = BT.RDat.CreateRecord(mapName, BT.RDat.MakeCompactDate(Level));
+        BT.RDatManager.MarkDirty();
     }
     BT.SetMapTier(recordIndex, newTier);
     Log(vri.PlayerOwner.GetHumanReadableName() @ "set the tier for" @ mapName @ "from" @ currentTier @ "to" @ newTier,
@@ -731,6 +751,7 @@ private function bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out BTCl
     item.Sequence = MapList[voteIndex].Sequence;
     item.bEnabled = MapList[voteIndex].bEnabled;
     PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex], GetMapVoteRequesterId(vri), item);
+    item.TierCategory = GetTierCategory(item.Tier);
 
     return true;
 }

@@ -94,7 +94,7 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
 
     C.DrawColor = #0xB8C8D8FF;
     C.SetPos(X + 10, Y + 5);
-    C.DrawTextClipped(Caption);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, Caption, FMin(Width - 20, C.ClipX - C.CurX),, true));
 
     C.DrawColor = #0xFFE17AFF;
     C.SetPos(valueX, valueY);

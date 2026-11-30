@@ -23,6 +23,7 @@ var private automated BTGUI_LevelItemsListBox TrophyList;
 var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTrialPreview;
 var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon, MedalTargetActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
+var private string WeeklyPersonalBestValue;
 var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
 var private automated BTGUI_MedalStack EarnedMedalStack, TargetMedalStack;
@@ -123,8 +124,29 @@ private function bool RequestBriefing(Canvas C)
     UpdateTrialActions();
     LayoutBriefing();
     FitWelcomeLabel(C);
+    if (PersonalBestLabel.bVisible) {
+        FitPersonalBestCaption(C, PersonalBestLabel, class'BTStaticUtils'.default.PersonalBestLabel);
+    }
+    if (WeeklyPersonalBest.bVisible) {
+        FitPersonalBestCaption(C, WeeklyPersonalBest,
+            class'BTStaticUtils'.default.PersonalBestLabel @ WeeklyPersonalBestValue);
+    }
     UpdateDailyTrophyCountdown(C);
     return false;
+}
+
+private function FitPersonalBestCaption(Canvas C, GUILabel label, string caption)
+{
+    local GUIFont menuFont;
+    local Font oldFont;
+
+    menuFont = Controller.GetMenuFont(label.TextFont);
+    if (menuFont != none) {
+        oldFont = C.Font;
+        C.Font = menuFont.GetFont(Controller.ResX);
+        label.Caption = class'BTStaticUtils'.static.FitMessageText(C, caption, label.ActualWidth(),, true);
+        C.Font = oldFont;
+    }
 }
 
 private function FitWelcomeLabel(Canvas C)
@@ -595,7 +617,7 @@ private function ReceiveBriefing()
 
     if (bHasWeekly) {
         WeeklyRecordsButton.EnableMe();
-        WeeklyPersonalBest.Caption = "Personal Best" @ Eval(briefing.WeeklyRank > 0,
+        WeeklyPersonalBestValue = Eval(briefing.WeeklyRank > 0,
             class'BTClient_Interaction'.static.FormatTimeCompact(briefing.PersonalTime), "Not set");
         WeeklyRank.Caption = Eval(briefing.WeeklyRank > 0, "Rank #" $ briefing.WeeklyRank, "Unranked");
         WeeklyTarget.Caption = FormatWeeklyTarget(briefing);

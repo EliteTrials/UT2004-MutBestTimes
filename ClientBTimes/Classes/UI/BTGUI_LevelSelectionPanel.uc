@@ -890,9 +890,16 @@ private function DrawOutline(Canvas C, float X, float Y, float W, float H, Color
     DrawBlock(C, X + W - 1, Y + 1, 1, H - 2, tint);
 }
 
-private function DrawLine(Canvas C, float X, float Y, float W, string text, Color tint)
+private function DrawLine(
+    Canvas C,
+    float X,
+    float Y,
+    float W,
+    string text,
+    Color tint,
+    optional bool bShortenPersonalBest)
 {
-    text = class'BTStaticUtils'.static.FitMessageText(C, text, W);
+    text = class'BTStaticUtils'.static.FitMessageText(C, text, W,, bShortenPersonalBest);
     C.DrawColor = tint;
     C.SetPos(X, Y);
     C.DrawTextClipped(text);
@@ -1033,7 +1040,7 @@ function bool InternalOnDrawDetails(Canvas C)
     local Color oldColor, statusColor;
     local Font oldFont, labelFont;
     local bool bOldCenter;
-    local string statusText, message, rankText, holderText, personalBestLabel;
+    local string statusText, message, rankText, holderText;
 
     width = DetailsCanvas.ActualWidth();
     height = DetailsCanvas.ActualHeight();
@@ -1086,14 +1093,10 @@ function bool InternalOnDrawDetails(Canvas C)
         } else if (entry.RecordCount > 1) {
             rankText = entry.RecordCount @ "recorded times";
         }
-        personalBestLabel = "Personal Best";
-        if (width < 200) {
-            personalBestLabel = "Your Best";
-        }
         DrawTimeCard(C, 0, y, columnWidth, labelHeight, valueHeight,
             "Top Time", entry.TopTime, entry.RecordCount > 0, holderText, false);
         DrawTimeCard(C, columnWidth + 10, y, columnWidth, labelHeight, valueHeight,
-            personalBestLabel, entry.PersonalTime, entry.PersonalRank > 0, rankText, true);
+            class'BTStaticUtils'.default.PersonalBestLabel, entry.PersonalTime, entry.PersonalRank > 0, rankText, true);
         y += cardHeight + 12;
 
         if (message == "" && entry.bLocked) {
@@ -1194,7 +1197,7 @@ private function DrawTimeCard(
     }
     DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x0B2237FF);
     DrawBlock(C, X, Y, W, 1, #0x2A526EFF);
-    DrawLine(C, X + 8, Y + 8, W - 16, title, labelColor);
+    DrawLine(C, X + 8, Y + 8, W - 16, title, labelColor, bPersonalBest);
     if (bHasTime) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(time);
         resolutionScale = 1.0;

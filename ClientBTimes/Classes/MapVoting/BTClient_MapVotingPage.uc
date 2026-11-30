@@ -107,7 +107,7 @@ function InternalOnOpen()
     t_WindowTitle.SetCaption("BestTimes " $ WindowName @ "(" $ lmsgMode[voteRI.Mode] $ ")");
     ConfigureBrowser(false);
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
-    list.SortColumn = 1;
+    list.SortColumn = 0;
     list.SortDescending = false;
     list.OnDblClick = MapListDblClick;
     list.bDropSource = true;
