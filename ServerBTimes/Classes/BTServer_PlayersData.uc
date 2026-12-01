@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2011 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_PlayersData extends Object
     dependson(BTStructs)
@@ -118,8 +118,8 @@ struct sBTPlayerInfo
     /** Whether this player had voted, contributed and that team won. When joining a reward will be given based on this. */
     var bool bPendingTeamReward;
     var int TrophiesExchanged, PersonalBestsSet;
-    var int LastBriefingPersonalBests;
-    var bool bHasBriefingBaseline;
+    // Zero means no snapshot. Otherwise, these store the count plus one.
+    var int LastBriefingPersonalBests, LastBriefingMedals;
 };
 
 struct sMedalTargetPins

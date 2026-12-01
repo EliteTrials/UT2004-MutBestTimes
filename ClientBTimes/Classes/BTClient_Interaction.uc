@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 555;
+const BTClientBuildRevision = 564;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -3336,7 +3336,7 @@ function PostRender( Canvas C )
 private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication client, float y)
 {
     local int landedMask, impactMask, i;
-    local float medalHeight, elapsed;
+    local float medalHeight, elapsed, stackLeft, stackWidth;
     local vector size;
     local PlayerController localPlayer;
     local bool bFirstMedalImpact;
@@ -3347,13 +3347,20 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
 
         medalHeight = FClamp(C.ClipY*0.032, 18.0, 42.0);
         elapsed = client.Level.TimeSeconds - client.CompletionMedalsStartedAt;
+        stackLeft = C.ClipX*0.35;
+        stackWidth = C.ClipX*0.30;
+        if (client.CompletionMedalsEarned > 0 && client.CompletionMedalTotal >= client.CompletionMedalsEarned) {
+            stackLeft = C.ClipX*0.5 - size.X*0.5;
+            stackWidth = size.X*0.48;
+            DrawCompletionMedalTotal(C, client, stackLeft + stackWidth + 8.0, y + 4.0, size.X*0.47, elapsed);
+        }
         landedMask = class'BTStaticUtils'.static.DrawAnimatedRecordMedalStack(
             C,
             client.CompletionMedalMask,
             client.CompletionNewMedals,
-            C.ClipX*0.35,
+            stackLeft,
             y,
-            C.ClipX*0.30,
+            stackWidth,
             medalHeight,
             class'HUD'.default.WhiteColor,
             elapsed,
@@ -3396,6 +3403,59 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
         FClamp(C.ClipY*0.032, 18.0, 42.0),
         class'HUD'.default.WhiteColor,
         client.CompletionNewMedals);
+}
+
+private function DrawCompletionMedalTotal(
+    Canvas C,
+    BTClient_ClientReplication client,
+    float x,
+    float y,
+    float width,
+    float elapsed)
+{
+    local float duration, alpha, valueWidth, lineHeight, labelHeight;
+    local int earned, displayedTotal;
+    local string totalText;
+    local Font oldFont;
+    local Color oldColor;
+    local byte oldStyle;
+
+    earned = client.CompletionMedalsEarned;
+    duration = 0.34 + 0.30*(earned - 1);
+    alpha = FClamp(elapsed/duration, 0.0, 1.0);
+    displayedTotal = client.CompletionMedalTotal - earned + int(earned*alpha);
+    totalText = Decimal(displayedTotal);
+
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
+    C.StrLen(totalText, valueWidth, lineHeight);
+    C.Font = myHUD.GetMediumFont(C.ClipX*0.35);
+    C.StrLen("Medals", valueWidth, labelHeight);
+    C.Style = 5;
+    C.DrawColor = #0x091A2AEC;
+    DrawLayer(C, x, y, width, lineHeight + labelHeight + 15.0);
+    C.DrawColor = #0x60C5D5FF;
+    DrawLayer(C, x, y, 2.0, lineHeight + labelHeight + 15.0);
+
+    C.DrawColor = #0xB8D1E3FF;
+    C.SetPos(x + 8.0, y + 5.0);
+    C.DrawTextClipped("Medals");
+    C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
+    C.DrawColor = class'HUD'.default.WhiteColor;
+    C.SetPos(x + 8.0, y + labelHeight + 7.0);
+    C.DrawTextClipped(totalText);
+    if (alpha >= 1.0) {
+        C.StrLen(totalText, valueWidth, lineHeight);
+        C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        C.SetPos(x + valueWidth + 14.0, y + labelHeight + 7.0);
+        C.DrawTextClipped("+" $ earned);
+    }
+
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
 }
 
 private function RenderHUDElements( Canvas C )

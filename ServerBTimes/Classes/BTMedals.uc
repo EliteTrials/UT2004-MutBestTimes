@@ -65,6 +65,19 @@ final function FillPlayerTotals(int playerIndex, out BTClient_ClientReplication.
     }
 }
 
+final function int GetPlayerMedalTotal(int playerIndex)
+{
+    local int i, total;
+
+    if (playerIndex < 0 || playerIndex >= RDat.PlayerMedalTotals.Length) {
+        return 0;
+    }
+    for (i = 0; i < ArrayCount(RDat.PlayerMedalTotals[playerIndex].Tiers); ++i) {
+        total += RDat.PlayerMedalTotals[playerIndex].Tiers[i];
+    }
+    return total;
+}
+
 private function UpdateTotals(int playerIndex, int mask, int delta)
 {
     local int tier;
@@ -196,7 +209,8 @@ private function BackfillMap(int mapIndex, optional int submittingRecord, option
         if (bNotify && i != submittingRecord && newMedals != 0) {
             client = none;
             if (BT.FindPCByPlayerSlot(RDat.Rec[mapIndex].PSRL[i].PLs - 1, client) != none && client != none) {
-                client.ClientShowRecordMedals(GetDisplayMask(RDat, mapIndex, i), byte(newMedals));
+                client.ClientShowRecordMedals(GetDisplayMask(RDat, mapIndex, i), byte(newMedals),
+                    GetPlayerMedalTotal(client.myPlayerSlot));
             }
         }
     }

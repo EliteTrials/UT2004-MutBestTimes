@@ -235,7 +235,7 @@ static final function bool HasPersonalGhost(MutBestTimes BT, int mapIndex, int r
 static final function CaptureLoginRecap(MutBestTimes BT, BTClient_ClientReplication client)
 {
     local BTClient_ClientReplication.sBriefingRecap recap;
-    local int playerSlot, i;
+    local int playerSlot, i, medalTotal;
 
     playerSlot = client.myPlayerSlot;
     recap.bHasBaseline = BT.PDat.Player[playerSlot].Played > 1;
@@ -245,9 +245,9 @@ static final function CaptureLoginRecap(MutBestTimes BT, BTClient_ClientReplicat
             recap.RatingChange = BT.PDat.Player[playerSlot].PLPoints[0] - BT.PDat.Player[playerSlot].LastKnownPoints;
             recap.RankChange = (BT.PDat.Player[playerSlot].LastKnownRank + 1) - BT.PDat.Player[playerSlot].PLARank;
         }
-        if (BT.PDat.Player[playerSlot].bHasBriefingBaseline) {
+        if (BT.PDat.Player[playerSlot].LastBriefingPersonalBests > 0) {
             recap.PersonalBests = Max(0, BT.PDat.Player[playerSlot].PersonalBestsSet
-                - BT.PDat.Player[playerSlot].LastBriefingPersonalBests);
+                - (BT.PDat.Player[playerSlot].LastBriefingPersonalBests - 1));
         }
         recap.LostLeads = BT.PDat.Player[playerSlot].RecentLostRecords.Length;
         for (i = 0; i < Min(5, recap.LostLeads); ++i) {
@@ -255,9 +255,14 @@ static final function CaptureLoginRecap(MutBestTimes BT, BTClient_ClientReplicat
         }
     }
 
+    medalTotal = BT.Medals.GetPlayerMedalTotal(playerSlot);
+    if (BT.PDat.Player[playerSlot].LastBriefingMedals > 0) {
+        recap.MedalChange = medalTotal - (BT.PDat.Player[playerSlot].LastBriefingMedals - 1);
+    }
+    recap.Medals = medalTotal;
+    BT.PDat.Player[playerSlot].LastBriefingMedals = medalTotal + 1;
     client.BriefingRecap = recap;
-    BT.PDat.Player[playerSlot].bHasBriefingBaseline = true;
-    BT.PDat.Player[playerSlot].LastBriefingPersonalBests = BT.PDat.Player[playerSlot].PersonalBestsSet;
+    BT.PDat.Player[playerSlot].LastBriefingPersonalBests = BT.PDat.Player[playerSlot].PersonalBestsSet + 1;
 }
 
 static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication client)
@@ -296,6 +301,8 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
     briefing.DailyTrophiesResetSeconds = 86400
         - (BT.Level.Hour*3600 + BT.Level.Minute*60 + BT.Level.Second);
     briefing.Recap = client.BriefingRecap;
+    briefing.Recap.Medals = BT.Medals.GetPlayerMedalTotal(playerSlot);
+    briefing.Recap.MedalChange += briefing.Recap.Medals - client.BriefingRecap.Medals;
     lostMaps = briefing.Recap.LostMaps;
     briefing.Recap.LostMaps = "";
     briefing.Rank = BT.PDat.Player[playerSlot].PLARank;

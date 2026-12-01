@@ -24,6 +24,10 @@ var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTr
 var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon, MedalTargetActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
 var private string WeeklyPersonalBestValue;
+var private automated GUIImage RecapMetrics;
+var private string RecapStandingLabel, RecapStandingValue, RecapRatingValue, RecapMedalsValue;
+var private string RecapRankDelta, RecapRatingDelta, RecapMedalDelta;
+var private int RecapRankChange, RecapRatingDirection, RecapMedalChange;
 var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
 var private automated BTGUI_MedalStack EarnedMedalStack, TargetMedalStack;
@@ -235,8 +239,8 @@ private function LayoutBriefing()
 {
     local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
-    local float summaryHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth;
-    local float textTop, textBottom, challengeHeight;
+    local float summaryHeight, serverHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth, layoutScale;
+    local float textTop, textBottom, challengeHeight, metricHeight, metricTop;
 
     panelWidth = ActualWidth();
     panelHeight = ActualHeight();
@@ -244,14 +248,15 @@ private function LayoutBriefing()
         return;
     }
 
-    inset = FClamp(panelWidth*0.012, 8.0, 16.0);
+    layoutScale = FClamp(panelHeight/420.0, 0.76, 1.0);
+    inset = FClamp(panelWidth*0.012, 8.0, 16.0)*layoutScale;
     insetX = inset/panelWidth;
     insetY = inset/panelHeight;
-    gapX = FClamp(inset*0.75, 6.0, 12.0)/panelWidth;
+    gapX = FClamp(inset*0.75, 4.0, 12.0)/panelWidth;
     gapY = gapX*panelWidth/panelHeight;
     headerHeight = RecapFrame.HeaderHeight/panelHeight;
-    actionHeight = FClamp(panelHeight*0.038, 26.0, 40.0)/panelHeight;
-    labelHeight = FClamp(panelHeight*0.035, 21.0, 32.0)/panelHeight;
+    actionHeight = FClamp(panelHeight*0.038, 26.0, 40.0)*layoutScale/panelHeight;
+    labelHeight = FClamp(panelHeight*0.035, 21.0, 32.0)*layoutScale/panelHeight;
     frameLeft = insetX;
     frameTop = insetY;
     bottom = 1.0 - insetY;
@@ -265,12 +270,17 @@ private function LayoutBriefing()
         rightX = TrialTabDetailsLeft;
     }
     rightWidth = 1.0 - frameLeft - rightX;
-    summaryHeight = FClamp(panelHeight*0.21, 112.0, 168.0)/panelHeight;
-    if (LinkButton.bVisible) {
-        summaryHeight = FMax(summaryHeight, headerHeight + 2.0*insetY + actionHeight + gapY + 42.0/panelHeight);
+    metricHeight = FClamp(panelHeight*0.058, 38.0, 52.0)*layoutScale/panelHeight;
+    summaryHeight = FMax(FClamp(panelHeight*0.23, 150.0, 184.0)*layoutScale/panelHeight,
+        headerHeight + 2.0*insetY + labelHeight + metricHeight + actionHeight + 3.0*gapY + 30.0*layoutScale/panelHeight);
+    summaryHeight = FMin(0.65, summaryHeight);
+    serverHeight = summaryHeight;
+    if (layoutScale < 1.0) {
+        serverHeight = FClamp(panelHeight*0.30, 78.0, 126.0)/panelHeight;
     }
-    summaryHeight = FMax(summaryHeight, headerHeight + 2.0*insetY + labelHeight + actionHeight + gapY + 48.0/panelHeight);
-    summaryHeight = FMin(0.34, summaryHeight);
+    if (LinkButton.bVisible) {
+        serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY + actionHeight + gapY + 42.0/panelHeight);
+    }
     bodyTop = frameTop + summaryHeight + gapY;
 
     RecapFrame.SetPosition(rightX, frameTop, rightWidth, summaryHeight);
@@ -281,13 +291,17 @@ private function LayoutBriefing()
         textBottom - actionHeight, medalTargetWidth, actionHeight);
     textBottom -= actionHeight + gapY;
     WelcomeLabel.SetPosition(rightX + insetX, textTop, rightWidth - 2.0*insetX, labelHeight);
-    RecapText.SetPosition(rightX + insetX, textTop + labelHeight, rightWidth - 2.0*insetX,
-        FMax(0.0, textBottom - textTop - labelHeight));
+    metricTop = textTop + labelHeight + gapY;
+    RecapMetrics.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX, metricHeight);
+    metricTop += metricHeight + gapY;
+    RecapText.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX,
+        FMax(0.0, textBottom - metricTop));
 
     ServerFrame.SetVisibility(bHasServerContent);
     ServerText.SetVisibility(bHasServerContent);
     if (bHasServerContent) {
-        ServerFrame.SetPosition(frameLeft, frameTop, leftWidth, summaryHeight);
+        ServerFrame.SetPosition(frameLeft, frameTop, leftWidth, serverHeight);
+        textBottom = frameTop + serverHeight - insetY;
         if (LinkButton.bVisible) {
             textBottom -= actionHeight;
             LinkButton.SetPosition(frameLeft + insetX, textBottom,
@@ -297,9 +311,9 @@ private function LayoutBriefing()
         ServerText.SetPosition(frameLeft + insetX, textTop, leftWidth - 2.0*insetX, FMax(0.0, textBottom - textTop));
     }
 
-    textTop = bodyTop;
-    if (!bHasServerContent) {
-        textTop = frameTop;
+    textTop = frameTop;
+    if (bHasServerContent) {
+        textTop += serverHeight + gapY;
     }
     TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
     LayoutTrophies(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
@@ -465,6 +479,87 @@ private function LayoutCurrentTrial(
     MedalProgressLabel.SetPosition(x + labelWidth, y, width - labelWidth - targetWidth, labelHeight);
 }
 
+private function bool DrawRecapMetrics(Canvas C)
+{
+    local float x, y, width, height, gap;
+    local Font oldFont;
+    local Color oldColor;
+    local byte oldStyle;
+    local GUIFont menuFont;
+
+    if (DisplayedBriefingSerial == 0) {
+        return true;
+    }
+
+    x = RecapMetrics.ActualLeft();
+    y = RecapMetrics.ActualTop();
+    gap = 6.0;
+    width = (RecapMetrics.ActualWidth() - 2.0*gap)/3.0;
+    height = RecapMetrics.ActualHeight();
+    if (width <= 0.0 || height <= 0.0) {
+        return true;
+    }
+    menuFont = Controller.GetMenuFont("UT2SmallFont");
+    if (menuFont == none) {
+        return true;
+    }
+
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    C.Font = menuFont.GetFont(Controller.ResX);
+    C.Style = 5;
+    DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue, RecapRankDelta, RecapRankChange);
+    DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue, RecapRatingDelta, RecapRatingDirection);
+    DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue, RecapMedalDelta, RecapMedalChange);
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    return true;
+}
+
+private function DrawRecapMetric(
+    Canvas C,
+    float x,
+    float y,
+    float width,
+    float height,
+    string label,
+    string value,
+    string change,
+    int direction)
+{
+    local float changeWidth, textHeight, inset;
+
+    C.DrawColor = class'Canvas'.static.MakeColor(16, 45, 66, 255);
+    C.SetPos(x, y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+    C.DrawColor = class'Canvas'.static.MakeColor(46, 104, 125, 255);
+    C.SetPos(x, y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
+
+    inset = FClamp(width*0.08, 3.0, 8.0);
+    C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
+    C.SetPos(x + inset, y + 4.0);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, width - 2.0*inset));
+    C.StrLen(value, changeWidth, textHeight);
+    changeWidth = 0.0;
+    if (change != "") {
+        C.StrLen(change, changeWidth, textHeight);
+        if (direction > 0) {
+            C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        } else {
+            C.DrawColor = class'Canvas'.static.MakeColor(239, 156, 156, 255);
+        }
+        C.SetPos(x + width - inset - changeWidth, y + height - textHeight - 5.0);
+        C.DrawTextClipped(change);
+        changeWidth += 5.0;
+    }
+    C.DrawColor = class'Canvas'.static.MakeColor(234, 244, 252, 255);
+    C.SetPos(x + inset, y + height - textHeight - 5.0);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, width - 2.0*inset - changeWidth));
+}
+
 private function ReceiveBriefing()
 {
     local BTClient_ClientReplication.sTrialBriefing briefing;
@@ -485,49 +580,52 @@ private function ReceiveBriefing()
         $ PlayerOwner().PlayerReplicationInfo.PlayerName;
     WelcomeLabel.Caption = WelcomeText;
     LastWelcomeWidth = 0;
-    if (briefing.RequiredRecords > 0) {
-        remaining = Max(0, briefing.RequiredRecords - briefing.RankedRecords);
-        if (remaining == 0) {
-            text = "Ranked";
-        } else {
-            text = "Rank qualification" @ Min(briefing.RankedRecords, briefing.RequiredRecords)
-                $ "/" $ briefing.RequiredRecords @ "records";
+    RecapStandingLabel = "Rank";
+    RecapStandingValue = "Unranked";
+    RecapRatingValue = "Pending";
+    RecapRankDelta = "";
+    RecapRatingDelta = "";
+    RecapMedalDelta = "";
+    RecapRankChange = briefing.Recap.RankChange;
+    RecapRatingDirection = int(briefing.Recap.RatingChange > 0.0) - int(briefing.Recap.RatingChange < 0.0);
+    RecapMedalChange = briefing.Recap.MedalChange;
+    RecapMedalsValue = string(briefing.Recap.Medals);
+
+    remaining = Max(0, briefing.RequiredRecords - briefing.RankedRecords);
+    if (briefing.Rank > 0) {
+        RecapStandingValue = "#" $ briefing.Rank;
+        RecapRatingValue = string(briefing.Rating);
+        if (RecapRankChange != 0) {
+            RecapRankDelta = Eval(RecapRankChange > 0, "+", "") $ RecapRankChange;
         }
-        if (remaining > 0) {
-            text $= "  (" $ remaining @ "to go)";
+        if (Abs(briefing.Recap.RatingChange) >= 0.01) {
+            RecapRatingDelta = SignedNumber(briefing.Recap.RatingChange);
         }
-        if (briefing.Rank > 0) {
-            text $= "    Rank #" $ briefing.Rank;
-            if (briefing.Recap.bHasBaseline && briefing.Recap.RankChange != 0) {
-                text $= " (" $ Eval(briefing.Recap.RankChange > 0, "+", "") $ briefing.Recap.RankChange $ ")";
-            }
-            text $= "    Rating" @ briefing.Rating;
-            if (briefing.Recap.bHasBaseline && Abs(briefing.Recap.RatingChange) >= 0.01) {
-                text $= " (" $ SignedNumber(briefing.Recap.RatingChange) $ ")";
-            }
-        }
+    } else if (briefing.RequiredRecords > 0 && remaining > 0) {
+        RecapStandingLabel = "Qualification";
+        RecapStandingValue = briefing.RankedRecords $ "/" $ briefing.RequiredRecords;
+        text = remaining @ "ranked records to qualify";
+    } else if (briefing.RequiredRecords <= 0) {
+        RecapRatingValue = "Unavailable";
     }
-    if (briefing.Recap.bHasBaseline) {
-        bHasChanges = briefing.Recap.PersonalBests > 0 || briefing.Recap.LostLeads > 0
-            || briefing.Recap.RankChange != 0 || Abs(briefing.Recap.RatingChange) >= 0.01;
-        if (briefing.Recap.PersonalBests > 0) {
-            if (text != "") {
-                text $= "|";
-            }
-            text $= "New personal bests +" $ briefing.Recap.PersonalBests;
+    if (RecapMedalChange != 0) {
+        RecapMedalDelta = Eval(RecapMedalChange > 0, "+", "") $ RecapMedalChange;
+    }
+    if (briefing.Recap.PersonalBests > 0) {
+        if (text != "") {
+            text $= "|";
         }
-        if (briefing.Recap.LostLeads > 0) {
-            if (text != "") {
-                text $= "|";
-            }
-            text $= "Map leads lost " $ briefing.Recap.LostLeads $ briefing.Recap.LostMaps;
+        text $= "New personal bests +" $ briefing.Recap.PersonalBests;
+    }
+    if (briefing.Recap.LostLeads > 0) {
+        if (text != "") {
+            text $= "|";
         }
-        if (!bHasChanges) {
-            if (text != "") {
-                text $= "|";
-            }
-            text $= "No ranking changes since your last visit.";
-        }
+        text $= "Map leads lost " $ briefing.Recap.LostLeads $ briefing.Recap.LostMaps;
+    }
+    bHasChanges = RecapRankDelta != "" || RecapRatingDelta != "" || RecapMedalDelta != "";
+    if (text == "" && briefing.Recap.bHasBaseline && !bHasChanges) {
+        text = "No ranking changes since your last visit.";
     }
     RecapText.MyScrollText.SetContent(text);
 
@@ -1325,6 +1423,15 @@ defaultproperties
         TextColor=(R=232,G=242,B=250,A=255)
     End Object
     WelcomeLabel=oWelcomeLabel
+
+    Begin Object Class=GUIImage Name=oRecapMetrics
+        bScaleToParent=true
+        bBoundToParent=true
+        bAcceptsInput=false
+        RenderWeight=0.40
+        OnDraw=DrawRecapMetrics
+    End Object
+    RecapMetrics=oRecapMetrics
 
     Begin Object Class=GUIScrollTextBox Name=oRecapText
         WinLeft=0.586

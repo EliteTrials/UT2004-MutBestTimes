@@ -76,6 +76,7 @@ private function RequestReplicationChannels(BTClient_ClientReplication CRI)
     bWaitingForReplication = true;
     SourceCombo.DisableMe();
     Footer.SetText("Connecting to records...");
+    SetEmptyListText("Connecting to records...");
     CRI.ServerRequestRecordRanks(-1);
 }
 
@@ -155,6 +156,7 @@ private function QueryNextRecordRanks(optional bool bReset)
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
     if (CRI == none || CRI.RecordsPRI == none || RankingsCombo == none) {
         Footer.SetText("Records service is not ready.");
+        SetEmptyListText("Records service is not ready.");
         return;
     }
 
@@ -345,17 +347,21 @@ protected function InternalOnRecordRankReceived(int index, BTGUI_RecordRankingsR
         SyncRecordQuery(source);
     }
     RankingsListBox.List.AddedItem(index);
+    UpdateRecordRanksStatus(source, true);
 }
 
-protected function InternalOnRecordRankUpdated( int index, BTGUI_RecordRankingsReplicationInfo source, optional bool bRemoved )
+protected function InternalOnRecordRankUpdated(
+    int index,
+    BTGUI_RecordRankingsReplicationInfo source,
+    optional bool bRemoved)
 {
-    if( bRemoved )
-    {
-        RankingsListBox.List.RemovedItem( index );
-    }
-    else
-    {
-        RankingsListBox.List.UpdatedItem( index );
+    if (bRemoved) {
+        if (index < RankingsListBox.List.ItemCount) {
+            RankingsListBox.List.RemovedItem(index);
+        }
+        UpdateRecordRanksStatus(source, true);
+    } else {
+        RankingsListBox.List.UpdatedItem(index);
     }
 }
 
@@ -382,63 +388,40 @@ private function SyncRecordQuery(BTGUI_RecordRankingsReplicationInfo source)
     RankingsCombo.OnChange = InternalOnChangeQuery;
 }
 
-private function UpdateRecordRanksStatus(BTGUI_RecordRankingsReplicationInfo source)
+private function UpdateRecordRanksStatus(BTGUI_RecordRankingsReplicationInfo source, optional bool bKeepControls)
 {
     local int resultCount;
-    local string resultNoun, queryText, statusText;
+    local string status, emptyReason;
 
     resultCount = source.RecordRanks.Length;
-    resultNoun = GetResultNoun(source.RecordsSource);
-    queryText = source.RecordsQuery;
-    if (RankingsCombo != none && RankingsCombo.GetText() != "") {
-        queryText = RankingsCombo.GetText();
-    }
-    if (source.bPagePending) {
-        SourceCombo.DisableMe();
-        RankingsCombo.DisableMe();
-        if (resultCount == 0) {
-            statusText = "Searching" @ resultNoun;
-        } else {
-            statusText = "Loading more" @ resultNoun;
-        }
-        if (queryText != "") {
-            statusText = statusText @ "for" @ queryText;
-        }
-        Footer.SetText(statusText @ "...");
-        return;
-    }
-
-    SourceCombo.EnableMe();
-    RankingsCombo.EnableMe();
-    if (source.bAllRanksReceived && resultCount == 0) {
-        statusText = "No" @ resultNoun @ "found";
-        if (queryText != "") {
-            statusText = statusText @ "for" @ queryText;
-        }
-        Footer.SetText(statusText $ ".");
-    } else if (source.bAllRanksReceived) {
-        statusText = resultCount @ resultNoun;
-        if (resultCount == 1) {
-            if (source.RecordsSource == "Levels")
-                statusText = "1 level";
-            else
-                statusText = "1 record";
-        }
-        statusText = statusText @ "found";
-        if (queryText != "") {
-            statusText = statusText @ "for" @ queryText;
-        }
-        Footer.SetText(statusText $ ".");
+    if (source.TotalRecords >= 0) {
+        status = resultCount @ "/" @ source.TotalRecords @ GetResultNoun(source.RecordsSource);
     } else {
-        statusText = (string(resultCount) $ "+") @ resultNoun;
-        if (queryText != "") {
-            statusText = statusText @ "for" @ queryText;
+        status = "Loading records...";
+    }
+    if (source.RatingStatus != "") {
+        status $= "   |   " $ source.RatingStatus;
+    }
+    if (resultCount == 0) {
+        if (source.bAllRanksReceived) {
+            emptyReason = source.EmptyReason;
+            if (emptyReason == "") {
+                emptyReason = "No results for this query.";
+            }
+        } else {
+            emptyReason = "Loading records...";
         }
-        if (RankingsListBox.MyScrollBar.bVisible)
-            statusText = statusText $ "; scroll for more";
-        else
-            statusText = statusText $ "; loading more...";
-        Footer.SetText(statusText);
+    }
+    Footer.SetText(status);
+    SetEmptyListText(emptyReason);
+    if (!bKeepControls) {
+        if (source.bPagePending) {
+            SourceCombo.DisableMe();
+            RankingsCombo.DisableMe();
+        } else {
+            SourceCombo.EnableMe();
+            RankingsCombo.EnableMe();
+        }
     }
 }
 

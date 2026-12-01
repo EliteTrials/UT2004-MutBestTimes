@@ -67,6 +67,20 @@ private function string GetHoveredRecordIconHint()
         return "";
     }
 
+    if (recordsPRI.RecordRanks[sortItem].Points == -MaxInt) {
+        GetCellLeftWidth(1, cellLeft, cellWidth);
+        if (Controller.MouseX >= cellLeft && Controller.MouseX < cellLeft + cellWidth) {
+            if (recordsPRI.RatingStatus != "") {
+                return recordsPRI.RatingStatus;
+            }
+            if (recordsPRI.RecordsSource == "Levels" && myCRI.MRI != none
+                && recordsPRI.RecordRanks[sortItem].Other1 < myCRI.MRI.MapRatingMinRecords) {
+                return "Rating and medals unlock at" @ myCRI.MRI.MapRatingMinRecords @ "records on eligible trials.";
+            }
+            return "Rating unavailable. See Rating & Medals below.";
+        }
+    }
+
     countryCode = recordsPRI.RecordRanks[sortItem].CountryCode;
     if (countryCode != "") {
         GetCellLeftWidth(2, cellLeft, cellWidth);
@@ -541,9 +555,9 @@ defaultproperties
     InitColumnPerc(3)=0.300
     InitColumnPerc(4)=0.17
     ColumnHeadingHints(0)="Position on the map for this time; Rank 1 is the fastest."
-    ColumnHeadingHints(1)="Performance Rating. Based on the players performance relative to that of other players, and the map's rated difficulty. The performance is hidden and represented as (performance*best/10.00)."
+    ColumnHeadingHints(1)="Ratings compare times on ranked maps. For eligibility and medal rules, see Rating & Medals below."
     ColumnHeadingHints(2)="Name"
-    ColumnHeadingHints(3)="Record time. Icons: ghost = replay available; disc = checkpoint used; medal = fastest time; check = your record on this map."
+    ColumnHeadingHints(3)="Record time. Icons: ghost = replay available; disc = checkpoint used; medals = awards earned on a ranked map; check = your record on this map."
     ColumnHeadingHints(4)="The date when the player set this record time, shown as day abbreviated-month year."
 
     OnDrawItem=DrawItem

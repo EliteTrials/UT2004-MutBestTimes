@@ -432,6 +432,19 @@ private static function Texture GetRecordMedalIcon(int index)
     return class'BTClient_Resources'.default.MedalIcons[index];
 }
 
+static final function int CountEarnedRecordMedals(int mask)
+{
+    local int count;
+
+    // The #1 star is held while leading and is separate from earned medal totals.
+    mask = mask & 0x7F;
+    while (mask != 0) {
+        mask = mask & (mask - 1);
+        ++count;
+    }
+    return count;
+}
+
 static final function float GetCompactMedalWidth(int mask, float height)
 {
     local int count;

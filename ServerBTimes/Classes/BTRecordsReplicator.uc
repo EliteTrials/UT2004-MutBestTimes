@@ -55,6 +55,12 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
         SourceIndex = Client.RecordsSourceId - 1;
     }
 
+    if (queriedPageIndex == 0) {
+        Client.RecordsSourceId = 0;
+        Client.RecordsQuery = query;
+        Client.RecordsSource = Eval(sourceQuery == "player", "Player", "Map");
+    }
+
     switch( sourceQuery )
     {
         case "levels":
@@ -68,7 +74,12 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
             } else if (SourceIndex >= RecordsSource.Rec.Length) {
                 SourceIndex = -1;
             }
-            if( SourceIndex != -1 && RecordsSource.Rec[SourceIndex].SubLevels.Length == 0 )
+            if (SourceIndex < 0) {
+                Client.ClientSetRecordQueryInfo(0, "Map not found. Select a map or enter its full name.", "");
+                Done(true);
+                return;
+            }
+            if( RecordsSource.Rec[SourceIndex].SubLevels.Length == 0 )
             {
                 GotoState( 'SendMapRecords');
             }
@@ -84,10 +95,16 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
             } else if (SourceIndex >= PlayersSource.Player.Length) {
                 SourceIndex = -1;
             }
+            if (SourceIndex < 0) {
+                Client.ClientSetRecordQueryInfo(0, "Player not found. Try a player name or ID.", "");
+                Done(true);
+                return;
+            }
             GotoState( 'SendPlayerRecords');
             break;
 
         default:
+            Client.ClientSetRecordQueryInfo(0, "Choose Map or Player to search for records.", "");
             Warn("Received unknown query source" @ sourceQuery$":"$query);
             Done( true );
             return;
@@ -143,6 +160,27 @@ state SendRecords
     }
 }
 
+private function string GetMapRatingStatus(int recordCount)
+{
+    local int required;
+
+    if (RecordsSource.Rec[SourceIndex].bIgnoreStats) {
+        return "Ranking is disabled for this map.";
+    }
+    if (!RecordsSource.Rec[SourceIndex].bMapIsActive) {
+        return "This map is outside the ranked rotation.";
+    }
+
+    required = class'BTServer_RecordsData'.static.GetMinMapRecords();
+    if (recordCount < required) {
+        return "Rating and medals unlock at" @ required @ "records.";
+    }
+    if (RecordsSource.Rec[SourceIndex].PSRL[0].Points == 0) {
+        return "Rating is pending recalculation.";
+    }
+    return "";
+}
+
 state SendMapRecords extends SendRecords
 {
     protected function bool InitializeSource()
@@ -159,12 +197,12 @@ state SendMapRecords extends SendRecords
         Client.RecordsSource = "Map";
 
         numItems = RecordsSource.Rec[SourceIndex].PSRL.Length;
-        if( numItems == 0 )
-        {
-            return false;
-        }
+        Client.ClientSetRecordQueryInfo(numItems, "No times yet. Finish this map to set its first record.",
+            GetMapRatingStatus(numItems));
         SetPageSize(numItems);
-        HighestAcquiredPoints = RecordsSource.Rec[SourceIndex].PSRL[0].Points;
+        if (numItems > 0 && RecordsSource.IsRankedMap(SourceIndex)) {
+            HighestAcquiredPoints = RecordsSource.Rec[SourceIndex].PSRL[0].Points;
+        }
         return true;
     }
 
@@ -219,10 +257,7 @@ state SendPlayerRecords extends SendRecords
         Client.RecordsSource = "Player";
 
         numItems = PlayersSource.Player[SourceIndex].RankedRecords.Length;
-        if( numItems == 0 )
-        {
-            return false;
-        }
+        Client.ClientSetRecordQueryInfo(numItems, "This player has no personal bests on ranked maps.", "");
         SetPageSize(numItems);
         HighestAcquiredPoints = PlayersSource.Player[SourceIndex].PLPoints[0]; // All time ELO
         return true;
@@ -283,10 +318,7 @@ state SendMapLevels extends SendRecords
         Client.RecordsSource = "Levels";
 
         numItems = RecordsSource.Rec[SourceIndex].SubLevels.Length;
-        if( numItems == 0 )
-        {
-            return false;
-        }
+        Client.ClientSetRecordQueryInfo(numItems, "This map has no listed trial levels.", "");
         SetPageSize(numItems);
         return true;
     }
@@ -306,6 +338,7 @@ state SendMapLevels extends SendRecords
 
         numRecords = RecordsSource.Rec[mapIndex].PSRL.Length;
         RecordRank.Other1 = numRecords;
+        recordRank.Points = -MaxInt;
 
         if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
         {
@@ -315,7 +348,9 @@ state SendMapLevels extends SendRecords
         if( numRecords > 0 )
         {
             // Points is realized as ELO-map rating
-            recordRank.Points   = RecordsSource.Rec[mapIndex].Rating;
+            if (RecordsSource.IsRankedMap(mapIndex) && RecordsSource.Rec[mapIndex].Rating > 0.0) {
+                recordRank.Points = RecordsSource.Rec[mapIndex].Rating;
+            }
             // Time is realized as the average time it takes for the top players to complete this level.
             recordRank.Time     = RecordsSource.Rec[mapIndex].AverageRecordTime;
             // Date is realized as the registration date as oppossed to the last record date.

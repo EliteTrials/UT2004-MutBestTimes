@@ -38,6 +38,7 @@ var BTClient_ClientReplication CR;                                              
 var int RecordsCount;
 var int MaxRecords;
 var int PlayersCount, RankedPlayersCount;
+var int MapRatingMinRecords, PlayerRatingMinRecords;
 
 var float TeamTime[2];
 
@@ -66,7 +67,7 @@ replication
         Credits, RankingPage,
         bSoloMap, bKeyMap, bCheckpointPlacementEnabled,
         RecordsCount, MaxRecords,
-        PlayersCount, RankedPlayersCount,
+        PlayersCount, RankedPlayersCount, MapRatingMinRecords, PlayerRatingMinRecords,
         BaseLevel, MapLevel;
 
     reliable if( bNetDirty && bCompetitiveMode )

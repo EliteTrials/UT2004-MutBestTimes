@@ -179,7 +179,7 @@ var private transient float NextMedalTargetQuery, NextMedalTargetAction;
 struct sBriefingRecap
 {
     var bool bHasBaseline;
-    var int RankChange, PersonalBests, LostLeads;
+    var int RankChange, PersonalBests, LostLeads, Medals, MedalChange;
     var float RatingChange;
     var string LostMaps;
 };
@@ -238,6 +238,7 @@ struct sRewardNotice
 struct sPendingRecordMedalEvent
 {
     var byte MedalMask, NewMedals;
+    var int MedalTotal;
     var float DeliverAt;
 };
 
@@ -390,6 +391,7 @@ var /**TEMP*/ string ClientMessage;
 var transient byte ClientMessageRecordMedal;
 var transient byte CompletionMedalMask, CompletionNewMedals;
 var transient byte CompletionMedalImpactMask;
+var transient int CompletionMedalTotal, CompletionMedalsEarned;
 var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient int ClientMessageRecordRank;
 
@@ -1052,7 +1054,7 @@ final function ServerRequestCompetitorStats()
     OnRequestCompetitorStats(self);
 }
 
-final simulated function ClientShowRecordMedals(byte medals, byte newMedals)
+final simulated function ClientShowRecordMedals(byte medals, byte newMedals, optional int medalTotal)
 {
     local sPendingRecordMedalEvent pendingEvent;
     local int eventIndex;
@@ -1061,8 +1063,15 @@ final simulated function ClientShowRecordMedals(byte medals, byte newMedals)
     PendingRecordMedalEvents.Length = eventIndex + 1;
     pendingEvent.MedalMask = medals;
     pendingEvent.NewMedals = newMedals;
+    pendingEvent.MedalTotal = medalTotal;
     pendingEvent.DeliverAt = Level.TimeSeconds + 1.0;
     PendingRecordMedalEvents[eventIndex] = pendingEvent;
+
+    if (TrialBriefingSerial > 0 && medalTotal > TrialBriefing.Recap.Medals) {
+        TrialBriefing.Recap.MedalChange += medalTotal - TrialBriefing.Recap.Medals;
+        TrialBriefing.Recap.Medals = medalTotal;
+        ++TrialBriefingSerial;
+    }
 
     if (eventIndex == 0) {
         SetTimer(1.0, false);
@@ -1086,7 +1095,7 @@ simulated event Timer()
 
     pendingEvent = PendingRecordMedalEvents[0];
     PendingRecordMedalEvents.Remove(0, 1);
-    ApplyRecordMedalEvent(pendingEvent.MedalMask, pendingEvent.NewMedals);
+    ApplyRecordMedalEvent(pendingEvent.MedalMask, pendingEvent.NewMedals, pendingEvent.MedalTotal);
 
     if (PendingRecordMedalEvents.Length > 0) {
         delay = PendingRecordMedalEvents[0].DeliverAt - Level.TimeSeconds;
@@ -1094,7 +1103,7 @@ simulated event Timer()
     }
 }
 
-private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals)
+private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals, int medalTotal)
 {
     local int tier, earnedTiers;
     local Sound medalSound;
@@ -1102,6 +1111,8 @@ private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals)
 
     CompletionMedalMask = medals;
     CompletionNewMedals = newMedals;
+    CompletionMedalTotal = medalTotal;
+    CompletionMedalsEarned = class'BTStaticUtils'.static.CountEarnedRecordMedals(newMedals);
     CompletionMedalImpactMask = 0;
     CompletionMedalsStartedAt = Level.TimeSeconds;
     CompletionMedalsUntil = Level.TimeSeconds + class'BTLevelCompletedMessage'.default.Lifetime;

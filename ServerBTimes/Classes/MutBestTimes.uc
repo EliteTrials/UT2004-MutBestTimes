@@ -8,7 +8,8 @@ class MutBestTimes extends Mutator
     dependson(BTServer_RecordsData)
     dependson(BTAchievements)
     dependson(BTChallenges)
-    dependson(BTActivateKey);
+    dependson(BTActivateKey)
+    dependson(BTLevelCompletionEventInfo);
 
 // We need this in order to retrieve the members of a group and their completed set of tasks.
 #exec obj load file="TrialGroup.u"
@@ -19,7 +20,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 498;
+const BTServerBuildRevision             = 524;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -1684,6 +1685,7 @@ event PreBeginPlay()
     LoadData();
 
     MRI = Spawn( Class'BTClient_MutatorReplicationInfo' );
+    MRI.MapRatingMinRecords = class'BTServer_RecordsData'.static.GetMinMapRecords();
     MRI.AddToPackageMap();  // Temporary ServerPackage
     MRI.OnRequestPlayerRanks = InternalOnRequestPlayerRanks;
     MRI.OnRequestRecordRanks = InternalOnRequestRecordRanks;
@@ -1812,6 +1814,7 @@ event PostBeginPlay()
     if( bShowRankings )
     {
         Ranks = Spawn( class'BTRanks', self );
+        MRI.PlayerRatingMinRecords = Ranks.GetMinPlayerRecords();
         Ranks.CalcTopLists();
         if( bUpdateWebOnNextMap )
         {
@@ -3240,7 +3243,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             break;
 
         case "debuglevelmsg":
-            BroadcastFinishMessage( sender, params[1], byte(params[0]) );
+            BroadcastDebugLevelMessage(sender, params[1], byte(params[0]));
             break;
 
         case "debugunlockmsg":
@@ -3780,8 +3783,7 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
 {
     local BTClient_ClientReplication rep;
     local BTClient_LevelReplication testLevel;
-    local float testTime;
-    local string message, timeText;
+    local BTLevelCompletionEventInfo.sLevelCompletion completion;
 
     rep = GetRep(sender);
     if (rep == none || sender.PlayerReplicationInfo == none || MRI == none) {
@@ -3810,49 +3812,43 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
         return;
     }
 
-    testTime = 25.42;
+    completion.FinishTime = 25.42;
     if (params.Length > 0) {
-        testTime = float(params[0]);
-        if (testTime <= 0.0) {
+        completion.FinishTime = float(params[0]);
+        if (completion.FinishTime <= 0.0) {
             sender.ClientMessage("Enter a positive time in seconds, such as 25.42.");
             return;
         }
     }
 
-    message = "%PLAYER% completed" @ class'HUD_Assault'.static.GetTeamColor(1)$testLevel.GetLevelName()$cEnd;
-    timeText = #0xFFFF00FF$TimeToStr(testTime)$cEnd;
+    completion.LevelName = testLevel.GetLevelName();
     switch (command) {
         case "testrecordset":
-            ClientSendRecordMessage(
-                sender,
-                message @ "setting a new record of" @ timeText,
-                1,
-                sender.PlayerReplicationInfo,
-                class'BTMedals'.static.GetRecordMedal(1, testTime, 0.0),
-                1
-            );
+            completion.Outcome = LCO_NewRecord;
+            completion.Rank = 1;
+            completion.Medal = 8;
+            completion.TimeDelta = -0.42;
             break;
+
         case "testpersonalbest":
-            ClientSendRecordMessage(sender, message @ "in"
-                @ timeText$", achieving best 2 out of 10",
-                1, sender.PlayerReplicationInfo, class'BTMedals'.static.GetRecordMedal(2, testTime, 0.0), 2);
+            completion.Outcome = LCO_PersonalBest;
+            completion.Rank = 232;
+            completion.RankGain = 11;
+            completion.Medal = class'BTMedals'.static.GetRecordMedal(completion.Rank, completion.FinishTime, completion.FinishTime + 1.0);
+            completion.TimeDelta = -0.42;
             break;
+
         case "testrecordtied":
-            ClientSendRecordMessage(sender, message @ "in"
-                @ timeText$", tying the record", 2, sender.PlayerReplicationInfo);
+            completion.Outcome = LCO_RecordTie;
+            completion.Rank = 1;
+            completion.Medal = class'BTMedals'.static.GetRecordMedal(1, completion.FinishTime, 0.0);
             break;
+
         case "testrecordmissed":
-            ClientSendRecordMessage(sender, message @ "in"
-                @ timeText
-                $", "
-                $ Class'BTClient_Interaction'.default.TimeNegativeColor
-                $ Class'BTClient_Interaction'.static.FormatTimeInverted(-1.25)$cEnd,
-                0, sender.PlayerReplicationInfo);
-            break;
-        case "testlevelcompleted":
-            ClientSendRecordMessage(sender, message @ "in" @ timeText, 0, sender.PlayerReplicationInfo);
+            completion.TimeDelta = 1.25;
             break;
     }
+    BroadcastFinishMessage(sender, completion);
 }
 
 final function SetMapTier(int recordIndex, float newTier)
@@ -3895,6 +3891,14 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
         case "testrecordtied":
         case "testrecordmissed":
             SendTestLevelMessage(sender, command, params);
+            break;
+
+        case "testreward":
+            rep = GetRep(sender);
+            if (rep != none) {
+                rep.ClientSendMessage(class'BTClient_RewardLocalMessage',
+                    "%PLAYER% has found an item" @ "Trial Reward!", 0, sender.PlayerReplicationInfo);
+            }
             break;
 
         case "testmedalearned":
@@ -3947,7 +3951,8 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 }
             }
 
-            rep.ClientShowRecordMedals(medalMask, medalMask);
+            rep.ClientShowRecordMedals(medalMask, medalMask,
+                Medals.GetPlayerMedalTotal(rep.myPlayerSlot) + class'BTStaticUtils'.static.CountEarnedRecordMedals(medalMask));
             sender.ClientMessage("Sent a test " $ medalName $ " medal earned event to your client; it displays after one second.");
             break;
 
@@ -4886,55 +4891,67 @@ final function string ColourName( int playerSlot, Color nameColor )
     return nameColor $ %PDat.Player[playerSlot - 1].PLName @ Class'HUD'.Default.WhiteColor;
 }
 
-final function BroadcastFinishMessage(
-    Controller instigator,
-    string message,
-    optional byte failure,
-    optional bool bInstigatorAwardedMedals)
+private function byte GetCompletionMedal(int mapIndex, float playTime)
 {
-    local Controller C;
+    local int rank;
+    local float averageTime;
 
-    for( C = Level.ControllerList; C != None; C = C.NextController )
-    {
-        if( C.PlayerReplicationInfo == None || !C.bIsPlayer )
-        {
-            continue;
-        }
-        ClientSendRecordMessage(
-            C,
-            message,
-            failure,
-            instigator.PlayerReplicationInfo,
-            0,
-            int(bInstigatorAwardedMedals && C == instigator)
-        );
+    if (!RDat.IsRankedMap(mapIndex)) {
+        return 0;
     }
+    while (rank < 5 && GetFixedTime(RDat.Rec[mapIndex].PSRL[rank].SRT) < playTime) {
+        ++rank;
+    }
+    if (rank == 5) {
+        averageTime = MedalTarget.GetMeanTime(mapIndex);
+    }
+    return class'BTMedals'.static.GetRecordMedal(rank + 1, playTime, averageTime);
 }
 
-final function ClientSendRecordMessage(
-    Controller receiver,
-    string message,
-    int switch,
-    PlayerReplicationInfo otherPRI,
-    optional byte recordMedal,
-    optional int recordRank
-)
+private function BroadcastDebugLevelMessage(PlayerController instigator, string message, byte result)
 {
-    local BTClient_ClientReplication LRI;
+    local BTLevelCompletionEventInfo.sLevelCompletion completion;
 
-    LRI = GetRep( receiver );
-    if( LRI == none )
-    {
+    completion.LevelName = message;
+    completion.FinishTime = -1.0;
+    if (result == 1) {
+        completion.Outcome = LCO_NewRecord;
+    } else if (result == 2) {
+        completion.Outcome = LCO_RecordTie;
+    }
+    BroadcastFinishMessage(instigator, completion);
+}
+
+final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEventInfo.sLevelCompletion completion)
+{
+    local Controller C;
+    local BTClient_ClientReplication client;
+    local BTLevelCompletionEventInfo.sLevelCompletion publicCompletion;
+    local string playerName;
+
+    if (instigator.PlayerReplicationInfo == none) {
         return;
     }
-    LRI.ClientSendMessage(
-        class'BTLevelCompletedMessage',
-        message,
-        switch,
-        otherPRI,
-        recordMedal,
-        recordRank
-    );
+
+    playerName = class'GameInfo'.static.StripColor(instigator.PlayerReplicationInfo.PlayerName);
+    publicCompletion = completion;
+    publicCompletion.MedalMask = 0;
+    publicCompletion.NewMedals = 0;
+    publicCompletion.MedalTotal = 0;
+    for (C = Level.ControllerList; C != none; C = C.NextController) {
+        if (C.PlayerReplicationInfo == none || PlayerController(C) == none) {
+            continue;
+        }
+
+        client = GetRep(C);
+        if (client != none) {
+            if (C == instigator) {
+                client.ClientShowLevelCompletion(completion, "");
+            } else {
+                client.ClientShowLevelCompletion(publicCompletion, playerName);
+            }
+        }
+    }
 }
 
 final function ProcessGroupFinishAchievement( int playerSlot )
@@ -5210,10 +5227,10 @@ final private function bool SubmitPlayerTime(
     optional out byte bNewTopRecord )
 {
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
-    local string finishMsg, finishTime, coloredFinishTime, checkpointRecap;
-    local int checkpoints, checkpointRespawns;
-    local Color finishTimeColor;
-    local int i, playerId, oldPLi, PLi, l, tmpSlot, playerIndex;
+    local BTLevelCompletionEventInfo.sLevelCompletion completion;
+    local string finishTime;
+    local int checkpoints, checkpointRespawns, previousRank;
+    local int i, playerId, PLi, l, tmpSlot, playerIndex;
     local byte oldMedals, recordMedals, newMedals;
     local float previousRecordTime, score, finishDiff;
     local int numObjectives;
@@ -5228,28 +5245,16 @@ final private function bool SubmitPlayerTime(
 
     // macro to playerslot.
     mapIndex = myLevel.MapIndex;
-    finishTime = TimeToStr( playTime );
-    finishTimeColor = Class'BTClient_Interaction'.default.TimePrimaryColor;
+    finishTime = class'BTClient_Interaction'.static.FormatTimeCompact(playTime);
+    completion.LevelName = myLevel.GetLevelName();
+    completion.FinishTime = playTime;
     if (CheckPointHandler != none) {
         bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(PC.Pawn);
-        if (bUsedPersonalCheckpoint) {
-            finishTimeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
-        }
-
+        completion.bUsedCheckpoint = bUsedPersonalCheckpoint;
         CheckPointHandler.GetCompletionCounts(CR, checkpoints, checkpointRespawns);
-        if (checkpointRespawns > 0) {
-            checkpointRecap = Chr(10) $ "Finished with" @ checkpoints @ "checkpoint";
-            if (checkpoints != 1) {
-                checkpointRecap $= "s";
-            }
-            checkpointRecap @= "and" @ checkpointRespawns @ "respawn";
-            if (checkpointRespawns != 1) {
-                checkpointRecap $= "s";
-            }
-        }
+        completion.Checkpoints = checkpoints;
+        completion.Respawns = checkpointRespawns;
     }
-    coloredFinishTime = finishTimeColor $ finishTime $ cEnd;
-    finishMsg = "%PLAYER% completed" @ class'HUD_Assault'.static.GetTeamColor( 1 )$myLevel.GetLevelName()$cEnd;
 
     playerIndex = CR.myPlayerSlot;
     playerId = playerIndex + 1;
@@ -5280,19 +5285,20 @@ final private function bool SubmitPlayerTime(
         // Player has improved his/her existing record's time.
         if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) > playTime )
         {
+            previousRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
             PDat.AddExperience( self, playerIndex, EXP_ImprovedRecord + numObjectives );
             hasImprovised = true;
         }
         // Player has failed to improve his/her record time
         else
         {
-            CR.ClientShowRecordMedals(oldMedals, 0);
+            completion.Medal = GetCompletionMedal(mapIndex, playTime);
             ++ RDat.Rec[mapIndex].TMFailures;
             // Tie?
             if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) == playTime )
             {
-                finishMsg @= "with a tie to" @ coloredFinishTime;
-                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 2);
+                completion.Outcome = LCO_PersonalTie;
+                BroadcastFinishMessage(PC, completion);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5300,8 +5306,9 @@ final private function bool SubmitPlayerTime(
             // Tie #1 time?
             else if( GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ) == playTime )
             {
-                finishMsg @= "with a record tie to" @ coloredFinishTime;
-                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 2);
+                completion.Outcome = LCO_RecordTie;
+                completion.Rank = 1;
+                BroadcastFinishMessage(PC, completion);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5309,11 +5316,8 @@ final private function bool SubmitPlayerTime(
             // Failed record
             else
             {
-                finishMsg @= "in" @ coloredFinishTime
-                    $ ", "
-                    $ Class'BTClient_Interaction'.default.TimeNegativeColor
-                    $ Class'BTClient_Interaction'.static.FormatTimeInverted(finishDiff);
-                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 0);
+                completion.TimeDelta = -finishDiff;
+                BroadcastFinishMessage(PC, completion);
 
                 if( CR.BTWage > 0 )
                 {
@@ -5343,7 +5347,6 @@ final private function bool SubmitPlayerTime(
     if( hasImprovised )
     {
         // Remove player's old time.
-        oldPLi = PLi;
         newSoloRecord = RDat.Rec[mapIndex].PSRL[PLi];
         // This time has its own recording. The saver sets the flag after the package is written.
         newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
@@ -5374,7 +5377,17 @@ final private function bool SubmitPlayerTime(
         Medals.AwardPersonalBest(mapIndex, PLi, bWasRanked);
         recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
         newMedals = byte(recordMedals & ~oldMedals);
-        CR.ClientShowRecordMedals(recordMedals, newMedals);
+        completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
+        if (previousRank > 0) {
+            completion.RankGain = previousRank - completion.Rank;
+        }
+        completion.MedalMask = recordMedals;
+        completion.NewMedals = newMedals;
+        if (newMedals != 0) {
+            completion.MedalTotal = Medals.GetPlayerMedalTotal(playerIndex);
+        } else {
+            completion.Medal = GetCompletionMedal(mapIndex, playTime);
+        }
         ++PDat.Player[playerIndex].PersonalBestsSet;
         CR.ClientSetPersonalTime( playTime );
 
@@ -5419,16 +5432,14 @@ final private function bool SubmitPlayerTime(
         if( PLi == 0 ) // This is the best one of all...
         {
             bNewTopRecord = 1;
+            completion.Outcome = LCO_NewRecord;
+            completion.Medal = 8;
 
             FullLog( "*** New Best Solo Speed-Record ***" );
             if( myLevel.TopTime != 0 ) // Faster!
             {
                 finishDiff = (myLevel.TopTime - playTime);
-                finishMsg @= "with a new record time of"
-                    @ coloredFinishTime
-                    $ ", "
-                    $ Class'BTClient_Interaction'.default.TimeCheckColor
-                    $ Class'BTClient_Interaction'.static.FormatTimeInverted(finishDiff);
+                completion.TimeDelta = -finishDiff;
 
                 if( finishDiff <= 0.10f )
                     BroadcastAnnouncement( AnnouncementRecordImprovedVeryClose );
@@ -5473,7 +5484,6 @@ final private function bool SubmitPlayerTime(
             else    // 1st time record
             {
                 RDat.Rec[mapIndex].TMFailures = 0;
-                finishMsg @= "setting a first time record of" @ coloredFinishTime;
                 BroadcastAnnouncement( AnnouncementRecordSet );
             }
 
@@ -5489,7 +5499,8 @@ final private function bool SubmitPlayerTime(
                 MRI.MapBestTime = myLevel.TopTime;
                 MRI.RecordState = RS_Succeed;
                 MRI.PointsReward = string(score);
-                UpdateEndMsg(Repl(Repl(finishMsg, "%PLAYER% completed", "Completed"), cEnd, $Class'BTClient_Interaction'.default.TimePrimaryColor) $ checkpointRecap);
+                UpdateEndMsg("Completed" @ completion.LevelName);
+                BroadcastFinishMessage(PC, completion);
                 if (CheckPointHandler != none) {
 
                     CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
@@ -5498,32 +5509,14 @@ final private function bool SubmitPlayerTime(
             }
             else
             {
-                BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, newMedals != 0);
+                BroadcastFinishMessage(PC, completion);
             }
         }
         else
         {
-            // Improved
-            if( finishDiff != 0.00 )
-            {
-                finishMsg @= "in" @ coloredFinishTime
-                    $ ", "
-                    $ Class'BTClient_Interaction'.default.TimePositiveColor
-                    $ Class'BTClient_Interaction'.static.FormatTimeInverted( finishDiff )$cEnd
-                    @ "achieving best"
-                    @ #0xFFFF00FF$(PLi+1)$cEnd
-                    @ "out of"
-                    @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
-            }
-            else
-            {
-                finishMsg @= "in" @ coloredFinishTime
-                    $ ", achieving best"
-                    @ #0xFFFF00FF$(PLi+1)$cEnd
-                    @ "out of"
-                    @ #0xFFFF00FF$RDat.Rec[mapIndex].PSRL.Length;
-            }
-            BroadcastFinishMessage(PC, finishMsg $ checkpointRecap, 1, newMedals != 0);
+            completion.Outcome = LCO_PersonalBest;
+            completion.TimeDelta = -finishDiff;
+            BroadcastFinishMessage(PC, completion);
 
             if( CR.BTWage > 0 )
             {
@@ -6799,7 +6792,7 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
         if( rep.RecordsPRI == none || rep.RecordsPRI.RecordsQuery != RDat.Rec[mapIndex].TMN )
             continue;
 
-        if( recordRank > 0 )
+        if (recordRank > 0 && RDat.Rec[mapIndex].PSRL.Length != class'BTServer_RecordsData'.static.GetMinMapRecords() - 1)
         {
             rep.RecordsPRI.ClientRemoveRecordRank( recordRank - 1 );
         }

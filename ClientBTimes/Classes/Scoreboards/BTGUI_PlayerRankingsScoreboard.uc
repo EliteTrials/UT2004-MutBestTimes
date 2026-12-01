@@ -47,6 +47,7 @@ function Connect(BTClient_ClientReplication CRI)
     ranksId = GetCurrentRanksId();
     if (CRI == none || ranksId >= ArrayCount(CRI.Rankings)) {
         Footer.SetText("Rankings service is not ready.");
+        SetEmptyListText("Rankings service is not ready.");
         return;
     }
 
@@ -55,6 +56,7 @@ function Connect(BTClient_ClientReplication CRI)
     } else {
         RankingsCombo.DisableMe();
         Footer.SetText("Connecting to rankings...");
+        SetEmptyListText("Connecting to rankings...");
         CRI.ServerRequestPlayerRanks(-1, ranksId);
     }
 }
@@ -117,31 +119,34 @@ private function BindRankingsListActions()
 private function UpdatePlayerRanksStatus(BTGUI_PlayerRankingsReplicationInfo source)
 {
     local int resultCount;
+    local string status, emptyReason;
 
     resultCount = source.PlayerRanks.Length;
-    if (source.bPagePending) {
-        if (resultCount == 0) {
-            Footer.SetText("Searching ranked players...");
-        } else {
-            Footer.SetText("Loading more ranked players...");
-        }
-    } else if (source.bAllRanksReceived) {
-        if (resultCount == 0) {
-            Footer.SetText("No ranked players found for this ranking.");
-        } else if (resultCount == 1) {
-            Footer.SetText("1 ranked player");
-        } else {
-            Footer.SetText(resultCount @ "ranked players");
-        }
+    if (source.TotalPlayers >= 0) {
+        status = resultCount @ "/" @ source.TotalPlayers @ "players";
     } else {
-        Footer.SetText(string(resultCount) $ "+ ranked players; scroll for more");
+        status = "Loading ranked players...";
     }
+    if (resultCount == 0) {
+        if (source.bAllRanksReceived) {
+            if (source.RanksId == 0) {
+                emptyReason = "No players qualify for an all-time rating yet. See Rating & Medals below.";
+            } else {
+                emptyReason = "No ranked records were set in this period.";
+            }
+        } else {
+            emptyReason = "Loading ranked players...";
+        }
+    }
+    Footer.SetText(status);
+    SetEmptyListText(emptyReason);
 }
 
 protected function InternalOnPlayerRankReceived(int index, BTGUI_PlayerRankingsReplicationInfo source)
 {
     if (source == ActiveRanks) {
         RankingsListBox.List.AddedItem(index);
+        UpdatePlayerRanksStatus(source);
     }
 }
 
