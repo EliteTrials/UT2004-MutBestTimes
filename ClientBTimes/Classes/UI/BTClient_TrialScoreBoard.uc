@@ -499,7 +499,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
             TX + ColumnTextInset,
             rowTextY+rowSegmentHeight,
             class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ),
-            class'BTStaticUtils'.default.PersonalBestPulseColor
+            class'BTStaticUtils'.default.PersonalBestColor
         );
     }
 

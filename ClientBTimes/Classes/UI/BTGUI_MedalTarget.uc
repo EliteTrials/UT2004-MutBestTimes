@@ -402,7 +402,7 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     C.Font = rowFont;
     text = class'BTClient_Interaction'.static.FormatTimeCompact(row.PersonalTime);
     C.TextSize(text, textWidth, textHeight);
-    C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+    C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
     C.SetPos(FMax(targetX, x + w - textWidth - 12), y + h*0.14);
     C.DrawTextClipped(text);
     C.Font = detailFont;

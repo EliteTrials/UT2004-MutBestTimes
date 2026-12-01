@@ -1192,7 +1192,7 @@ private function DrawTimeCard(
     labelColor = #0xC4D9E8FF;
     timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
     if (bPersonalBest) {
-        labelColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        labelColor = class'BTStaticUtils'.default.PersonalBestColor;
         timeColor = labelColor;
     }
     DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x0B2237FF);

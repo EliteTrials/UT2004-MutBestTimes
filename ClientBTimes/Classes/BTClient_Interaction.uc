@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 564;
+const BTClientBuildRevision = 608;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
@@ -3149,7 +3149,7 @@ private function DrawGhostSpectatorRecordsWidget(Canvas C, PlayerController play
 
 function PostRender( Canvas C )
 {
-    local string S, checkpointRecap;
+    local string S;
     local float XL,YL;
     local int i, j, YLength, FLength;
     local float YP, XP;
@@ -3157,8 +3157,8 @@ function PostRender( Canvas C )
     local PlayerController player;
     local bool bUseBottomDodgeSlot, bShowCompletionMedals;
     local float ghostRecordsY, recordWidth;
-    local float completionY, recapOffset;
-    local vector completionSize;
+    local float completionBottom;
+    local BTLevelCompletionEventInfo completionNotice;
 
     player = ViewportOwner.Actor;
     if( player.myHUD.bShowScoreBoard
@@ -3259,10 +3259,17 @@ function PostRender( Canvas C )
         return;
     }
 
-    bShowCompletionMedals = MRI.CR != none && MRI.CR.CompletionMedalMask != 0
-        && player.Level.TimeSeconds < MRI.CR.CompletionMedalsUntil;
+    completionNotice = MRI.CR.GetCompletionNotice();
+    if (completionNotice != none) {
+        completionBottom = class'BTLevelCompletedMessage'.static.Draw(C, completionNotice, C.ClipY*0.242);
+    }
+
+    bShowCompletionMedals = MRI.CR.CompletionMedalMask != 0 && player.Level.TimeSeconds < MRI.CR.CompletionMedalsUntil;
+
+    MRI.CR.CompletionRewardY = completionBottom + 6.0;
     if (bShowCompletionMedals && MRI.RecordState == RS_Active) {
-        DrawCompletionMedals(C, MRI.CR, C.ClipY*0.33);
+        MRI.CR.CompletionRewardY = FMax(C.ClipY*0.33, completionBottom + 6.0)
+            + FClamp(C.ClipY*0.032, 18.0, 42.0)*2.5 + 28.0;
     }
 
     ghostRecordsY = 8.0;
@@ -3277,6 +3284,10 @@ function PostRender( Canvas C )
 
         if (!bTestRun) {
             DrawTimerWidget(C);
+        }
+
+        if (bShowCompletionMedals) {
+            DrawCompletionMedals(C, MRI.CR, FMax(C.ClipY*0.33, completionBottom + 6.0));
         }
     }
 
@@ -3300,23 +3311,15 @@ function PostRender( Canvas C )
         switch( MRI.RecordState )
         {
             case RS_Succeed:
-                S = MRI.EndMsg;
-                checkpointRecap = class'BTLevelCompletedMessage'.static.ExtractCheckpointRecap(S);
-                completionY = C.ClipY*(YOffsetScale + 0.05);
-                completionSize = DrawElement(C, C.ClipX*0.5, completionY, S, "", true, C.ClipX*0.65, 4.5, TimePrimaryColor);
-                if (checkpointRecap != "") {
-                    completionSize = DrawElement(C, C.ClipX*0.5, completionY + completionSize.Y + 2,
-                        checkpointRecap, "", true, C.ClipX*0.65, 4.5, class'BTLevelCompletedMessage'.default.CheckpointRecapColor);
-                    recapOffset = completionSize.Y + 2;
-                }
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), MRI.EndMsg, "", true, C.ClipX*0.65, 4.5, TimePrimaryColor);
 
                 S = MRI.PlayersBestTimes;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10) + recapOffset, "Set by", S, true, C.ClipX*0.65, 4.5);
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, C.ClipX*0.65, 4.5);
 
                 S = MRI.PointsReward;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15) + recapOffset, "Score", S, true, C.ClipX*0.65, 4.5);
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15), "Score", S, true, C.ClipX*0.65, 4.5);
                 if (bShowCompletionMedals) {
-                    DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20) + recapOffset);
+                    DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20));
                 }
                 break;
 
@@ -3337,23 +3340,55 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
 {
     local int landedMask, impactMask, i;
     local float medalHeight, elapsed, stackLeft, stackWidth;
-    local vector size;
+    local float textWidth, textHeight, gap, stackCenterY, opacity;
+    local Color headingColor, medalTint;
+    local Font oldFont;
+    local Color oldColor;
+    local byte oldStyle;
     local PlayerController localPlayer;
     local bool bFirstMedalImpact;
 
     if (client.CompletionNewMedals != 0) {
-        size = DrawElement(C, C.ClipX*0.5, y, "New medals earned", "", true, 220.0, 4.5, TimePrimaryColor);
-        y += size.Y + 2.0;
+        opacity = FClamp((client.CompletionMedalsUntil - client.Level.TimeSeconds)/0.6, 0.0, 1.0);
+        headingColor = #0xB8D1E3FF;
+        headingColor.A = byte(255.0*opacity);
+        medalTint = class'HUD'.default.WhiteColor;
+        medalTint.A = headingColor.A;
+        oldFont = C.Font;
+        oldColor = C.DrawColor;
+        oldStyle = C.Style;
+        C.Font = myHUD.GetMediumFont(C.ClipX*0.35);
+        C.StrLen("New medals earned", textWidth, textHeight);
+        C.Style = 5;
+        C.DrawColor = WidgetTileColor;
+        C.DrawColor.A = byte(120.0*opacity);
+        DrawTextWithBackground(C, "New medals earned", headingColor, C.ClipX*0.5, y + textHeight*0.5 + 4.0*myHUD.ResScaleY);
+        y += textHeight + 8.0*myHUD.ResScaleY + 4.0;
+        C.Style = oldStyle;
+        C.DrawColor = oldColor;
 
         medalHeight = FClamp(C.ClipY*0.032, 18.0, 42.0);
         elapsed = client.Level.TimeSeconds - client.CompletionMedalsStartedAt;
         stackLeft = C.ClipX*0.35;
         stackWidth = C.ClipX*0.30;
         if (client.CompletionMedalsEarned > 0 && client.CompletionMedalTotal >= client.CompletionMedalsEarned) {
-            stackLeft = C.ClipX*0.5 - size.X*0.5;
-            stackWidth = size.X*0.48;
-            DrawCompletionMedalTotal(C, client, stackLeft + stackWidth + 8.0, y + 4.0, size.X*0.47, elapsed);
+            stackWidth = medalHeight*2.9;
+            gap = FMax(6.0, medalHeight*0.20);
+            C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
+            C.StrLen(Decimal(client.CompletionMedalTotal) @ "+" $ client.CompletionMedalsEarned, textWidth, textHeight);
+            stackLeft = (C.ClipX - stackWidth - gap - textWidth)*0.5;
+            stackCenterY = y + medalHeight*(0.5 + 0.09*class'BTStaticUtils'.static.CountEarnedRecordMedals(client.CompletionMedalMask));
+            class'BTLevelCompletedMessage'.static.DrawProgressCount(
+                C,
+                stackLeft + stackWidth + gap,
+                stackCenterY,
+                client.CompletionMedalTotal,
+                client.CompletionMedalsEarned,
+                elapsed,
+                0.34 + 0.30*(client.CompletionMedalsEarned - 1),
+                headingColor.A);
         }
+        C.Font = oldFont;
         landedMask = class'BTStaticUtils'.static.DrawAnimatedRecordMedalStack(
             C,
             client.CompletionMedalMask,
@@ -3362,7 +3397,7 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
             y,
             stackWidth,
             medalHeight,
-            class'HUD'.default.WhiteColor,
+            medalTint,
             elapsed,
             0.30,
             0.34);
@@ -3403,59 +3438,6 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
         FClamp(C.ClipY*0.032, 18.0, 42.0),
         class'HUD'.default.WhiteColor,
         client.CompletionNewMedals);
-}
-
-private function DrawCompletionMedalTotal(
-    Canvas C,
-    BTClient_ClientReplication client,
-    float x,
-    float y,
-    float width,
-    float elapsed)
-{
-    local float duration, alpha, valueWidth, lineHeight, labelHeight;
-    local int earned, displayedTotal;
-    local string totalText;
-    local Font oldFont;
-    local Color oldColor;
-    local byte oldStyle;
-
-    earned = client.CompletionMedalsEarned;
-    duration = 0.34 + 0.30*(earned - 1);
-    alpha = FClamp(elapsed/duration, 0.0, 1.0);
-    displayedTotal = client.CompletionMedalTotal - earned + int(earned*alpha);
-    totalText = Decimal(displayedTotal);
-
-    oldFont = C.Font;
-    oldColor = C.DrawColor;
-    oldStyle = C.Style;
-    C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
-    C.StrLen(totalText, valueWidth, lineHeight);
-    C.Font = myHUD.GetMediumFont(C.ClipX*0.35);
-    C.StrLen("Medals", valueWidth, labelHeight);
-    C.Style = 5;
-    C.DrawColor = #0x091A2AEC;
-    DrawLayer(C, x, y, width, lineHeight + labelHeight + 15.0);
-    C.DrawColor = #0x60C5D5FF;
-    DrawLayer(C, x, y, 2.0, lineHeight + labelHeight + 15.0);
-
-    C.DrawColor = #0xB8D1E3FF;
-    C.SetPos(x + 8.0, y + 5.0);
-    C.DrawTextClipped("Medals");
-    C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.SetPos(x + 8.0, y + labelHeight + 7.0);
-    C.DrawTextClipped(totalText);
-    if (alpha >= 1.0) {
-        C.StrLen(totalText, valueWidth, lineHeight);
-        C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
-        C.SetPos(x + valueWidth + 14.0, y + labelHeight + 7.0);
-        C.DrawTextClipped("+" $ earned);
-    }
-
-    C.Font = oldFont;
-    C.DrawColor = oldColor;
-    C.Style = oldStyle;
 }
 
 private function RenderHUDElements( Canvas C )
@@ -3596,8 +3578,10 @@ private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShow
 {
     local BTCheckpointReplicationInfo checkpointInfo;
     local string countText, label;
+    local Color discColor;
 
     label = "Checkpoint";
+    discColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     if (bShowResume) {
         label = "Resume";
     } else if (SpectatedClient != none) {
@@ -3609,6 +3593,9 @@ private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShow
         || checkpointInfo.bCheckpointWillRespawn
         || checkpointInfo.CheckpointUses > 0)) {
         countText = string(checkpointInfo.CheckpointUses);
+        if (checkpointInfo.bMapCheckpoint) {
+            discColor = class'BTClient_Resources'.default.MapCheckpointDiscColor;
+        }
     }
 
     return DrawElementEx(
@@ -3618,7 +3605,7 @@ private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShow
         true, 200f,
         class'HUD'.default.WhiteColor,
         WidgetTileColor,
-        class'BTClient_Resources'.default.CheckpointDiscColor,
+        discColor,
         Texture'CheckpointDiscIcon',
         0f, 0f, 64f, 64f,
         countText
@@ -3743,7 +3730,7 @@ private function DrawTimerWidget(Canvas C)
         if (BTConfig.bTimeCountDown) {
             if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
                 && SpectatedClient.PersonalTime > 0.0) {
-                timeColor = GetFadingColor(class'BTStaticUtils'.default.PersonalBestPulseColor);
+                timeColor = GetFadingColor(class'BTStaticUtils'.default.PersonalBestColor);
             } else {
                 timeColor = GetFadingColor(class'BTStaticUtils'.default.RacingBestTimeColor);
             }
@@ -3808,7 +3795,7 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
         && SpectatedClient.PersonalTime > 0.0) {
         labelText = class'BTStaticUtils'.default.PersonalBestLabel;
-        labelColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        labelColor = class'BTStaticUtils'.default.PersonalBestColor;
     } else {
         labelText = "Best Time";
         labelColor = class'BTStaticUtils'.default.RacingBestTimeColor;
@@ -4078,19 +4065,11 @@ private function float DrawHUDRecordRow(
     iconRight = x + width - 8.0;
     // Reserve a full stack and both indicators so every row shares the same time column.
     timeX = iconRight - medalWidth - iconSize - 11.0 - timeWidth;
-    timeColor = #0xCCCCAAFF; // TODO: Generalize to a default variable
+    timeColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(row.Rank, row.bCheckpointTime, bPersonalBest);
     nameColor = class'HUD'.default.WhiteColor;
     if (bPersonalBest) {
         playerName = class'BTStaticUtils'.default.PersonalBestLabel;
-        nameColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
-    }
-    if (row.bCheckpointTime) {
-        timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
-    } else if (row.Rank == 1) {
-        timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
-    }
-    if (bPersonalBest) {
-        timeColor = nameColor;
+        nameColor = class'BTStaticUtils'.default.PersonalBestColor;
     }
 
     DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
@@ -4400,6 +4379,7 @@ private function DrawTextWithBackground(
     // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
 
     C.DrawColor = Class'HUD'.default.BlackColor;
+    C.DrawColor.A = TextColor.A;
     C.SetPos(textX + 1.0, textY + 1.0);
     C.DrawTextClipped( Text, false );
     C.CurX -= 1;

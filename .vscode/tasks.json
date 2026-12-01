@@ -37,7 +37,22 @@
             "args": [
                 {
                     "quoting": "weak",
-                    "value": "STR-TechChallenge-01-C"
+                    "value": "STR-TechChallenge-01-A"
+                }
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Play Solo Map Checkpoint BestTimes",
+            "type": "shell",
+            "options": {"cwd": "${workspaceFolder}/Scripts/"},
+            "windows": {
+                "command": "${workspaceFolder}/Scripts/PlaySolo.bat"
+            },
+            "args": [
+                {
+                    "quoting": "weak",
+                    "value": "STR-BestTimesMapCheckpointTest"
                 }
             ],
             "problemMatcher": []

@@ -6,7 +6,7 @@ class BTCheckpointReplicationInfo extends ReplicationInfo
 
 const CheckpointHistoryRadius=96;
 
-var bool bCheckpointHasLocation;
+var bool bCheckpointHasLocation, bMapCheckpoint;
 var bool bCheckpointHistoryEnabled;
 var vector CheckpointLocation;
 var int CheckpointUses;
@@ -20,7 +20,7 @@ replication
     reliable if (bNetOwner || (Level.ReplicationViewer != none
         && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
         && Level.ReplicationViewTarget == PlayerController(Owner).Pawn))
-        bCheckpointHasLocation, bCheckpointHistoryEnabled, CheckpointLocation,
+        bCheckpointHasLocation, bMapCheckpoint, bCheckpointHistoryEnabled, CheckpointLocation,
         CheckpointUses, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn, bSpawnedAtCheckpoint;
 }
 

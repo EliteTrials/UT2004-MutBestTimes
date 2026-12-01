@@ -1,0 +1,100 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTLevelCompletionEventInfo extends Info;
+
+enum ECompletionOutcome
+{
+    LCO_Completed,
+    LCO_NewRecord,
+    LCO_PersonalBest,
+    LCO_PersonalTie,
+    LCO_RecordTie,
+    LCO_Checkpoint
+};
+
+struct sLevelCompletion
+{
+    var string LevelName;
+    var float FinishTime, TimeDelta;
+    var int Rank, RankGain;
+    var int Checkpoints, Respawns;
+    var byte Medal, MedalMask, NewMedals;
+    var int MedalTotal;
+    var ECompletionOutcome Outcome;
+    var bool bUsedCheckpoint;
+};
+
+var sLevelCompletion Completion;
+var string PlayerName;
+var float StartedAt, ExpiresAt;
+
+final simulated function float GetDisplayDuration()
+{
+    switch (Completion.Outcome) {
+        case LCO_NewRecord:
+            return default.LifeSpan;
+
+        case LCO_PersonalBest:
+        case LCO_RecordTie:
+            return 4.5;
+
+        case LCO_PersonalTie:
+            return 3.5;
+
+        default:
+            return 2.5;
+    }
+}
+
+final simulated function PlayNotificationSound()
+{
+    local PlayerController player;
+    local BTClient_Config options;
+    local Sound cue;
+
+    player = PlayerController(Owner);
+    if (player == none) {
+        return;
+    }
+
+    options = class'BTClient_Config'.static.FindSavedData();
+    switch (Completion.Outcome) {
+        case LCO_Checkpoint:
+            cue = Sound'Sounds.CheckPoint';
+            break;
+
+        case LCO_NewRecord:
+        case LCO_PersonalBest:
+            if (options.bDisplayNew && Completion.NewMedals == 0) {
+                cue = options.NewSound;
+                if (cue == none) {
+                    cue = class'BTClient_Resources'.default.RecordMedalSounds[6];
+                }
+            }
+            break;
+
+        case LCO_PersonalTie:
+        case LCO_RecordTie:
+            if (options.bDisplayTied) {
+                cue = options.TiedSound;
+                if (cue == none) {
+                    cue = Sound'Sounds.RecordTied';
+                }
+            }
+            break;
+
+        default:
+            if (options.bDisplayFail) {
+                cue = options.FailSound;
+            }
+            break;
+    }
+    if (cue != none) {
+        player.ClientPlaySound(cue, true, 2.0, SLOT_Talk);
+    }
+}
+
+defaultproperties
+{
+    LifeSpan=6.0
+    RemoteRole=ROLE_None
+}

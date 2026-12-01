@@ -547,7 +547,7 @@ private function DrawRecapMetric(
     if (change != "") {
         C.StrLen(change, changeWidth, textHeight);
         if (direction > 0) {
-            C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+            C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
         } else {
             C.DrawColor = class'Canvas'.static.MakeColor(239, 156, 156, 255);
         }
@@ -659,8 +659,8 @@ private function ReceiveBriefing()
             EarnedMedalStack.SetMedalMask(briefing.ImproveMedalMask);
             PersonalBestTimeLabel.Caption = class'BTClient_Interaction'.static.FormatTimeCompact(
                 briefing.ImprovePersonalTime);
-            PersonalBestLabel.TextColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
-            PersonalBestTimeLabel.TextColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+            PersonalBestLabel.TextColor = class'BTStaticUtils'.default.PersonalBestColor;
+            PersonalBestTimeLabel.TextColor = class'BTStaticUtils'.default.PersonalBestColor;
         } else {
             PersonalBestTimeLabel.Caption = "Not set";
             PersonalBestLabel.TextColor = class'Canvas'.static.MakeColor(198, 220, 236, 255);

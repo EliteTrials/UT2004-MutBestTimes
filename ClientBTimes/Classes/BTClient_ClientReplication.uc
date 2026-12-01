@@ -3,7 +3,8 @@
 //==============================================================================
 class BTClient_ClientReplication extends LinkedReplicationInfo
     dependson(BTClient_LevelReplication)
-    dependson(BTClient_DodgeTiming);
+    dependson(BTClient_DodgeTiming)
+    dependson(BTLevelCompletionEventInfo);
 
 //==============================================================================
 // Structs
@@ -388,12 +389,13 @@ var transient BTClient_RankingsPanel RankingsView;
 var transient string PendingRecordsSource, PendingRecordsQuery;
 
 var /**TEMP*/ string ClientMessage;
-var transient byte ClientMessageRecordMedal;
 var transient byte CompletionMedalMask, CompletionNewMedals;
 var transient byte CompletionMedalImpactMask;
 var transient int CompletionMedalTotal, CompletionMedalsEarned;
 var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
-var transient int ClientMessageRecordRank;
+var transient BTLevelCompletionEventInfo CompletionNotice;
+var transient float CompletionRewardY;
+var private transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
 
 replication
 {
@@ -447,7 +449,7 @@ replication
         ClientOpenCheckpointMenu,
         ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
-        ClientReceiveCompetitorStats, ClientReceiveAchievementSummary, ClientShowRecordMedals,
+        ClientReceiveCompetitorStats, ClientReceiveAchievementSummary, ClientShowRecordMedals, ClientShowLevelCompletion,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
 
@@ -674,15 +676,10 @@ simulated function ClientSendMessage(
     class<BTClient_LocalMessage> messageClass,
     string message,
     optional byte switch,
-    optional PlayerReplicationInfo PRI2,
-    optional byte recordMedal,
-    optional int recordRank
-)
+    optional PlayerReplicationInfo PRI2)
 {
     // Temporary copy for the LocalMessage class to copy.
     ClientMessage = message;
-    ClientMessageRecordMedal = recordMedal;
-    ClientMessageRecordRank = recordRank;
     PlayerController(Owner).ReceiveLocalizedMessage( messageClass,
         int(switch),
         PlayerController(Owner).PlayerReplicationInfo, PRI2,
@@ -1054,6 +1051,60 @@ final function ServerRequestCompetitorStats()
     OnRequestCompetitorStats(self);
 }
 
+final simulated function ClientShowLevelCompletion(
+    BTLevelCompletionEventInfo.sLevelCompletion completion,
+    string playerName)
+{
+    local BTLevelCompletionEventInfo notice;
+
+    if (PlayerController(Owner) == none) {
+        return;
+    }
+
+    notice = Spawn(class'BTLevelCompletionEventInfo', Owner);
+    if (notice == none) {
+        return;
+    }
+    notice.LifeSpan = 0.0;
+    notice.Completion = completion;
+    notice.PlayerName = playerName;
+    if (completion.NewMedals != 0) {
+        UpdateBriefingMedalTotal(completion.MedalTotal);
+    }
+    if (PendingCompletionNotices.Length >= 12) {
+        PendingCompletionNotices[0].Destroy();
+        PendingCompletionNotices.Remove(0, 1);
+    }
+    PendingCompletionNotices[PendingCompletionNotices.Length] = notice;
+}
+
+final simulated function BTLevelCompletionEventInfo GetCompletionNotice()
+{
+    local BTLevelCompletionEventInfo notice;
+
+    if (CompletionNotice != none && !CompletionNotice.bDeleteMe && Level.TimeSeconds < CompletionNotice.ExpiresAt) {
+        return CompletionNotice;
+    }
+
+    if (PendingCompletionNotices.Length == 0) {
+        return none;
+    }
+
+    notice = PendingCompletionNotices[0];
+    PendingCompletionNotices.Remove(0, 1);
+    notice.StartedAt = Level.TimeSeconds;
+    notice.LifeSpan = notice.GetDisplayDuration();
+    notice.ExpiresAt = notice.StartedAt + notice.LifeSpan;
+    CompletionNotice = notice;
+    if (notice.Completion.NewMedals != 0) {
+        ApplyRecordMedalEvent(notice.Completion.MedalMask, notice.Completion.NewMedals, notice.Completion.MedalTotal);
+    } else {
+        notice.PlayNotificationSound();
+    }
+
+    return notice;
+}
+
 final simulated function ClientShowRecordMedals(byte medals, byte newMedals, optional int medalTotal)
 {
     local sPendingRecordMedalEvent pendingEvent;
@@ -1067,14 +1118,18 @@ final simulated function ClientShowRecordMedals(byte medals, byte newMedals, opt
     pendingEvent.DeliverAt = Level.TimeSeconds + 1.0;
     PendingRecordMedalEvents[eventIndex] = pendingEvent;
 
+    UpdateBriefingMedalTotal(medalTotal);
+    if (eventIndex == 0) {
+        SetTimer(1.0, false);
+    }
+}
+
+private simulated function UpdateBriefingMedalTotal(int medalTotal)
+{
     if (TrialBriefingSerial > 0 && medalTotal > TrialBriefing.Recap.Medals) {
         TrialBriefing.Recap.MedalChange += medalTotal - TrialBriefing.Recap.Medals;
         TrialBriefing.Recap.Medals = medalTotal;
         ++TrialBriefingSerial;
-    }
-
-    if (eventIndex == 0) {
-        SetTimer(1.0, false);
     }
 }
 
@@ -1115,7 +1170,7 @@ private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals, in
     CompletionMedalsEarned = class'BTStaticUtils'.static.CountEarnedRecordMedals(newMedals);
     CompletionMedalImpactMask = 0;
     CompletionMedalsStartedAt = Level.TimeSeconds;
-    CompletionMedalsUntil = Level.TimeSeconds + class'BTLevelCompletedMessage'.default.Lifetime;
+    CompletionMedalsUntil = Level.TimeSeconds + class'BTLevelCompletionEventInfo'.default.LifeSpan;
     if (newMedals == 0 || !class'BTClient_Config'.static.FindSavedData().bDisplayNew) {
         return;
     }

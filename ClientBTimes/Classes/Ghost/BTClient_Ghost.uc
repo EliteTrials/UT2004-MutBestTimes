@@ -160,7 +160,7 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
 private function Color GetPulseTint()
 {
     if (bPersonalBest) {
-        return class'BTStaticUtils'.default.PersonalBestPulseColor;
+        return class'BTStaticUtils'.default.PersonalBestColor;
     } else if (ReplayMedal > 0 && ReplayMedal < ArrayCount(class'BTStaticUtils'.default.RecordMedalColors)) {
         return class'BTStaticUtils'.default.RecordMedalColors[ReplayMedal];
     }
@@ -345,7 +345,7 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     }
     // Center the visible SmallFont glyphs beside the flag.
     if (bPersonalBest) {
-        C.DrawColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
         C.DrawColor.A = byte(255.0*opacity);
     }
     C.SetPos(contentX + flagSpace, y + (height - textHeight)*0.5 + 2.0);

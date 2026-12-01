@@ -58,7 +58,7 @@ private function bool DrawGhostToggle(Canvas C)
     C.SetPos(x, y);
     C.DrawTile(Texture'Engine.WhiteTexture', w, h, 0, 0, 1, 1);
     if (bRacePersonalBest) {
-        stateColor = class'BTStaticUtils'.default.PersonalBestPulseColor;
+        stateColor = class'BTStaticUtils'.default.PersonalBestColor;
         outlineColor = stateColor;
     } else {
         stateColor = class'Canvas'.static.MakeColor(131, 153, 165, 255);

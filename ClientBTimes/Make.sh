@@ -58,7 +58,7 @@ cp -f "$project_dir/Resources/DossierTrophiesIcon.tga" "$build_dir/Resources/Dos
 cp -f "$project_dir/Resources/DossierAccoladesIcon.tga" "$build_dir/Resources/DossierAccoladesIcon.tga"
 cp -f "$project_dir/Resources/MedalsEarnedIcon.tga" "$build_dir/Resources/MedalsEarnedIcon.tga"
 cp -f "$project_dir/Resources/AchievementUnlocked.wav" "$build_dir/Resources/AchievementUnlocked.wav"
-for sound_name in LadderClosedRemastered RecordFailed RecordTied RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned; do
+for sound_name in checkpoint LadderClosedRemastered RecordFailed RecordTied RecordMedalGold RecordMedalSapphire RecordMedalIron RecordMedalCopper RecordMedalBronze RecordMedalSilver TrophyEarned; do
     cp -f "$project_dir/Resources/$sound_name.wav" "$build_dir/Resources/$sound_name.wav"
 done
 for texture_name in RatingChangeUp RatingChangeDown; do

@@ -3,7 +3,7 @@
 //==============================================================================
 class BTUI_TrophyState extends BTClient_LocalMessage;
 
-var() Texture TrophyDefaultIcon;
+var() const Texture TrophyDefaultIcon;
 
 static function string GetString(
     optional int Switch,

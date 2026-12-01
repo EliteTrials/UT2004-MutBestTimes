@@ -767,7 +767,8 @@ private function bool SetMapCheckpoint(Controller player, Actor checkpointSource
     }
 
     if (CaptureCheckpoint(PlayerController(player), client, checkpointSource, false)) {
-        Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass, 0, player.PlayerReplicationInfo);
+        Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass,
+            int(client.GetRunTimerElapsed(client)*100.0), player.PlayerReplicationInfo);
     } else {
         xPawn(player.Pawn).ClientMessage( "Checkpoint denied" );
         return false;
@@ -906,6 +907,7 @@ private function bool CaptureCheckpoint(
     checkpointInfo.bCheckpointHistoryEnabled = bKeepHistory;
     checkpointInfo.bCheckpointHasLocation = true;
     checkpointInfo.CheckpointLocation = snapshot.Location;
+    checkpointInfo.bMapCheckpoint = !snapshot.bPlayerSet;
     checkpointInfo.bCheckpointWillRespawn = true;
     checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);
 
@@ -1081,6 +1083,7 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     checkpointInfo.bCheckpointHistoryEnabled = SupportsCheckpointHistory();
     checkpointInfo.bCheckpointHasLocation = true;
     checkpointInfo.CheckpointLocation = pawn.Location;
+    checkpointInfo.bMapCheckpoint = !snapshot.bPlayerSet;
     checkpointInfo.bCheckpointWillRespawn = false;
     ++Active[index].State.Uses;
     ++Active[index].State.CurrentUses;
@@ -1468,6 +1471,7 @@ final function RefreshCheckpointAvailability(BTClient_ClientReplication client, 
             if (checkpointInfo != none) {
                 checkpointInfo.bCheckpointHasLocation = true;
                 checkpointInfo.CheckpointLocation = Active[index].State.History[Active[index].State.Current].Location;
+                checkpointInfo.bMapCheckpoint = !Active[index].State.History[Active[index].State.Current].bPlayerSet;
                 checkpointInfo.bCheckpointWillRespawn = true;
                 checkpointInfo.CheckpointUses = Active[index].State.Uses;
                 checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);

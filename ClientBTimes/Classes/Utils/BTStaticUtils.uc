@@ -3,9 +3,23 @@
 //==============================================================================
 class BTStaticUtils extends Object;
 
-var const Color PersonalBestPulseColor, RacingBestTimeColor;
+var const Color PersonalBestColor, RacingBestTimeColor;
 var const Color RecordMedalColors[8];
 var localized string PersonalBestLabel, CompactPersonalBestLabel;
+
+static final function Color GetHUDRecordTimeColor(int rank, bool bCheckpointTime, bool bPersonalBest)
+{
+    if (bPersonalBest) {
+        return default.PersonalBestColor;
+    }
+    if (bCheckpointTime) {
+        return class'BTClient_Resources'.default.CheckpointDiscColor;
+    }
+    if (rank == 1) {
+        return default.RacingBestTimeColor;
+    }
+    return class'Canvas'.static.MakeColor(204, 204, 170, 255);
+}
 
 final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
 {
@@ -796,6 +810,6 @@ defaultproperties
     RecordMedalColors(6)=(R=242,G=185,B=55,A=255)
     PersonalBestLabel="Personal Best"
     CompactPersonalBestLabel="Pers. Best"
-    PersonalBestPulseColor=(R=66,G=210,B=123,A=255)
+    PersonalBestColor=(R=66,G=210,B=123,A=255)
     RacingBestTimeColor=(R=255,G=209,B=104,A=255)
 }

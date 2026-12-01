@@ -83,7 +83,7 @@ class BTClient_Resources extends Engine.Resource;
 
 // Styling
 
-var const Color CheckpointDiscColor;
+var const Color CheckpointDiscColor, MapCheckpointDiscColor;
 var const GUIFont RecordTimeFont;
 var const GUIFont RecordTimeBoldFont;
 var const Sound AchievementUnlockedSound;
@@ -251,6 +251,7 @@ defaultproperties
     end object
 
     CheckpointDiscColor=(R=203,G=48,B=79,A=255)
+    MapCheckpointDiscColor=(R=255,G=209,B=104,A=255)
     RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
     RecordTimeBoldFont=BTClient_TimerFontBold'oRecordTimeBoldFont'
     AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'

@@ -301,7 +301,7 @@ defaultproperties
     DataRows(3)=(Caption="Worst Dodge")
     DataRows(4)=(Caption="Ghost Recorded")
     DataRows(5)=(Caption="Your Record",Format=F_Time)
-    DataRows(6)=(Caption="Checkpoint")
+    DataRows(6)=(Caption="Set Checkpoint")
 
     SummaryTitleColor=(R=241,G=246,B=252,A=255)
     SummaryAccentColor=(R=112,G=211,B=227,A=255)
