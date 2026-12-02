@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 637;
+const BTClientBuildRevision = 645;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -3859,10 +3859,11 @@ private function DrawTimerWidget(Canvas C)
 
 private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, float timerWidth, float timerHeight, float hudScale)
 {
-    local Color labelColor, oldDrawColor, arrowColor;
+    local Color labelColor, oldDrawColor;
     local float elapsed, fade, flash, labelX, labelY, labelWidth, labelHeight;
     local float bodyX, bodyY, bodyWidth, bodyHeight, paddingX, paddingY;
-    local float arrowWidth, arrowOffsetX, arrowTipX, arrowCenterY;
+    local float arrowPitch, arrowGap, arrowX, arrowY;
+    local bool bLabelBelowTimer;
     local float oldCurX, oldCurY, oldCurYL;
     local Font oldFont;
     local byte oldStyle;
@@ -3894,25 +3895,28 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX*0.35), hudScale);
     C.TextSize(labelText, labelWidth, labelHeight);
 
-    labelX = timerX + timerWidth*0.5 + 12.0*myHUD.ResScaleX*hudScale;
-    labelY = timerY - labelHeight*0.5;
     paddingX = 4.0*myHUD.ResScaleX*hudScale;
     paddingY = 1.5*myHUD.ResScaleY*hudScale;
-    if (labelX + labelWidth + paddingX > C.ClipX - 8.0*myHUD.ResScaleX*hudScale) {
+    arrowPitch = FMax(1.0, Round(labelHeight*0.085));
+    arrowGap = FMax(3.0, 5.0*myHUD.ResScaleX*hudScale);
+    arrowX = timerX + timerWidth*0.5 + arrowGap + 2.0*arrowPitch;
+    arrowY = timerY;
+    labelX = arrowX + 2.0*arrowPitch + arrowGap;
+    labelY = timerY - labelHeight*0.5;
+    bodyX = arrowX - 2.0*arrowPitch - paddingX;
+    if (labelX + labelWidth + paddingX > C.ClipX - 2.0*arrowGap) {
+        bLabelBelowTimer = true;
         labelX = timerX - labelWidth*0.5;
-        labelY = timerY + timerHeight*0.5 + 6.0*myHUD.ResScaleY*hudScale;
+        labelY = timerY + timerHeight*0.5 + 2.0*arrowGap + 4.0*arrowPitch;
+        bodyX = labelX - paddingX;
+        arrowX = timerX;
+        arrowY = labelY - paddingY - 2.0*arrowPitch;
     }
 
-    bodyX = labelX - paddingX;
     bodyY = labelY - paddingY;
-    bodyWidth = labelWidth + paddingX*2.0;
+    bodyWidth = labelX + labelWidth + paddingX - bodyX;
     bodyHeight = labelHeight + paddingY*2.0;
-    arrowWidth = bodyHeight*0.72;
-    arrowOffsetX = 4.0*myHUD.ResScaleX*hudScale;
-    arrowTipX = bodyX + arrowOffsetX - arrowWidth;
-    arrowCenterY = bodyY + bodyHeight*0.5;
 
-    arrowColor = class'HUD'.default.WhiteColor;
     C.Style = 5;
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = byte(120.0*fade);
@@ -3926,22 +3930,11 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
         C.DrawTile(Texture'HudContent.Generic.HUD', bodyWidth, bodyHeight, 168, 211, 166, 44);
     }
 
-    class'HUD'.static.StaticDrawCanvasLine(
-        C,
-        bodyX + arrowOffsetX,
-        bodyY,
-        arrowTipX,
-        arrowCenterY,
-        arrowColor);
-    class'HUD'.static.StaticDrawCanvasLine(
-        C,
-        arrowTipX,
-        arrowCenterY,
-        bodyX + arrowOffsetX,
-        bodyY + bodyHeight,
-        arrowColor);
+    C.DrawColor = labelColor;
+    DrawMovementArrow(C, Round(arrowX), Round(arrowY), arrowPitch, !bLabelBelowTimer, false, 1.0);
 
-    C.Style = 5;
+    labelX = Round(labelX);
+    labelY = Round(labelY);
     C.DrawColor = class'HUD'.default.BlackColor;
     C.DrawColor.A = labelColor.A;
     C.SetPos(labelX + 1.0, labelY + 1.0);
