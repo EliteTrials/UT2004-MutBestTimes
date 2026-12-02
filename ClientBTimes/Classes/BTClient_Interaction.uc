@@ -7,9 +7,10 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 608;
+const BTClientBuildRevision = 625;
 const BottomHUDStart = 0.825;
-const DodgeTimerRowSize = 24.0;
+const DodgeTimerRowSize = 16.0;
+const LandingDistanceRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
 const DodgeTimerMinHUDScale = 0.95;
 const CountdownTargetLabelLifetime = 1.75;
@@ -103,6 +104,7 @@ var private const Texture BackgroundTexture;
 var private const TexRotator MarkerArrow;
 
 var private transient BTClient_DodgeTiming DodgeTiming;
+var private transient BTClient_SpeedMeter SpeedMeter;
 var private bool bHideSpectatedDodgeTiming;
 var private bool bPromodeWasPerformed;
 
@@ -691,6 +693,16 @@ event Tick( float DeltaTime )
         }
 
         SpectatedClient = ResolveSpectatedClient(ViewportOwner.Actor);
+        if (BTConfig.bDisplaySpeed || BTConfig.bDisplaySpeedZUnit || BTConfig.bDisplayJumpTiming
+            || BTConfig.bShowDoubleJumpWindow || BTConfig.bDisplayLandingDistance) {
+            if (SpeedMeter == none) {
+                SpeedMeter = new(self) class'BTClient_SpeedMeter';
+            }
+            SpeedMeter.Update(ViewportOwner.Actor, DeltaTime, BTConfig);
+        } else {
+            SpeedMeter = none;
+        }
+        // Dodge timing consumes the pawn's completed dodge direction.
         TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
         TrackWeaponCooldown(ViewportOwner.Actor);
         RelayWeaponCooldown(MRI.CR);
@@ -1018,7 +1030,8 @@ private function float RenderDodgeTiming(
     Canvas C,
     PlayerController player,
     float bottomRowY,
-    optional bool bReserveRow)
+    optional bool bReserveRow,
+    optional float crosshairLandingHeight)
 {
     local Pawn viewedPawn;
     local BTClient_ClientReplication source;
@@ -1027,12 +1040,10 @@ private function float RenderDodgeTiming(
     local float now, dilation, elapsed, scale, weaponScale, centerX, centerY, sideX;
     local float hudScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
     local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight;
-    local float lineY, lineWidth, lineHeight, leftX, rightX, fillWidth, labelOffset;
-    local float x, y, textWidth, textHeight, oldFontScaleX, oldFontScaleY;
+    local float lineY, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
     local byte wallDirections, oldStyle;
     local int direction;
-    local Color oldColor, tint;
-    local Font oldFont;
+    local Color oldColor, tint, labelTint;
     local bool bOldCenter, bDrawTimer;
     local string timingText;
 
@@ -1115,21 +1126,45 @@ private function float RenderDodgeTiming(
         if (BTConfig.bDodgeTimerAboveSpeed) {
             lineY = bottomRowY + (DodgeTimerRowSize*timerScale - lineHeight)*0.5;
         } else {
-            lineY = crosshair.Z + DodgeCrosshairGap*timerScale;
+            lineY = crosshair.Z + crosshairLandingHeight + DodgeCrosshairGap*timerScale;
         }
     }
     tint = #0xC2B7F4FF;
     oldStyle = C.Style;
     oldColor = C.DrawColor;
-    oldFont = C.Font;
     bOldCenter = C.bCenter;
     C.Style = 5;
     C.bCenter = false;
 
+    if (labelOpacity > 0.0) {
+        if (!BTConfig.bDodgeTimerAboveSpeed) {
+            labelOffset = FMax(34.0*timerScale, crosshair.X + 8.0*timerScale);
+            if (BTConfig.bDisplayFireRate) {
+                labelOffset = FMax(labelOffset, 43.0*weaponScale + 8.0*timerScale);
+            }
+        }
+
+        timingText = FormatTimeCompact(timing.Delta, true);
+        if (timing.Delta >= 0.0) {
+            timingText = "+" $ timingText;
+        }
+
+        labelTint = tint;
+        if (denialOpacity > 0.0) {
+            labelTint = default.TimeNegativeColor;
+        }
+        labelWidth = DrawMovementTimingText(C, timingText, centerX + labelOffset, lineY + lineHeight*0.5,
+            timerHUDScale, 2.0*timerScale, labelTint, labelOpacity, BTConfig.bDodgeTimerAboveSpeed);
+    }
+
     if (recoveryOpacity > 0.0 || denialOpacity > 0.0) {
         lineWidth = 21.0*timerScale;
-        leftX = centerX - 5.0*timerScale - lineWidth;
-        rightX = centerX + 5.0*timerScale;
+        lineGap = 5.0*timerScale;
+        if (BTConfig.bDodgeTimerAboveSpeed) {
+            lineGap = FMax(20.0*timerScale, labelWidth*0.5 + 5.0*timerScale);
+        }
+        leftX = centerX - lineGap - lineWidth;
+        rightX = centerX + lineGap;
         C.DrawColor = #0x9184B8FF;
         C.DrawColor.A = byte(125.0*recoveryOpacity);
         if (denialOpacity > 0.0) {
@@ -1163,88 +1198,196 @@ private function float RenderDodgeTiming(
         arrowPositions[2].X = centerX;
         arrowPositions[2].Y = centerY - FMax(18.0*scale, crosshair.Y + 7.0*scale);
         arrowPositions[3].X = centerX;
-        arrowPositions[3].Y = crosshair.Z + 14.0*scale;
+        arrowPositions[3].Y = crosshair.Z + crosshairLandingHeight + 14.0*scale;
         if (BTConfig.bDisplayFireRate && (wallDirections & 8) != 0) {
             // Leave room for the weapon cooldown below the crosshair.
-            arrowPositions[3].Y = GetWeaponCooldownTop(C, player, crosshair.Z, weaponScale, timerScale) + 32.0*weaponScale;
+            arrowPositions[3].Y = GetWeaponCooldownTop(C, player, crosshair.Z + crosshairLandingHeight,
+                weaponScale, timerScale) + 32.0*weaponScale;
         }
         arrowPitch = FMax(1.0, 1.2*resolutionScale)*hudScale;
         C.DrawColor = tint;
         C.DrawColor.A = 132;
         for (direction = 0; direction < ArrayCount(arrowPositions); ++direction) {
             if ((wallDirections & (1 << direction)) != 0) {
-                DrawDodgeArrow(C, arrowPositions[direction].X, arrowPositions[direction].Y,
-                    arrowPitch, direction < 2, (direction & 1) != 0);
+                DrawMovementArrow(C, arrowPositions[direction].X, arrowPositions[direction].Y,
+                    arrowPitch, direction < 2, (direction & 1) != 0, 1.0);
             }
         }
     }
 
-    if (labelOpacity > 0.0) {
-        labelOffset = 34.0*timerScale;
-        if (!BTConfig.bDodgeTimerAboveSpeed) {
-            labelOffset = FMax(labelOffset, crosshair.X + 8.0*timerScale);
-            if (BTConfig.bDisplayFireRate) {
-                labelOffset = FMax(labelOffset, 43.0*weaponScale + 8.0*timerScale);
-            }
-        }
-
-        timingText = FormatTimeCompact(timing.Delta, true);
-        if (timing.Delta >= 0.0) {
-            timingText = "+" $ timingText;
-        }
-
-        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
-        oldFontScaleX = C.FontScaleX;
-        oldFontScaleY = C.FontScaleY;
-        C.FontScaleX = oldFontScaleX*timerHUDScale;
-        C.FontScaleY = oldFontScaleY*timerHUDScale;
-        C.StrLen(timingText, textWidth, textHeight);
-        x = FMin(centerX + labelOffset, C.ClipX - textWidth - 2.0*timerScale);
-        y = lineY + (lineHeight - textHeight)*0.5;
-        C.DrawColor = #0x07131CFF;
-        C.DrawColor.A = byte(176.0*labelOpacity);
-        C.SetPos(x + 1.0, y + 1.0);
-        C.DrawTextClipped(timingText);
-        C.DrawColor = tint;
-        if (denialOpacity > 0.0) {
-            C.DrawColor = default.TimeNegativeColor;
-        }
-        C.DrawColor.A = byte(255.0*labelOpacity);
-        C.SetPos(x, y);
-        C.DrawTextClipped(timingText);
-        C.FontScaleX = oldFontScaleX;
-        C.FontScaleY = oldFontScaleY;
-    }
     C.Style = oldStyle;
     C.DrawColor = oldColor;
-    C.Font = oldFont;
     C.bCenter = bOldCenter;
 
     return rowHeight;
 }
 
-private function DrawDodgeArrow(Canvas C, float x, float y, float pitch, bool bHorizontal, bool bReversed)
+private function RenderJumpTiming(Canvas C, PlayerController player)
+{
+    local Pawn viewedPawn;
+    local vector crosshair;
+    local float duration, opacity, readiness, resolutionScale, hudScale, timerHUDScale, scale;
+    local float x, y, pitch, lowerY, upperY, markerX, markerWidth, markerHeight, markerY;
+    local float oldX, oldY, oldYL;
+    local Color oldColor, tint;
+    local byte oldStyle, jumpCount;
+    local bool bOldCenter;
+
+    viewedPawn = Pawn(player.ViewTarget);
+    if (!SpeedMeter.GetJumpTiming(viewedPawn, BTConfig, duration, opacity, readiness, jumpCount)) {
+        return;
+    }
+
+    resolutionScale = GetDodgeResolutionScale(C);
+    hudScale = GetPlayerHUDScale(player);
+    timerHUDScale = FMax(DodgeTimerMinHUDScale, hudScale);
+    scale = resolutionScale*timerHUDScale;
+    crosshair = GetCrosshairBounds(C, player, viewedPawn.Weapon);
+    pitch = FMax(1.0, 1.2*resolutionScale)*hudScale;
+    x = C.ClipX*0.5;
+    // Keep the jump cue beyond the space used by the forward wall-dodge arrow.
+    y = C.ClipY*0.5 - FMax(18.0*resolutionScale*hudScale, crosshair.Y + 7.0*resolutionScale*hudScale)
+        - (7.0*pitch + 4.0*scale);
+
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    bOldCenter = C.bCenter;
+    C.Style = 5;
+    C.bCenter = false;
+
+    if (readiness >= 0.0) {
+        lowerY = y + 2.5*pitch;
+        upperY = y - 2.5*pitch;
+        if (readiness >= 1.0) {
+            C.DrawColor = C.MakeColor(113, 225, 199, 230);
+            DrawMovementArrow(C, x, lowerY, pitch, false, false, 1.0);
+            DrawMovementArrow(C, x, upperY, pitch, false, false, 1.0);
+        } else {
+            C.DrawColor = C.MakeColor(145, 132, 184, 104);
+            DrawMovementArrow(C, x, lowerY, pitch, false, false, 1.0);
+            DrawMovementArrow(C, x, upperY, pitch, false, false, 1.0);
+            C.DrawColor = C.MakeColor(194, 183, 244, 205);
+            DrawMovementArrow(C, x, lowerY, pitch, false, false, FMin(1.0, readiness*2.0));
+            DrawMovementArrow(C, x, upperY, pitch, false, false, FMax(0.0, readiness*2.0 - 1.0));
+        }
+    }
+
+    if (opacity > 0.0) {
+        tint = #0xC2B7F4FF;
+        markerX = x + 10.0*scale;
+        markerWidth = 6.0*scale;
+        markerHeight = FMax(1.0, Round(scale));
+        markerY = y - markerHeight*0.5;
+        if (jumpCount == 2) {
+            markerY -= 1.5*scale;
+        }
+
+        C.DrawColor = tint;
+        C.DrawColor.A = byte(180.0*opacity);
+        C.SetPos(markerX, markerY);
+        C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
+        if (jumpCount == 2) {
+            C.SetPos(markerX, markerY + 3.0*scale);
+            C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
+        }
+        DrawMovementTimingText(C, FormatTimeCompact(duration, true), markerX + markerWidth + 4.0*scale,
+            y, timerHUDScale, 2.0*scale, tint, opacity);
+    }
+
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    C.bCenter = bOldCenter;
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+}
+
+private function float DrawMovementTimingText(
+    Canvas C,
+    string timingText,
+    float x,
+    float centerY,
+    float hudScale,
+    float rightPadding,
+    Color tint,
+    float opacity,
+    optional bool bCentered)
+{
+    local float oldFontScaleX, oldFontScaleY, textWidth, textHeight, y;
+    local Font oldFont;
+
+    oldFont = C.Font;
+    oldFontScaleX = C.FontScaleX;
+    oldFontScaleY = C.FontScaleY;
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
+    C.FontScaleX = oldFontScaleX*hudScale;
+    C.FontScaleY = oldFontScaleY*hudScale;
+    C.StrLen(timingText, textWidth, textHeight);
+    if (bCentered) {
+        x -= textWidth*0.5;
+    }
+    x = FMin(x, C.ClipX - textWidth - rightPadding);
+    y = centerY - textHeight*0.5;
+
+    C.DrawColor = #0x07131CFF;
+    C.DrawColor.A = byte(176.0*opacity);
+    C.SetPos(x + 1.0, y + 1.0);
+    C.DrawTextClipped(timingText);
+    C.DrawColor = tint;
+    C.DrawColor.A = byte(255.0*opacity);
+    C.SetPos(x, y);
+    C.DrawTextClipped(timingText);
+
+    C.Font = oldFont;
+    C.FontScaleX = oldFontScaleX;
+    C.FontScaleY = oldFontScaleY;
+
+    return textWidth;
+}
+
+private function DrawMovementArrow(
+    Canvas C,
+    float x,
+    float y,
+    float pitch,
+    bool bHorizontal,
+    bool bReversed,
+    float fill)
 {
     local int step;
-    local float depth, span;
+    local float depth, span, stepSize;
+
+    if (fill <= 0.0) {
+        return;
+    }
 
     for (step = 0; step < 4; ++step) {
-        depth = (float(step) - 1.5)*pitch;
+        stepSize = FClamp((float(step + 1) - 4.0*(1.0 - fill))*pitch, 0.0, pitch);
+        if (stepSize <= 0.0) {
+            continue;
+        }
+
+        depth = (float(step) - 2.0)*pitch;
         if (bReversed) {
-            depth = -depth;
+            depth = -depth - pitch;
+        } else {
+            depth += pitch - stepSize;
         }
         span = float(step*2 + 1)*pitch;
         if (bHorizontal) {
-            C.SetPos(x + depth - pitch*0.5, y - span*0.5);
-            C.DrawTile(Texture'Engine.WhiteTexture', pitch, span, 0, 0, 1, 1);
+            C.SetPos(x + depth, y - span*0.5);
+            C.DrawTile(Texture'Engine.WhiteTexture', stepSize, span, 0, 0, 1, 1);
         } else {
-            C.SetPos(x - span*0.5, y + depth - pitch*0.5);
-            C.DrawTile(Texture'Engine.WhiteTexture', span, pitch, 0, 0, 1, 1);
+            C.SetPos(x - span*0.5, y + depth);
+            C.DrawTile(Texture'Engine.WhiteTexture', span, stepSize, 0, 0, 1, 1);
         }
     }
 }
 
-private function RenderWeaponCooldown(Canvas C, PlayerController player)
+private function RenderWeaponCooldown(Canvas C, PlayerController player, float crosshairLandingHeight)
 {
     local float scale, centerX, top, width, height, x, u, ul;
     local float progress, hiddenFraction, textWidth, textHeight;
@@ -1307,7 +1450,7 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
     scale = FClamp(C.ClipY/720.0, 0.65, 2.0);
     centerX = C.ClipX*0.5;
     crosshairBounds = GetCrosshairBounds(C, player, viewedPawn.Weapon);
-    top = GetWeaponCooldownTop(C, player, crosshairBounds.Z, scale);
+    top = GetWeaponCooldownTop(C, player, crosshairBounds.Z + crosshairLandingHeight, scale);
     width = 21.0*scale;
     height = 28.0*scale;
 
@@ -1610,6 +1753,7 @@ event NotifyLevelChange()
     LevelUseKey = "";
     KeyPickupsList.Length = 0;
     DodgeTiming = none;
+    SpeedMeter = none;
     Master.RemoveInteraction( self );
 
     // Restore the objective completed message!
@@ -3157,7 +3301,8 @@ function PostRender( Canvas C )
     local PlayerController player;
     local bool bUseBottomDodgeSlot, bShowCompletionMedals;
     local float ghostRecordsY, recordWidth;
-    local float completionBottom;
+    local float completionBottom, landingRowHeight, landingOpacity, crosshairLandingHeight;
+    local vector crosshair;
     local BTLevelCompletionEventInfo completionNotice;
 
     player = ViewportOwner.Actor;
@@ -3249,10 +3394,28 @@ function PostRender( Canvas C )
         RenderFooter( C );
     }
 
+    if (BTConfig.bDisplayLandingDistance && SpeedMeter != none && MRI.RecordState == RS_Active
+        && player.Pawn != none && player.ViewTarget == player.Pawn) {
+        landingRowHeight = LandingDistanceRowSize*GetDodgeResolutionScale(C)
+            *FMax(DodgeTimerMinHUDScale, GetPlayerHUDScale(player));
+        landingOpacity = SpeedMeter.GetLandingDistanceOpacity(player.Pawn);
+        if (!BTConfig.bDodgeTimerAboveSpeed) {
+            crosshairLandingHeight = landingRowHeight;
+            if (landingOpacity > 0.0) {
+                crosshair = GetCrosshairBounds(C, player, player.Pawn.Weapon);
+                SpeedMeter.DrawLandingDistance(C, crosshair.Z, landingRowHeight, landingOpacity,
+                    GetPlayerHUDScale(player));
+            }
+        }
+    }
+
     bUseBottomDodgeSlot = BTConfig.bDisplayDodgeTiming && BTConfig.bDodgeTimerAboveSpeed
         && MRI.RecordState == RS_Active && Pawn(player.ViewTarget) != none;
     if (!bUseBottomDodgeSlot && (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows)) {
-        RenderDodgeTiming(C, player, C.ClipY*BottomHUDStart);
+        RenderDodgeTiming(C, player, C.ClipY*BottomHUDStart, false, crosshairLandingHeight);
+    }
+    if (SpeedMeter != none && (BTConfig.bDisplayJumpTiming || BTConfig.bShowDoubleJumpWindow)) {
+        RenderJumpTiming(C, player);
     }
 
     if (player.Level.GRI.IsA('InvasionGameReplicationInfo')) {
@@ -3304,7 +3467,7 @@ function PostRender( Canvas C )
             return;
         }
 
-        RenderHUDElements( C );
+        RenderHUDElements(C, crosshairLandingHeight, landingRowHeight - crosshairLandingHeight, landingOpacity);
     }
     else
     {
@@ -3440,7 +3603,11 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
         client.CompletionNewMedals);
 }
 
-private function RenderHUDElements( Canvas C )
+private function RenderHUDElements(
+    Canvas C,
+    float crosshairLandingHeight,
+    float bottomLandingHeight,
+    float landingOpacity)
 {
     // PRE-RENDERED
     local float drawX, drawY;
@@ -3553,10 +3720,11 @@ private function RenderHUDElements( Canvas C )
     if (Pawn(ViewportOwner.Actor.ViewTarget) != none)
     {
         if (BTConfig.bDisplayFireRate) {
-            RenderWeaponCooldown(C, ViewportOwner.Actor);
+            RenderWeaponCooldown(C, ViewportOwner.Actor, crosshairLandingHeight);
         }
 
-        drawY = C.ClipY*BottomHUDStart;
+        // Reserve the landing row above the stack so speed and dodge stay in place as it fades.
+        drawY = C.ClipY*BottomHUDStart - bottomLandingHeight;
 
         if (SpectatedClient != none && (bShowResume || (SpectatedClient.CPRI != none
             && (SpectatedClient.CPRI.bCheckpointHasLocation || SpectatedClient.CPRI.bSpawnedAtCheckpoint))))
@@ -3568,8 +3736,17 @@ private function RenderHUDElements( Canvas C )
             drawY += RenderDodgeTiming(C, ViewportOwner.Actor, drawY, true);
         }
 
-        if (BTConfig.bDisplaySpeed || BTConfig.bDisplaySpeedZUnit) {
-            drawY += RenderSpeedWidget(C, drawY).Y*1.2;
+        if (bottomLandingHeight > 0.0) {
+            if (landingOpacity > 0.0) {
+                SpeedMeter.DrawLandingDistance(C, drawY, bottomLandingHeight, landingOpacity,
+                    GetPlayerHUDScale(ViewportOwner.Actor));
+            }
+            drawY += bottomLandingHeight;
+        }
+
+        if (SpeedMeter != none) {
+            SpeedMeter.Draw(C, Pawn(ViewportOwner.Actor.ViewTarget), drawY,
+                GetPlayerHUDScale(ViewportOwner.Actor), BTConfig);
         }
     }
 }
@@ -3609,35 +3786,6 @@ private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShow
         Texture'CheckpointDiscIcon',
         0f, 0f, 64f, 64f,
         countText
-    );
-}
-
-private function Vector RenderSpeedWidget(Canvas C, float drawY)
-{
-    local Vector v;
-    local string s;
-
-    v = ViewportOwner.Actor.ViewTarget.Velocity;
-    v.Z = 0f;
-
-    if (BTConfig.bDisplaySpeed)
-        s = Decimal(VSize(v));
-
-    if (BTConfig.bDisplaySpeedZUnit)
-    {
-        if (BTConfig.bDisplaySpeed)
-            s @= ":";
-
-        s $= Decimal(VSize(ViewportOwner.Actor.ViewTarget.Velocity*vect(0,0,1)))@"uu/s";
-    }
-
-    return DrawElement(C,
-        C.ClipX*0.5, drawY,
-        "", s,
-        true, 200f, 1.0,
-        TimePrimaryColor,,
-        class'HUD'.default.WhiteColor,
-        Texture'SpeedRunnerIcon'
     );
 }
 

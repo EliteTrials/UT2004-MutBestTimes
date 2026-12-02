@@ -16,6 +16,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=SpeedIcon file="Resources/SpeedIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=WeaponCooldownBracket file="Resources/WeaponCooldownBracket.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=SpeedRunnerIcon file="Resources/SpeedRunnerIcon.tga" mips=off DXT=5 LODSet=5
+#exec texture import name=SpeedActionIcons file="Resources/SpeedActionIcons.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RecordGhostIcon file="Resources/RecordGhostIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1

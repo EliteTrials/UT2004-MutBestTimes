@@ -50,6 +50,8 @@ copy /Y "Resources\WeaponCooldownBracket.tga" "..\..\%compiledPackageName%\Resou
 if errorlevel 1 exit /b 1
 copy /Y "Resources\SpeedRunnerIcon.tga" "..\..\%compiledPackageName%\Resources\SpeedRunnerIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\SpeedActionIcons.tga" "..\..\%compiledPackageName%\Resources\SpeedActionIcons.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL

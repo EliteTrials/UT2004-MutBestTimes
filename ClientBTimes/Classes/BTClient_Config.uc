@@ -33,6 +33,10 @@ var() globalconfig
     bShowGhostMarkerArrows,
     bDisplaySpeed,
     bDisplaySpeedZUnit,
+    bDisplaySpeedDeltas,
+    bDisplayJumpTiming,
+    bShowDoubleJumpWindow,
+    bDisplayLandingDistance,
     bDisplayFireRate,
     bDisplayDodgeTiming,
     bDodgeTimerAboveSpeed,
@@ -175,6 +179,10 @@ final function ResetSavedData()
     bRenderPathTimerIndex           = default.bRenderPathTimerIndex;
     bDisplaySpeed                   = default.bDisplaySpeed;
     bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
+    bDisplaySpeedDeltas             = default.bDisplaySpeedDeltas;
+    bDisplayJumpTiming              = default.bDisplayJumpTiming;
+    bShowDoubleJumpWindow           = default.bShowDoubleJumpWindow;
+    bDisplayLandingDistance         = default.bDisplayLandingDistance;
     bDisplayFireRate                = default.bDisplayFireRate;
     bDisplayDodgeTiming             = default.bDisplayDodgeTiming;
     bDodgeTimerAboveSpeed           = default.bDodgeTimerAboveSpeed;
@@ -204,6 +212,10 @@ defaultproperties
     bRenderPathTimerIndex=false
     bDisplaySpeed=false
     bDisplaySpeedZUnit=false
+    bDisplaySpeedDeltas=true
+    bDisplayJumpTiming=true
+    bShowDoubleJumpWindow=true
+    bDisplayLandingDistance=false
     bDisplayFireRate=true
     bDisplayDodgeTiming=true
     bDodgeTimerAboveSpeed=false
