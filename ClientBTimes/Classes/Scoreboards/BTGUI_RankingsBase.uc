@@ -59,7 +59,7 @@ protected final function LayoutStatusFooter(GUIComponent rows, BTGUI_Footer foot
         return;
     }
 
-    buttonWidth = FMin(148.0, ActualWidth()*0.32);
+    buttonWidth = FMin(192.0, ActualWidth()*0.42);
     footer.SetPosition(ActualLeft(), top, ActualWidth() - buttonWidth - gap, height, true);
     RankingRulesButton.SetPosition(ActualLeft() + ActualWidth() - buttonWidth, top + 1.0, buttonWidth, height - 2.0, true);
     rowsHeight = top - gap - rows.ActualTop();
