@@ -185,13 +185,6 @@ function PlayerCompletedObjective( PlayerController player, BTClient_ClientRepli
     }
 }
 
-function ProcessPlayerRecord( PlayerController player, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel, float playTime )
-{
-    super.ProcessPlayerRecord( player, CRI, myLevel, playTime );
-
-    NotifyNewRecord( CRI.myPlayerSlot, myLevel.MapIndex, playTime );
-}
-
 function PerformItemDrop( PlayerController player, float bonus )
 {
     local int itemIndex;

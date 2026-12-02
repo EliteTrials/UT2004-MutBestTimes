@@ -7,6 +7,12 @@ class BTServer_PlayersData extends Object
 
 #exec obj load file="ClientBTimes@CLIENT_PACKAGE_VERSION@.u"
 
+// Data structure changelog:
+//      Version 1 30/11/2026:
+//          Added SavedDataVersion
+const VERSION = 1;
+const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
+
 struct sBTPlayerInfo
 {
     var string
@@ -27,9 +33,9 @@ struct sBTPlayerInfo
     /** Last known ranking score since leaving. */
     var float LastKnownPoints;
 
-    var array<string>
+    var deprecated array<string>
         RecentLostRecords,
-        RecentSetRecords;
+        RecentSetRecords; // Legacy input for the one-time import.
 
     // First 16 bits are the Year, next 8 bits is Month, last 8 bits is Day.
     var int RegisterDate;
@@ -122,6 +128,13 @@ struct sBTPlayerInfo
     var int LastBriefingPersonalBests, LastBriefingMedals;
 };
 
+var array<sBTPlayerInfo> Player;
+var int SavedDataVersion;
+var string SavedSignature;
+
+var int TotalCurrencySpent;
+var int TotalItemsBought;
+
 struct sMedalTargetPins
 {
     var int PlayerId;
@@ -130,14 +143,31 @@ struct sMedalTargetPins
 // Sorted by player ID and contains only players with saved pins.
 var array<sMedalTargetPins> PinnedMedalTargets;
 
-var array<sBTPlayerInfo> Player;
-var int TotalCurrencySpent;
-var int TotalItemsBought;
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
 
 final function Init( MutBestTimes mut )
 {
+    if (SavedSignature == "") {
+        SavedSignature = SIGNATURE;
+    }
+
+    ConvertData();
+}
+
+final function bool ConvertData()
+{
+    if (SavedDataVersion >= VERSION) {
+        return false;
+    }
+
+    if (SIGNATURE != SavedSignature) {
+        Warn("Data incompatible, Data signature mismatch.");
+        return false;
+    }
+
+    // N/A
+    return false;
 }
 
 final function InvalidateCache()
@@ -167,17 +197,17 @@ final function InvalidateCache()
     }
 }
 
-final function bool HasTrophy( int playerSlot, string trophyID )
+final function bool HasTrophy( int playerIndex, string trophyID )
 {
     local int i, j;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return false;
 
-    j = Player[playerSlot].Trophies.Length;
+    j = Player[playerIndex].Trophies.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( Player[playerSlot].Trophies[i].ID ~= trophyID )
+        if( Player[playerIndex].Trophies[i].ID ~= trophyID )
         {
             return true;
         }
@@ -185,48 +215,48 @@ final function bool HasTrophy( int playerSlot, string trophyID )
     return false;
 }
 
-final function AddTrophy( int playerSlot, string trophyID )
+final function AddTrophy( int playerIndex, string trophyID )
 {
     local int j;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return;
 
-    j = Player[playerSlot].Trophies.Length;
-    Player[playerSlot].Trophies.Length = j + 1;
-    Player[playerSlot].Trophies[j].ID = trophyID;
+    j = Player[playerIndex].Trophies.Length;
+    Player[playerIndex].Trophies.Length = j + 1;
+    Player[playerIndex].Trophies[j].ID = trophyID;
 }
 
-final function bool IsUsingItemById( int playerSlot, string itemId )
+final function bool IsUsingItemById( int playerIndex, string itemId )
 {
     local int i, j;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return false;
 
-    j = Player[playerSlot].Inventory.BoughtItems.Length;
+    j = Player[playerIndex].Inventory.BoughtItems.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( Player[playerSlot].Inventory.BoughtItems[i].ID ~= itemId )
+        if( Player[playerIndex].Inventory.BoughtItems[i].ID ~= itemId )
         {
-            return Player[playerSlot].Inventory.BoughtItems[i].bEnabled;
+            return Player[playerIndex].Inventory.BoughtItems[i].bEnabled;
         }
     }
     return false;
 }
 
-final function bool HasItem( int playerSlot, string itemId, optional out int itemSlot )
+final function bool HasItem( int playerIndex, string itemId, optional out int itemSlot )
 {
     local int i, j;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return false;
 
     itemSlot = -1;
-    j = Player[playerSlot].Inventory.BoughtItems.Length;
+    j = Player[playerIndex].Inventory.BoughtItems.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( Player[playerSlot].Inventory.BoughtItems[i].ID ~= itemId )
+        if( Player[playerIndex].Inventory.BoughtItems[i].ID ~= itemId )
         {
             itemSlot = i;
             return true;
@@ -235,23 +265,23 @@ final function bool HasItem( int playerSlot, string itemId, optional out int ite
     return false;
 }
 
-final function bool HasEquippedItemOfType( MutBestTimes BT, int playerSlot, string itemType, optional out int outItemIndex )
+final function bool HasEquippedItemOfType( MutBestTimes BT, int playerIndex, string itemType, optional out int outItemIndex )
 {
     local int i, j;
     local int itemIndex;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return false;
 
     outItemIndex = -1;
-    j = Player[playerSlot].Inventory.BoughtItems.Length;
+    j = Player[playerIndex].Inventory.BoughtItems.Length;
     for( i = 0; i < j; ++ i )
     {
-        if (!Player[playerSlot].Inventory.BoughtItems[i].bEnabled) {
+        if (!Player[playerIndex].Inventory.BoughtItems[i].bEnabled) {
             continue;
         }
 
-        itemIndex = BT.Store.FindItemById(Player[playerSlot].Inventory.BoughtItems[i].ID);
+        itemIndex = BT.Store.FindItemById(Player[playerIndex].Inventory.BoughtItems[i].ID);
         if (itemIndex == -1) { // no longer in store?
             continue;
         }
@@ -265,17 +295,17 @@ final function bool HasEquippedItemOfType( MutBestTimes BT, int playerSlot, stri
     return false;
 }
 
-final function SilentRemoveItem( MutBestTimes BT, int playerSlot, string itemId )
+final function SilentRemoveItem( MutBestTimes BT, int playerIndex, string itemId )
 {
     local int i;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return;
 
-    if( HasItem( playerSlot, itemId, i ) )
+    if( HasItem( playerIndex, itemId, i ) )
     {
-        BT.Store.ItemRemoved( playerSlot, itemId );
-        Player[playerSlot].Inventory.BoughtItems.Remove( i, 1 );
+        BT.Store.ItemRemoved( playerIndex, itemId );
+        Player[playerIndex].Inventory.BoughtItems.Remove( i, 1 );
     }
 }
 
@@ -295,67 +325,67 @@ final function RemoveItem( MutBestTimes BT, BTClient_ClientReplication CRI, stri
     }
 }
 
-final function GetItemState( int playerSlot, string itemId, out byte bBought, out byte bEnabled )
+final function GetItemState( int playerIndex, string itemId, out byte bBought, out byte bEnabled )
 {
     local int i;
 
-    if( HasItem( playerSlot, itemId, i ) )
+    if( HasItem( playerIndex, itemId, i ) )
     {
         bBought = 1;
-        bEnabled = byte(Player[playerSlot].Inventory.BoughtItems[i].bEnabled);
+        bEnabled = byte(Player[playerIndex].Inventory.BoughtItems[i].bEnabled);
     }
 }
 
-final function bool HasCurrencyPoints( int playerSlot, int amount )
+final function bool HasCurrencyPoints( int playerIndex, int amount )
 {
-    return Player[playerSlot].LevelData.BTPoints >= amount;
+    return Player[playerIndex].LevelData.BTPoints >= amount;
 }
 
-final function SpendCurrencyPoints( MutBestTimes BT, int playerSlot, int amount )
+final function SpendCurrencyPoints( MutBestTimes BT, int playerIndex, int amount )
 {
     if( amount == 0 )
         return;
 
-    Player[playerSlot].LevelData.BTPoints = Max( Player[playerSlot].LevelData.BTPoints - amount, 0 );
-    BT.NotifySpentCurrency( playerSlot, amount );
+    Player[playerIndex].LevelData.BTPoints = Max( Player[playerIndex].LevelData.BTPoints - amount, 0 );
+    BT.NotifySpentCurrency( playerIndex, amount );
 
     TotalCurrencySpent += amount;
 }
 
-final function GiveCurrencyPoints( MutBestTimes BT, int playerSlot, int amount, optional bool shouldIgnoreBonuses )
+final function GiveCurrencyPoints( MutBestTimes BT, int playerIndex, int amount, optional bool shouldIgnoreBonuses )
 {
     if( amount == 0 )
         return;
 
-    if( amount > 0 && !shouldIgnoreBonuses && HasItem( playerSlot, "cur_bonus_1" ) )
+    if( amount > 0 && !shouldIgnoreBonuses && HasItem( playerIndex, "cur_bonus_1" ) )
     {
         amount *= 2;
     }
-    Player[playerSlot].LevelData.BTPoints += amount;
-    BT.NotifyGiveCurrency( playerSlot, amount );
+    Player[playerIndex].LevelData.BTPoints += amount;
+    BT.NotifyGiveCurrency( playerIndex, amount );
 }
 
-final function GiveAchievementPoints( MutBestTimes BT, int playerSlot, int amount )
+final function GiveAchievementPoints( MutBestTimes BT, int playerIndex, int amount )
 {
-    Player[playerSlot].PLAchiev += amount;
-    BT.NotifyAchievementPointsEarned( playerSlot, amount );
+    Player[playerIndex].PLAchiev += amount;
+    BT.NotifyAchievementPointsEarned( playerIndex, amount );
 }
 
 /** Make sure the playerSlot's are incremented by 1 when calling. */
-final function AddExperienceList( MutBestTimes BT, array<BTStructs.sPlayerReference> playerSlots, int experience )
+final function AddExperienceList( MutBestTimes BT, array<BTStructs.sPlayerReference> playerRefs, int experience )
 {
     local int i;
 
-    for( i = 0; i < playerSlots.Length; ++ i )
+    for( i = 0; i < playerRefs.Length; ++ i )
     {
-        if( playerSlots[i].PlayerSlot > 0 )
+        if( playerRefs[i].PlayerSlot > 0 )
         {
-            AddExperience( BT, playerSlots[i].PlayerSlot-1, experience );
+            AddExperience( BT, playerRefs[i].PlayerSlot-1, experience );
         }
     }
 }
 
-final function AddExperience( MutBestTimes BT, int playerSlot, int experience )
+final function AddExperience( MutBestTimes BT, int playerIndex, int experience )
 {
     local int preLevel, postLevel;
     local int expPoints;
@@ -363,7 +393,7 @@ final function AddExperience( MutBestTimes BT, int playerSlot, int experience )
     if( experience <= 0 )
         return;
 
-    preLevel = GetLevel( playerSlot );
+    preLevel = GetLevel( playerIndex );
     if( preLevel >= BT.MaxLevel )
         return;
 
@@ -373,45 +403,45 @@ final function AddExperience( MutBestTimes BT, int playerSlot, int experience )
         expPoints += BT.CurMode.ExperienceBonus;
     }
 
-    if( HasItem( playerSlot, "exp_bonus_1" ) )
+    if( HasItem( playerIndex, "exp_bonus_1" ) )
     {
         expPoints *= 2;
     }
-    else if( HasItem( playerSlot, "exp_bonus_2" ) )
+    else if( HasItem( playerIndex, "exp_bonus_2" ) )
     {
         expPoints *= 3;
     }
-    Player[playerSlot].LevelData.Experience += expPoints;
-    BT.NotifyExperienceAdded( playerSlot, expPoints );
-    postLevel = GetLevel( playerSlot );
+    Player[playerIndex].LevelData.Experience += expPoints;
+    BT.NotifyExperienceAdded( playerIndex, expPoints );
+    postLevel = GetLevel( playerIndex );
     if( postLevel > preLevel )
     {
-        Player[playerSlot].LevelData.BTPoints += (BT.PointsPerLevel * (postLevel - preLevel)) * postLevel;
+        Player[playerIndex].LevelData.BTPoints += (BT.PointsPerLevel * (postLevel - preLevel)) * postLevel;
 
-        BT.NotifyLevelUp( playerSlot, postLevel );
+        BT.NotifyLevelUp( playerIndex, postLevel );
     }
 }
 
-final function RemoveExperience( MutBestTimes BT, int playerSlot, int experience )
+final function RemoveExperience( MutBestTimes BT, int playerIndex, int experience )
 {
     local int preLevel, postLevel;
 
-    if( Player[playerSlot].LevelData.Experience <= 0 || experience <= 0 )
+    if( Player[playerIndex].LevelData.Experience <= 0 || experience <= 0 )
         return;
 
-    preLevel = GetLevel( playerSlot );
-    Player[playerSlot].LevelData.Experience = Max( Player[playerSlot].LevelData.Experience - experience, 0 );
-    BT.NotifyExperienceRemoved( playerSlot, experience );
-    postLevel = GetLevel( playerSlot );
+    preLevel = GetLevel( playerIndex );
+    Player[playerIndex].LevelData.Experience = Max( Player[playerIndex].LevelData.Experience - experience, 0 );
+    BT.NotifyExperienceRemoved( playerIndex, experience );
+    postLevel = GetLevel( playerIndex );
     if( postLevel < preLevel )
     {
-        Player[playerSlot].LevelData.BTPoints = Max( Player[playerSlot].LevelData.BTPoints - (BT.PointsPerLevel * (preLevel - postLevel)), 0 );
+        Player[playerIndex].LevelData.BTPoints = Max( Player[playerIndex].LevelData.BTPoints - (BT.PointsPerLevel * (preLevel - postLevel)), 0 );
 
-        BT.NotifyLevelDown( playerSlot, postLevel );
+        BT.NotifyLevelDown( playerIndex, postLevel );
     }
 }
 
-final function int GetLevel( int playerSlot, optional out float levelPercent )
+final function int GetLevel( int playerIndex, optional out float levelPercent )
 {
     local float experienceTest, lastExperienceTest;
     local int levelNum;
@@ -421,27 +451,27 @@ final function int GetLevel( int playerSlot, optional out float levelPercent )
         lastExperienceTest = experienceTest;
 
         experienceTest += (100f * ((1.0f + 0.01f * (levelNum-1)) * levelNum));
-        if( Player[playerSlot].LevelData.Experience < experienceTest )
+        if( Player[playerIndex].LevelData.Experience < experienceTest )
         {
             break;
         }
         ++ levelNum;
     }
 
-    levelPercent = (float(Player[playerSlot].LevelData.Experience) - lastExperienceTest) / (experienceTest - lastExperienceTest);
+    levelPercent = (float(Player[playerIndex].LevelData.Experience) - lastExperienceTest) / (experienceTest - lastExperienceTest);
     return levelNum;
 }
 
-final function int FindAchievementStatusByIDSTRING( int playerSlot, string id )
+final function int FindAchievementStatusByIDSTRING( int playerIndex, string id )
 {
     local int i;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return -1;
 
-    for( i = 0; i < Player[playerSlot].Achievements.Length; ++ i )
+    for( i = 0; i < Player[playerIndex].Achievements.Length; ++ i )
     {
-        if( string(Player[playerSlot].Achievements[i].ID) ~= id )
+        if( string(Player[playerIndex].Achievements[i].ID) ~= id )
         {
             return i;
         }
@@ -449,16 +479,16 @@ final function int FindAchievementStatusByIDSTRING( int playerSlot, string id )
     return -1;
 }
 
-final function int FindAchievementStatusByID( int playerSlot, name id )
+final function int FindAchievementStatusByID( int playerIndex, name id )
 {
     local int i;
 
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return -1;
 
-    for( i = 0; i < Player[playerSlot].Achievements.Length; ++ i )
+    for( i = 0; i < Player[playerIndex].Achievements.Length; ++ i )
     {
-        if( Player[playerSlot].Achievements[i].ID == id )
+        if( Player[playerIndex].Achievements[i].ID == id )
         {
             return i;
         }
@@ -466,49 +496,49 @@ final function int FindAchievementStatusByID( int playerSlot, name id )
     return -1;
 }
 
-final function int CreateAchievementStatus( int playerSlot, name achievementId )
+final function int CreateAchievementStatus( int playerIndex, name achievementId )
 {
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return -1;
 
     // Make sure that this is actually an achieveable achievement!
-    Player[playerSlot].Achievements.Insert( 0, 1 );
-    Player[playerSlot].Achievements[0].ID = achievementId;
+    Player[playerIndex].Achievements.Insert( 0, 1 );
+    Player[playerIndex].Achievements[0].ID = achievementId;
     return 0;
 }
 
-final function DeleteAchievementsStatus( int playerSlot )
+final function DeleteAchievementsStatus( int playerIndex )
 {
-    if( playerSlot == -1 )
+    if( playerIndex == -1 )
         return;
 
-    Player[playerSlot].Achievements.Length = 0;
+    Player[playerIndex].Achievements.Length = 0;
 }
 
-final function bool HasCompletedAchievement( MutBestTimes BT, int playerSlot, int achievementIndex )
+final function bool HasCompletedAchievement( MutBestTimes BT, int playerIndex, int achievementIndex )
 {
     local name achievementId;
     local int achievementStatusIdx;
 
     achievementId = BT.AchievementsManager.Achievements[achievementIndex].ID;
-    achievementStatusIdx = FindAchievementStatusByID( playerSlot, achievementId );
+    achievementStatusIdx = FindAchievementStatusByID( playerIndex, achievementId );
     if( achievementStatusIdx == -1 )
     {
         return false;
     }
 
-    return Player[playerSlot].Achievements[achievementStatusIdx].Progress == -1
-                || Player[playerSlot].Achievements[achievementStatusIdx].Progress >= BT.AchievementsManager.Achievements[achievementIndex].Count;
+    return Player[playerIndex].Achievements[achievementStatusIdx].Progress == -1
+                || Player[playerIndex].Achievements[achievementStatusIdx].Progress >= BT.AchievementsManager.Achievements[achievementIndex].Count;
 }
 
-final function int CountCompletedAchievements( MutBestTimes BT, int playerSlot )
+final function int CountCompletedAchievements( MutBestTimes BT, int playerIndex )
 {
     local int i, numAchievements;
 
-    for( i = 0; i < Player[playerSlot].Achievements.Length; ++ i )
+    for( i = 0; i < Player[playerIndex].Achievements.Length; ++ i )
     {
-        if( Player[playerSlot].Achievements[i].Progress == -1
-            || Player[playerSlot].Achievements[i].Progress >= BT.AchievementsManager.GetCountForAchievement( Player[playerSlot].Achievements[i].ID ) )
+        if( Player[playerIndex].Achievements[i].Progress == -1
+            || Player[playerIndex].Achievements[i].Progress >= BT.AchievementsManager.GetCountForAchievement( Player[playerIndex].Achievements[i].ID ) )
         {
             ++ numAchievements;
         }
@@ -516,13 +546,13 @@ final function int CountCompletedAchievements( MutBestTimes BT, int playerSlot )
     return numAchievements;
 }
 
-final function int FindPlayerByID( string playerID )
+final function int FindPlayerByID( string playerGuid )
 {
     local int i;
 
     for( i = 0; i < Player.Length; ++ i )
     {
-        if( Player[i].PLID == playerID )
+        if( Player[i].PLID == playerGuid )
         {
             return i;
         }
@@ -534,13 +564,13 @@ final function int FindPlayerByID( string playerID )
 // Creates a player account on basis of a GUID.
 // Note to access the real index always cut the return value by -1
 // 0 and -1 are used as NONE
-final function int CreatePlayer( string guid, int loginDate )
+final function int CreatePlayer( string playerGuid, int loginDate )
 {
     local int j;
 
     j = Player.Length;
     Player.Length = j+1;
-    Player[j].PLID = guid;
+    Player[j].PLID = playerGuid;
     Player[j].RegisterDate = loginDate;
     return j+1;
 }

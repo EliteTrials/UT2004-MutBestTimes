@@ -1,5 +1,6 @@
 class BTTrialBriefing extends Object
-    config(MutBestTimes);
+    config(MutBestTimes)
+    dependson(BTServer_RecentRecordsData);
 
 var globalconfig string Headline, Message, LinkLabel, LinkURL, WeeklyMap;
 var globalconfig int MessageExpiresOn;
@@ -232,10 +233,15 @@ static final function bool HasPersonalGhost(MutBestTimes BT, int mapIndex, int r
         && (BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0;
 }
 
-static final function CaptureLoginRecap(MutBestTimes BT, BTClient_ClientReplication client)
+static final function CaptureLoginRecap(
+    MutBestTimes BT,
+    BTClient_ClientReplication client,
+    BTRecentRecordsDataManager recentRecords)
 {
     local BTClient_ClientReplication.sBriefingRecap recap;
-    local int playerSlot, i, medalTotal;
+    local int playerSlot, i, medalTotal, holderIndex;
+    local array<BTServer_RecentRecordsData.sLostRecord> lostRecords;
+    local string line;
 
     playerSlot = client.myPlayerSlot;
     recap.bHasBaseline = BT.PDat.Player[playerSlot].Played > 1;
@@ -249,9 +255,22 @@ static final function CaptureLoginRecap(MutBestTimes BT, BTClient_ClientReplicat
             recap.PersonalBests = Max(0, BT.PDat.Player[playerSlot].PersonalBestsSet
                 - (BT.PDat.Player[playerSlot].LastBriefingPersonalBests - 1));
         }
-        recap.LostLeads = BT.PDat.Player[playerSlot].RecentLostRecords.Length;
-        for (i = 0; i < Min(5, recap.LostLeads); ++i) {
-            recap.LostMaps $= "|" $ BT.PDat.Player[playerSlot].RecentLostRecords[i];
+    }
+
+    if (recentRecords != none) {
+        recap.LostLeads = recentRecords.ConsumeLostRecords(playerSlot + 1, lostRecords);
+        for (i = 0; i < lostRecords.Length; ++i) {
+            line = lostRecords[i].MapName;
+            holderIndex = lostRecords[i].NewHolderId - 1;
+            if (holderIndex >= 0 && holderIndex < BT.PDat.Player.Length
+                && BT.PDat.Player[holderIndex].PLName != "") {
+                line @= "by" @ BT.PDat.Player[holderIndex].PLName;
+            }
+            line = Repl(class'GameInfo'.static.StripColor(line), "|", "/");
+            if (lostRecords[i].TimeGained > 0.0) {
+                line = class'BTClient_Interaction'.static.FormatTimeInverted(lostRecords[i].TimeGained) @ line;
+            }
+            recap.LostMaps $= "|" $ Left(line, 69);
         }
     }
 

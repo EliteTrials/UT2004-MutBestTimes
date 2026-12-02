@@ -4,10 +4,16 @@
 class BTServer_RecordsData extends Object
     hidedropdown;
 
+// Data structure changelog:
+//      Version 0:
+//          ...
 const VERSION = 5;
+const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
+
 const MEDAL_BACKFILL_VERSION = 5;
 const POINTS_VERSION = 2;
 const ACHIEVEMENTS_VERSION = 1;
+
 const MIN_MAP_RECORDS = 5;
 const MAPFLAG_MEDALS_INITIALIZED = 0x01;
 
@@ -157,7 +163,8 @@ struct long sBTRecordInfo
 
 /** The list of all records made on this server. FIXME: Should be called Maps, as it currently stands ambiguous with solo records. */
 var array<sBTRecordInfo> Rec "Maps";
-var int DataVersion;
+var int DataVersion "SavedDataVersion";
+var string SavedSignature;
 var int SavedPointsVersion;
 // Saved with the medal flags so player totals and their source records travel together.
 struct sPlayerMedalTotals
@@ -209,6 +216,10 @@ final function bool IsRankedMap(int mapIndex)
 
 final function Init( MutBestTimes mut )
 {
+    if (SavedSignature == "") {
+        SavedSignature = SIGNATURE;
+    }
+
     ConvertData();
 }
 
@@ -217,8 +228,12 @@ final function bool ConvertData()
     local int i, j, l;
     local int y, m, d;
 
-    if( DataVersion >= VERSION )
-    {
+    if (DataVersion >= VERSION) {
+        return false;
+    }
+
+    if (SIGNATURE != SavedSignature) {
+        Warn("Data incompatible, Data signature mismatch.");
         return false;
     }
 
@@ -411,19 +426,19 @@ final function int FindRecord( string mapName )
     return -1;
 }
 
-final function bool HasMapPersonalBest(int recordIndex, int playerId)
+final function bool HasMapPersonalBest(int mapIndex, int playerId)
 {
     return playerId > 0
-        && (FindRecordSlot(recordIndex, playerId) >= 0 || HasSubLevelPersonalBest(recordIndex, playerId));
+        && (FindRecordSlot(mapIndex, playerId) >= 0 || HasSubLevelPersonalBest(mapIndex, playerId));
 }
 
-private function bool HasSubLevelPersonalBest(int recordIndex, int playerId)
+private function bool HasSubLevelPersonalBest(int mapIndex, int playerId)
 {
     local int i, levelIndex;
 
-    for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
-        levelIndex = Rec[recordIndex].SubLevels[i];
-        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex
+    for (i = 0; i < Rec[mapIndex].SubLevels.Length; ++i) {
+        levelIndex = Rec[mapIndex].SubLevels[i];
+        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != mapIndex
             && FindRecordSlot(levelIndex, playerId) >= 0) {
             return true;
         }
@@ -432,7 +447,7 @@ private function bool HasSubLevelPersonalBest(int recordIndex, int playerId)
 }
 
 final function PopulateMapVoteStats(
-    int recordIndex,
+    int mapIndex,
     BTServer_PlayersData playerData,
     int requesterPlayerId,
     bool bDailyTrophy,
@@ -441,14 +456,14 @@ final function PopulateMapVoteStats(
     local int playerIndex, i, levelIndex, personalRecordIndex;
 
     item.bHasStats = true;
-    item.PlayCentihours = int(Rec[recordIndex].PlayHours*100.0);
-    item.Tier = Rec[recordIndex].MapTier;
-    item.RecordCount = Rec[recordIndex].PSRL.Length;
+    item.PlayCentihours = int(Rec[mapIndex].PlayHours*100.0);
+    item.Tier = Rec[mapIndex].MapTier;
+    item.RecordCount = Rec[mapIndex].PSRL.Length;
 
     // Trial times belong to individual levels, but their record counts can be combined.
-    for (i = 0; i < Rec[recordIndex].SubLevels.Length; ++i) {
-        levelIndex = Rec[recordIndex].SubLevels[i];
-        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != recordIndex) {
+    for (i = 0; i < Rec[mapIndex].SubLevels.Length; ++i) {
+        levelIndex = Rec[mapIndex].SubLevels[i];
+        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != mapIndex) {
             item.RecordCount += Rec[levelIndex].PSRL.Length;
         }
     }
@@ -458,20 +473,20 @@ final function PopulateMapVoteStats(
     }
     item.MedalMask = 0;
     if (requesterPlayerId > 0) {
-        personalRecordIndex = FindRecordSlot(recordIndex, requesterPlayerId);
+        personalRecordIndex = FindRecordSlot(mapIndex, requesterPlayerId);
         if (personalRecordIndex >= 0) {
-            item.MedalMask = class'BTMedals'.static.GetDisplayMask(self, recordIndex, personalRecordIndex);
+            item.MedalMask = class'BTMedals'.static.GetDisplayMask(self, mapIndex, personalRecordIndex);
         }
-        if (personalRecordIndex >= 0 || HasSubLevelPersonalBest(recordIndex, requesterPlayerId)) {
+        if (personalRecordIndex >= 0 || HasSubLevelPersonalBest(mapIndex, requesterPlayerId)) {
             item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
         }
     }
-    if (Rec[recordIndex].PSRL.Length > 0) {
-        item.BestTime = Rec[recordIndex].PSRL[0].SRT;
-        if ((Rec[recordIndex].PSRL[0].Flags & RFLAG_CP) != 0) {
+    if (Rec[mapIndex].PSRL.Length > 0) {
+        item.BestTime = Rec[mapIndex].PSRL[0].SRT;
+        if ((Rec[mapIndex].PSRL[0].Flags & RFLAG_CP) != 0) {
             item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_Checkpoint;
         }
-        playerIndex = Rec[recordIndex].PSRL[0].PLs - 1;
+        playerIndex = Rec[mapIndex].PSRL[0].PLs - 1;
         if (playerIndex >= 0 && playerIndex < playerData.Player.Length) {
             item.HolderName = playerData.Player[playerIndex].PLName;
         }
@@ -597,66 +612,66 @@ final function SortRecords( out array<sSoloRecord> times )
     }
 }
 
-final function bool PlayerLikeMap( int recordSlot, int playerSlot )
+final function bool PlayerLikeMap( int mapIndex, int playerIndex )
 {
     local int i;
 
-    for( i = 0; i < Rec[recordSlot].Likers.Length; ++ i )
+    for( i = 0; i < Rec[mapIndex].Likers.Length; ++ i )
     {
-        if( Rec[recordSlot].Likers[i] == playerSlot )
+        if( Rec[mapIndex].Likers[i] == playerIndex )
         {
             return false;
         }
     }
 
-    for( i = 0; i < Rec[recordSlot].Dislikers.Length; ++ i )
+    for( i = 0; i < Rec[mapIndex].Dislikers.Length; ++ i )
     {
-        if( Rec[recordSlot].Dislikers[i] == playerSlot )
+        if( Rec[mapIndex].Dislikers[i] == playerIndex )
         {
-            Rec[recordSlot].Dislikers.Remove( i, 1 );
+            Rec[mapIndex].Dislikers.Remove( i, 1 );
             break;
         }
     }
 
-    Rec[recordSlot].Likers[Rec[recordSlot].Likers.Length] = playerSlot;
-    UpdateMapRating( recordSlot );
+    Rec[mapIndex].Likers[Rec[mapIndex].Likers.Length] = playerIndex;
+    UpdateMapRating( mapIndex );
     return true;
 }
 
-final function bool PlayerDislikeMap( int recordSlot, int playerSlot )
+final function bool PlayerDislikeMap( int mapIndex, int playerIndex )
 {
     local int i;
 
-    for( i = 0; i < Rec[recordSlot].Dislikers.Length; ++ i )
+    for( i = 0; i < Rec[mapIndex].Dislikers.Length; ++ i )
     {
-        if( Rec[recordSlot].Dislikers[i] == playerSlot )
+        if( Rec[mapIndex].Dislikers[i] == playerIndex )
         {
             return false;
         }
     }
 
-    for( i = 0; i < Rec[recordSlot].Likers.Length; ++ i )
+    for( i = 0; i < Rec[mapIndex].Likers.Length; ++ i )
     {
-        if( Rec[recordSlot].Likers[i] == playerSlot )
+        if( Rec[mapIndex].Likers[i] == playerIndex )
         {
-            Rec[recordSlot].Likers.Remove( i, 1 );
+            Rec[mapIndex].Likers.Remove( i, 1 );
             break;
         }
     }
 
-    Rec[recordSlot].Dislikers[Rec[recordSlot].Dislikers.Length] = playerSlot;
-    UpdateMapRating( recordSlot );
+    Rec[mapIndex].Dislikers[Rec[mapIndex].Dislikers.Length] = playerIndex;
+    UpdateMapRating( mapIndex );
     return true;
 }
 
-private function UpdateMapRating( int recordSlot )
+private function UpdateMapRating( int mapIndex )
 {
-    Rec[recordSlot].ReviewRating = float(Rec[recordSlot].Likers.Length)/float(Rec[recordSlot].Dislikers.Length + Rec[recordSlot].Likers.Length);
+    Rec[mapIndex].ReviewRating = float(Rec[mapIndex].Likers.Length)/float(Rec[mapIndex].Dislikers.Length + Rec[mapIndex].Likers.Length);
 }
 
-final function string GetMapRating( int recordSlot )
+final function string GetMapRating( int mapIndex )
 {
-    return string(Rec[recordSlot].ReviewRating*10.00);
+    return string(Rec[mapIndex].ReviewRating*10.00);
 }
 
 defaultproperties

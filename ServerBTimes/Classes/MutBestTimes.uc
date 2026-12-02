@@ -6,6 +6,7 @@ class MutBestTimes extends Mutator
     dependson(BTStructs)
     dependson(BTServer_PlayersData)
     dependson(BTServer_RecordsData)
+    dependson(BTServer_RecentRecordsData)
     dependson(BTAchievements)
     dependson(BTChallenges)
     dependson(BTActivateKey)
@@ -20,10 +21,9 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 541;
+const BTServerBuildRevision             = 552;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
-const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
-const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
+const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
 const MaxRecentMaps                     = 20;
 
@@ -104,6 +104,7 @@ var() globalconfig int                              GhostPlaybackFPS;
 
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
+var private BTRecentRecordsDataManager RecentRecordsManager;
 
 var BTServer_PlayersData                            PDat;
 var BTPlayersDataManager                            PDatManager;
@@ -120,7 +121,6 @@ var BTStore                                         Store;
 
 var bool
     bPracticeRound,                                                             // Asssault is in Practice Round                                                                // Obsolete?
-    bRecentRecordsUpdated,
     bMaxRoundSet,                                                               // Fixed rounds (default 2 rounds) to 1
     bQuickStart,                                                                // QuickStart is in progress right now
     bLCAMap,                                                                    // Current Map is using LevelConfigActor
@@ -150,10 +150,9 @@ var private int CurCountdown;
 
 var private config bool bUpdateWebOnNextMap;
 
-var globalconfig
-    string
-    LastRecords[MaxRecentRecords],
-    EventDescription;   // "" empty for no event
+// Legacy config input for the one-time Recent Records import.
+var private globalconfig string LastRecords[MaxRecentRecords];
+var globalconfig string EventDescription;
 
 var private array<string> EventMessages;
 
@@ -1816,12 +1815,14 @@ event PostBeginPlay()
         Ranks = Spawn( class'BTRanks', self );
         MRI.PlayerRatingMinRecords = Ranks.GetMinPlayerRecords();
         Ranks.CalcTopLists();
-        if( bUpdateWebOnNextMap )
-        {
-            FullLog( "Writing WebBTimes.html" );
+        if (bUpdateWebOnNextMap || (bGenerateBTWebsite && RecentRecordsManager != none
+            && RecentRecordsManager.NeedsWebsiteUpdate())) {
+            FullLog("Writing WebBTimes.html");
             CreateWebBTimes();
-            bUpdateWebOnNextMap = False;
-            SaveConfig();
+            if (bUpdateWebOnNextMap) {
+                bUpdateWebOnNextMap = false;
+                SaveConfig();
+            }
         }
 
         MRI.PlayersCount = PDat.TotalActivePlayersCount;
@@ -1996,11 +1997,21 @@ final function QueryPlayerRecords( int playerSlot, out array<string> records )
     }
 }
 
-final function QueryPlayerRecentRecords( int playerSlot, out array<string> records )
+final function QueryPlayerRecentRecords(int playerSlot, out array<string> records)
 {
-    if( PDat.Player[playerSlot].RecentSetRecords.Length > 0 )
-    {
-        records = PDat.Player[playerSlot].RecentSetRecords;
+    local int i;
+    local array<BTServer_RecentRecordsData.sPlayerRecord> recent;
+
+    records.Length = 0;
+    if (RecentRecordsManager == none || PDat == none || playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+        return;
+    }
+
+    RecentRecordsManager.GetPlayerRecentRecords(playerSlot + 1, recent);
+    records.Length = recent.Length;
+    for (i = 0; i < recent.Length; ++i) {
+        records[i] = recent[i].MapName @ class'BTClient_Interaction'.default.TimePrimaryColor
+            $ class'BTClient_Interaction'.static.FormatTimeCompact(recent[i].RecordTime);
     }
 }
 
@@ -2145,14 +2156,18 @@ final private function bool ClientExecuted( PlayerController sender, string comm
     switch( command )
     {
         case "recentrecords":
-            Rep = GetRep( sender );
-            if( Rep != None )
-            {
+            Rep = GetRep(sender);
+            if (Rep != none) {
+                QueryRecentTopRecords(output, MaxRecentRecords);
                 Rep.ClientCleanText();
                 Rep.ClientSendText("Most Recent Records");
-                Rep.ClientSendText("");   // new line!
-                for( i = 0; i < MaxRecentRecords; ++ i )
-                    Rep.ClientSendText( LastRecords[MaxRecentRecords-(i+1)] );
+                Rep.ClientSendText("");
+                if (output.Length == 0) {
+                    Rep.ClientSendText("No recent #1 records.");
+                }
+                for (i = 0; i < output.Length; ++i) {
+                    Rep.ClientSendText(output[i]);
+                }
             }
             break;
 
@@ -2257,8 +2272,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
                 else
                 {
                     Rep.ClientSendText(cGold$"Most recent records:");
-                    for( i = output.Length - 1; i >= 0; -- i )
-                    {
+                    for (i = 0; i < output.Length; ++i) {
                         Rep.ClientSendText(output[i]);
                     }
                 }
@@ -4474,6 +4488,11 @@ function DebugObjects()
 
 private final function Free()
 {
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.Destroy();
+        RecentRecordsManager = none;
+    }
+
     if( Notify != none )
     {
         Notify.Free();
@@ -5092,7 +5111,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
     local BTClient_ClientReplication CR;
     local int numFullHealths;
     local byte hasNewRecord;
-    local float playTime;
+    local float playTime, previousLeadTime;
     local bool hasManagedHealthAchievement, isDirty;
 
     CR = GetRep( PC );
@@ -5114,6 +5133,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
     }
 
     playTime = Level.TimeSeconds - CR.RunTimer.StartedAt;
+    previousLeadTime = GetDisplacedLeadTime(myLevel.MapIndex, playTime);
     if( bGroupMap )
     {
         GroupManager.GetMembersByGroupIndex( groupindex, GroupMembers );
@@ -5133,9 +5153,6 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
             CR = GetRep( PlayerController(GroupMembers[i]) );
             if (SubmitPlayerTime( PlayerController(GroupMembers[i]), CR, myLevel, playTime, xp, hasNewRecord )) {
                 CurMode.ProcessPlayerRecord( PlayerController(GroupMembers[i]), CR, myLevel, playTime );
-                if (hasNewRecord == 1) {
-                    NotifyNewRecord( CR.myPlayerSlot, myLevel.MapIndex, playTime );
-                }
                 isDirty = true;
             }
 
@@ -5154,17 +5171,13 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
         if( SubmitPlayerTime( PC, CR, myLevel, playTime,, hasNewRecord ) )
         {
             CurMode.ProcessPlayerRecord( PC, CR, myLevel, playTime );
-            if( hasNewRecord == 1 )
-            {
-                NotifyNewRecord( CR.myPlayerSlot, myLevel.MapIndex, playTime );
-            }
-
             isDirty = true;
         }
         LiftPlayer(PC);
     }
 
     if (isDirty) {
+        RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 
@@ -5228,9 +5241,8 @@ final private function bool SubmitPlayerTime(
 {
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
-    local string finishTime;
     local int checkpoints, checkpointRespawns, previousRank;
-    local int i, playerId, PLi, l, tmpSlot, playerIndex;
+    local int i, playerId, PLi, l, playerIndex;
     local byte oldMedals, recordMedals, newMedals;
     local float previousRecordTime, score, finishDiff;
     local int numObjectives;
@@ -5245,7 +5257,6 @@ final private function bool SubmitPlayerTime(
 
     // macro to playerslot.
     mapIndex = myLevel.MapIndex;
-    finishTime = class'BTClient_Interaction'.static.FormatTimeCompact(playTime);
     completion.LevelName = myLevel.GetLevelName();
     completion.FinishTime = playTime;
     if (CheckPointHandler != none) {
@@ -5378,6 +5389,9 @@ final private function bool SubmitPlayerTime(
         recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
         newMedals = byte(recordMedals & ~oldMedals);
         completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
+        if (RecentRecordsManager != none) {
+            AddRecentRecord(mapIndex, playerIndex, completion.Rank, playTime);
+        }
         if (previousRank > 0) {
             completion.RankGain = previousRank - completion.Rank;
         }
@@ -5428,7 +5442,6 @@ final private function bool SubmitPlayerTime(
             PDatManager.ProgressAchievementByID( playerIndex, 'points_0' );
         }
 
-        AddRecentSetRecordToPlayer( playerIndex, myLevel.GetFullName( CurrentMapName ) @ Class'BTClient_Interaction'.default.TimePrimaryColor$finishTime );
         if( PLi == 0 ) // This is the best one of all...
         {
             bNewTopRecord = 1;
@@ -5455,13 +5468,6 @@ final private function bool SubmitPlayerTime(
 
                     // Robin Hood
                     PDatManager.ProgressAchievementByType( playerIndex, 'StealRecord', 1 );
-
-                    tmpSlot = RDat.Rec[mapIndex].PSRL[1].PLs-1;
-                    PDat.Player[tmpSlot].RecentLostRecords[PDat.Player[tmpSlot].RecentLostRecords.Length] =
-                        $ Class'BTClient_Interaction'.default.TimeCheckColor
-                        $ Class'BTClient_Interaction'.static.FormatTimeInverted( finishDiff ) $ cWhite
-                        @ myLevel.GetFullName( CurrentMapName )
-                        @ "by" @ myLevel.TopRanks;
 
                     RDat.Rec[mapIndex].TMFailures = 0;
                     ++ RDat.Rec[mapIndex].TMHijacks;    // Amount of times this record has been hijacked.
@@ -5548,7 +5554,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     local BTClient_ClientReplication CR;
     local byte inNewTopRecord;
     local bool isDirty;
-    local float playTime;
+    local float playTime, previousLeadTime;
 
     if( ASGameReplicationInfo(AssaultGame.GameReplicationInfo).RoundWinner == ERW_None )
     {
@@ -5556,6 +5562,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     }
 
     playTime = Level.TimeSeconds - MRI.MatchStartTime;
+    previousLeadTime = GetDisplacedLeadTime(myLevel.MapIndex, playTime);
 
     contributors = GetBestPlayers();
     for( i = 0; i < contributors.Length; ++ i )
@@ -5569,6 +5576,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     }
 
     if (isDirty) {
+        RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 
@@ -5587,27 +5595,73 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     }
 }
 
-final function NotifyNewRecord( int playerSlot, int mapIndex, float playTime )
+private function float GetDisplacedLeadTime(int mapIndex, float playTime)
+{
+    local float bestTime;
+
+    if (RecentRecordsManager != none && mapIndex >= 0 && mapIndex < RDat.Rec.Length
+        && RDat.Rec[mapIndex].PSRL.Length > 0) {
+        bestTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+        if (bestTime > playTime) {
+            return bestTime;
+        }
+    }
+    return 0.0;
+}
+
+private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
+{
+    local BTServer_RecentRecordsData.sLostRecord record;
+    local int i, playerId, count;
+    local float newLeadTime;
+
+    if (previousLeadTime <= 0.0) {
+        return;
+    }
+
+    newLeadTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+    if (newLeadTime >= previousLeadTime) {
+        return;
+    }
+
+    // Read the final table so teammates who set the new best stay in first place.
+    count = RDat.Rec[mapIndex].PSRL.Length;
+    while (i < count && RDat.Rec[mapIndex].PSRL[i].SRT < previousLeadTime) {
+        ++i;
+    }
+    if (i == count || RDat.Rec[mapIndex].PSRL[i].SRT != previousLeadTime) {
+        return;
+    }
+
+    record.MapName = RDat.Rec[mapIndex].TMN;
+    record.NewHolderId = RDat.Rec[mapIndex].PSRL[0].PLs;
+    record.TimeGained = previousLeadTime - newLeadTime;
+    while (i < count && RDat.Rec[mapIndex].PSRL[i].SRT == previousLeadTime) {
+        playerId = RDat.Rec[mapIndex].PSRL[i].PLs;
+        if (playerId > 0 && playerId <= PDat.Player.Length) {
+            RecentRecordsManager.AddLostRecord(playerId, record);
+        }
+        ++i;
+    }
+}
+
+private function QueryRecentTopRecords(out array<string> records, int limit)
 {
     local int i;
+    local array<BTClient_ClientReplication.sRecentRecordRow> recent;
 
-    if( !bRecentRecordsUpdated )
-    {
-        for( i = 1; i < MaxRecentRecords; ++ i )
-            LastRecords[i - 1] = LastRecords[i];
+    records.Length = 0;
+    if (RecentRecordsManager == none) {
+        return;
+    }
 
-        bRecentRecordsUpdated = True;
+    RecentRecordsManager.GetRecentTopRecords(recent, limit);
+    records.Length = recent.Length;
+    for (i = 0; i < recent.Length; ++i) {
+        records[i] = recent[i].MapName @ class'BTClient_Interaction'.default.TimePrimaryColor
+            $ TimeToStr(recent[i].RecordTime) $ cWhite @ "by" @ class'HUD'.default.GoldColor
+            $ recent[i].PlayerName;
     }
-    LastRecords[MaxRecentRecords - 1] = RDat.Rec[mapIndex].TMN
-        @ Class'BTClient_Interaction'.default.TimePrimaryColor
-        $ TimeToStr( playTime )$cWhite
-        @ "by" @ Class'HUD'.Default.GoldColor
-        $ GetRecordTopHolders( mapIndex );
-    if( bGenerateBTWebsite )
-    {
-        bUpdateWebOnNextMap = True;
-    }
-    SaveConfig();
 }
 
 // Team-Trial Method
@@ -5746,6 +5800,9 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
             CR.OnRequestMedalTarget = MedalTarget.Request;
+            if (RecentRecordsManager != none) {
+                CR.OnRecentRecordsSubscription = RecentRecordsManager.SetSubscription;
+            }
             CR.OnMedalTargetAction = MedalTarget.Act;
             CR.OnFinishTrialBriefing = InternalOnFinishTrialBriefing;
             CR.OnPlayBriefingTrial = InternalOnPlayBriefingTrial;
@@ -5882,10 +5939,16 @@ function NotifyLogout( Controller Exiting )
 
         CheckPointHandler.FlushSavedCheckpoints();
     }
-    if (GhostManager != none && Exiting != none && !Level.bLevelChange) {
+    if (Exiting != none && !Level.bLevelChange && (GhostManager != none || RecentRecordsManager != none)) {
         client = class'BTClient_ClientReplication'.static.GetCRI(Exiting.PlayerReplicationInfo);
         if (client != none) {
-            GhostManager.RemoveEmptyLevelGhosts(client.PlayingLevel, Exiting);
+            if (GhostManager != none) {
+                GhostManager.RemoveEmptyLevelGhosts(client.PlayingLevel, Exiting);
+            }
+            if (RecentRecordsManager != none) {
+                RecentRecordsManager.RemoveSubscriber(client);
+                client.OnRecentRecordsSubscription = none;
+            }
         }
     }
     super.NotifyLogout( exiting );
@@ -6106,7 +6169,7 @@ private function UpdateScoreboard( PlayerController PC )
 //  Note:   This is called before GameReplicationInfo etc is initialized
 private function CreateWebBTimes()
 {
-    local array<string> SS;
+    local array<string> SS, recentRecords;
     local int Pos, i, j;
     local FileLog FF;
     local string S, T, versionString;
@@ -6249,17 +6312,19 @@ private function CreateWebBTimes()
     $"<tr><td><p>Registered Maps</p></td><td><p>"$RDat.Rec.Length$"</p></td><tr>"
     $"<tr><td><p>Registered Players</p></td><td><p>"$PDat.Player.Length$"</p></td><tr>";
 
-    // Write Recent Records
-    ++ Pos;
-    SS.Length = Pos+1;
-    SS[Pos] = "<tr><td><b>Last "$MaxRecentRecords$" Recent Records</b></td><td><b>Map</b></td></tr>";
+    QueryRecentTopRecords(recentRecords, MaxRecentRecords);
+    if (recentRecords.Length > 0) {
+        ++Pos;
+        SS.Length = Pos + 1;
+        SS[Pos] = "<tr><td><b>Recent #1 Records</b></td><td><b>Map</b></td></tr>";
 
-    // Note: Reverse printed!
-    for( i = 0; i < MaxRecentRecords; ++ i )
-    {
-        ++ Pos;
-        SS.Length = Pos+1;
-        SS[Pos] = "<tr><td><p>Record("$i+1$")</p></td><td><p>"$%LastRecords[MaxRecentRecords-(i+1)]$"</p></td><tr>";
+        for (i = 0; i < recentRecords.Length; ++i) {
+            S = %recentRecords[i];
+            S = Repl(Repl(Repl(S, "&", "&amp;"), "<", "&lt;"), ">", "&gt;");
+            ++Pos;
+            SS.Length = Pos + 1;
+            SS[Pos] = "<tr><td><p>Record("$(i + 1)$")</p></td><td><p>"$S$"</p></td></tr>";
+        }
     }
 
     if( History.Length > 0 )
@@ -6291,7 +6356,10 @@ private function CreateWebBTimes()
     //==========================================================================
 
     // Create the .html!.
-    FF = Spawn( class'FileLog' );
+    FF = Spawn(class'FileLog');
+    if (FF == none) {
+        return;
+    }
     FF.OpenLog( "WebBTimes", "html", true );
     j = SS.Length;
     for( i = 0; i < j; ++ i )
@@ -6299,6 +6367,9 @@ private function CreateWebBTimes()
     FF.CloseLog();
     FF.Destroy();
 
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.MarkWebsiteUpdated();
+    }
     FullLog( "*** Generated ../UserLogs/WebBTimes.html ***" );
 
     // Tell the remote server to download the WebBTimes.html from this server
@@ -6343,6 +6414,7 @@ function GetServerPlayers( out GameInfo.ServerResponseLine ServerState )
 function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
 {
     local string versionString;
+    local array<string> recentRecords;
 
     if( CurMode != None )
     {
@@ -6355,7 +6427,10 @@ function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
     Level.Game.AddServerDetail( ServerState, RulesGroup, "Version:"@versionString );
     if( ModeIsTrials() )
     {
-        Level.Game.AddServerDetail( ServerState, RulesGroup, "Most Recent Record:"@LastRecords[MaxRecentRecords-1] );
+        QueryRecentTopRecords(recentRecords, 1);
+        if (recentRecords.Length > 0) {
+            Level.Game.AddServerDetail(ServerState, RulesGroup, "Most Recent Record:" @ recentRecords[0]);
+        }
         Level.Game.AddServerDetail( ServerState, RulesGroup, "Ghost Enabled:"@bSpawnGhost );
         Level.Game.AddServerDetail( ServerState, RulesGroup, "Rankings Enabled:"@bShowRankings );
         Level.Game.AddServerDetail( ServerState, RulesGroup, lzClientSpawn $ " Allowed:"@CurMode.CanSetClientSpawn() );
@@ -6565,11 +6640,10 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
         }
         Store.ModifyPlayer( PC, PDat, CRI );
     }
-    class'BTTrialBriefing'.static.CaptureLoginRecap(self, CRI);
-    if (PDat.Player[playerIndex].RecentLostRecords.Length >= 5) {
+    class'BTTrialBriefing'.static.CaptureLoginRecap(self, CRI, RecentRecordsManager);
+    if (CRI.BriefingRecap.LostLeads >= 5) {
         PDatManager.ProgressAchievementByID(playerIndex, 'records_1');
     }
-    PDat.Player[playerIndex].RecentLostRecords.Length = 0;
 
     if (PC.PlayerReplicationInfo.bOnlySpectator) {
         CRI.bBriefingSpawnPending = false;
@@ -6797,6 +6871,20 @@ final function float GetAverageRecordTime(int recordSlot)
     return mean / i;
 }
 
+private function AddRecentRecord(int mapIndex, int playerIndex, int rank, float playTime)
+{
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    row.Rank = rank;
+    row.MapName = RDat.Rec[mapIndex].TMN;
+    row.RecordTime = playTime;
+    row.PlayerName = PDat.Player[playerIndex].PLName;
+    row.CountryCode = PDat.Player[playerIndex].IpCountry;
+    row.Tier = RDat.Rec[mapIndex].MapTier;
+    row.Date = RDat.DateToCompactDate(Level.Year, Level.Month, Level.Day);
+    RecentRecordsManager.AddRecord(row, playerIndex + 1);
+}
+
 private function LoadData()
 {
     PDatManager = Spawn( class'BTPlayersDataManager', self );
@@ -6804,12 +6892,38 @@ private function LoadData()
 
     RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
+
+    RecentRecordsManager = Spawn(class'BTRecentRecordsDataManager', self);
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.Init();
+        ImportLegacyRecentRecords();
+        class'BTLegacyRecentRecords'.static.ImportLostRecords(RecentRecordsManager, PDat);
+    }
+}
+
+private function ImportLegacyRecentRecords()
+{
+    local int i;
+    local array<string> legacyTopRecords;
+
+    if (!RecentRecordsManager.NeedsLegacyImport()) {
+        return;
+    }
+
+    legacyTopRecords.Length = ArrayCount(LastRecords);
+    for (i = 0; i < legacyTopRecords.Length; ++i) {
+        legacyTopRecords[i] = LastRecords[i];
+    }
+    class'BTLegacyRecentRecords'.static.Import(RecentRecordsManager, PDat, legacyTopRecords);
 }
 
 private function LockData()
 {
     PDatManager.Lock();
     RDatManager.Lock();
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.Lock();
+    }
 }
 
 final function SaveRecords()
@@ -6834,6 +6948,9 @@ final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap
 
     SaveRecords();
     SavePlayers();
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.Save(true);
+    }
 }
 
 private function bool MergeRecordsData( string uvxFileName )
@@ -6985,21 +7102,6 @@ private function AddHistory( string NewLine )
     History[History.Length] = NewLine;
 }
 
-// TODO: Deprecate
-private function AddRecentSetRecordToPlayer( int playerIndex, string Text )
-{
-    local int j;
-
-    j = PDat.Player[playerIndex].RecentSetRecords.Length;
-    if( j >= MaxPlayerRecentRecords )
-    {
-        PDat.Player[playerIndex].RecentSetRecords.Remove( 0, 1 );
-        -- j;
-    }
-    PDat.Player[playerIndex].RecentSetRecords[j] = Text;
-    PDatManager.MarkDirty();
-}
-
 private function int GetGroupTaskPoints( int groupIndex )
 {
     local int i, points;
@@ -7142,7 +7244,7 @@ defaultproperties
     cWhite=(R=255,G=255,B=255,A=255)
     cRed=(R=255,G=0,B=0,A=255)
     cGreen=(R=0,G=255,B=0,A=255)
-    cEnd="«"
+    cEnd="ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â«"
 
     PointsPerObjective=0.25
     PointsPerLevel=1
@@ -7181,21 +7283,6 @@ defaultproperties
     bGenerateBTWebsite=True
     MaxItemsToReplicatePerTick=4
 
-    LastRecords(0)="N/A"
-    LastRecords(1)="N/A"
-    LastRecords(2)="N/A"
-    LastRecords(3)="N/A"
-    LastRecords(4)="N/A"
-    LastRecords(5)="N/A"
-    LastRecords(6)="N/A"
-    LastRecords(7)="N/A"
-    LastRecords(8)="N/A"
-    LastRecords(9)="N/A"
-    LastRecords(10)="N/A"
-    LastRecords(11)="N/A"
-    LastRecords(12)="N/A"
-    LastRecords(13)="N/A"
-    LastRecords(14)="N/A"
 
     Commands(0)=(Cmd="DeleteRecord",Params=("None"),Help="Deletes the record of the currently played map and creates a clean new record slot")
     Commands(1)=(Cmd="DeleteRecordByName",Params=("MapName"),Help="Deletes the record of the specified map but doesn't create a new record slot")

@@ -157,6 +157,22 @@ struct sCompetitorStats
 
 var transient sCompetitorStats CompetitorStats;
 
+const RecentRecordLimit = 50;
+
+struct sRecentRecordRow
+{
+    var int Sequence, Rank;
+    var string MapName, PlayerName, CountryCode;
+    var float RecordTime, Tier;
+    var int Date;
+};
+
+var transient array<sRecentRecordRow> RecentRecordRows;
+var private transient array<sRecentRecordRow> PendingRecentRecordRows;
+var transient bool bRecentRecordsLoading, bRecentRecordsLoaded;
+var private transient bool bRecentRecordsSubscribed;
+var private transient int RecentRecordsSubscriptionId;
+
 struct sMedalTargetRow
 {
     var int MapIndex;
@@ -444,6 +460,7 @@ replication
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientBriefingActionResult,
+        ClientBeginRecentRecords, ClientAddRecentRecord, ClientEndRecentRecords,
         ClientBeginMedalTargetPage, ClientAddMedalTargetRow, ClientEndMedalTargetPage,
         ClientMedalTargetActionResult, ClientAddMedalTargetDifficulty,
         ClientOpenCheckpointMenu,
@@ -462,7 +479,7 @@ replication
         ServerRequestPlayerItems, ServerRequestStoreItems,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
         ServerPlayBriefingTrial, ServerRequestMedalTarget, ServerMedalTargetAction,
-        ServerRequestPlayerRanks, ServerRequestRecordRanks,
+        ServerRequestPlayerRanks, ServerRequestRecordRanks, ServerSetRecentRecordsSubscribed,
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
         ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
@@ -510,6 +527,100 @@ delegate OnBeginMedalTargetPage(int requestId, int page, int pages, int total);
 delegate OnAddMedalTargetRow(int requestId, sMedalTargetRow row);
 delegate OnEndMedalTargetPage(int requestId);
 delegate OnMedalTargetActionResult(int requestId, string status, bool bPinned);
+
+delegate OnRecentRecordsSubscription(BTClient_ClientReplication client, bool bSubscribe, int subscriptionId);
+delegate OnRecentRecordsChanged(optional sRecentRecordRow row, optional bool bLive);
+
+static final function int GetRecentRecordLimit()
+{
+    return RecentRecordLimit;
+}
+
+final simulated function SetRecentRecordsSubscribed(bool bSubscribe)
+{
+    if (bRecentRecordsSubscribed == bSubscribe) {
+        return;
+    }
+
+    bRecentRecordsSubscribed = bSubscribe;
+    bRecentRecordsLoading = bSubscribe;
+    PendingRecentRecordRows.Length = 0;
+    if (bSubscribe) {
+        ++RecentRecordsSubscriptionId;
+    }
+    ServerSetRecentRecordsSubscribed(bSubscribe, RecentRecordsSubscriptionId);
+}
+
+final function ServerSetRecentRecordsSubscribed(bool bSubscribe, int subscriptionId)
+{
+    if (Owner != none && subscriptionId > 0) {
+        OnRecentRecordsSubscription(self, bSubscribe, subscriptionId);
+    }
+}
+
+final simulated function ClientBeginRecentRecords(int subscriptionId)
+{
+    if (bRecentRecordsSubscribed && RecentRecordsSubscriptionId == subscriptionId) {
+        PendingRecentRecordRows.Length = 0;
+        bRecentRecordsLoading = true;
+    }
+}
+
+final simulated function ClientAddRecentRecord(int subscriptionId, sRecentRecordRow row)
+{
+    if (!bRecentRecordsSubscribed || RecentRecordsSubscriptionId != subscriptionId || row.Sequence <= 0) {
+        return;
+    }
+
+    if (bRecentRecordsLoading) {
+        InsertRecentRecord(PendingRecentRecordRows, row);
+    } else if (InsertRecentRecord(RecentRecordRows, row)) {
+        OnRecentRecordsChanged(row, true);
+    }
+}
+
+final simulated function ClientEndRecentRecords(int subscriptionId)
+{
+    if (!bRecentRecordsSubscribed || RecentRecordsSubscriptionId != subscriptionId || !bRecentRecordsLoading) {
+        return;
+    }
+
+    RecentRecordRows = PendingRecentRecordRows;
+    PendingRecentRecordRows.Length = 0;
+    bRecentRecordsLoading = false;
+    bRecentRecordsLoaded = true;
+    OnRecentRecordsChanged();
+}
+
+private final simulated function bool InsertRecentRecord(out array<sRecentRecordRow> rows, sRecentRecordRow row)
+{
+    local int index, i, count;
+    local bool bTopRecord;
+
+    while (index < rows.Length && rows[index].Sequence > row.Sequence) {
+        ++index;
+    }
+    if (index < rows.Length && rows[index].Sequence == row.Sequence) {
+        return false;
+    }
+
+    rows.Insert(index, 1);
+    rows[index] = row;
+
+    // Keep room for recent top records even when personal bests arrive more often.
+    bTopRecord = row.Rank == 1;
+    for (i = 0; i < rows.Length; ++i) {
+        if ((rows[i].Rank == 1) == bTopRecord) {
+            ++count;
+            if (count > RecentRecordLimit) {
+                rows.Remove(i, 1);
+                return i != index;
+            }
+        }
+    }
+
+    return true;
+}
 
 final function ServerRequestMedalTarget(int requestId, int page, byte tier, byte difficulty, bool bPinned)
 {

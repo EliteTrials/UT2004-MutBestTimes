@@ -4,16 +4,17 @@ class BTDataManagerBase extends Info
 var private bool bDirty, bLocked;
 var protected const noexport string DataFileName;
 
-final function Save()
+final function Save(optional bool bOnlyIfDirty)
 {
     assert DataFileName != "";
 
-    if (bLocked) {
+    if (bLocked || (bOnlyIfDirty && !bDirty)) {
         return;
     }
 
-    Level.Game.SavePackage(DataFileName);
-    bDirty = false;
+    if (Level.Game.SavePackage(DataFileName)) {
+        bDirty = false;
+    }
 }
 
 // Marks the records data dirty, meaning the data has been modified and requires saving.

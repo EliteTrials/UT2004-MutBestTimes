@@ -6,6 +6,7 @@ var private automated GUITabControl Tabs;
 var private automated BTGUI_QueryPanel QueryPanel;
 var private BTGUI_PlayerRankingsScoreboard PlayersScoreboard;
 var private BTGUI_RecordRankingsScoreboard RecordsScoreboard;
+var private BTGUI_RecentRecordsScoreboard RecentRecordsScoreboard;
 
 var private BTClient_ClientReplication Client;
 
@@ -39,6 +40,13 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
         true
     );
 
+    Tabs.AddTab(
+        "Recent Records",
+        string(class'BTGUI_RecentRecordsScoreboard'),
+        RecentRecordsScoreboard,
+        "View a live feed of personal bests and #1 records"
+    );
+
     class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
 }
 
@@ -56,6 +64,17 @@ function LevelChanged()
 
 function bool InternalOnPreDraw(Canvas C)
 {
+    local bool bRecentTab;
+
+    bRecentTab = Tabs.ActiveTab != none && Tabs.ActiveTab.MyPanel == RecentRecordsScoreboard;
+    if (bRecentTab) {
+        TableFrame.WinWidth = 1.0;
+    } else {
+        TableFrame.WinWidth = default.TableFrame.WinWidth;
+    }
+    if (QueryPanel.bVisible == bRecentTab) {
+        QueryPanel.SetVisibility(!bRecentTab);
+    }
     Tabs.TabHeight = FClamp(C.SizeY * 0.036, 35, 50);
     Tabs.SetPosition(
         TableFrame.ActualLeft() + 12, TableFrame.ActualTop() + 12,
@@ -71,6 +90,7 @@ private function Connect()
     local PlayerController player;
 
     if (Controller == none || PageOwner == none || Controller.ActivePage != PageOwner || !bVisible) {
+        RecentRecordsScoreboard.Disconnect();
         return;
     }
 
@@ -89,7 +109,11 @@ private function Connect()
         Client = class'BTClient_ClientReplication'.static.GetRep(player);
     }
 
-    if (Client == none || Client.RankingsView == self) {
+    if (Client == none) {
+        return;
+    }
+    if (Client.RankingsView == self) {
+        UpdateRecentRecordsSubscription();
         return;
     }
 
@@ -120,10 +144,27 @@ private function InternalOnRankingsTabChanged(GUIComponent sender)
     } else {
         PlayersScoreboard.Disconnect(Client);
     }
+    UpdateRecentRecordsSubscription();
+}
+
+private function UpdateRecentRecordsSubscription()
+{
+    if (bVisible && Controller != none && PageOwner != none && Controller.ActivePage == PageOwner
+        && Tabs.ActiveTab != none && Tabs.ActiveTab.MyPanel == RecentRecordsScoreboard) {
+        RecentRecordsScoreboard.Connect(Client);
+    } else {
+        RecentRecordsScoreboard.Disconnect();
+    }
+}
+
+private function InternalOnHide()
+{
+    RecentRecordsScoreboard.Disconnect();
 }
 
 private function Disconnect()
 {
+    RecentRecordsScoreboard.Disconnect();
     if (Client != none && Client.RankingsView == self) {
         PlayersScoreboard.Disconnect(Client);
         RecordsScoreboard.Disconnect(Client);
@@ -241,6 +282,7 @@ defaultproperties
 {
     PropagateVisibility=false
     OnPreDraw=InternalOnPreDraw
+    OnHide=InternalOnHide
 
     Begin Object Class=BTGUI_SectionPanel Name=oTableFrame
         WinWidth=0.640
@@ -276,6 +318,10 @@ defaultproperties
         OnQueryMap=InternalOnQueryMap
     End Object
     RecordsScoreboard=oRecordsPanel
+
+    Begin Object Class=BTGUI_RecentRecordsScoreboard Name=oRecentRecordsPanel
+    End Object
+    RecentRecordsScoreboard=oRecentRecordsPanel
 
     Begin Object Class=BTGUI_QueryPanel Name=oQueryPanel
         WinWidth=0.350
