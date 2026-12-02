@@ -192,18 +192,30 @@ final function bool HasPlayerStart()
 
 final function ResetObjective()
 {
+    if (MyObjective == none) {
+        return;
+    }
+
     MyObjective.Reset();
     MyObjective.DefenderTeamIndex = 1;
 }
 
 final simulated function ShowObjective()
 {
-	MyObjective.bUsePriorityOnHUD = true;
+    if (MyObjective == none) {
+        return;
+    }
+
+    MyObjective.bUsePriorityOnHUD = true;
 }
 
 final simulated function HideObjective()
 {
-	MyObjective.bUsePriorityOnHUD = false;
+    if (MyObjective == none) {
+        return;
+    }
+
+    MyObjective.bUsePriorityOnHUD = false;
 }
 
 final simulated function GameObjective GetObjective()
