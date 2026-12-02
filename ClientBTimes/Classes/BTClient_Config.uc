@@ -6,13 +6,25 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 1.7;
+const CONFIG_VERSION = 1.8;
+const MinHUDScale = 0.5;
+const MaxHUDScale = 2.0;
 
 var globalconfig float SavedWithVersion;
 
-var() globalconfig
-    int
-    ScreenFontSize;
+// Read once to carry older font preferences into the overall scale.
+var globalconfig int ScreenFontSize;
+
+var globalconfig float
+    BestTimesHUDScale,
+    RecordsHUDScale,
+    RunTimerHUDScale,
+    CrosshairHUDScale,
+    MovementHUDScale,
+    WorldMarkersHUDScale,
+    NotificationsHUDScale,
+    StatusHUDScale,
+    ScoreboardHUDScale;
 
 var() globalconfig
     bool
@@ -41,7 +53,8 @@ var() globalconfig
     bDisplayDodgeTiming,
     bDodgeTimerAboveSpeed,
     bShowDodgeDirectionalArrows,
-    bDisplayPlayerExperience;
+    bDisplayPlayerExperience,
+    bShowRecordIcons;
 
 #exec obj load file="MenuSounds.uax"
 
@@ -101,10 +114,6 @@ private static function PatchSavedData( BTClient_Config cfg )
         cfg.CTable = default.CTable;
     }
 
-    if (cfg.SavedWithVersion < 1.1) {
-        cfg.ScreenFontSize = default.ScreenFontSize;
-    }
-
     // New achievement sound
     if (cfg.SavedWithVersion < 1.3) {
         cfg.AchievementSound = default.AchievementSound;
@@ -126,6 +135,27 @@ private static function PatchSavedData( BTClient_Config cfg )
         cfg.bDisplayTied = default.bDisplayTied;
         cfg.TiedSound = default.TiedSound;
     }
+
+    if (cfg.SavedWithVersion < 1.8 && cfg.BestTimesHUDScale == default.BestTimesHUDScale) {
+        cfg.BestTimesHUDScale = ClampHUDScale(1.0 + (cfg.ScreenFontSize - 1)*0.15);
+    }
+}
+
+static final function float ClampHUDScale(float scale)
+{
+    return FClamp(scale, MinHUDScale, MaxHUDScale);
+}
+
+final function float GetHUDScale(PlayerController player, float areaScale)
+{
+    local float gameScale;
+
+    gameScale = 1.0;
+    if (player != none && player.myHUD != none && player.myHUD.HUDScale > 0.0) {
+        gameScale = player.myHUD.HUDScale;
+    }
+
+    return gameScale*ClampHUDScale(BestTimesHUDScale)*ClampHUDScale(areaScale);
 }
 
 // Thanks to Gugi(ClanManager), used with permission.
@@ -154,7 +184,16 @@ final static function Interactions.EInputKey ConvertToKey( string KeyStr ) // Co
 final function ResetSavedData()
 {
     RankingTableKey                 = default.RankingTableKey;
-    ScreenFontSize                  = default.ScreenFontSize;
+    bShowRecordIcons               = default.bShowRecordIcons;
+    BestTimesHUDScale               = default.BestTimesHUDScale;
+    RecordsHUDScale                 = default.RecordsHUDScale;
+    RunTimerHUDScale                = default.RunTimerHUDScale;
+    CrosshairHUDScale               = default.CrosshairHUDScale;
+    MovementHUDScale                = default.MovementHUDScale;
+    WorldMarkersHUDScale            = default.WorldMarkersHUDScale;
+    NotificationsHUDScale           = default.NotificationsHUDScale;
+    StatusHUDScale                  = default.StatusHUDScale;
+    ScoreboardHUDScale              = default.ScoreboardHUDScale;
     bPlayTickSounds                 = default.bPlayTickSounds;
     TickSound                       = default.TickSound;
     LastTickSound                   = default.LastTickSound;
@@ -197,6 +236,16 @@ defaultproperties
 
     RankingTableKey=IK_F12
     ScreenFontSize=1
+    bShowRecordIcons=false
+    BestTimesHUDScale=1.0
+    RecordsHUDScale=1.0
+    RunTimerHUDScale=1.0
+    CrosshairHUDScale=1.0
+    MovementHUDScale=1.0
+    WorldMarkersHUDScale=1.0
+    NotificationsHUDScale=1.0
+    StatusHUDScale=1.0
+    ScoreboardHUDScale=1.0
 
     bPlayTickSounds=true
     TickSound=Sound'MenuSounds.select3'

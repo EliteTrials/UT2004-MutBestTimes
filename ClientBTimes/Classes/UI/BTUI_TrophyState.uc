@@ -40,6 +40,7 @@ static function RenderComplexMessage(
     local bool oldCenter;
     local Color oldDrawColor, borderColor, panelColor, headerColor, earnedColor;
     local Font oldFont;
+    local float scale;
     local string titleText;
     local Texture trophyIcon;
     local BTTrophyEventInfo trophyInfo;
@@ -56,21 +57,22 @@ static function RenderComplexMessage(
     oldStyle = C.Style;
     oldDrawColor = C.DrawColor;
     oldFont = C.Font;
+    scale = class'BTClient_Resources'.static.GetNotificationHUDScale(C);
     oldCenter = C.bCenter;
 
-    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, Font'UT2003Fonts.jFontSmallText800x600', scale);
     C.bCenter = false;
 
-    cardWidth = FMin(520, C.ClipX * 0.72);
-    cardWidth = FMin(cardWidth, C.ClipX - 24);
-    cardHeight = 104;
+    cardWidth = FMin(520*scale, C.ClipX * 0.72);
+    cardWidth = FMin(cardWidth, C.ClipX - 24*scale);
+    cardHeight = 104*scale;
     cardX = (C.ClipX - cardWidth) * 0.5;
     cardY = C.CurY;
-    iconSize = FMin(68, cardHeight - 24);
-    iconX = cardX + 18;
+    iconSize = FMin(68*scale, cardHeight - 24*scale);
+    iconX = cardX + 18*scale;
     iconY = cardY + (cardHeight - iconSize) * 0.5;
-    textX = iconX + iconSize + 18;
-    textWidth = cardX + cardWidth - textX - 16;
+    textX = iconX + iconSize + 18*scale;
+    textWidth = cardX + cardWidth - textX - 16*scale;
     titleText = class'BTStaticUtils'.static.FitMessageText(C, trophyInfo.TrophyEvent.Title, textWidth);
 
     borderColor = C.MakeColor(44, 143, 114);
@@ -86,18 +88,18 @@ static function RenderComplexMessage(
 
     C.DrawColor = panelColor;
     C.DrawColor.A = 244;
-    C.SetPos(cardX + 1, cardY + 1);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 2, cardHeight - 2, 0, 0, 1, 1);
+    C.SetPos(cardX + scale, cardY + scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 2*scale, cardHeight - 2*scale, 0, 0, 1, 1);
 
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.DrawColor.A = 26;
-    C.SetPos(cardX + 3, cardY + 3);
-    C.DrawTileClipped(Texture'BTScoreBoardBG', cardWidth - 6, cardHeight - 6, 0, 0, 256, 256);
+    C.SetPos(cardX + 3*scale, cardY + 3*scale);
+    C.DrawTileClipped(Texture'BTScoreBoardBG', cardWidth - 6*scale, cardHeight - 6*scale, 0, 0, 256, 256);
 
     C.DrawColor = borderColor;
     C.DrawColor.A = 255;
-    C.SetPos(cardX + 2, cardY + 2);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 4, 3, 0, 0, 1, 1);
+    C.SetPos(cardX + 2*scale, cardY + 2*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 4*scale, 3*scale, 0, 0, 1, 1);
 
     trophyIcon = default.TrophyDefaultIcon;
     if (trophyIcon != none) {
@@ -109,15 +111,15 @@ static function RenderComplexMessage(
 
     C.Style = ERenderStyle.STY_Alpha;
     C.DrawColor = headerColor;
-    C.SetPos(textX, cardY + 16);
+    C.SetPos(textX, cardY + 16*scale);
     C.DrawTextClipped("TROPHY COLLECTION");
 
     C.DrawColor = C.MakeColor(244, 247, 250);
-    C.SetPos(textX, cardY + 42);
+    C.SetPos(textX, cardY + 42*scale);
     C.DrawTextClipped(titleText);
 
     C.DrawColor = earnedColor;
-    C.SetPos(textX, cardY + 72);
+    C.SetPos(textX, cardY + 72*scale);
     C.DrawTextClipped("MASTER TROPHY EARNED");
 
     XL = cardWidth;

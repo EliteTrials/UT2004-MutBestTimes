@@ -19,7 +19,7 @@ static function RenderComplexMessage(
     if (client != none) {
         C.CurY += FMax(0.0, client.CompletionRewardY - C.ClipY*default.PosY);
     }
-    C.DrawTextClipped(message, false);
+    class'BTClient_Resources'.static.DrawScaledHUDNotification(C, message, XL, YL);
 }
 
 defaultproperties

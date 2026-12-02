@@ -7,12 +7,11 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 627;
+const BTClientBuildRevision = 637;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
-const DodgeTimerMinHUDScale = 0.95;
 const CountdownTargetLabelLifetime = 1.75;
 const CountdownTargetLabelFlashDuration = 0.12;
 
@@ -443,12 +442,14 @@ function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta 
 
         if( Key == IK_GreyPlus )
         {
-            BTConfig.ScreenFontSize = Min( ++ BTConfig.ScreenFontSize, 6 );
+            BTConfig.BestTimesHUDScale = class'BTClient_Config'.static.ClampHUDScale(BTConfig.BestTimesHUDScale + 0.05);
+            BTConfig.SaveConfig();
             return true;
         }
         else if( Key == IK_GreyMinus )
         {
-            BTConfig.ScreenFontSize = Max( -- BTConfig.ScreenFontSize, -5 );
+            BTConfig.BestTimesHUDScale = class'BTClient_Config'.static.ClampHUDScale(BTConfig.BestTimesHUDScale - 0.05);
+            BTConfig.SaveConfig();
             return true;
         }
 
@@ -996,15 +997,7 @@ private function vector GetCrosshairBounds(Canvas C, PlayerController player, We
     return bounds;
 }
 
-private function float GetPlayerHUDScale(PlayerController player)
-{
-    if (player.myHUD != none && player.myHUD.HUDScale > 0.0) {
-        return player.myHUD.HUDScale;
-    }
-    return 1.0;
-}
-
-private function float GetDodgeResolutionScale(Canvas C)
+private function float GetHUDResolutionScale(Canvas C)
 {
     return FClamp(C.ClipY/1080.0, 0.65, 2.0);
 }
@@ -1018,7 +1011,7 @@ private function float GetWeaponCooldownTop(
 {
     if (BTConfig.bDisplayDodgeTiming && !BTConfig.bDodgeTimerAboveSpeed) {
         if (dodgeScale <= 0.0) {
-            dodgeScale = GetDodgeResolutionScale(C)*FMax(DodgeTimerMinHUDScale, GetPlayerHUDScale(player));
+            dodgeScale = GetHUDResolutionScale(C)*BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
         }
         return crosshairBottom + DodgeCrosshairGap*dodgeScale + 5.0*weaponScale;
     }
@@ -1030,15 +1023,14 @@ private function float RenderDodgeTiming(
     Canvas C,
     PlayerController player,
     float bottomRowY,
-    optional bool bReserveRow,
-    optional float crosshairLandingHeight)
+    optional bool bReserveRow)
 {
     local Pawn viewedPawn;
     local BTClient_ClientReplication source;
     local BTClient_DodgeTiming.sDodgeTiming timing;
     local vector crosshair, arrowPositions[4];
     local float now, dilation, elapsed, scale, weaponScale, centerX, centerY, sideX;
-    local float hudScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
+    local float crosshairHUDScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
     local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight;
     local float lineY, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
     local byte wallDirections, oldStyle;
@@ -1049,9 +1041,8 @@ private function float RenderDodgeTiming(
 
     // Keep the speed widget in place even when the dodge timer has faded.
     if (bReserveRow) {
-        hudScale = GetPlayerHUDScale(player);
-        resolutionScale = GetDodgeResolutionScale(C);
-        timerHUDScale = FMax(DodgeTimerMinHUDScale, hudScale);
+        timerHUDScale = BTConfig.GetHUDScale(player, BTConfig.MovementHUDScale);
+        resolutionScale = GetHUDResolutionScale(C);
         timerScale = resolutionScale*timerHUDScale;
         rowHeight = DodgeTimerRowSize*timerScale;
     }
@@ -1107,10 +1098,13 @@ private function float RenderDodgeTiming(
         return rowHeight;
     }
 
+    crosshairHUDScale = BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
     if (!bReserveRow) {
-        hudScale = GetPlayerHUDScale(player);
-        resolutionScale = GetDodgeResolutionScale(C);
-        timerHUDScale = FMax(DodgeTimerMinHUDScale, hudScale);
+        resolutionScale = GetHUDResolutionScale(C);
+        timerHUDScale = crosshairHUDScale;
+        if (BTConfig.bDodgeTimerAboveSpeed) {
+            timerHUDScale = BTConfig.GetHUDScale(player, BTConfig.MovementHUDScale);
+        }
         timerScale = resolutionScale*timerHUDScale;
     }
     if (wallDirections != 0 || !BTConfig.bDodgeTimerAboveSpeed) {
@@ -1118,15 +1112,15 @@ private function float RenderDodgeTiming(
     }
     if (BTConfig.bDisplayFireRate
         && ((labelOpacity > 0.0 && !BTConfig.bDodgeTimerAboveSpeed) || (wallDirections & 8) != 0)) {
-        weaponScale = FClamp(C.ClipY/720.0, 0.65, 2.0);
+        weaponScale = FClamp(C.ClipY/720.0, 0.65, 2.0)*crosshairHUDScale;
     }
     centerX = C.ClipX*0.5;
     if (bDrawTimer) {
-        lineHeight = FMax(2.0, Round(1.5*timerScale));
+        lineHeight = FMax(1.0, Round(1.5*timerScale));
         if (BTConfig.bDodgeTimerAboveSpeed) {
             lineY = bottomRowY + (DodgeTimerRowSize*timerScale - lineHeight)*0.5;
         } else {
-            lineY = crosshair.Z + crosshairLandingHeight + DodgeCrosshairGap*timerScale;
+            lineY = crosshair.Z + DodgeCrosshairGap*timerScale;
         }
     }
     tint = #0xC2B7F4FF;
@@ -1188,7 +1182,7 @@ private function float RenderDodgeTiming(
 
     if (wallDirections != 0) {
         centerY = C.ClipY*0.5;
-        scale = resolutionScale*hudScale;
+        scale = resolutionScale*crosshairHUDScale;
         sideX = FMax(26.0*scale, crosshair.X + 7.0*scale);
         // The available directions are packed in the engine's left, right, forward, back order.
         arrowPositions[0].X = centerX - sideX;
@@ -1198,13 +1192,13 @@ private function float RenderDodgeTiming(
         arrowPositions[2].X = centerX;
         arrowPositions[2].Y = centerY - FMax(18.0*scale, crosshair.Y + 7.0*scale);
         arrowPositions[3].X = centerX;
-        arrowPositions[3].Y = crosshair.Z + crosshairLandingHeight + 14.0*scale;
+        arrowPositions[3].Y = crosshair.Z + 14.0*scale;
         if (BTConfig.bDisplayFireRate && (wallDirections & 8) != 0) {
             // Leave room for the weapon cooldown below the crosshair.
-            arrowPositions[3].Y = GetWeaponCooldownTop(C, player, crosshair.Z + crosshairLandingHeight,
+            arrowPositions[3].Y = GetWeaponCooldownTop(C, player, crosshair.Z,
                 weaponScale, timerScale) + 32.0*weaponScale;
         }
-        arrowPitch = FMax(1.0, 1.2*resolutionScale)*hudScale;
+        arrowPitch = FMax(1.0, 1.2*resolutionScale)*crosshairHUDScale;
         C.DrawColor = tint;
         C.DrawColor.A = 132;
         for (direction = 0; direction < ArrayCount(arrowPositions); ++direction) {
@@ -1226,7 +1220,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
 {
     local Pawn viewedPawn;
     local vector crosshair;
-    local float duration, opacity, readiness, resolutionScale, hudScale, timerHUDScale, scale;
+    local float duration, opacity, readiness, resolutionScale, hudScale, scale;
     local float x, y, pitch, lowerY, upperY, markerX, markerWidth, markerHeight, markerY;
     local float oldX, oldY, oldYL;
     local Color oldColor, tint;
@@ -1238,10 +1232,9 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
         return;
     }
 
-    resolutionScale = GetDodgeResolutionScale(C);
-    hudScale = GetPlayerHUDScale(player);
-    timerHUDScale = FMax(DodgeTimerMinHUDScale, hudScale);
-    scale = resolutionScale*timerHUDScale;
+    resolutionScale = GetHUDResolutionScale(C);
+    hudScale = BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
+    scale = resolutionScale*hudScale;
     crosshair = GetCrosshairBounds(C, player, viewedPawn.Weapon);
     pitch = FMax(1.0, 1.2*resolutionScale)*hudScale;
     x = C.ClipX*0.5;
@@ -1294,7 +1287,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
             C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
         }
         DrawMovementTimingText(C, FormatTimeCompact(duration, true, jumpCount == 1), markerX + markerWidth + 4.0*scale,
-            y, timerHUDScale, 2.0*scale, tint, opacity);
+            y, hudScale, 2.0*scale, tint, opacity);
     }
 
     C.Style = oldStyle;
@@ -1316,21 +1309,18 @@ private function float DrawMovementTimingText(
     float opacity,
     optional bool bCentered)
 {
-    local float oldFontScaleX, oldFontScaleY, textWidth, textHeight, y;
+    local float textWidth, textHeight, y;
     local Font oldFont;
 
     oldFont = C.Font;
-    oldFontScaleX = C.FontScaleX;
-    oldFontScaleY = C.FontScaleY;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
-    C.FontScaleX = oldFontScaleX*hudScale;
-    C.FontScaleY = oldFontScaleY*hudScale;
-    C.StrLen(timingText, textWidth, textHeight);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62,, hudScale);
+    C.TextSize(timingText, textWidth, textHeight);
     if (bCentered) {
         x -= textWidth*0.5;
     }
     x = FMin(x, C.ClipX - textWidth - rightPadding);
-    y = centerY - textHeight*0.5;
+    x = Round(x);
+    y = Round(centerY - textHeight*0.5);
 
     C.DrawColor = #0x07131CFF;
     C.DrawColor.A = byte(176.0*opacity);
@@ -1342,8 +1332,6 @@ private function float DrawMovementTimingText(
     C.DrawTextClipped(timingText);
 
     C.Font = oldFont;
-    C.FontScaleX = oldFontScaleX;
-    C.FontScaleY = oldFontScaleY;
 
     return textWidth;
 }
@@ -1387,9 +1375,9 @@ private function DrawMovementArrow(
     }
 }
 
-private function RenderWeaponCooldown(Canvas C, PlayerController player, float crosshairLandingHeight)
+private function RenderWeaponCooldown(Canvas C, PlayerController player)
 {
-    local float scale, centerX, top, width, height, x, u, ul;
+    local float hudScale, scale, centerX, top, width, height, x, u, ul;
     local float progress, hiddenFraction, textWidth, textHeight;
     local float now, readyAt, labelOpacity, bracketOpacity;
     local float eventAt, cooldownLength, timingDelta, deniedUntil, deniedOpacity;
@@ -1447,10 +1435,11 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player, float c
 
     progress = 1.0 - FClamp((readyAt - now)/FMax(cooldownLength, 0.01), 0.0, 1.0);
     hiddenFraction = 1.0 - progress;
-    scale = FClamp(C.ClipY/720.0, 0.65, 2.0);
+    hudScale = BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
+    scale = FClamp(C.ClipY/720.0, 0.65, 2.0)*hudScale;
     centerX = C.ClipX*0.5;
     crosshairBounds = GetCrosshairBounds(C, player, viewedPawn.Weapon);
-    top = GetWeaponCooldownTop(C, player, crosshairBounds.Z + crosshairLandingHeight, scale);
+    top = GetWeaponCooldownTop(C, player, crosshairBounds.Z, scale);
     width = 21.0*scale;
     height = 28.0*scale;
 
@@ -1494,8 +1483,8 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player, float c
         } else if (timingDelta > 0.0) {
             delayText = "+" $ delayText;
         }
-        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62);
-        C.StrLen(delayText, textWidth, textHeight);
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62,, hudScale);
+        C.TextSize(delayText, textWidth, textHeight);
         x = centerX - textWidth*0.5;
         top += (height - textHeight)*0.38;
         C.DrawColor = #0x07131CFF;
@@ -1929,7 +1918,7 @@ private function RenderZoneActors( Canvas C, PlayerController player )
                                 Scre2 = C.WorldToScreen( NextTP.Location );
                                 Class'HUD'.Static.StaticDrawCanvasLine( C, Scre.X, Scre.Y, Scre2.X, Scre2.Y, myHUD.BlueColor );
 
-                                C.StrLen( "End", XL, YL );
+                                C.TextSize( "End", XL, YL );
                                 C.SetPos( Scre2.X - (XL*0.5), Scre2.Y - (YL*1.2) );
                                 C.SetDrawColor( 0, 255, 0, 255 );
                                 C.DrawText( S, True );
@@ -1941,7 +1930,7 @@ private function RenderZoneActors( Canvas C, PlayerController player )
                         continue;
 
                     C.SetDrawColor( 0, 255, 0, 255 );
-                    C.StrLen( "Start", XL, YL );
+                    C.TextSize( "Start", XL, YL );
                     C.SetPos( Scre.X - (XL*0.5), Scre.Y - (YL*1.2) );
                     C.DrawText( S, True );
                 }
@@ -2021,7 +2010,14 @@ const LevelEntryNoticeDuration = 1.6;
 const LevelEntryNoticeFadeIn = 0.15;
 const LevelEntryNoticeFadeOut = 0.35;
 
-private function RenderLevelNotice(Canvas C, string title, string detail, float opacity, optional string keyLabel, optional string alternate)
+private function RenderLevelNotice(
+    Canvas C,
+    float scale,
+    string title,
+    string detail,
+    float opacity,
+    optional string keyLabel,
+    optional string alternate)
 {
     local float X, Y, W, H, titleWidth, titleHeight, detailWidth, detailHeight, keyWidth, textWidth;
     local float alternateWidth, alternateHeight;
@@ -2040,28 +2036,28 @@ private function RenderLevelNotice(Canvas C, string title, string detail, float 
     bOldCenter = C.bCenter;
     C.bCenter = false;
 
-    textWidth = FMin(520.0, C.ClipX*0.80) - 28.0;
-    titleFont = class'UT2MidGameFont'.static.GetMidGameFont(C.SizeX);
+    textWidth = FMin(520.0*scale, C.ClipX*0.80) - 28.0*scale;
+    titleFont = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, class'UT2MidGameFont'.static.GetMidGameFont(C.SizeX), scale);
     C.Font = titleFont;
     title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth);
-    C.StrLen(title, titleWidth, titleHeight);
+    C.TextSize(title, titleWidth, titleHeight);
 
-    C.Font = GetScreenFont(C);
+    C.Font = GetScreenFont(C, scale);
     if (keyLabel != "") {
         keyLabel = class'BTStaticUtils'.static.FitMessageText(C, keyLabel, textWidth*0.38);
-        C.StrLen(keyLabel, keyWidth, detailHeight);
-        keyWidth += 24.0;
+        C.TextSize(keyLabel, keyWidth, detailHeight);
+        keyWidth += 24.0*scale;
     }
     detail = class'BTStaticUtils'.static.FitMessageText(C, detail, textWidth - keyWidth);
-    C.StrLen(detail, detailWidth, detailHeight);
+    C.TextSize(detail, detailWidth, detailHeight);
     if (alternate != "") {
         alternate = class'BTStaticUtils'.static.FitMessageText(C, alternate, textWidth);
-        C.StrLen(alternate, alternateWidth, alternateHeight);
-        alternateHeight += 4;
+        C.TextSize(alternate, alternateWidth, alternateHeight);
+        alternateHeight += 4.0*scale;
     }
 
-    W = FMax(alternateWidth, FMax(titleWidth, detailWidth + keyWidth)) + 28.0;
-    H = titleHeight + detailHeight + alternateHeight + 24.0;
+    W = FMax(alternateWidth, FMax(titleWidth, detailWidth + keyWidth)) + 28.0*scale;
+    H = titleHeight + detailHeight + alternateHeight + 24.0*scale;
     X = (C.ClipX - W)*0.5;
     Y = C.ClipY*0.60 - H*0.5;
     C.Style = 5;
@@ -2072,30 +2068,30 @@ private function RenderLevelNotice(Canvas C, string title, string detail, float 
     C.DrawColor = #0x2CCF9AFF;
     C.DrawColor.A = byte(255.0*opacity);
     C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, H, 0, 0, 1, 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3.0*scale, H, 0, 0, 1, 1);
 
     C.Font = titleFont;
     C.DrawColor = #0xF1F6FCFF;
     C.DrawColor.A = byte(255.0*opacity);
-    C.SetPos(X + 14, Y + 8);
+    C.SetPos(X + 14.0*scale, Y + 8.0*scale);
     C.DrawTextClipped(title);
-    C.Font = GetScreenFont(C);
+    C.Font = GetScreenFont(C, scale);
     if (keyLabel != "") {
         C.DrawColor = #0x1D465FFF;
         C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + 14, Y + titleHeight + 11);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8, detailHeight + 4, 0, 0, 1, 1);
+        C.SetPos(X + 14.0*scale, Y + titleHeight + 11.0*scale);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8.0*scale, detailHeight + 4.0*scale, 0, 0, 1, 1);
         C.DrawColor = #0xF1F6FCFF;
         C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + 22, Y + titleHeight + 13);
+        C.SetPos(X + 22.0*scale, Y + titleHeight + 13.0*scale);
         C.DrawTextClipped(keyLabel);
     }
     C.DrawColor = #0xBBD2E4FF;
     C.DrawColor.A = byte(255.0*opacity);
-    C.SetPos(X + 14 + keyWidth, Y + titleHeight + 13);
+    C.SetPos(X + 14.0*scale + keyWidth, Y + titleHeight + 13.0*scale);
     C.DrawTextClipped(detail);
     if (alternate != "") {
-        C.SetPos(X + 14, Y + titleHeight + detailHeight + 17);
+        C.SetPos(X + 14.0*scale, Y + titleHeight + detailHeight + 17.0*scale);
         C.DrawTextClipped(alternate);
     }
 
@@ -2114,7 +2110,7 @@ private function float GetWorldMarkerOpacity(float viewerDistance, float cameraD
         FClamp((1536.0 - cameraDistance)/768.0, 0.0, 1.0));
 }
 
-private function RenderLevelMarker(Canvas C, vector screen, string title, bool bActive, float opacity)
+private function RenderLevelMarker(Canvas C, vector screen, string title, bool bActive, float opacity, float scale)
 {
     local float X, Y, W, H, textWidth, textHeight, iconSize, oldX, oldY, oldYL;
     local byte oldStyle;
@@ -2125,17 +2121,17 @@ private function RenderLevelMarker(Canvas C, vector screen, string title, bool b
         return;
     }
 
-    title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0, C.ClipX*0.4) - 36.0);
+    title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0*scale, C.ClipX*0.4) - 36.0*scale);
     if (title == "") {
         return;
     }
 
-    C.StrLen(title, textWidth, textHeight);
-    iconSize = FMax(14.0, textHeight);
-    W = 16.0 + iconSize + 6.0 + textWidth;
-    H = iconSize + 10.0;
+    C.TextSize(title, textWidth, textHeight);
+    iconSize = FMax(14.0*scale, textHeight);
+    W = 22.0*scale + iconSize + textWidth;
+    H = iconSize + 10.0*scale;
     X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
-    Y = screen.Y - H - 12.0;
+    Y = screen.Y - H - 12.0*scale;
     if (Y < 6.0) {
         return;
     }
@@ -2161,19 +2157,19 @@ private function RenderLevelMarker(Canvas C, vector screen, string title, bool b
     C.DrawColor = accent;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H, 0, 0, 1, 1);
-    C.SetPos(screen.X - 1.0, Y + H);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, 10, 0, 0, 1, 1);
-    C.SetPos(screen.X - 2.0, screen.Y - 2.0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 4, 4, 0, 0, 1, 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, H, 0, 0, 1, 1);
+    C.SetPos(screen.X - scale, Y + H);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, 10.0*scale, 0, 0, 1, 1);
+    C.SetPos(screen.X - 2.0*scale, screen.Y - 2.0*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 4.0*scale, 4.0*scale, 0, 0, 1, 1);
 
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X + 8.0, Y + 5.0);
+    C.SetPos(X + 8.0*scale, Y + 5.0*scale);
     C.DrawTileClipped(Texture'AchievementCategoryMapChallenges', iconSize, iconSize, 0, 0, 64, 64);
     C.DrawColor = #0xF1F6FCFF;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X + 14.0 + iconSize, Y + (H - textHeight)*0.5);
+    C.SetPos(X + 14.0*scale + iconSize, Y + (H - textHeight)*0.5);
     C.DrawTextClipped(title);
 
     C.CurX = oldX;
@@ -2184,7 +2180,7 @@ private function RenderLevelMarker(Canvas C, vector screen, string title, bool b
     C.bCenter = bOldCenter;
 }
 
-private function RenderLevelActors( Canvas C, PlayerController player )
+private function RenderLevelActors(Canvas C, PlayerController player, float scale)
 {
     local BTClient_LevelReplication level;
     local BTCheckpointReplicationInfo checkpointInfo;
@@ -2245,7 +2241,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
 
         screen = C.WorldToScreen(level.MyTeleporter.Location);
         levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(level.GetLevelName());
-        RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity);
+        RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale);
     }
 
     if (bShowCheckpointMarker) {
@@ -2257,7 +2253,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
             if (opacity > 0.0 && (Dir Dot viewDirection) > 0.6
                 && player.Trace(hitLocation, hitNormal, checkpointInfo.CheckpointLocation, CamPos, false) == none) {
                 screen = C.WorldToScreen(checkpointInfo.CheckpointLocation);
-                RenderCheckpointMarker(C, screen, checkpointInfo, opacity,
+                RenderCheckpointMarker(C, screen, checkpointInfo, opacity, scale,
                     SpectatedClient == MRI.CR && checkpointInfo.IsNearCheckpointHistory(player.Pawn));
             }
         }
@@ -2274,7 +2270,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
         if (remaining > 0.0 && levelTitle != "") {
             opacity = FClamp(FMin((LevelEntryNoticeDuration - remaining)/LevelEntryNoticeFadeIn,
                 remaining/LevelEntryNoticeFadeOut), 0.0, 1.0);
-            RenderLevelNotice(C, "Now playing", levelTitle, opacity);
+            RenderLevelNotice(C, scale, "Now playing", levelTitle, opacity);
             return;
         }
     }
@@ -2288,9 +2284,9 @@ private function RenderLevelActors( Canvas C, PlayerController player )
                 detail = "Walk to a teleporter or use Esc > Levels";
             }
             if (LevelUseKey != "") {
-                RenderLevelNotice(C, "Choose a level", "Open Levels at spawn", 1.0, LevelUseKey, detail);
+                RenderLevelNotice(C, scale, "Choose a level", "Open Levels at spawn", 1.0, LevelUseKey, detail);
             } else {
-                RenderLevelNotice(C, "Choose a level", detail, 1.0);
+                RenderLevelNotice(C, scale, "Choose a level", detail, 1.0);
             }
         }
         return;
@@ -2299,7 +2295,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
     if (MRI.CR.IsAtCheckpointResumeSpawn(player.Pawn)) {
         UpdateLevelUseKey(player, now);
         if (LevelUseKey != "") {
-            RenderLevelNotice(C, "Saved checkpoint", "Open checkpoint menu", 1.0, LevelUseKey);
+            RenderLevelNotice(C, scale, "Saved checkpoint", "Open checkpoint menu", 1.0, LevelUseKey);
             return;
         }
     }
@@ -2324,7 +2320,7 @@ private function RenderLevelActors( Canvas C, PlayerController player )
     if (LevelUseKey == "") {
         detail = "Open Levels from the Escape menu";
     }
-    RenderLevelNotice(C, levelTitle, detail, 1.0 - nearestDistance/MaxLevelInfoDistance, LevelUseKey);
+    RenderLevelNotice(C, scale, levelTitle, detail, 1.0 - nearestDistance/MaxLevelInfoDistance, LevelUseKey);
 }
 
 private function RenderCheckpointMarker(
@@ -2332,8 +2328,8 @@ private function RenderCheckpointMarker(
     vector screen,
     BTCheckpointReplicationInfo checkpointInfo,
     float opacity,
-    bool bShowHistoryAction
-)
+    float scale,
+    bool bShowHistoryAction)
 {
     local string title, statusText, deleteHint, historyHint, countText;
     local float X, Y, W, H, textWidth, textHeight, statusWidth, statusHeight;
@@ -2341,7 +2337,7 @@ private function RenderCheckpointMarker(
     local float iconSize, discSize, leaderHeight, countWidth, countHeight, textY, oldX, oldY, oldYL;
     local float titleMaxWidth, statusMaxWidth;
     local byte oldStyle;
-    local Font oldFont;
+    local Font oldFont, titleFont, hintFont;
     local Color oldColor, accent;
     local bool bOldCenter;
 
@@ -2381,36 +2377,38 @@ private function RenderCheckpointMarker(
     oldFont = C.Font;
     bOldCenter = C.bCenter;
 
-    W = FMin(320.0, C.ClipX*0.48);
-    discSize = 20.0;
-    contentX = 32.0;
-    contentWidth = W - contentX - 12.0;
+    W = FMin(320.0*scale, C.ClipX*0.48);
+    discSize = 20.0*scale;
+    contentX = 32.0*scale;
+    contentWidth = W - contentX - 12.0*scale;
 
-    C.Font = C.SmallFont;
+    hintFont = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
+    titleFont = GetScreenFont(C, scale);
+    C.Font = hintFont;
     deleteHint = class'BTStaticUtils'.static.FitMessageText(C, deleteHint, contentWidth*0.42);
-    C.StrLen(deleteHint, deleteWidth, deleteHeight);
+    C.TextSize(deleteHint, deleteWidth, deleteHeight);
     historyHint = class'BTStaticUtils'.static.FitMessageText(C, historyHint, contentWidth*0.42);
-    C.StrLen(historyHint, historyWidth, historyHeight);
+    C.TextSize(historyHint, historyWidth, historyHeight);
 
-    C.Font = GetScreenFont(C);
+    C.Font = titleFont;
     titleMaxWidth = contentWidth;
     if (deleteWidth > 0.0) {
-        titleMaxWidth -= deleteWidth + 10.0;
+        titleMaxWidth -= deleteWidth + 10.0*scale;
     }
     title = class'BTStaticUtils'.static.FitMessageText(C, title, titleMaxWidth);
-    C.StrLen(title, textWidth, textHeight);
-    iconSize = FMax(16.0, textHeight);
+    C.TextSize(title, textWidth, textHeight);
+    iconSize = FMax(16.0*scale, textHeight);
 
-    C.Font = C.SmallFont;
+    C.Font = hintFont;
     statusMaxWidth = contentWidth;
     if (historyWidth > 0.0) {
-        statusMaxWidth -= historyWidth + 10.0;
+        statusMaxWidth -= historyWidth + 10.0*scale;
     }
     statusText = class'BTStaticUtils'.static.FitMessageText(C, statusText, statusMaxWidth);
-    C.StrLen(statusText, statusWidth, statusHeight);
-    H = FMax(40.0, textHeight + statusHeight + 12.0);
+    C.TextSize(statusText, statusWidth, statusHeight);
+    H = FMax(40.0*scale, textHeight + statusHeight + 12.0*scale);
     X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
-    Y = screen.Y - H - 6.0 - discSize;
+    Y = screen.Y - H - 6.0*scale - discSize;
     if (Y < 6.0) {
         C.CurX = oldX;
         C.CurY = oldY;
@@ -2422,7 +2420,7 @@ private function RenderCheckpointMarker(
         return;
     }
 
-    textY = Y + (H - textHeight - statusHeight)*0.5 - 1.0;
+    textY = Y + (H - textHeight - statusHeight)*0.5 - scale;
     accent = #0x2CCF9AFF;
     if (checkpointInfo.bCheckpointPractice) {
         accent = #0xFFD17CFF;
@@ -2437,22 +2435,22 @@ private function RenderCheckpointMarker(
     C.DrawColor = accent;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, H, 0, 0, 1, 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, H, 0, 0, 1, 1);
 
     leaderHeight = FMax(0.0, screen.Y - discSize*0.5 - (Y + H));
-    C.SetPos(screen.X - 1.0, Y + H);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, leaderHeight, 0, 0, 1, 1);
+    C.SetPos(screen.X - scale, Y + H);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, leaderHeight, 0, 0, 1, 1);
 
     C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(screen.X - discSize*0.5, screen.Y - discSize*0.5);
     C.DrawTile(Texture'CheckpointDiscIcon', discSize, discSize, 0, 0, 64, 64);
     if (countText != "") {
-        C.Font = C.SmallFont;
-        C.StrLen(countText, countWidth, countHeight);
+        C.Font = hintFont;
+        C.TextSize(countText, countWidth, countHeight);
         C.DrawColor = class'Canvas'.static.MakeColor(6, 21, 37, 255);
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(screen.X - countWidth*0.5 + 1.0, screen.Y - countHeight*0.5 + 1.0);
+        C.SetPos(screen.X - countWidth*0.5 + scale, screen.Y - countHeight*0.5 + scale);
         C.DrawTextClipped(countText);
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
@@ -2460,31 +2458,31 @@ private function RenderCheckpointMarker(
         C.DrawTextClipped(countText);
     }
 
-    C.Font = GetScreenFont(C);
+    C.Font = titleFont;
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X + 8.0, Y + (H - iconSize)*0.5);
+    C.SetPos(X + 8.0*scale, Y + (H - iconSize)*0.5);
     C.DrawTile(Texture'AchievementCategoryMapChallenges', iconSize, iconSize, 0, 0, 64, 64);
     C.DrawColor = #0xF1F6FCFF;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(X + contentX, textY);
     C.DrawTextClipped(title);
 
-    C.Font = C.SmallFont;
+    C.Font = hintFont;
     if (deleteHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - deleteWidth - 10.0, textY + (textHeight - deleteHeight)*0.5);
+        C.SetPos(X + W - deleteWidth - 10.0*scale, textY + (textHeight - deleteHeight)*0.5);
         C.DrawTextClipped(deleteHint);
     }
     C.DrawColor = #0xBBD2E4FF;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X + contentX, textY + textHeight + 2.0);
+    C.SetPos(X + contentX, textY + textHeight + 2.0*scale);
     C.DrawTextClipped(statusText);
     if (historyHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - historyWidth - 10.0, textY + textHeight + 2.0 + (statusHeight - historyHeight)*0.5);
+        C.SetPos(X + W - historyWidth - 10.0*scale, textY + textHeight + 2.0*scale + (statusHeight - historyHeight)*0.5);
         C.DrawTextClipped(historyHint);
     }
 
@@ -2510,12 +2508,12 @@ final static function int GetFontSize(Canvas C)
     return class'BTClient_Resources'.static.GetScreenFontIndex(C);
 }
 
-final static function Font GetScreenFont(Canvas C)
+final static function Font GetScreenFont(Canvas C, optional float hudScale)
 {
-    return class'HUDBase'.static.LoadFontStatic(GetFontSize(C));
+    return class'BTClient_Resources'.static.GetHUDTextFont(GetFontSize(C), hudScale);
 }
 
-private function RenderPathTimers(Canvas C, PlayerController player)
+private function RenderPathTimers(Canvas C, PlayerController player, float scale)
 {
     local BTClient_GhostMarker Marking;
     local vector Scr, ArrowBounds;
@@ -2560,8 +2558,8 @@ private function RenderPathTimers(Canvas C, PlayerController player)
                 Scr = C.WorldToScreen(Marking.Location);
                 C.DrawColor = class'Canvas'.static.MakeColor(155, 216, 235, 255);
                 C.DrawColor.A = 255f*(1f - Dist/MAX_MARKING_DIST);
-                C.SetPos(Scr.X - 2f, Scr.Y - 2f);
-                C.DrawTileClipped(Texture'Engine.WhiteTexture', 4f, 4f, 0, 0, 1, 1);
+                C.SetPos(Scr.X - 2.0*scale, Scr.Y - 2.0*scale);
+                C.DrawTileClipped(Texture'Engine.WhiteTexture', 4.0*scale, 4.0*scale, 0, 0, 1, 1);
 
                 continue;
             }
@@ -2592,14 +2590,14 @@ private function RenderPathTimers(Canvas C, PlayerController player)
                 C.DrawColor.A = 255f - 255f*(Dist/MAX_MARKING_TIMER_DIST);
             }
 
-            RecordTimeTextSize(C, S, XL, YL);
-            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true);
+            RecordTimeTextSize(C, S, XL, YL,,, scale);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true, scale);
 
             if (BTConfig.bShowGhostMarkerArrows) {
                 GetAxes(Marking.Rotation, mX, mY, z);
                 MarkerArrow.Rotation.Yaw = Atan(Normal(mX).X, Normal(mY).Y) * 32768 / PI;
                 ArrowBounds.X = Scr.X - YL*0.5;
-                ArrowBounds.Y = Scr.Y - YL*1.5 - 4f;
+                ArrowBounds.Y = Scr.Y - YL*1.5 - 4.0*scale;
                 ArrowBounds.Z = YL;
                 MarkerArrowRects[MarkerArrowRects.Length] = ArrowBounds;
                 C.SetPos(ArrowBounds.X, ArrowBounds.Y);
@@ -2629,16 +2627,16 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             Scr.Y = C.ClipY*0.4*(1.0 - lastRenderTimePct) + (C.ClipY*0.35 - yPadding)*lastRenderTimePct;
             C.DrawColor.A = 255f*FMin(Dist/MAX_MARKING_NEAR_DIST, 1.0 - lastRenderTimePct);
 
-            RecordTimeTextSize(C, S, XL, YL);
-            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true);
+            RecordTimeTextSize(C, S, XL, YL,,, scale);
+            DrawRecordTimeText(C, Scr.X - XL*0.5, Scr.Y - YL*0.5, S, C.DrawColor, 0.0, 0.0, false, true, scale);
 
-            yPadding += YL+8f;
+            yPadding += YL + 8.0*scale;
         }
     }
     C.Style = 1;
 }
 
-private function RenderTitle( Canvas C, PlayerController player )
+private function RenderTitle(Canvas C, PlayerController player, float scale)
 {
     local xPawn P;
     local vector Scre, CamLoc, X, Y, Z, Dir;
@@ -2690,12 +2688,12 @@ private function RenderTitle( Canvas C, PlayerController player )
             s = CRI.Title;
             C.TextSize( %s, XL, YL );
             Scre = C.WorldToScreen( P.Location - vect(0,0,1) * P.CollisionHeight );
-            DrawElement( C, Scre.X, Scre.Y - YL*0.5f, s, "", true );
+            DrawElement(C, Scre.X, Scre.Y - YL*0.5, s, "", true, 120.0*scale, scale);
         }
     }
 }
 
-private function RenderCompetitiveLayer( Canvas C )
+private function RenderCompetitiveLayer(Canvas C, float scale)
 {
     local float XL, YL;
     local float gameScore, redPct, bluePct;
@@ -2703,10 +2701,10 @@ private function RenderCompetitiveLayer( Canvas C )
     local string S;
 
     // Simulate the CurrentObjective widget position!
-    C.Font = myHUD.GetMediumFont( C.ClipX * myHUD.HUDScale );
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX), scale);
     C.TextSize( "Team Balance", XL, YL );
 
-    SizeX = Max( C.ClipX * 0.15f, XL );
+    SizeX = FMin(C.ClipX*0.65, FMax(C.ClipX*0.15*scale, XL));
     StartX = C.ClipX * 0.5f - SizeX * 0.5f;
     StartY = YL + YL;
 
@@ -2725,7 +2723,7 @@ private function RenderCompetitiveLayer( Canvas C )
         S = FormatTimeCompact( MRI.TeamTime[0] ) @ "-" @ string(int(MRI.Level.GRI.Teams[0].Score));
         C.TextSize( S, XL, YL );
         C.DrawColor = class'HUD_Assault'.static.GetTeamColor( 0 );
-        C.SetPos( StartX - XL - 8, StartY );
+        C.SetPos( StartX - XL - 8*scale, StartY );
         C.Style = 3;
         C.DrawText( S );
 
@@ -2737,7 +2735,7 @@ private function RenderCompetitiveLayer( Canvas C )
         S = string(int(MRI.Level.GRI.Teams[1].Score)) @ "-" @ FormatTimeCompact( MRI.TeamTime[1] );
         C.TextSize( S, XL, YL );
         C.DrawColor = class'HUD_Assault'.static.GetTeamColor( 1 );
-        C.SetPos( StartX + SizeX + 8, StartY );
+        C.SetPos( StartX + SizeX + 8*scale, StartY );
         C.Style = 3;
         C.DrawText( S );
 
@@ -2786,12 +2784,15 @@ final static function DrawHeaderTile( Canvas C, float x, float y, float width, f
     C.Style = 1;
 }
 
-final static function DrawHeaderText( Canvas C, float x, float y, string title )
+final static function DrawHeaderText(Canvas C, float x, float y, string title, optional float scale)
 {
-    C.SetPos( x + COLUMN_PADDING_X, y + COLUMN_PADDING_Y );
-    C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.FontColors[0];
-    C.DrawText( title, false );
-    C.SetPos( x, y ); // Reset pushment from DrawText
+    if (scale <= 0.0) {
+        scale = 1.0;
+    }
+    C.SetPos(x + COLUMN_PADDING_X*scale, y + COLUMN_PADDING_Y*scale);
+    C.DrawColor = class'BTClient_STY2SectionHeaderTop'.default.FontColors[0];
+    C.DrawText(title, false);
+    C.SetPos(x, y);
 }
 
 final static function DrawColumnTile( Canvas C, float x, float y, float width, float height, optional byte style )
@@ -2841,16 +2842,16 @@ final function Vector DrawElement(
     if( value != "" )
     {
         s = title $ " " $ value;
-        C.StrLen( %value, valueXL, yl );
+        C.TextSize( %value, valueXL, yl );
     }
     else
     {
         s = title;
     }
-    C.StrLen( %s, xl, yl );
+    C.TextSize( %s, xl, yl );
     xl = Max( xl, minWidth );
     if (icon != none) {
-        iconSize = Max(yl, 18.0);
+        iconSize = Max(yl, 18.0*scaling);
     }
     rowHeight = Max(yl, iconSize);
     textOffsetY = (rowHeight - yl)*0.5;
@@ -2875,12 +2876,12 @@ final function Vector DrawElement(
 
     if( value != "" )
     {
-        C.SetPos(x + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
+        C.SetPos(x + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN*scaling);
     }
     else
     {
-        C.StrLen( %title, valueXL, yl );
-        C.SetPos(x + xl*0.5 - valueXL*0.5 + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
+        C.TextSize( %title, valueXL, yl );
+        C.SetPos(x + xl*0.5 - valueXL*0.5 + COLUMN_PADDING_X*scaling, y + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN*scaling);
     }
 
     if (icon != none) {
@@ -2900,7 +2901,7 @@ final function Vector DrawElement(
 
     if( value != "" )
     {
-        C.SetPos(x + xl - valueXL + COLUMN_PADDING_X*scaling, y + textOffsetY + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN);
+        C.SetPos(x + xl - valueXL + COLUMN_PADDING_X*scaling, y + textOffsetY + COLUMN_PADDING_Y*scaling + COLUMN_MARGIN*scaling);
         if( textColor.A == 0 )
         {
             C.DrawColor = #0xCCCCCCEFF;
@@ -2917,124 +2918,6 @@ final function Vector DrawElement(
     }
     C.SetPos( x, y ); // Reset pushment from DrawText
 
-    return v;
-}
-
-final function Vector DrawElementEx(
-    Canvas C, float x, float y,
-    string title,
-    optional bool bCenter,
-    optional float minWidth,
-    optional Color textColor,
-    optional Color tileColor,
-    optional Color iconColor,
-    optional Material icon,
-    optional float iconU, optional float iconV,
-    optional float iconUL, optional float iconVL,
-    optional string iconText)
-{
-    local float xl, yl, textWidth;
-    local float iconWidth, iconHeight, iconGap;
-    local float counterWidth, counterHeight, counterX, counterY;
-    local float rowHeight, contentWidth, contentLeft, textOffsetY, iconOffsetY;
-    local Vector v;
-    local string s;
-    local Font oldFont;
-
-    if( minWidth == 0 )
-    {
-        minWidth = 120f;
-    }
-
-    s = title;
-    C.StrLen(%s, textWidth, yl);
-    if (icon != none) {
-        iconHeight = Max(yl, 18.0);
-        if (iconText != "") {
-            oldFont = C.Font;
-            C.StrLen(iconText, counterWidth, counterHeight);
-            iconHeight = FMax(iconHeight, FMax(counterWidth + 4.0, counterHeight + 4.0));
-        }
-        if (iconUL > 0.0 && iconVL > 0.0) {
-            iconWidth = iconHeight*iconUL/iconVL;
-        } else {
-            iconWidth = iconHeight;
-        }
-        if (title != "") {
-            iconGap = 4.0;
-        }
-        contentWidth = iconWidth + iconGap + textWidth;
-    } else {
-        contentWidth = textWidth;
-    }
-    xl = Max(contentWidth, minWidth);
-    rowHeight = Max(yl, iconHeight);
-    textOffsetY = (rowHeight - yl)*0.5;
-    iconOffsetY = (rowHeight - iconHeight)*0.5;
-    if( tileColor.A == 0 )
-    {
-        C.DrawColor = WidgetTileColor;
-    }
-    else
-    {
-        C.DrawColor = tileColor;
-    }
-    if( bCenter )
-    {
-        x = x - xl*0.5;
-    }
-
-    C.Style = 3;
-    DrawLayer(C, x, y, xl + COLUMN_PADDING_X*2f, rowHeight + COLUMN_PADDING_Y*2f);
-    C.Style = 1;
-
-    contentLeft = x + xl*0.5 - contentWidth*0.5 + COLUMN_PADDING_X;
-
-    if (icon != none) {
-        C.SetPos(contentLeft, y + iconOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN);
-        C.DrawColor = iconColor;
-        C.Style = 2;
-        C.DrawTile(icon, iconWidth, iconHeight, iconU, iconV, iconUL, iconVL);
-        C.Style = 1;
-        if (iconText != "") {
-            counterX = contentLeft + (iconWidth - counterWidth)*0.5;
-            counterY = y + iconOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN + (iconHeight - counterHeight)*0.5;
-            C.Font = oldFont;
-            C.DrawColor = #0x061525FF;
-            C.SetPos(counterX + 1.0, counterY + 1.0);
-            C.DrawTextClipped(iconText);
-            C.DrawColor = class'HUD'.default.WhiteColor;
-            C.SetPos(counterX, counterY);
-            C.DrawTextClipped(iconText);
-            C.Font = oldFont;
-        }
-        contentLeft += iconWidth + iconGap;
-    }
-    if (title != "") {
-        C.SetPos(contentLeft + 1f, y + textOffsetY + COLUMN_PADDING_Y + COLUMN_MARGIN + 1f);
-        C.DrawColor = #0xeeeeeeff;
-        C.DrawTextClipped(title, false);
-        C.CurX -= 1f;
-        C.CurY -= 1f;
-        if( textColor.A == 0 )
-        {
-            C.DrawColor = #0xCCCCCCEFF;
-        }
-        else
-        {
-            C.DrawColor = textColor;
-        }
-        C.DrawTextClipped(title, false);
-    }
-
-    if( bCenter )
-    {
-        x = x + xl*0.5;
-    }
-    C.SetPos( x, y ); // Reset pushment from DrawText
-
-    v.x = xl + COLUMN_PADDING_X*2f;
-    v.y = rowHeight + COLUMN_PADDING_Y*2f;
     return v;
 }
 
@@ -3084,7 +2967,7 @@ final static function DrawElementValue( Canvas C, float x, float y, string title
     C.SetPos( x, y ); // Reset pushment from DrawText
 }
 
-private function RenderFooter( Canvas C )
+private function RenderFooter(Canvas C, float scale)
 {
     // PRE-RENDERED
     local float tableX, tableY;
@@ -3097,28 +2980,28 @@ private function RenderFooter( Canvas C )
     local string s;
 
     // PRE-RENDERING
-    C.StrLen( "T", fontXL, fontYL );
+    C.TextSize( "T", fontXL, fontYL );
 
     tableWidth = C.ClipX;
-    tableHeight = (fontYL*3 + ROW_MARGIN) + ROW_MARGIN + HEADER_GUTTER;
+    tableHeight = fontYL*3 + (ROW_MARGIN*2 + HEADER_GUTTER)*scale;
 
     tableX = 0;
     tableY = C.ClipY - tableHeight;
 
     // Progressing render position, starting from the absolute table's position.
-    drawX = tableX + TABLE_PADDING;
+    drawX = tableX + (TABLE_PADDING*scale);
     drawY = tableY;
 
     // Press F12 or Escape to hide this.
     s = RankingKeyMsg @ RankingHideMsg;
-    C.StrLen( s, xl, yl );
+    C.TextSize( s, xl, yl );
     width = xl;
-    height = (tableHeight - TABLE_PADDING)*0.5;
-    drawX = tableWidth - TABLE_PADDING - xl;
-    drawY = tableY + tableHeight - height - TABLE_PADDING;
+    height = (tableHeight - (TABLE_PADDING*scale))*0.5;
+    drawX = tableWidth - (TABLE_PADDING*scale) - xl;
+    drawY = tableY + tableHeight - height - (TABLE_PADDING*scale);
     C.DrawColor = #0x0072C680;
     DrawColumnTile( C, drawX, drawY, width, height, 5 );
-    DrawHeaderText( C, drawX, drawY + COLUMN_PADDING_Y, s );
+    DrawHeaderText(C, drawX, drawY + COLUMN_PADDING_Y*scale, s, scale);
 }
 
 function PreRender( Canvas C )
@@ -3128,7 +3011,7 @@ function PreRender( Canvas C )
     TimeCheckColor = GetFadingColor(default.TimeCheckColor);
 }
 
-private function RenderRewardNotices(Canvas C)
+private function RenderRewardNotices(Canvas C, float scale)
 {
     local int i, visibleCount;
     local float now, y, width, height, lifetime, oldX, oldY;
@@ -3161,18 +3044,18 @@ private function RenderRewardNotices(Canvas C)
         return;
     }
 
-    noticeX = C.ClipX*0.62;
+    noticeWidth = C.ClipX*FMin(0.90, 0.36*scale);
+    noticeX = C.ClipX*0.98 - noticeWidth;
     noticeY = C.ClipY*0.36;
-    noticeWidth = C.ClipX*0.36;
     noticeHeight = C.ClipY*0.61;
     bottomMargin = C.ClipY*0.05;
-    visibleCount = Min(client.RewardNotices.Length, Clamp(int((noticeHeight - bottomMargin)/140), 1, 3));
-    stackHeight = (visibleCount - 1)*8;
+    visibleCount = Min(client.RewardNotices.Length, Clamp(int((noticeHeight - bottomMargin)/(140*scale)), 1, 3));
+    stackHeight = (visibleCount - 1)*8*scale;
     for (i = 0; i < visibleCount; ++i) {
         if (BTTrophyEventInfo(client.RewardNotices[i].EventInfo) != none) {
-            stackHeight += 104;
+            stackHeight += 104*scale;
         } else {
-            stackHeight += 132;
+            stackHeight += 132*scale;
         }
     }
 
@@ -3184,7 +3067,7 @@ private function RenderRewardNotices(Canvas C)
     oldClipY = C.ClipY;
     C.SetOrigin(oldOrgX + noticeX, oldOrgY + noticeY);
     C.SetClip(noticeWidth, noticeHeight);
-    y = noticeHeight - bottomMargin - stackHeight;
+    y = FMax(0.0, noticeHeight - bottomMargin - stackHeight);
 
     for (i = 0; i < visibleCount; ++i) {
         eventInfo = client.RewardNotices[i].EventInfo;
@@ -3206,7 +3089,7 @@ private function RenderRewardNotices(Canvas C)
                 trophy.PlayNotificationSound();
             }
         }
-        y += height + 8;
+        y += height + 8*scale;
     }
 
     C.SetOrigin(oldOrgX, oldOrgY);
@@ -3214,7 +3097,12 @@ private function RenderRewardNotices(Canvas C)
     C.SetPos(oldX, oldY);
 }
 
-private function DrawGhostSpectatorRecordsWidget(Canvas C, PlayerController player, float y, float recordWidth)
+private function DrawGhostSpectatorRecordsWidget(
+    Canvas C,
+    PlayerController player,
+    float y,
+    float recordWidth,
+    float scale)
 {
     local BTClient_Ghost ghost;
     local BTClient_ClientReplication client;
@@ -3251,9 +3139,9 @@ private function DrawGhostSpectatorRecordsWidget(Canvas C, PlayerController play
 
     width = recordWidth;
     if (width <= 0) {
-        width = GetHUDRecordWidth(C);
+        width = GetHUDRecordWidth(C, scale);
     }
-    x = C.ClipX - width - COLUMN_PADDING_X;
+    x = C.ClipX - width - COLUMN_PADDING_X*scale;
 
     for (i = 0; i < client.GhostSpectatorRecords.Length || bAddViewedGhost; ++i) {
         if (i < client.GhostSpectatorRecords.Length) {
@@ -3280,7 +3168,7 @@ private function DrawGhostSpectatorRecordsWidget(Canvas C, PlayerController play
         row.Rank = rank;
         row.PlayerName = playerName;
         row.RecordTime = recordTime;
-        y = DrawHUDRecordRow(C, row, x, y, width, bPersonalBest, countryFlag, true, bViewedRecord);
+        y = DrawHUDRecordRow(C, row, x, y, width, scale, bPersonalBest, countryFlag, true, bViewedRecord);
     }
 
     C.CurX = oldX;
@@ -3300,9 +3188,10 @@ function PostRender( Canvas C )
     local float XP1;
     local PlayerController player;
     local bool bUseBottomDodgeSlot, bShowCompletionMedals;
-    local float ghostRecordsY, recordWidth;
-    local float completionBottom, landingRowHeight, landingOpacity, crosshairLandingHeight;
-    local vector crosshair;
+    local float ghostRecordsY, recordWidth, recordsHUDScale, worldHUDScale, hudScale;
+    local float statusHUDScale, notificationsHUDScale;
+    local float completionBottom;
+    local Font screenFont, worldFont, statusFont;
     local BTLevelCompletionEventInfo completionNotice;
 
     player = ViewportOwner.Actor;
@@ -3312,9 +3201,13 @@ function PostRender( Canvas C )
         || player.PlayerReplicationInfo == None )
         return;
 
-    C.Font = GetScreenFont( C );
+    screenFont = GetScreenFont(C);
+    C.Font = screenFont;
     MarkerArrowRects.Length = 0;
-    if( myHUD != none ) {
+    worldHUDScale = BTConfig.GetHUDScale(player, BTConfig.WorldMarkersHUDScale);
+    worldFont = GetScreenFont(C, worldHUDScale);
+    if (myHUD != none) {
+        C.Font = worldFont;
         for( i = 0; i < myHUD.Overlays.Length; ++ i ) {
             if( myHUD.Overlays[i] == none ) {
                 myHUD.Overlays.Remove( i --, 1 );
@@ -3326,7 +3219,7 @@ function PostRender( Canvas C )
         }
 
         if (player.ViewTarget != none) {
-            RenderLevelActors( C, player );
+            RenderLevelActors(C, player, worldHUDScale);
         }
 
         if( !MRI.bSoloMap && BTConfig.bShowZoneActors ) {
@@ -3334,52 +3227,59 @@ function PostRender( Canvas C )
         }
 
         if (BTConfig.bRenderPathTimers && ActiveLevel != none) {
-            RenderPathTimers( C, player );
+            RenderPathTimers(C, player, worldHUDScale);
         }
+        C.Font = screenFont;
     }
 
     if( MRI.CR == none )
         return;
 
-    RenderTitle( C, player );
-    RenderRewardNotices(C);
+    C.Font = worldFont;
+    RenderTitle(C, player, worldHUDScale);
+    C.Font = screenFont;
+    notificationsHUDScale = BTConfig.GetHUDScale(player, BTConfig.NotificationsHUDScale);
+    RenderRewardNotices(C, notificationsHUDScale);
+    statusHUDScale = BTConfig.GetHUDScale(player, BTConfig.StatusHUDScale);
+    statusFont = GetScreenFont(C, statusHUDScale);
+    C.Font = statusFont;
 
     // COMPETITIVE HUD
     if( MRI.bCompetitiveMode )
     {
-        RenderCompetitiveLayer( C );
-        C.Font = GetScreenFont( C ); // Re set our font.
+        RenderCompetitiveLayer(C, statusHUDScale);
+        C.Font = statusFont;
     }
 
     // TextBox code
     j = MRI.CR.Text.Length;
     if( j > 0 )
     {
-        C.StrLen( "T", xl, yl );
+        C.TextSize( "T", xl, yl );
 
-        YLength = yl*j + (j*3) + TABLE_PADDING;
+        YLength = yl*j + (j*3 + TABLE_PADDING)*statusHUDScale;
         FLength = C.ClipY*0.5 - YLength*0.5;
 
         XP = C.ClipX*0.125;
         YP = FLength;
 
         XP1 = C.ClipX;
-        C.SetPos( XP, YP - TABLE_PADDING );
+        C.SetPos( XP, YP - TABLE_PADDING*statusHUDScale );
         C.DrawColor = BTConfig.CTable;
         C.Style = 1;
-        C.DrawTile( BackgroundTexture, C.ClipX*0.75, YLength + TABLE_PADDING, 0, 0, 256, 256 );
+        C.DrawTile( BackgroundTexture, C.ClipX*0.75, YLength + TABLE_PADDING*statusHUDScale, 0, 0, 256, 256 );
 
         // Draw the packets
-        YP += TABLE_PADDING;
+        YP += TABLE_PADDING*statusHUDScale;
         for( i = 0; i < j; ++ i )
         {
-            C.SetPos( XP + TABLE_PADDING*2, YP + i*yl );
+            C.SetPos( XP + TABLE_PADDING*2*statusHUDScale, YP + i*yl );
             if( i == 0 )
             {
-                C.StrLen( %MRI.CR.Text[i], xl, yl );
+                C.TextSize( %MRI.CR.Text[i], xl, yl );
                 C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.ImgColors[0];
-                DrawColumnTile( C, C.CurX, C.CurY, xl+4, yl+2, 5 );
-                DrawHeaderText( C, C.CurX, C.CurY, MRI.CR.Text[i] );
+                DrawColumnTile( C, C.CurX, C.CurY, xl + 4*statusHUDScale, yl + 2*statusHUDScale, 5 );
+                DrawHeaderText(C, C.CurX, C.CurY, MRI.CR.Text[i], statusHUDScale);
             }
             else
             {
@@ -3387,32 +3287,18 @@ function PostRender( Canvas C )
                 C.DrawText( MRI.CR.Text[i] );
             }
 
-            YP += 3;
+            YP += 3*statusHUDScale;
         }
         C.ClipX = XP1;
 
-        RenderFooter( C );
+        RenderFooter(C, statusHUDScale);
     }
-
-    if (BTConfig.bDisplayLandingDistance && SpeedMeter != none && MRI.RecordState == RS_Active
-        && player.Pawn != none && player.ViewTarget == player.Pawn) {
-        landingRowHeight = LandingDistanceRowSize*GetDodgeResolutionScale(C)
-            *FMax(DodgeTimerMinHUDScale, GetPlayerHUDScale(player));
-        landingOpacity = SpeedMeter.GetLandingDistanceOpacity(player.Pawn);
-        if (!BTConfig.bDodgeTimerAboveSpeed) {
-            crosshairLandingHeight = landingRowHeight;
-            if (landingOpacity > 0.0) {
-                crosshair = GetCrosshairBounds(C, player, player.Pawn.Weapon);
-                SpeedMeter.DrawLandingDistance(C, crosshair.Z, landingRowHeight, landingOpacity,
-                    GetPlayerHUDScale(player));
-            }
-        }
-    }
+    C.Font = screenFont;
 
     bUseBottomDodgeSlot = BTConfig.bDisplayDodgeTiming && BTConfig.bDodgeTimerAboveSpeed
         && MRI.RecordState == RS_Active && Pawn(player.ViewTarget) != none;
     if (!bUseBottomDodgeSlot && (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows)) {
-        RenderDodgeTiming(C, player, C.ClipY*BottomHUDStart, false, crosshairLandingHeight);
+        RenderDodgeTiming(C, player, C.ClipY*BottomHUDStart);
     }
     if (SpeedMeter != none && (BTConfig.bDisplayJumpTiming || BTConfig.bShowDoubleJumpWindow)) {
         RenderJumpTiming(C, player);
@@ -3424,15 +3310,15 @@ function PostRender( Canvas C )
 
     completionNotice = MRI.CR.GetCompletionNotice();
     if (completionNotice != none) {
-        completionBottom = class'BTLevelCompletedMessage'.static.Draw(C, completionNotice, C.ClipY*0.242);
+        completionBottom = class'BTLevelCompletedMessage'.static.Draw(C, completionNotice, C.ClipY*0.242, notificationsHUDScale);
     }
 
     bShowCompletionMedals = MRI.CR.CompletionMedalMask != 0 && player.Level.TimeSeconds < MRI.CR.CompletionMedalsUntil;
 
-    MRI.CR.CompletionRewardY = completionBottom + 6.0;
+    MRI.CR.CompletionRewardY = completionBottom + 6.0*notificationsHUDScale;
     if (bShowCompletionMedals && MRI.RecordState == RS_Active) {
-        MRI.CR.CompletionRewardY = FMax(C.ClipY*0.33, completionBottom + 6.0)
-            + FClamp(C.ClipY*0.032, 18.0, 42.0)*2.5 + 28.0;
+        MRI.CR.CompletionRewardY = FMax(C.ClipY*0.33, completionBottom + 6.0*notificationsHUDScale)
+            + (FClamp(C.ClipY*0.032, 18.0, 42.0)*2.5 + 28.0)*notificationsHUDScale;
     }
 
     ghostRecordsY = 8.0;
@@ -3441,8 +3327,11 @@ function PostRender( Canvas C )
             || (MRI.bSoloMap && SpectatedClient.RunTimer.bStopped);
 
         if (HUD_Assault(myHUD) == none || !HUD_Assault(myHUD).ShouldShowObjectiveBoard()) {
-            ghostRecordsY = DrawRecordsWidget(C, recordWidth) + 16.0;
-            DrawGhostSpectatorRecordsWidget(C, player, ghostRecordsY, recordWidth);
+            recordsHUDScale = BTConfig.GetHUDScale(player, BTConfig.RecordsHUDScale);
+            C.Font = GetScreenFont(C, recordsHUDScale);
+            ghostRecordsY = DrawRecordsWidget(C, recordsHUDScale, recordWidth) + 16.0*recordsHUDScale;
+            DrawGhostSpectatorRecordsWidget(C, player, ghostRecordsY, recordWidth, recordsHUDScale);
+            C.Font = screenFont;
         }
 
         if (!bTestRun) {
@@ -3450,56 +3339,60 @@ function PostRender( Canvas C )
         }
 
         if (bShowCompletionMedals) {
-            DrawCompletionMedals(C, MRI.CR, FMax(C.ClipY*0.33, completionBottom + 6.0));
+            DrawCompletionMedals(C, MRI.CR, FMax(C.ClipY*0.33, completionBottom + 6.0*notificationsHUDScale), notificationsHUDScale);
         }
     }
 
     if (MRI.RecordState == RS_Active) {
         if( bTestRun )
         {
-            C.Font = myHUD.GetMediumFont( C.ClipX * (myHUD.HUDScale*0.75) );
+            hudScale = BTConfig.GetHUDScale(player, BTConfig.RunTimerHUDScale);
+            C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX*0.75), hudScale);
 
             if( bPauseTest )
                 C.DrawColor = C.Default.DrawColor;
             else C.DrawColor = class'HUD'.default.WhiteColor;
 
-            DrawTextWithBackground( C, FormatTime(ElapsedTime, false, true), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
+            DrawTextWithBackground(C, FormatTime(ElapsedTime, false, true), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75, hudScale);
+            C.Font = screenFont;
             return;
         }
 
-        RenderHUDElements(C, crosshairLandingHeight, landingRowHeight - crosshairLandingHeight, landingOpacity);
+        RenderHUDElements(C, statusHUDScale, statusFont);
     }
     else
     {
+        C.Font = GetScreenFont(C, notificationsHUDScale);
         switch( MRI.RecordState )
         {
             case RS_Succeed:
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), MRI.EndMsg, "", true, C.ClipX*0.65, 4.5, TimePrimaryColor);
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), MRI.EndMsg, "", true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale, TimePrimaryColor);
 
                 S = MRI.PlayersBestTimes;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, C.ClipX*0.65, 4.5);
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale);
 
                 S = MRI.PointsReward;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15), "Score", S, true, C.ClipX*0.65, 4.5);
-                if (bShowCompletionMedals) {
-                    DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20));
-                }
+                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15), "Score", S, true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale);
                 break;
 
             case RS_Failure:
                 S = MRI.EndMsg;
-                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, C.ClipX*0.65, 4.5, TimeNegativeColor );
+                DrawElement( C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), S, "", true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale, TimeNegativeColor );
                 break;
 
             case RS_QuickStart:
                 S = MRI.EndMsg;
-                DrawElement( C, C.ClipX*0.5, C.ClipY*0.8, S, "", true, C.ClipX*0.65, 4.5, class'HUD'.default.TurqColor );
+                DrawElement( C, C.ClipX*0.5, C.ClipY*0.8, S, "", true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale, class'HUD'.default.TurqColor );
                 break;
+        }
+        C.Font = screenFont;
+        if (bShowCompletionMedals && MRI.RecordState == RS_Succeed) {
+            DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20), notificationsHUDScale);
         }
     }
 }
 
-private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication client, float y)
+private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication client, float y, float scale)
 {
     local int landedMask, impactMask, i;
     local float medalHeight, elapsed, stackLeft, stackWidth;
@@ -3511,6 +3404,7 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
     local PlayerController localPlayer;
     local bool bFirstMedalImpact;
 
+    medalHeight = FClamp(C.ClipY*0.032, 18.0, 42.0)*scale;
     if (client.CompletionNewMedals != 0) {
         opacity = FClamp((client.CompletionMedalsUntil - client.Level.TimeSeconds)/0.6, 0.0, 1.0);
         headingColor = #0xB8D1E3FF;
@@ -3520,25 +3414,24 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
         oldFont = C.Font;
         oldColor = C.DrawColor;
         oldStyle = C.Style;
-        C.Font = myHUD.GetMediumFont(C.ClipX*0.35);
-        C.StrLen("New medals earned", textWidth, textHeight);
+        C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX*0.35), scale);
+        C.TextSize("New medals earned", textWidth, textHeight);
         C.Style = 5;
         C.DrawColor = WidgetTileColor;
         C.DrawColor.A = byte(120.0*opacity);
-        DrawTextWithBackground(C, "New medals earned", headingColor, C.ClipX*0.5, y + textHeight*0.5 + 4.0*myHUD.ResScaleY);
-        y += textHeight + 8.0*myHUD.ResScaleY + 4.0;
+        DrawTextWithBackground(C, "New medals earned", headingColor, C.ClipX*0.5, y + textHeight*0.5 + 4.0*myHUD.ResScaleY*scale, scale);
+        y += textHeight + (8.0*myHUD.ResScaleY + 4.0)*scale;
         C.Style = oldStyle;
         C.DrawColor = oldColor;
 
-        medalHeight = FClamp(C.ClipY*0.032, 18.0, 42.0);
         elapsed = client.Level.TimeSeconds - client.CompletionMedalsStartedAt;
         stackLeft = C.ClipX*0.35;
         stackWidth = C.ClipX*0.30;
         if (client.CompletionMedalsEarned > 0 && client.CompletionMedalTotal >= client.CompletionMedalsEarned) {
             stackWidth = medalHeight*2.9;
-            gap = FMax(6.0, medalHeight*0.20);
-            C.Font = myHUD.GetMediumFont(C.ClipX*0.55);
-            C.StrLen(Decimal(client.CompletionMedalTotal) @ "+" $ client.CompletionMedalsEarned, textWidth, textHeight);
+            gap = FMax(6.0*scale, medalHeight*0.20);
+            C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX*0.55), scale);
+            C.TextSize(Decimal(client.CompletionMedalTotal) @ "+" $ client.CompletionMedalsEarned, textWidth, textHeight);
             stackLeft = (C.ClipX - stackWidth - gap - textWidth)*0.5;
             stackCenterY = y + medalHeight*(0.5 + 0.09*class'BTStaticUtils'.static.CountEarnedRecordMedals(client.CompletionMedalMask));
             class'BTLevelCompletedMessage'.static.DrawProgressCount(
@@ -3549,7 +3442,8 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
                 client.CompletionMedalsEarned,
                 elapsed,
                 0.34 + 0.30*(client.CompletionMedalsEarned - 1),
-                headingColor.A);
+                headingColor.A,
+                scale);
         }
         C.Font = oldFont;
         landedMask = class'BTStaticUtils'.static.DrawAnimatedRecordMedalStack(
@@ -3598,16 +3492,12 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
         C.ClipX*0.35,
         y,
         C.ClipX*0.30,
-        FClamp(C.ClipY*0.032, 18.0, 42.0),
+        medalHeight,
         class'HUD'.default.WhiteColor,
         client.CompletionNewMedals);
 }
 
-private function RenderHUDElements(
-    Canvas C,
-    float crosshairLandingHeight,
-    float bottomLandingHeight,
-    float landingOpacity)
+private function RenderHUDElements(Canvas C, float statusHUDScale, Font statusFont)
 {
     // PRE-RENDERED
     local float drawX, drawY;
@@ -3615,37 +3505,42 @@ private function RenderHUDElements(
     // Temporary string measures.
     local float xl, yl;
     local Vector v;
+    local Font oldFont;
     local string s;
     local int i;
     local bool bShowResume;
+    local float movementHUDScale, speedHeight, landingHeight, landingOpacity;
+    local Pawn viewedPawn;
 
     bShowResume = SpectatedClient != none && SpectatedClient == MRI.CR && SpectatedClient.bCanResumeCheckpoint
         && ViewportOwner.Actor.ViewTarget == ViewportOwner.Actor.Pawn;
 
-    drawX = COLUMN_PADDING_X;
+    oldFont = C.Font;
+    C.Font = statusFont;
+    drawX = COLUMN_PADDING_X*statusHUDScale;
     drawY = (C.ClipY * 0.5);
     C.Style = 1;
-    C.StrLen( "9", xl, yl );
+    C.TextSize( "9", xl, yl );
 
     if( SpectatedClient.ProhibitedCappingPawn != none )
     {
         // Draw Level and percent
         S = "Boost";
-        drawY += DrawElement( C, drawX, drawY, s,,,,,, PositiveColor ).Y*1.2;
+        drawY += DrawElement( C, drawX, drawY, s,,, 120*statusHUDScale, statusHUDScale,, PositiveColor ).Y*1.2;
     }
 
     if( SpectatedClient.BTWage > 0 )
     {
         // Draw Level and percent
         S = "Wagering";
-        drawY += DrawElement( C, drawX, drawY, s, string(SpectatedClient.BTWage),,,,, #0xFF00FFFF ).Y*1.2;
+        drawY += DrawElement( C, drawX, drawY, s, string(SpectatedClient.BTWage),, 120*statusHUDScale, statusHUDScale,, #0xFF00FFFF ).Y*1.2;
     }
 
     // Draw Level and percent
     if (BTConfig.bDisplayPlayerExperience)
     {
         S = "Level";
-        v = DrawElement( C, drawX, drawY, s, SpectatedClient.BTLevel );
+        v = DrawElement( C, drawX, drawY, s, SpectatedClient.BTLevel,, 120*statusHUDScale, statusHUDScale);
         if( SpectatedClient.BTExperience > SpectatedClient.LastRenderedBTExperience )
         {
             SpectatedClient.BTExperienceChangeTime = SpectatedClient.Level.TimeSeconds;
@@ -3694,14 +3589,14 @@ private function RenderHUDElements(
         drawY = C.ClipY*0.6;
         if( SpectatedClient.EventTeamIndex == -1 )
         {
-            drawY +=DrawElement( C, drawX, drawY, "Please vote for a team in the store!",, true, 200,, class'HUD'.default.WhiteColor, #0x44444488 ).Y*1.2;
+            drawY +=DrawElement( C, drawX, drawY, "Please vote for a team in the store!",, true, 200*statusHUDScale, statusHUDScale, class'HUD'.default.WhiteColor, #0x44444488 ).Y*1.2;
 
-            drawY +=DrawElement( C, drawX, drawY, "Earn points for a team by improving records!",, true, 200,, class'HUD'.default.WhiteColor, #0x88884488 ).Y*1.2;
+            drawY +=DrawElement( C, drawX, drawY, "Earn points for a team by improving records!",, true, 200*statusHUDScale, statusHUDScale, class'HUD'.default.WhiteColor, #0x88884488 ).Y*1.2;
 
-            drawY +=DrawElement( C, drawX, drawY, "Members whom have supported its team will receive rewards!",, true, 200,, class'HUD'.default.WhiteColor, #0x88884488 ).Y*1.2;
+            drawY +=DrawElement( C, drawX, drawY, "Members whom have supported its team will receive rewards!",, true, 200*statusHUDScale, statusHUDScale, class'HUD'.default.WhiteColor, #0x88884488 ).Y*1.2;
         }
 
-        drawX = C.ClipX - 250;
+        drawX = C.ClipX - 250*statusHUDScale;
         drawY = C.ClipY*0.5 - arraycount(MRI.Teams)*(YL*(COLUMN_PADDING_Y*2)*1.2);
         for( i = 0; i < arraycount(MRI.Teams); ++ i )
         {
@@ -3713,49 +3608,58 @@ private function RenderHUDElements(
             {
                 s = ">" @ s;
             }
-            drawY += DrawElement( C, drawX, drawY, s, MRI.Teams[i].Points,, 200f,, class'HUD'.default.WhiteColor, #0xFF224488 ).Y*1.2;
+            drawY += DrawElement( C, drawX, drawY, s, MRI.Teams[i].Points,, 200*statusHUDScale, statusHUDScale, class'HUD'.default.WhiteColor, #0xFF224488 ).Y*1.2;
         }
     }
 
-    if (Pawn(ViewportOwner.Actor.ViewTarget) != none)
-    {
+    C.Font = oldFont;
+
+    viewedPawn = Pawn(ViewportOwner.Actor.ViewTarget);
+    if (viewedPawn != none) {
+        movementHUDScale = BTConfig.GetHUDScale(ViewportOwner.Actor, BTConfig.MovementHUDScale);
         if (BTConfig.bDisplayFireRate) {
-            RenderWeaponCooldown(C, ViewportOwner.Actor, crosshairLandingHeight);
+            RenderWeaponCooldown(C, ViewportOwner.Actor);
         }
 
-        // Reserve the landing row above the stack so speed and dodge stay in place as it fades.
-        drawY = C.ClipY*BottomHUDStart - bottomLandingHeight;
+        drawY = C.ClipY*BottomHUDStart;
 
         if (SpectatedClient != none && (bShowResume || (SpectatedClient.CPRI != none
             && (SpectatedClient.CPRI.bCheckpointHasLocation || SpectatedClient.CPRI.bSpawnedAtCheckpoint))))
         {
-            drawY += RenderCheckpointWidget(C, drawY, bShowResume).Y*1.2;
+            C.Font = statusFont;
+            drawY += RenderCheckpointWidget(C, drawY, bShowResume, statusHUDScale)*1.2;
+            C.Font = oldFont;
         }
 
         if (BTConfig.bDisplayDodgeTiming && BTConfig.bDodgeTimerAboveSpeed) {
             drawY += RenderDodgeTiming(C, ViewportOwner.Actor, drawY, true);
         }
 
-        if (bottomLandingHeight > 0.0) {
-            if (landingOpacity > 0.0) {
-                SpeedMeter.DrawLandingDistance(C, drawY, bottomLandingHeight, landingOpacity,
-                    GetPlayerHUDScale(ViewportOwner.Actor));
-            }
-            drawY += bottomLandingHeight;
-        }
-
         if (SpeedMeter != none) {
-            SpeedMeter.Draw(C, Pawn(ViewportOwner.Actor.ViewTarget), drawY,
-                GetPlayerHUDScale(ViewportOwner.Actor), BTConfig);
+            speedHeight = SpeedMeter.Draw(C, viewedPawn, drawY, movementHUDScale, BTConfig);
+            if (BTConfig.bDisplayLandingDistance && viewedPawn == ViewportOwner.Actor.Pawn) {
+                landingOpacity = SpeedMeter.GetLandingDistanceOpacity(viewedPawn);
+                if (landingOpacity > 0.0) {
+                    landingHeight = SpeedMeter.GetLandingDistanceRowHeight(C, movementHUDScale,
+                        LandingDistanceRowSize*GetHUDResolutionScale(C)*movementHUDScale);
+                    drawY += speedHeight;
+                    if (speedHeight > 0.0) {
+                        drawY += 4.0*movementHUDScale;
+                    }
+                    SpeedMeter.DrawLandingDistance(C, drawY, landingHeight, landingOpacity, movementHUDScale);
+                }
+            }
         }
     }
 }
 
-private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShowResume)
+private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowResume, float scale)
 {
     local BTCheckpointReplicationInfo checkpointInfo;
     local string countText, label;
     local Color discColor;
+    local float x, rowWidth, rowHeight, textWidth, textHeight, verticalInset;
+    local float iconSize, iconX, iconY, counterWidth, counterHeight, gap;
 
     label = "Checkpoint";
     discColor = class'BTClient_Resources'.default.CheckpointDiscColor;
@@ -3775,30 +3679,55 @@ private function Vector RenderCheckpointWidget(Canvas C, float drawY, bool bShow
         }
     }
 
-    return DrawElementEx(
-        C,
-        C.ClipX*0.5, drawY,
-        label,
-        true, 200f,
-        class'HUD'.default.WhiteColor,
-        WidgetTileColor,
-        discColor,
-        Texture'CheckpointDiscIcon',
-        0f, 0f, 64f, 64f,
-        countText
-    );
+    C.TextSize(label, textWidth, textHeight);
+    iconSize = FMax(textHeight, 18.0*scale);
+    if (countText != "") {
+        C.TextSize(countText, counterWidth, counterHeight);
+        iconSize = FMax(iconSize, FMax(counterWidth, counterHeight) + 4.0*scale);
+    }
+    gap = 4.0*scale;
+    rowWidth = FMax(200.0*scale, iconSize + gap + textWidth) + COLUMN_PADDING_X*2*scale;
+    rowHeight = FMax(textHeight, iconSize) + COLUMN_PADDING_Y*2*scale;
+    x = (C.ClipX - rowWidth)*0.5;
+    verticalInset = COLUMN_MARGIN*scale;
+    iconX = (C.ClipX - iconSize - gap - textWidth)*0.5;
+    iconY = drawY + (rowHeight - iconSize)*0.5 + verticalInset;
+
+    C.Style = 3;
+    C.DrawColor = WidgetTileColor;
+    DrawLayer(C, x, drawY, rowWidth, rowHeight);
+
+    C.Style = 2;
+    C.DrawColor = discColor;
+    C.SetPos(iconX, iconY);
+    C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+
+    C.Style = 1;
+    if (countText != "") {
+        x = iconX + (iconSize - counterWidth)*0.5;
+        C.DrawColor = #0x061525FF;
+        C.SetPos(x + 1.0, iconY + (iconSize - counterHeight)*0.5 + 1.0);
+        C.DrawTextClipped(countText);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.SetPos(x, iconY + (iconSize - counterHeight)*0.5);
+        C.DrawTextClipped(countText);
+    }
+    C.DrawColor = class'HUD'.default.WhiteColor;
+    C.SetPos(iconX + iconSize + gap, drawY + (rowHeight - textHeight)*0.5 + verticalInset);
+    C.DrawTextClipped(label);
+    return rowHeight;
 }
 
-private function float GetHUDRecordWidth(Canvas C)
+private function float GetHUDRecordWidth(Canvas C, float scale)
 {
     local float labelWidth, labelHeight, timeWidth, timeHeight;
 
-    C.StrLen(class'BTStaticUtils'.default.PersonalBestLabel, labelWidth, labelHeight);
-    RecordTimeTextSize(C, "00:00.000", timeWidth, timeHeight);
-    return FMin(C.ClipX - COLUMN_PADDING_X*2, FMax(284, labelWidth + timeWidth + 120));
+    C.TextSize(class'BTStaticUtils'.default.PersonalBestLabel, labelWidth, labelHeight);
+    RecordTimeTextSize(C, "00:00.000", timeWidth, timeHeight,,, scale);
+    return FMin(C.ClipX - COLUMN_PADDING_X*2*scale, FMax(284.0*scale, labelWidth + timeWidth + 120.0*scale));
 }
 
-private function float DrawRecordsWidget(Canvas C, out float recordWidth)
+private function float DrawRecordsWidget(Canvas C, float scale, out float recordWidth)
 {
     local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
     local BTClient_LevelReplication.sLevelPlayerRecord row;
@@ -3808,9 +3737,9 @@ private function float DrawRecordsWidget(Canvas C, out float recordWidth)
 
     bOldCenter = C.bCenter;
     C.bCenter = false;
-    recordWidth = GetHUDRecordWidth(C);
-    x = C.ClipX - recordWidth - COLUMN_PADDING_X;
-    y = COLUMN_PADDING_Y;
+    recordWidth = GetHUDRecordWidth(C, scale);
+    x = C.ClipX - recordWidth - COLUMN_PADDING_X*scale;
+    y = COLUMN_PADDING_Y*scale;
 
     if (ActiveLevel != none) {
         if (MRI.CR.PersonalLevelRecords.RecordLevel == ActiveLevel) {
@@ -3830,19 +3759,19 @@ private function float DrawRecordsWidget(Canvas C, out float recordWidth)
                 }
                 row.PlayerName $= ", " $ ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].PlayerName;
             }
-            y = DrawHUDRecordRow(C, row, x, y, recordWidth);
+            y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale);
         }
 
         if (!bPersonalOnPodium && personalRecords.PersonalBest.Rank > 0) {
-            if (y > COLUMN_PADDING_Y) {
-                y += 6.0;
+            if (y > COLUMN_PADDING_Y*scale) {
+                y += 6.0*scale;
             }
             if (personalRecords.Better.Rank > 0) {
-                y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth);
+                y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth, scale);
             }
-            y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, true);
+            y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, scale, true);
             if (personalRecords.Worse.Rank > 0) {
-                y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth);
+                y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth, scale);
             }
         }
     }
@@ -3854,7 +3783,7 @@ private function float DrawRecordsWidget(Canvas C, out float recordWidth)
 private function DrawTimerWidget(Canvas C)
 {
     local float targetTime, timeLeft, timerX, timerY, timerWidth, timerHeight;
-    local float tickDistance, tickPulse;
+    local float tickDistance, tickPulse, hudScale;
     local string timeText;
     local Color timeColor, tickColor;
     local byte oldStyle;
@@ -3901,33 +3830,34 @@ private function DrawTimerWidget(Canvas C)
         timeColor = class'HUD'.default.WhiteColor;
     }
 
+    hudScale = BTConfig.GetHUDScale(ViewportOwner.Actor, BTConfig.RunTimerHUDScale);
     oldStyle = C.Style;
     C.Style = 5;
     oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.5);
-    C.StrLen(timeText, timerWidth, timerHeight);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 1.5,, hudScale);
+    C.TextSize(timeText, timerWidth, timerHeight);
     timerX = C.ClipX*0.5;
     timerY = C.ClipY*0.105;
     AvoidTimerMarkerArrows(
         C,
-        (timerWidth + 64.0*myHUD.ResScaleX)*0.5,
-        (timerHeight + 8.0*myHUD.ResScaleY)*0.5,
+        (timerWidth + 64.0*myHUD.ResScaleX*hudScale)*0.5,
+        (timerHeight + 8.0*myHUD.ResScaleY*hudScale)*0.5,
         timerX,
         timerY
     );
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
-    DrawTextWithBackground(C, timeText, timeColor, timerX, timerY);
+    DrawTextWithBackground(C, timeText, timeColor, timerX, timerY, hudScale);
     C.Font = oldFont;
     C.Style = oldStyle;
 
     if (BTConfig.bTimeCountDown && targetTime > 0.0 && !bTimerPaused
         && ElapsedTimer >= 0.0 && ElapsedTimer < CountdownTargetLabelLifetime) {
-        DrawCountdownTargetLabel(C, timerX, timerY, timerWidth, timerHeight);
+        DrawCountdownTargetLabel(C, timerX, timerY, timerWidth, timerHeight, hudScale);
     }
 }
 
-private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, float timerWidth, float timerHeight)
+private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, float timerWidth, float timerHeight, float hudScale)
 {
     local Color labelColor, oldDrawColor, arrowColor;
     local float elapsed, fade, flash, labelX, labelY, labelWidth, labelHeight;
@@ -3961,16 +3891,16 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     oldCurX = C.CurX;
     oldCurY = C.CurY;
     oldCurYL = C.CurYL;
-    C.Font = myHUD.GetMediumFont(C.ClipX*myHUD.HUDScale*0.35);
-    C.StrLen(labelText, labelWidth, labelHeight);
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, myHUD.GetMediumFont(C.ClipX*0.35), hudScale);
+    C.TextSize(labelText, labelWidth, labelHeight);
 
-    labelX = timerX + timerWidth*0.5 + 12.0*myHUD.ResScaleX;
+    labelX = timerX + timerWidth*0.5 + 12.0*myHUD.ResScaleX*hudScale;
     labelY = timerY - labelHeight*0.5;
-    paddingX = 4.0*myHUD.ResScaleX;
-    paddingY = 1.5*myHUD.ResScaleY;
-    if (labelX + labelWidth + paddingX > C.ClipX - 8.0*myHUD.ResScaleX) {
+    paddingX = 4.0*myHUD.ResScaleX*hudScale;
+    paddingY = 1.5*myHUD.ResScaleY*hudScale;
+    if (labelX + labelWidth + paddingX > C.ClipX - 8.0*myHUD.ResScaleX*hudScale) {
         labelX = timerX - labelWidth*0.5;
-        labelY = timerY + timerHeight*0.5 + 6.0*myHUD.ResScaleY;
+        labelY = timerY + timerHeight*0.5 + 6.0*myHUD.ResScaleY*hudScale;
     }
 
     bodyX = labelX - paddingX;
@@ -3978,7 +3908,7 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     bodyWidth = labelWidth + paddingX*2.0;
     bodyHeight = labelHeight + paddingY*2.0;
     arrowWidth = bodyHeight*0.72;
-    arrowOffsetX = 4.0*myHUD.ResScaleX;
+    arrowOffsetX = 4.0*myHUD.ResScaleX*hudScale;
     arrowTipX = bodyX + arrowOffsetX - arrowWidth;
     arrowCenterY = bodyY + bodyHeight*0.5;
 
@@ -4188,6 +4118,7 @@ private function float DrawHUDRecordRow(
     float x,
     float y,
     float width,
+    float scale,
     optional bool bPersonalBest,
     optional Texture flag,
     optional bool bGhost,
@@ -4196,22 +4127,29 @@ private function float DrawHUDRecordRow(
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
     local float flagWidth, flagHeight, nameX, timeX, iconRight, iconSize, medalWidth, medalHeight;
-    local bool bHasGhost;
+    local bool bShowGhostIcon, bShowCheckpointIcon;
     local Color timeColor, nameColor;
 
     rankText = string(row.Rank);
     playerName = row.PlayerName;
     timeText = FormatTimeCompact(row.RecordTime);
-    C.StrLen("00", rankWidth, textHeight);
-    RecordTimeTextSize(C, timeText, timeWidth, timeHeight);
-    height = FMax(textHeight, timeHeight) + 8.0;
-    iconSize = FMax(textHeight, 12.0);
-    bHasGhost = bGhost || row.bHasGhost;
-    medalHeight = FMin(iconSize*0.78, height - 2.0);
-    medalWidth = medalHeight*3.75 + 2;
-    iconRight = x + width - 8.0;
-    // Reserve a full stack and both indicators so every row shares the same time column.
-    timeX = iconRight - medalWidth - iconSize - 11.0 - timeWidth;
+    C.TextSize("00", rankWidth, textHeight);
+    RecordTimeTextSize(C, timeText, timeWidth, timeHeight,,, scale);
+    height = FMax(textHeight, timeHeight) + 8.0*scale;
+    iconSize = FMax(textHeight, 12.0*scale);
+    iconRight = x + width - 8.0*scale;
+    bShowGhostIcon = bGhost || (BTConfig.bShowRecordIcons && row.bHasGhost);
+    bShowCheckpointIcon = BTConfig.bShowRecordIcons && row.bCheckpointTime;
+    timeX = iconRight - timeWidth;
+    if (BTConfig.bShowRecordIcons || bGhost) {
+        timeX -= iconSize + 11.0*scale;
+    }
+    if (BTConfig.bShowRecordIcons) {
+        medalHeight = FMin(iconSize*0.78, height - 2.0*scale);
+        medalWidth = medalHeight*3.75 + 2.0*scale;
+        // Reserve a full stack and both indicators so every row shares the same time column.
+        timeX -= medalWidth;
+    }
     timeColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(row.Rank, row.bCheckpointTime, bPersonalBest);
     nameColor = class'HUD'.default.WhiteColor;
     if (bPersonalBest) {
@@ -4224,12 +4162,14 @@ private function float DrawHUDRecordRow(
     if (bViewedGhost) {
         C.DrawColor = #0x2CCF9AFF;
     }
-    C.SetPos(x + 8.0, y + (height - textHeight)*0.5);
+    C.SetPos(Round(x + 8.0*scale), Round(y + (height - textHeight)*0.5));
     C.DrawTextClipped(rankText);
 
-    C.StrLen(rankText, flagWidth, flagHeight);
-    nameX = x + 11.0 + FMax(rankWidth, flagWidth);
-    class'BTClient_CountryFlags'.static.GetCountryFlagSize(textHeight, flagWidth, flagHeight);
+    C.TextSize(rankText, flagWidth, flagHeight);
+    nameX = x + 15.0*scale + FMax(rankWidth, flagWidth);
+    class'BTClient_CountryFlags'.static.GetCountryFlagSize(textHeight/scale, flagWidth, flagHeight);
+    flagWidth *= scale;
+    flagHeight *= scale;
     if (!bPersonalBest && flag == none) {
         flag = GetHUDRecordFlag(row.CountryCode);
     }
@@ -4238,14 +4178,14 @@ private function float DrawHUDRecordRow(
         C.SetPos(nameX, y + (height - flagHeight)*0.5);
         C.DrawTile(flag, flagWidth, flagHeight, 0, 0, 128, 96);
     }
-    nameX += flagWidth + 6.0;
-    playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0,, bPersonalBest);
+    nameX += flagWidth + 6.0*scale;
+    playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0*scale,, bPersonalBest);
     C.DrawColor = nameColor;
-    C.SetPos(nameX, y + (height - textHeight)*0.5);
+    C.SetPos(Round(nameX), Round(y + (height - textHeight)*0.5));
     C.DrawTextClipped(playerName);
-    DrawRecordTimeText(C, timeX, y + (height - timeHeight)*0.5 + 1.0, timeText, timeColor);
+    DrawRecordTimeText(C, timeX, y + (height - timeHeight)*0.5 + scale, timeText, timeColor, 0.0, 0.0, false, false, scale);
 
-    if (row.MedalMask != 0) {
+    if (BTConfig.bShowRecordIcons && row.MedalMask != 0) {
         medalWidth = class'BTStaticUtils'.static.GetCompactMedalWidth(row.MedalMask, medalHeight);
         class'BTStaticUtils'.static.DrawRecordMedals(
             C,
@@ -4259,16 +4199,17 @@ private function float DrawHUDRecordRow(
             true);
         iconRight -= medalWidth;
     }
-    if (bHasGhost || row.bCheckpointTime) {
+    if (bShowGhostIcon || bShowCheckpointIcon) {
         class'BTStaticUtils'.static.DrawRecordIndicators(
             C,
             iconRight,
             y + (height - iconSize)*0.5,
             iconSize,
-            bHasGhost,
-            row.bCheckpointTime);
+            bShowGhostIcon,
+            bShowCheckpointIcon);
     }
-    return y + height + COLUMN_PADDING_Y;
+
+    return y + height + COLUMN_PADDING_Y*scale;
 }
 
 private function Texture GetHUDRecordFlag(string countryCode)
@@ -4306,10 +4247,10 @@ static final function RecordTimeTextSize(
     out float width,
     out float height,
     optional float ResolutionScale,
-    optional bool bBold
-)
+    optional bool bBold,
+    optional float hudScale)
 {
-    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, false);
+    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, false, hudScale);
 }
 
 static final function MenuRecordTimeTextSize(
@@ -4321,7 +4262,7 @@ static final function MenuRecordTimeTextSize(
     optional bool bBold
 )
 {
-    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, true);
+    RecordTimeTextSizeInternal(C, text, width, height, ResolutionScale, bBold, true, 1.0);
 }
 
 private static final function RecordTimeTextSizeInternal(
@@ -4331,8 +4272,8 @@ private static final function RecordTimeTextSizeInternal(
     out float height,
     float ResolutionScale,
     bool bBold,
-    bool bUseMenuFont
-)
+    bool bUseMenuFont,
+    float hudScale)
 {
     local Font oldFont;
     local float oldCurX, oldCurY, oldCurYL;
@@ -4343,10 +4284,11 @@ private static final function RecordTimeTextSizeInternal(
     oldCurYL = C.CurYL;
     if (bUseMenuFont) {
         C.Font = class'BTClient_Resources'.static.GetMenuRecordTimeFont(C, ResolutionScale, bBold);
+        C.StrLen(text, width, height);
     } else {
-        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold, hudScale);
+        C.TextSize(text, width, height);
     }
-    C.StrLen(text, width, height);
     C.Font = oldFont;
     C.CurX = oldCurX;
     C.CurY = oldCurY;
@@ -4367,11 +4309,11 @@ static final function DrawRecordTimeText(
     optional float clipWidth,
     optional float ResolutionScale,
     optional bool bBold,
-    optional bool bKeepSubpixelPosition
-)
+    optional bool bKeepSubpixelPosition,
+    optional float hudScale)
 {
     DrawRecordTimeTextInternal(
-        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, false
+        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, false, hudScale
     );
 }
 
@@ -4388,7 +4330,7 @@ static final function DrawMenuRecordTimeText(
 )
 {
     DrawRecordTimeTextInternal(
-        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, true
+        C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, true, 1.0
     );
 }
 
@@ -4402,8 +4344,8 @@ private static final function DrawRecordTimeTextInternal(
     float ResolutionScale,
     bool bBold,
     bool bKeepSubpixelPosition,
-    bool bUseMenuFont
-)
+    bool bUseMenuFont,
+    float hudScale)
 {
     local Font oldFont;
     local Color oldDrawColor;
@@ -4420,7 +4362,7 @@ private static final function DrawRecordTimeTextInternal(
     if (bUseMenuFont) {
         C.Font = class'BTClient_Resources'.static.GetMenuRecordTimeFont(C, ResolutionScale, bBold);
     } else {
-        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold);
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, ResolutionScale, bBold, hudScale);
     }
     if (UsesShimmeringTimerAtlas(C.Font)) {
         C.bNoSmooth = true;
@@ -4501,6 +4443,7 @@ private function DrawTextWithBackground(
     Color TextColor,
     float XO,
     float YO,
+    float hudScale,
     optional bool bAvoidMarkerArrows)
 {
     local float XL, YL, XL2, YL2;
@@ -4511,10 +4454,10 @@ private function DrawTextWithBackground(
     if (UsesShimmeringTimerAtlas(C.Font)) {
         C.bNoSmooth = true;
     }
-    C.StrLen( Text, XL, YL );
+    C.TextSize( Text, XL, YL );
 
-    XL2 = XL + 64.0 * myHUD.ResScaleX;
-    YL2 = YL +  8.0 * myHUD.ResScaleY;
+    XL2 = XL + 64.0*myHUD.ResScaleX*hudScale;
+    YL2 = YL + 8.0*myHUD.ResScaleY*hudScale;
     if (bAvoidMarkerArrows) {
         AvoidTimerMarkerArrows(C, XL2*0.5, YL2*0.5, XO, YO);
     }

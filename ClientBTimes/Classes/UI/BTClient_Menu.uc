@@ -74,7 +74,7 @@ private function ApplyCompetitorButtonStyle(GUIComponent component, GUIButton ta
 
     button = GUIButton(component);
     if (button != none && button != tabButton && editBox == none && checkBox == none
-        && scrollButton == none && gripButton == none) {
+        && scrollButton == none && gripButton == none && GUISpinnerButton(button) == none) {
         button.StyleName = "BTButton";
         button.Style = Controller.GetStyle("BTButton", button.FontScale);
     }

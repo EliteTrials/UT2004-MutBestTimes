@@ -278,12 +278,25 @@ final function bool GetJumpTiming(
     return opacity > 0.0 || readiness >= 0.0;
 }
 
-private static function int GetSpeedFontIndex(Canvas C, float hudScale)
+private static function int GetSpeedFontIndex(Canvas C)
 {
-    return Clamp(class'BTClient_Resources'.static.GetScreenFontIndex(C, hudScale), 0, 7);
+    return Clamp(class'BTClient_Resources'.static.GetScreenFontIndex(C), 0, 7);
 }
 
-final function Draw(
+final function float GetLandingDistanceRowHeight(Canvas C, float hudScale, float minimumHeight)
+{
+    local Font oldFont;
+    local float width, height;
+
+    oldFont = C.Font;
+    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetSpeedFontIndex(C), hudScale);
+    C.TextSize("0", width, height);
+    C.Font = oldFont;
+
+    return FMax(minimumHeight, height + 4.0*hudScale);
+}
+
+final function float Draw(
     Canvas C,
     Pawn viewedPawn,
     float y,
@@ -302,7 +315,7 @@ final function Draw(
     local vector velocity;
 
     if (!config.bDisplaySpeed && !config.bDisplaySpeedZUnit) {
-        return;
+        return 0.0;
     }
 
     velocity = viewedPawn.Velocity;
@@ -327,19 +340,19 @@ final function Draw(
     C.bForceAlpha = false;
     C.Style = 5;
 
-    scale = FClamp((C.ClipY/1080.0)*hudScale, 0.6, 2.0);
+    scale = FClamp(C.ClipY/1080.0, 0.6, 2.0)*hudScale;
     gap = 7.0*scale;
     padding = 12.0*scale;
-    fontIndex = GetSpeedFontIndex(C, hudScale);
-    valueFont = class'HUDBase'.static.LoadFontStatic(fontIndex);
-    detailFont = class'HUDBase'.static.LoadFontStatic(Min(fontIndex + 1, 7));
+    fontIndex = GetSpeedFontIndex(C);
+    valueFont = class'BTClient_Resources'.static.GetHUDTextFont(fontIndex, hudScale);
+    detailFont = class'BTClient_Resources'.static.GetHUDTextFont(Min(fontIndex + 1, 7), hudScale);
     C.Font = valueFont;
-    C.StrLen(valueText, valueWidth, valueHeight);
+    C.TextSize(valueText, valueWidth, valueHeight);
     iconSize = FClamp(1.45*valueHeight, 27.0*scale, 36.0*scale);
     contentWidth = valueWidth + gap + iconSize;
     if (detailText != "") {
         C.Font = detailFont;
-        C.StrLen(detailText, detailWidth, detailHeight);
+        C.TextSize(detailText, detailWidth, detailHeight);
         contentWidth += gap + detailWidth;
     }
     height = FMax(FMax(valueHeight, detailHeight), iconSize*0.85) + 6.0*scale;
@@ -362,7 +375,7 @@ final function Draw(
             }
 
             C.Font = detailFont;
-            C.StrLen(deltaText, deltaTextWidth, deltaTextHeight);
+            C.TextSize(deltaText, deltaTextWidth, deltaTextHeight);
             deltaWidth = iconSize + gap + deltaTextWidth + 2.0*padding;
             if (rowWidth + gap + deltaWidth <= C.ClipX - 8.0) {
                 rowWidth += gap + deltaWidth;
@@ -378,7 +391,7 @@ final function Draw(
     DrawBackdrop(C, x - padding, y, contentWidth + 2.0*padding, height, 145);
     C.Font = valueFont;
     C.DrawColor = C.MakeColor(240, 248, 251, 255);
-    C.SetPos(x, valueY);
+    C.SetPos(Round(x), Round(valueY));
     C.DrawTextClipped(valueText);
     C.DrawColor = C.MakeColor(255, 255, 255, 255);
     C.SetPos(x + valueWidth + gap, y + (height - iconSize)*0.5);
@@ -388,7 +401,7 @@ final function Draw(
     if (detailText != "") {
         detailY = y + (height - detailHeight)*0.5;
         C.DrawColor = C.MakeColor(174, 197, 211, 255);
-        C.SetPos(x + valueWidth + iconSize + 2.0*gap, detailY);
+        C.SetPos(Round(x + valueWidth + iconSize + 2.0*gap), Round(detailY));
         C.DrawTextClipped(detailText);
     }
     if (deltaWidth > 0.0) {
@@ -399,7 +412,7 @@ final function Draw(
         C.DrawColor = C.MakeColor(255, 255, 255, deltaColor.A);
         DrawActionIcon(C, DisplayedAction, deltaX, y + (height - iconSize)*0.5, iconSize);
         C.DrawColor = deltaColor;
-        C.SetPos(deltaX + iconSize + gap, y + (height - deltaTextHeight)*0.5);
+        C.SetPos(Round(deltaX + iconSize + gap), Round(y + (height - deltaTextHeight)*0.5));
         C.DrawTextClipped(deltaText);
     }
 
@@ -411,6 +424,7 @@ final function Draw(
     C.CurX = oldX;
     C.CurY = oldY;
     C.CurYL = oldYL;
+    return height;
 }
 
 private function float GetLandingOpacity()
@@ -440,8 +454,8 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     local Font oldFont;
     local Color oldColor;
     local string distanceText;
-    local float oldX, oldY, oldYL, oldFontScaleX, oldFontScaleY;
-    local float iconSize, gap, textWidth, textHeight, width, x, fontScale;
+    local float oldX, oldY, oldYL;
+    local float iconSize, gap, textWidth, textHeight, width, x;
     local byte oldStyle, alpha;
     local bool bOldCenter;
 
@@ -451,23 +465,15 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     oldX = C.CurX;
     oldY = C.CurY;
     oldYL = C.CurYL;
-    oldFontScaleX = C.FontScaleX;
-    oldFontScaleY = C.FontScaleY;
     bOldCenter = C.bCenter;
 
     C.Style = 5;
     C.bCenter = false;
-    C.Font = class'HUDBase'.static.LoadFontStatic(GetSpeedFontIndex(C, hudScale));
+    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetSpeedFontIndex(C), hudScale);
     iconSize = rowHeight*0.85;
     gap = rowHeight*0.20;
     distanceText = class'BTClient_Interaction'.static.Decimal(Round(LastLandingDistance));
-    C.StrLen(distanceText, textWidth, textHeight);
-    if (textHeight > rowHeight*0.9) {
-        fontScale = rowHeight*0.9/textHeight;
-        C.FontScaleX = oldFontScaleX*fontScale;
-        C.FontScaleY = oldFontScaleY*fontScale;
-        C.StrLen(distanceText, textWidth, textHeight);
-    }
+    C.TextSize(distanceText, textWidth, textHeight);
     width = iconSize + gap + textWidth;
     x = (C.ClipX - width)*0.5;
 
@@ -476,7 +482,7 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     C.DrawColor = C.MakeColor(255, 255, 255, alpha);
     DrawActionIcon(C, SA_Landing, x, y + (rowHeight - iconSize)*0.5, iconSize);
     C.DrawColor = C.MakeColor(198, 218, 231, alpha);
-    C.SetPos(x + iconSize + gap, y + (rowHeight - textHeight)*0.5);
+    C.SetPos(Round(x + iconSize + gap), Round(y + (rowHeight - textHeight)*0.5));
     C.DrawTextClipped(distanceText);
 
     C.Font = oldFont;
@@ -485,8 +491,6 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     C.CurX = oldX;
     C.CurY = oldY;
     C.CurYL = oldYL;
-    C.FontScaleX = oldFontScaleX;
-    C.FontScaleY = oldFontScaleY;
     C.bCenter = bOldCenter;
 }
 

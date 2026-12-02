@@ -27,8 +27,22 @@ static simulated function ClientReceive(
     P.ClientPlaySound( Sound'GameSounds.Fanfares.UT2K3Fanfare04', true, 2.0, SLOT_Talk );
 }
 
+static function RenderComplexMessage(
+    Canvas C,
+    out float XL,
+    out float YL,
+    optional string message,
+    optional int messageSwitch,
+    optional PlayerReplicationInfo receiver,
+    optional PlayerReplicationInfo instigator,
+    optional Object source)
+{
+    class'BTClient_Resources'.static.DrawScaledHUDNotification(C, message, XL, YL);
+}
+
 defaultproperties
 {
+    bComplexString=true
     bIsUnique=false
 	MessageString="%PLAYER% unlocked %LEVEL%!"
     DrawColor=(R=255,G=255,B=0,A=255)

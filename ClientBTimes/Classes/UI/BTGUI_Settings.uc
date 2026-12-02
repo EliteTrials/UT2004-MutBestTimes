@@ -5,6 +5,7 @@ var private automated GUITabControl SettingsTabs;
 var private automated GUIButton ResetButton, SaveButton;
 var private BTGUI_GeneralSettings GeneralSettings;
 var private BTGUI_MovementSettings MovementSettings;
+var private BTGUI_HUDScaleSettings HUDScaleSettings;
 
 function InitPanel()
 {
@@ -15,8 +16,12 @@ function InitPanel()
     MovementSettings = BTGUI_MovementSettings(SettingsTabs.AddTab(
         "Movement", string(class'BTGUI_MovementSettings')));
 
+    HUDScaleSettings = BTGUI_HUDScaleSettings(SettingsTabs.AddTab(
+        "HUD Scale", string(class'BTGUI_HUDScaleSettings')));
+
     GeneralSettings.OnSettingsChanged = InternalOnSettingsChanged;
     MovementSettings.OnSettingsChanged = InternalOnSettingsChanged;
+    HUDScaleSettings.OnSettingsChanged = InternalOnSettingsChanged;
     LoadSettings(class'BTClient_Config'.static.FindSavedData());
 }
 
@@ -29,12 +34,14 @@ event Free()
     SettingsTabs.PendingTab = none;
     GeneralSettings = none;
     MovementSettings = none;
+    HUDScaleSettings = none;
 }
 
 private function LoadSettings(BTClient_Config config)
 {
     GeneralSettings.LoadBTConfig(config);
     MovementSettings.LoadBTConfig(config);
+    HUDScaleSettings.LoadBTConfig(config);
     DisableComponent(SaveButton);
     EnableComponent(ResetButton);
 }
@@ -52,6 +59,7 @@ function bool InternalOnSave(GUIComponent sender)
     config = class'BTClient_Config'.static.FindSavedData();
     GeneralSettings.SaveBTConfig(config);
     MovementSettings.SaveBTConfig(config);
+    HUDScaleSettings.SaveBTConfig(config);
     config.SaveConfig();
     PlayerOwner().ConsoleCommand("UpdateToggleKey");
     DisableComponent(SaveButton);
@@ -103,7 +111,7 @@ defaultproperties
         WinWidth=0.130
         WinHeight=0.050
         OnClick=InternalOnSave
-        Hint="Save settings on both tabs."
+        Hint="Save settings on all tabs."
     End Object
     SaveButton=oSaveButton
 }

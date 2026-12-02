@@ -1,0 +1,229 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTGUI_HUDScaleSettings extends GUITabPanel;
+
+var private automated BTGUI_SectionPanel OverallPanel, AreasPanel;
+var private automated moCheckBox ShowRecordIcons;
+var private automated moNumericEdit
+    BestTimesHUDScale,
+    RecordsHUDScale,
+    RunTimerHUDScale,
+    CrosshairHUDScale,
+    MovementHUDScale,
+    WorldMarkersHUDScale,
+    NotificationsHUDScale,
+    StatusHUDScale,
+    ScoreboardHUDScale;
+
+delegate OnSettingsChanged(GUIComponent sender);
+
+function InitPanel()
+{
+    super.InitPanel();
+    MyButton.StyleName = "BTTabButton";
+    MyButton.Style = Controller.GetStyle(MyButton.StyleName, MyButton.FontScale);
+}
+
+function InternalOnChange(GUIComponent sender)
+{
+    OnSettingsChanged(sender);
+}
+
+final function LoadBTConfig(BTClient_Config config)
+{
+    BestTimesHUDScale.SetValue(Round(config.BestTimesHUDScale*100.0));
+    RecordsHUDScale.SetValue(Round(config.RecordsHUDScale*100.0));
+    RunTimerHUDScale.SetValue(Round(config.RunTimerHUDScale*100.0));
+    CrosshairHUDScale.SetValue(Round(config.CrosshairHUDScale*100.0));
+    MovementHUDScale.SetValue(Round(config.MovementHUDScale*100.0));
+    WorldMarkersHUDScale.SetValue(Round(config.WorldMarkersHUDScale*100.0));
+    NotificationsHUDScale.SetValue(Round(config.NotificationsHUDScale*100.0));
+    StatusHUDScale.SetValue(Round(config.StatusHUDScale*100.0));
+    ScoreboardHUDScale.SetValue(Round(config.ScoreboardHUDScale*100.0));
+    ShowRecordIcons.Checked(config.bShowRecordIcons);
+}
+
+final function SaveBTConfig(BTClient_Config config)
+{
+    config.BestTimesHUDScale = BestTimesHUDScale.GetValue()/100.0;
+    config.RecordsHUDScale = RecordsHUDScale.GetValue()/100.0;
+    config.RunTimerHUDScale = RunTimerHUDScale.GetValue()/100.0;
+    config.CrosshairHUDScale = CrosshairHUDScale.GetValue()/100.0;
+    config.MovementHUDScale = MovementHUDScale.GetValue()/100.0;
+    config.WorldMarkersHUDScale = WorldMarkersHUDScale.GetValue()/100.0;
+    config.NotificationsHUDScale = NotificationsHUDScale.GetValue()/100.0;
+    config.StatusHUDScale = StatusHUDScale.GetValue()/100.0;
+    config.ScoreboardHUDScale = ScoreboardHUDScale.GetValue()/100.0;
+    config.bShowRecordIcons = ShowRecordIcons.IsChecked();
+}
+
+defaultproperties
+{
+    Begin Object Class=BTGUI_SectionPanel Name=oOverallPanel
+        Caption="BESTTIMES HUD SCALE (%)"
+        WinLeft=0.000
+        WinTop=0.015
+        WinWidth=1.000
+        WinHeight=0.170
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    OverallPanel=oOverallPanel
+
+    Begin Object Class=BTGUI_SectionPanel Name=oAreasPanel
+        Caption="HUD AREA SCALE (%)"
+        WinLeft=0.000
+        WinTop=0.210
+        WinWidth=1.000
+        WinHeight=0.440
+        RenderWeight=0.05
+        bAcceptsInput=false
+    End Object
+    AreasPanel=oAreasPanel
+
+    Begin Object Class=moNumericEdit Name=oBestTimesHUDScale
+        Caption="Overall Scale"
+        Hint="Sizes every BestTimes HUD area in addition to the game HUD scale."
+        WinLeft=0.016
+        WinTop=0.092
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    BestTimesHUDScale=oBestTimesHUDScale
+
+    Begin Object Class=moNumericEdit Name=oRecordsHUDScale
+        Caption="Record Rows"
+        Hint="Top times, personal bests, and ghost race rows."
+        WinLeft=0.016
+        WinTop=0.287
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    RecordsHUDScale=oRecordsHUDScale
+
+    Begin Object Class=moNumericEdit Name=oRunTimerHUDScale
+        Caption="Run Timer"
+        Hint="Elapsed time, countdown, and the target label."
+        WinLeft=0.520
+        WinTop=0.287
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    RunTimerHUDScale=oRunTimerHUDScale
+
+    Begin Object Class=moNumericEdit Name=oCrosshairHUDScale
+        Caption="Crosshair Timers"
+        Hint="Weapon cooldown, jump and dodge timings, and directional arrows."
+        WinLeft=0.016
+        WinTop=0.377
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    CrosshairHUDScale=oCrosshairHUDScale
+
+    Begin Object Class=moNumericEdit Name=oMovementHUDScale
+        Caption="Movement Metrics"
+        Hint="Speed, speed changes, landing distance, and the lower dodge timer."
+        WinLeft=0.520
+        WinTop=0.377
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    MovementHUDScale=oMovementHUDScale
+
+    Begin Object Class=moNumericEdit Name=oWorldMarkersHUDScale
+        Caption="World Markers"
+        Hint="Level, checkpoint, ghost, and path overlays in the level."
+        WinLeft=0.016
+        WinTop=0.467
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    WorldMarkersHUDScale=oWorldMarkersHUDScale
+
+    Begin Object Class=moNumericEdit Name=oNotificationsHUDScale
+        Caption="Notifications"
+        Hint="Completion messages, medals, accolades, trophies, and alerts."
+        WinLeft=0.520
+        WinTop=0.467
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    NotificationsHUDScale=oNotificationsHUDScale
+
+    Begin Object Class=moNumericEdit Name=oStatusHUDScale
+        Caption="Player Status"
+        Hint="Checkpoint status, player level, wagers, and team information."
+        WinLeft=0.016
+        WinTop=0.557
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    StatusHUDScale=oStatusHUDScale
+
+    Begin Object Class=moNumericEdit Name=oScoreboardHUDScale
+        Caption="Scoreboard"
+        Hint="The in-game trial scoreboard and its record times."
+        WinLeft=0.520
+        WinTop=0.557
+        WinWidth=0.459
+        WinHeight=0.060
+        CaptionWidth=0.72
+        MinValue=50
+        MaxValue=200
+        Step=5
+        OnChange=InternalOnChange
+    End Object
+    ScoreboardHUDScale=oScoreboardHUDScale
+
+    Begin Object Class=moCheckBox Name=oShowRecordIcons
+        Caption="Show Record Icons"
+        Hint="Show medals and record indicators. Ghost race rows always keep their ghost icon."
+        WinTop=0.678
+        WinLeft=0.016
+        WinWidth=0.459
+        WinHeight=0.043
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    ShowRecordIcons=oShowRecordIcons
+}

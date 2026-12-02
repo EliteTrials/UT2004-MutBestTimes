@@ -111,24 +111,101 @@ var const Texture TrialActionIcons;
 // Shares ERecordMedal's order without depending on the server enum; zero means no medal.
 var const Texture MedalIcons[8];
 
+// Unscaled Canvas.TextSize heights of the stock HUD and BestTimes timer glyphs.
+var private const int HUDTextHeights[9], HUDTimerHeights[9];
+
 static final function int GetScreenFontIndex(Canvas C, optional float ResolutionScale)
 {
     if (ResolutionScale <= 0.0) {
         ResolutionScale = 1.0;
     }
 
-    return GetResolutionFontIndex(C, ResolutionScale,
-        7 - class'BTClient_Config'.static.FindSavedData().ScreenFontSize);
+    return GetResolutionFontIndex(C, ResolutionScale, 6);
 }
 
 static final function int GetMenuScreenFontIndex(Canvas C, optional float ResolutionScale)
 {
-    if (ResolutionScale <= 0.0) {
-        ResolutionScale = 1.0;
+    return GetScreenFontIndex(C, ResolutionScale);
+}
+
+static final function float GetNotificationHUDScale(Canvas C)
+{
+    local BTClient_Config config;
+    local PlayerController player;
+
+    if (C.Viewport != none) {
+        player = C.Viewport.Actor;
+    }
+    config = class'BTClient_Config'.static.FindSavedData();
+    return config.GetHUDScale(player, config.NotificationsHUDScale);
+}
+
+static final function DrawScaledHUDNotification(Canvas C, string message, out float width, out float height)
+{
+    local float x, y;
+    local Font oldFont;
+
+    // HudBase positions its middle-pivot messages using the previously measured size.
+    x = C.CurX + width*0.5;
+    y = C.CurY + height*0.5;
+    oldFont = C.Font;
+    C.Font = GetScaledHUDTextFont(C, oldFont, GetNotificationHUDScale(C));
+    C.TextSize(message, width, height);
+    C.SetPos(Round(x - width*0.5), Round(y - height*0.5));
+    C.DrawTextClipped(message);
+    C.Font = oldFont;
+}
+
+static final function Font GetHUDTextFont(int baseIndex, optional float scale)
+{
+    if (scale > 0.0 && scale != 1.0) {
+        baseIndex = GetNearestHUDFontIndex(default.HUDTextHeights[baseIndex]*scale);
+    }
+    return class'HUDBase'.static.LoadFontStatic(baseIndex);
+}
+
+static final function Font GetScaledHUDTextFont(Canvas C, Font sourceFont, float scale)
+{
+    local Font oldFont;
+    local float width, sourceHeight, targetHeight;
+    local int fontIndex;
+
+    if (scale <= 0.0 || scale == 1.0 || sourceFont == none) {
+        return sourceFont;
     }
 
-    // Menu timer fonts use the default ScreenFontSize baseline, independent of the HUD setting.
-    return GetResolutionFontIndex(C, ResolutionScale, 6);
+    oldFont = C.Font;
+    C.Font = sourceFont;
+    C.TextSize("0", width, sourceHeight);
+    C.Font = oldFont;
+    sourceHeight /= FMax(C.FontScaleY, 0.01);
+    targetHeight = sourceHeight*scale;
+    fontIndex = GetNearestHUDFontIndex(targetHeight);
+    if (Abs(targetHeight - sourceHeight) <= Abs(targetHeight - default.HUDTextHeights[fontIndex])) {
+        return sourceFont;
+    }
+
+    return class'HUDBase'.static.LoadFontStatic(fontIndex);
+}
+
+private static final function int GetNearestHUDFontIndex(float height, optional bool bTimerFont)
+{
+    local int i;
+    local float midpoint;
+
+    // Pick the closest native size. The HUD uses the unscaled glyphs at each size.
+    for (i = 0; i < arraycount(default.HUDTextHeights) - 1; ++i) {
+        if (bTimerFont) {
+            midpoint = (default.HUDTimerHeights[i] + default.HUDTimerHeights[i + 1])*0.5;
+        } else {
+            midpoint = (default.HUDTextHeights[i] + default.HUDTextHeights[i + 1])*0.5;
+        }
+        if (height >= midpoint) {
+            return i;
+        }
+    }
+
+    return i;
 }
 
 private static final function int GetResolutionFontIndex(Canvas C, float ResolutionScale, int fontIndex)
@@ -205,7 +282,11 @@ static final function float GetCrosshairTextureBottom(Material crosshair, float 
     return spriteBottom;
 }
 
-static final function Font GetRecordTimeFont(Canvas C, optional float ResolutionScale, optional bool bBold)
+static final function Font GetRecordTimeFont(
+    Canvas C,
+    optional float ResolutionScale,
+    optional bool bBold,
+    optional float hudScale)
 {
     local int fontIndex;
 
@@ -215,6 +296,9 @@ static final function Font GetRecordTimeFont(Canvas C, optional float Resolution
 
     // Keep the timer slightly larger than the HUD's body font at the default setting.
     fontIndex = Max(0, GetScreenFontIndex(C, ResolutionScale) - 1);
+    if (hudScale > 0.0 && hudScale != 1.0) {
+        fontIndex = GetNearestHUDFontIndex(default.HUDTimerHeights[fontIndex]*hudScale, true);
+    }
     if (bBold) {
         return default.RecordTimeBoldFont.LoadFont(fontIndex);
     }
@@ -250,6 +334,25 @@ defaultproperties
 
     begin object name=oRecordTimeBoldFont class=BTClient_TimerFontBold
     end object
+
+    HUDTextHeights(0)=63
+    HUDTextHeights(1)=50
+    HUDTextHeights(2)=42
+    HUDTextHeights(3)=37
+    HUDTextHeights(4)=30
+    HUDTextHeights(5)=25
+    HUDTextHeights(6)=21
+    HUDTextHeights(7)=16
+    HUDTextHeights(8)=8
+    HUDTimerHeights(0)=54
+    HUDTimerHeights(1)=45
+    HUDTimerHeights(2)=38
+    HUDTimerHeights(3)=32
+    HUDTimerHeights(4)=25
+    HUDTimerHeights(5)=23
+    HUDTimerHeights(6)=18
+    HUDTimerHeights(7)=16
+    HUDTimerHeights(8)=13
 
     CheckpointDiscColor=(R=203,G=48,B=79,A=255)
     MapCheckpointDiscColor=(R=255,G=209,B=104,A=255)

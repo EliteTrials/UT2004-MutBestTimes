@@ -4,7 +4,7 @@ class BTLevelCompletedMessage extends Object
 
 var Color CheckpointRecapColor;
 
-static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo, float y)
+static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo, float y, float scale)
 {
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
     local Font oldFont, detailFont, titleFont;
@@ -38,10 +38,10 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
     noticeAlpha = byte(255.0*opacity);
 
     fontIndex = Clamp(class'BTClient_Interaction'.static.GetFontSize(C) - 2, 0, 5);
-    titleFont = class'HUDBase'.static.LoadFontStatic(fontIndex);
-    detailFont = class'HUDBase'.static.LoadFontStatic(fontIndex + 1);
+    titleFont = class'BTClient_Resources'.static.GetHUDTextFont(fontIndex, scale);
+    detailFont = class'BTClient_Resources'.static.GetHUDTextFont(fontIndex + 1, scale);
     if (titleFont == detailFont) {
-        titleFont = class'HUDBase'.static.LoadFontStatic(Max(0, fontIndex - 1));
+        titleFont = class'BTClient_Resources'.static.GetHUDTextFont(Max(0, fontIndex - 1), scale);
     }
     C.Font = titleFont;
     title = "Completed" @ completion.LevelName;
@@ -52,16 +52,16 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
         title = completion.LevelName;
     }
     title = class'BTStaticUtils'.static.FitMessageText(C, title, C.ClipX*0.72);
-    C.StrLen(title, width, height);
+    C.TextSize(title, width, height);
     iconHeight = height*1.5;
     iconWidth = iconHeight*2.0;
-    x = (C.ClipX - width - iconWidth - 8.0)*0.5;
+    x = (C.ClipX - width - iconWidth - 8.0*scale)*0.5;
     titleColor = class'HUD'.default.WhiteColor;
     titleColor.A = noticeAlpha;
     if (flash > 0.0) {
         C.DrawColor = C.MakeColor(205, 231, 255, byte(112.0*flash));
-        C.SetPos(x - 10.0, y - 4.0);
-        C.DrawTileClipped(Texture'HudContent.Generic.HUD', width + iconWidth + 28.0, height + 8.0, 168, 211, 166, 44);
+        C.SetPos(x - 10.0*scale, y - 4.0*scale);
+        C.DrawTileClipped(Texture'HudContent.Generic.HUD', width + iconWidth + 28.0*scale, height + 8.0*scale, 168, 211, 166, 44);
     }
     C.DrawColor = titleColor;
 
@@ -81,9 +81,9 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
         C.DrawTileClipped(icon, iconHeight, iconHeight, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
     }
     C.DrawColor = titleColor;
-    C.SetPos(x + iconWidth + 8.0, y);
+    C.SetPos(x + iconWidth + 8.0*scale, y);
     C.DrawTextClipped(title);
-    y += height + 4.0;
+    y += height + 4.0*scale;
 
     C.Font = detailFont;
     detailColor = class'BTClient_Interaction'.default.TimePrimaryColor;
@@ -106,13 +106,13 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
             label = "Record Tied";
             break;
     }
-    DrawRow(C, label, detailColor, noticeAlpha, y);
+    DrawRow(C, label, detailColor, noticeAlpha, y, scale);
     if (completion.Rank > 0 && completion.Outcome == LCO_PersonalBest) {
         if (completion.RankGain > 0) {
             y += DrawProgressCount(C, C.ClipX*0.5, y, completion.Rank, -completion.RankGain,
-                eventInfo.Level.TimeSeconds - eventInfo.StartedAt, 0.85, noticeAlpha, "#", true) + 2.0;
+                eventInfo.Level.TimeSeconds - eventInfo.StartedAt, 0.85, noticeAlpha, scale, "#", true) + 2.0*scale;
         } else {
-            DrawRow(C, "#" $ completion.Rank, class'HUD'.default.WhiteColor, noticeAlpha, y);
+            DrawRow(C, "#" $ completion.Rank, class'HUD'.default.WhiteColor, noticeAlpha, y, scale);
         }
     }
     if (completion.FinishTime >= 0.0) {
@@ -126,7 +126,7 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
         } else {
             detailColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(completion.Rank, completion.bUsedCheckpoint, bPersonalBest);
         }
-        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime), detailColor, noticeAlpha, C.ClipX*0.5, y);
+        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime), detailColor, noticeAlpha, C.ClipX*0.5, y, scale);
     }
     if (completion.TimeDelta != 0.0) {
         if (completion.TimeDelta > 0.0) {
@@ -134,12 +134,12 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
         } else {
             deltaColor = class'BTClient_Interaction'.default.TimeCheckColor;
         }
-        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeInverted(-completion.TimeDelta), deltaColor, noticeAlpha, C.ClipX*0.5, y);
+        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeInverted(-completion.TimeDelta), deltaColor, noticeAlpha, C.ClipX*0.5, y, scale);
     }
     if (completion.Respawns > 0) {
         recap = string(completion.Checkpoints) @ Eval(completion.Checkpoints == 1, "checkpoint", "checkpoints")
             @ "and" @ completion.Respawns @ Eval(completion.Respawns == 1, "respawn", "respawns");
-        DrawRow(C, recap, default.CheckpointRecapColor, noticeAlpha, y);
+        DrawRow(C, recap, default.CheckpointRecapColor, noticeAlpha, y, scale);
     }
 
     C.Font = oldFont;
@@ -152,17 +152,17 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
     return y;
 }
 
-private static function DrawTimeRow(Canvas C, string timeText, Color tint, byte opacity, float centerX, out float y)
+private static function DrawTimeRow(Canvas C, string timeText, Color tint, byte opacity, float centerX, out float y, float scale)
 {
     local float width, height;
 
     tint.A = opacity;
-    class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, width, height);
-    class'BTClient_Interaction'.static.DrawRecordTimeText(C, centerX - width*0.5, y, timeText, tint);
-    y += height + 2.0;
+    class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, width, height,,, scale);
+    class'BTClient_Interaction'.static.DrawRecordTimeText(C, centerX - width*0.5, y, timeText, tint, 0.0, 0.0, false, false, scale);
+    y += height + 2.0*scale;
 }
 
-private static function DrawRow(Canvas C, string text, Color tint, byte opacity, out float y)
+private static function DrawRow(Canvas C, string text, Color tint, byte opacity, out float y, float scale)
 {
     local float width, height;
 
@@ -170,12 +170,12 @@ private static function DrawRow(Canvas C, string text, Color tint, byte opacity,
         return;
     }
 
-    C.StrLen(text, width, height);
+    C.TextSize(text, width, height);
     tint.A = opacity;
     C.DrawColor = tint;
     C.SetPos((C.ClipX - width)*0.5, y);
     C.DrawTextClipped(text);
-    y += height + 2.0;
+    y += height + 2.0*scale;
 }
 
 static final function float DrawProgressCount(
@@ -187,6 +187,7 @@ static final function float DrawProgressCount(
     float elapsed,
     float duration,
     byte opacity,
+    float scale,
     optional string prefix,
     optional bool bCentered)
 {
@@ -205,10 +206,10 @@ static final function float DrawProgressCount(
     oldColor = C.DrawColor;
     oldStyle = C.Style;
     C.Style = 5;
-    C.StrLen(totalText, width, height);
+    C.TextSize(totalText, width, height);
     if (bCentered) {
-        C.StrLen(gainText, gainWidth, height);
-        x -= (width + gainWidth + 6.0)*0.5;
+        C.TextSize(gainText, gainWidth, height);
+        x -= (width + gainWidth + 6.0*scale)*0.5;
     } else {
         y -= height*0.5;
     }
@@ -223,7 +224,7 @@ static final function float DrawProgressCount(
         C.DrawColor.A = opacity;
         C.DrawColor.R += byte(95.0*pulse);
         C.DrawColor.B += byte(65.0*pulse);
-        C.SetPos(x + width + 6.0, y);
+        C.SetPos(x + width + 6.0*scale, y);
         C.DrawTextClipped(gainText);
     }
 

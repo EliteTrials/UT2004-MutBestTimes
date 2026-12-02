@@ -41,6 +41,7 @@ static function RenderComplexMessage(
     local bool oldCenter;
     local Color oldDrawColor, borderColor, headerColor, effectColor;
     local Font oldFont;
+    local float scale;
     local string headerText, pointText, titleText, statusText;
     local Material achievementIcon;
     local BTClient_ClientReplication.sAchievementState achievement;
@@ -59,9 +60,10 @@ static function RenderComplexMessage(
     oldStyle = C.Style;
     oldDrawColor = C.DrawColor;
     oldFont = C.Font;
+    scale = class'BTClient_Resources'.static.GetNotificationHUDScale(C);
     oldCenter = C.bCenter;
 
-    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, Font'UT2003Fonts.jFontSmallText800x600', scale);
     C.bCenter = false;
 
     if (achievement.bEarned || achievement.Count == 0) {
@@ -75,17 +77,17 @@ static function RenderComplexMessage(
     }
 
     // Keep a consistent card footprint for earned and progress notifications.
-    cardHeight = 132;
-    cardWidth = FMin(560, C.ClipX*0.72);
-    cardWidth = FMin(cardWidth, C.ClipX - 24);
+    cardHeight = 132*scale;
+    cardWidth = FMin(560*scale, C.ClipX*0.72);
+    cardWidth = FMin(cardWidth, C.ClipX - 24*scale);
     cardX = (C.ClipX - cardWidth)*0.5;
     cardY = C.CurY;
-    iconPanelWidth = FMin(104, cardWidth*0.24);
-    iconSize = FMin(72, FMin(cardHeight - 28, iconPanelWidth - 18));
+    iconPanelWidth = FMin(104*scale, cardWidth*0.24);
+    iconSize = FMin(72*scale, FMin(cardHeight - 28*scale, iconPanelWidth - 18*scale));
     iconX = cardX + (iconPanelWidth - iconSize)*0.5;
     iconY = cardY + (cardHeight - iconSize)*0.5;
-    textX = cardX + iconPanelWidth + 14;
-    textWidth = cardX + cardWidth - textX - 14;
+    textX = cardX + iconPanelWidth + 14*scale;
+    textWidth = cardX + cardWidth - textX - 14*scale;
     titleText = MessageString;
     if (titleText == "") {
         titleText = achievement.Title;
@@ -94,9 +96,9 @@ static function RenderComplexMessage(
 
     if (achievement.bEarned && achievement.Points > 0) {
         pointText = "+" $ string(achievement.Points) @ "pts";
-        C.StrLen(pointText, pointWidth, textHeight);
+        C.TextSize(pointText, pointWidth, textHeight);
         pointText = class'BTStaticUtils'.static.FitMessageText(C, pointText, FMin(textWidth, cardWidth*0.3));
-        C.StrLen(pointText, pointWidth, textHeight);
+        C.TextSize(pointText, pointWidth, textHeight);
     }
 
     effectColor = achievement.EffectColor;
@@ -110,14 +112,14 @@ static function RenderComplexMessage(
     C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth, cardHeight, 0, 0, 1, 1);
 
     C.DrawColor = C.MakeColor(9, 30, 49);
-    C.SetPos(cardX + 2, cardY + 2);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 4, cardHeight - 4, 0, 0, 1, 1);
+    C.SetPos(cardX + 2*scale, cardY + 2*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 4*scale, cardHeight - 4*scale, 0, 0, 1, 1);
 
     if (achievement.bEarned) {
         C.Style = 5;
         C.DrawColor = effectColor;
-        C.SetPos(cardX + 2, cardY + 2);
-        C.DrawTileClipped(Shader'Achievement_Effect', cardWidth - 4, cardHeight - 4, 0, 0, 110, 128);
+        C.SetPos(cardX + 2*scale, cardY + 2*scale);
+        C.DrawTileClipped(Shader'Achievement_Effect', cardWidth - 4*scale, cardHeight - 4*scale, 0, 0, 110, 128);
     }
 
     // Match the achievement cards: keep the animated art in the icon column
@@ -125,8 +127,8 @@ static function RenderComplexMessage(
     C.Style = ERenderStyle.STY_Alpha;
     C.DrawColor = C.MakeColor(7, 23, 37);
     C.DrawColor.A = 220;
-    C.SetPos(cardX + iconPanelWidth, cardY + 2);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - iconPanelWidth - 2, cardHeight - 4, 0, 0, 1, 1);
+    C.SetPos(cardX + iconPanelWidth, cardY + 2*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - iconPanelWidth - 2*scale, cardHeight - 4*scale, 0, 0, 1, 1);
 
     achievementIcon = none;
     if (achievement.Icon != "") {
@@ -145,18 +147,18 @@ static function RenderComplexMessage(
 
     C.Style = ERenderStyle.STY_Alpha;
     C.DrawColor = headerColor;
-    C.SetPos(textX, cardY + 15);
+    C.SetPos(textX, cardY + 15*scale);
     if (pointText != "") {
-        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, headerText, textWidth - pointWidth - 12));
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, headerText, textWidth - pointWidth - 12*scale));
         C.DrawColor = C.MakeColor(255, 212, 92);
-        C.SetPos(cardX + cardWidth - pointWidth - 14, cardY + 15);
+        C.SetPos(cardX + cardWidth - pointWidth - 14*scale, cardY + 15*scale);
         C.DrawTextClipped(pointText);
     } else {
         C.DrawTextClipped(headerText);
     }
 
     C.DrawColor = C.MakeColor(244, 247, 250);
-    C.SetPos(textX, cardY + 43);
+    C.SetPos(textX, cardY + 43*scale);
     C.DrawTextClipped(titleText);
 
     if (achievement.bEarned) {
@@ -167,7 +169,7 @@ static function RenderComplexMessage(
         statusText = "In progress";
     }
 
-    statusY = cardY + 95;
+    statusY = cardY + 95*scale;
     C.DrawColor = C.MakeColor(193, 208, 222);
     if (achievement.bEarned) {
         C.DrawColor = C.MakeColor(124, 233, 188);
@@ -181,14 +183,14 @@ static function RenderComplexMessage(
         } else {
             progressRatio = float(Clamp(achievement.Progress, 0, achievement.Count))/float(achievement.Count);
         }
-        progressY = cardY + 117;
+        progressY = cardY + 117*scale;
         C.DrawColor = C.MakeColor(30, 59, 80);
         C.SetPos(textX, progressY);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth, 4, 0, 0, 1, 1);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth, 4*scale, 0, 0, 1, 1);
 
         C.DrawColor = C.MakeColor(44, 203, 144);
         C.SetPos(textX, progressY);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth*progressRatio, 4, 0, 0, 1, 1);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth*progressRatio, 4*scale, 0, 0, 1, 1);
     }
 
     C.Style = ERenderStyle.STY_Alpha;

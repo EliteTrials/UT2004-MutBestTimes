@@ -266,10 +266,11 @@ simulated function bool SpectatorSpecialCalcView(
 simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
 {
     local PlayerController player;
+    local BTClient_Config config;
     local string label;
     local float x, y, width, height, textWidth, textHeight;
     local Texture countryFlag;
-    local float flagSpace, iconSize, contentX, opacity;
+    local float flagSpace, iconSize, contentX, opacity, scale;
     local float oldX, oldY, oldYL;
     local Font oldFont;
     local Color oldColor;
@@ -304,25 +305,27 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     oldStyle = C.Style;
     bOldCenter = C.bCenter;
 
-    C.Font = C.SmallFont;
+    config = class'BTClient_Config'.static.FindSavedData();
+    scale = config.GetHUDScale(player, config.WorldMarkersHUDScale);
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
     C.bCenter = false;
     countryFlag = GetReplayCountryFlag();
     if (countryFlag != none) {
-        flagSpace = 21.0;
+        flagSpace = 21.0*scale;
     }
     label = ReplayPlayerName;
     if (bPersonalBest) {
         label = class'BTStaticUtils'.default.PersonalBestLabel;
     }
-    C.StrLen("M", textWidth, textHeight);
-    iconSize = FMax(12.0, textHeight);
+    C.TextSize("M", textWidth, textHeight);
+    iconSize = FMax(12.0*scale, textHeight);
     label = class'BTStaticUtils'.static.FitMessageText(C, label,
-        FMin(220.0, C.ClipX*0.35) - flagSpace - iconSize - 5.0,, bPersonalBest);
-    C.StrLen(label, textWidth, textHeight);
-    width = textWidth + 21.0 + iconSize + flagSpace;
-    height = FMax(textHeight, iconSize) + 6.0;
+        FMin(220.0*scale, C.ClipX*0.90) - flagSpace - iconSize - 5.0*scale,, bPersonalBest);
+    C.TextSize(label, textWidth, textHeight);
+    width = textWidth + 21.0*scale + iconSize + flagSpace;
+    height = FMax(textHeight, iconSize) + 6.0*scale;
     x = FClamp(ScreenLocX - width*0.5, 4.0, C.ClipX - width - 4.0);
-    y = ScreenLocY - height - 6.0;
+    y = ScreenLocY - height - 6.0*scale;
 
     C.Style = 5;
     C.DrawColor = class'Canvas'.static.MakeColor(7, 26, 42, byte(237.0*opacity));
@@ -330,25 +333,25 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
     C.DrawColor = class'Canvas'.static.MakeColor(85, 178, 211, byte(255.0*opacity));
     C.SetPos(x, y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, height, 0, 0, 1, 1);
-    C.SetPos(ScreenLocX - 1.0, ScreenLocY - 6.0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, 6.0, 0, 0, 1, 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, height, 0, 0, 1, 1);
+    C.SetPos(ScreenLocX - scale, ScreenLocY - 6.0*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, 6.0*scale, 0, 0, 1, 1);
 
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.DrawColor.A = byte(255.0*opacity);
-    C.SetPos(x + width - iconSize - 8.0, y + (height - iconSize)*0.5);
+    C.SetPos(x + width - iconSize - 8.0*scale, y + (height - iconSize)*0.5);
     C.DrawTile(Texture'RecordGhostIcon', iconSize, iconSize, 0, 0, 64, 64);
-    contentX = x + 8.0;
+    contentX = x + 8.0*scale;
     if (countryFlag != none) {
-        C.SetPos(contentX, y + (height - 10.0)*0.5);
-        C.DrawTile(countryFlag, 40f/3f, 10, 0, 0, 128, 96);
+        C.SetPos(contentX, y + (height - 10.0*scale)*0.5);
+        C.DrawTile(countryFlag, 40f/3f*scale, 10*scale, 0, 0, 128, 96);
     }
     // Center the visible SmallFont glyphs beside the flag.
     if (bPersonalBest) {
         C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
         C.DrawColor.A = byte(255.0*opacity);
     }
-    C.SetPos(contentX + flagSpace, y + (height - textHeight)*0.5 + 2.0);
+    C.SetPos(contentX + flagSpace, y + (height - textHeight)*0.5 + 2.0*scale);
     C.DrawTextClipped(label);
 
     C.CurX = oldX;

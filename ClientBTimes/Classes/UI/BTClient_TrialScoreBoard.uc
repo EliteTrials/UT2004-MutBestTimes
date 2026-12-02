@@ -144,17 +144,21 @@ simulated function UpdateScoreBoard(Canvas C)
     local string s;
 
     local float X, Y, XL, YL, TY;
+    local float scale, inset, pingWidth;
+    local Font oldFont;
     local float PredictedPY, PredictedSY;
-    local float rowTileX, rowTextX, rowWidth, rowHeight, rowMargin, rowSegmentHeight;
+    local float rowTileX, rowWidth, rowHeight, rowMargin;
 
     if( GRI == none )
         return; // Still receiving server state...
 
-    C.Font = BTInterClass.static.GetScreenFont( C );
-    C.StrLen( "T", XL, YL );
-    rowMargin = 2;
-    rowHeight = YL*2 + 4;
-    rowSegmentHeight = YL;
+    scale = BTConfig.GetHUDScale(C.Viewport.Actor, BTConfig.ScoreboardHUDScale);
+    oldFont = C.Font;
+    inset = ColumnTextInset*scale;
+    C.Font = BTInterClass.static.GetScreenFont(C, scale);
+    C.TextSize( "T", XL, YL );
+    rowMargin = 2*scale;
+    rowHeight = YL*2 + 4*scale;
 
     if( SortedPlayers.Length != 0 )
     {
@@ -171,67 +175,69 @@ simulated function UpdateScoreBoard(Canvas C)
 
     // Draw Scoreboard Table, Fill whole screen except X/Y ClipOffset pixels on each side
     X = C.ClipX-(XClipOffset*2);
-    rowWidth = X - 8;
-    Y = Min( PredictedPY + PredictedSY + 8, C.ClipY-(YClipOffset*2) + 4 ); // 4 = spacing
+    rowWidth = X - 2*inset;
+    Y = Min( PredictedPY + PredictedSY + 2*inset, C.ClipY-(YClipOffset*2) + inset ); // 4 = spacing
     C.SetPos( XClipOffset, YClipOffset );
     C.DrawColor = BTConfig.CTable;
     C.DrawTile( BackgroundTexture, X, Y, 0, 0, 256, 256 );
 
     // Draw Level Title
     s = "Playing" @ Outer.Name;
-    C.StrLen( s, XL, YL );
-    C.SetPos( XClipOffset, YClipOffset - YL-8-4 );
+    C.TextSize( s, XL, YL );
+    C.SetPos( XClipOffset, FMax(0.0, YClipOffset - YL - 3*inset) );
     C.DrawColor = BTConfig.CTable;
-    C.DrawTile( BackgroundTexture, XL+8+8, YL+8+4, 0, 0, 256, 256 );
+    C.DrawTile( BackgroundTexture, XL + 4*inset, YL + 3*inset, 0, 0, 256, 256 );
 
     C.DrawColor = Class'BTClient_STY2SectionHeaderTop'.default.ImgColors[2]; // 2 = Selected
-    BTInterClass.static.DrawColumnTile( C, XClipOffset+4, YClipOffset - YL-4-4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/, 5 );
-    BTInterClass.static.DrawHeaderText( C, XClipOffset+4, YClipOffset - YL-4-4, s );
+    BTInterClass.static.DrawColumnTile( C, XClipOffset + inset, FMax(inset, YClipOffset - YL - 2*inset), XL + 2*inset, YL + inset, 5 );
+    BTInterClass.static.DrawHeaderText( C, XClipOffset + inset, FMax(inset, YClipOffset - YL - 2*inset), s, scale );
 
     // Draw Level Author
     s = "Map by" @ Level.Author;
-    C.StrLen( s, XL, YL );
-    C.SetPos( XClipOffset+X-XL-4*2-8, YClipOffset + Y );
+    C.TextSize( s, XL, YL );
+    C.SetPos( XClipOffset + X - XL - 4*inset, YClipOffset + Y );
     C.DrawColor = BTConfig.CTable;
-    C.DrawTile( BackgroundTexture, XL+8+8, YL+8+4, 0, 0, 256, 256 );
+    C.DrawTile( BackgroundTexture, XL + 4*inset, YL + 3*inset, 0, 0, 256, 256 );
 
     C.DrawColor = Class'BTClient_STY_ListSelection'.default.ImgColors[0];
-    BTInterClass.static.DrawColumnTile( C, XClipOffset+X-XL-12, YClipOffset + Y+4, XL + /**COLUMN_PADDING_X*/4*2, YL+4/**COLUMN_PADDING_Y*/, 5 );
-    BTInterClass.static.DrawHeaderText( C, XClipOffset+X-XL-12, YClipOffset + Y+4, s );
+    BTInterClass.static.DrawColumnTile( C, XClipOffset + X - XL - 3*inset, YClipOffset + Y + inset, XL + 2*inset, YL + inset, 5 );
+    BTInterClass.static.DrawHeaderText( C, XClipOffset + X - XL - 3*inset, YClipOffset + Y + inset, s, scale );
 
-    TY = YClipOffset+8;
+    TY = YClipOffset + 2*inset;
 
     // Pre-Header
 
     // Calc Name
-    HX = XClipOffset + 4;
+    HX = XClipOffset + inset;
     NX = HX;
-    C.StrLen( "WWWWWWWWWWWWWWWWWWWW", NXL, YL );    // Name Width
+    C.TextSize( "WWWWWWWWWWWWWWWWWWWW", NXL, YL );    // Name Width
 
-    // Calc Objectives
-    HX += 8+NXL;
-    // C.StrLen( class'ScoreBoardDeathMatch'.default.PointsText, XL, YL );
+    C.TextSize("000000000", OXL, YL);
+    C.TextSize("0000000", DXL, YL);
+    BTInterClass.static.RecordTimeTextSize(C, "00:00:00.000", TXL, YL,,, scale);
+    if (Level.NetMode != NM_Standalone) {
+        C.TextSize(class'ScoreBoardDeathMatch'.default.NetText, pingWidth, YL);
+    }
+    // Keep room for the numeric columns when the name column would push them offscreen.
+    NXL = FMin(NXL, FMax(rowWidth*0.18, rowWidth - OXL - DXL - TXL - pingWidth - 10*inset));
+    HX += 2*inset + NXL;
     OX = HX;
-    C.StrLen( "000000000", OXL, YL );   // Obj Width
 
     // Calc Deaths
-    HX += 8+OXL;
-    // C.StrLen( class'ScoreBoardDeathMatch'.default.DeathsText, XL, YL );
+    HX += 2*inset + OXL;
+    // C.TextSize( class'ScoreBoardDeathMatch'.default.DeathsText, XL, YL );
     DX = HX;
 
-    C.StrLen( "0000000", DXL, YL ); // Deaths Width
-
     // Calc Time
-    HX += 8+DXL;
-    // C.StrLen( SubHeader_Time, XL, YL );
+    HX += 2*inset + DXL;
+    // C.TextSize( SubHeader_Time, XL, YL );
     TX = HX;
-    BTInterClass.static.RecordTimeTextSize(C, "00:00:00.000", TXL, YL); // Time Width
 
     // Calc Other
-    HX += 60+TXL;
-    // C.StrLen( "Other", XL, YL );
+    HX += 60*scale + TXL;
+    // C.TextSize( "Other", XL, YL );
     OTHERX = HX;
-    C.StrLen( "WWWWWWWWWWWWWWWWWWWW", OTHERXL, YL );
+    C.TextSize( "WWWWWWWWWWWWWWWWWWWW", OTHERXL, YL );
 
     // Fits screen?
     if( X+XClipOffset <= OTHERX + OTHERXL )
@@ -241,38 +247,38 @@ simulated function UpdateScoreBoard(Canvas C)
 
     // Draw Players Info Header
     C.SetPos( NX, TY );
-    BTInterClass.static.DrawHeaderTile( C, NX, TY, NXL+4, YL );
-    BTInterClass.static.DrawHeaderText( C, NX, TY, Header_Name );
+    BTInterClass.static.DrawHeaderTile( C, NX, TY, NXL + inset, YL );
+    BTInterClass.static.DrawHeaderText( C, NX, TY, Header_Name, scale );
 
-    C.SetPos(NX + ColumnTextInset, TY + YL + 2);
+    C.SetPos(NX + inset, TY + YL + 2*scale);
     C.DrawColor = SecondaryColor;
     C.DrawText( "Location" );
 
     C.SetPos( OX, TY );
-    BTInterClass.static.DrawHeaderTile( C, OX, TY, OXL+4, YL );
-    BTInterClass.static.DrawHeaderText( C, OX, TY, class'ScoreBoardDeathMatch'.default.PointsText );
+    BTInterClass.static.DrawHeaderTile( C, OX, TY, OXL + inset, YL );
+    BTInterClass.static.DrawHeaderText( C, OX, TY, class'ScoreBoardDeathMatch'.default.PointsText, scale );
 
-    C.SetPos(OX + ColumnTextInset, TY + YL + 2);
+    C.SetPos(OX + inset, TY + YL + 2*scale);
     C.DrawColor = SecondaryColor;
     C.DrawText( "Objectives" );
 
     C.SetPos( DX, TY );
-    BTInterClass.static.DrawHeaderTile( C, DX, TY, DXL+4, YL );
-    BTInterClass.static.DrawHeaderText( C, DX, TY, class'ScoreBoardDeathMatch'.default.DeathsText );
+    BTInterClass.static.DrawHeaderTile( C, DX, TY, DXL + inset, YL );
+    BTInterClass.static.DrawHeaderText( C, DX, TY, class'ScoreBoardDeathMatch'.default.DeathsText, scale );
 
     C.SetPos( TX, TY );
-    BTInterClass.static.DrawHeaderTile( C, TX, TY, TXL+4, YL );
-    BTInterClass.static.DrawHeaderText( C, TX, TY, Header_ElapsedTime );
+    BTInterClass.static.DrawHeaderTile( C, TX, TY, TXL + inset, YL );
+    BTInterClass.static.DrawHeaderText( C, TX, TY, Header_ElapsedTime, scale );
 
-    C.SetPos(TX + ColumnTextInset, TY + YL + 2);
+    C.SetPos(TX + inset, TY + YL + 2*scale);
     C.DrawColor = SecondaryColor;
-    C.DrawText(class'BTStaticUtils'.static.FitMessageText(C, SubHeader_Time, TXL + 4 - ColumnTextInset,, true));
+    C.DrawText(class'BTStaticUtils'.static.FitMessageText(C, SubHeader_Time, TXL,, true));
 
     // if( OTHERX != 0 )
     // {
     //     C.SetPos( OTHERX, TY );
-    //     BTInterClass.static.DrawHeaderTile( C, OTHERX, TY, OTHERXL+4, YL );
-    //     BTInterClass.static.DrawHeaderText( C, OTHERX, TY, "Other" );
+    //     BTInterClass.static.DrawHeaderTile( C, OTHERX, TY, OTHERXL + inset, YL );
+    //     BTInterClass.static.DrawHeaderText( C, OTHERX, TY, "Other", scale );
     // }
 
     // Header done
@@ -280,25 +286,24 @@ simulated function UpdateScoreBoard(Canvas C)
     // Calc Ping
     if( Level.NetMode != NM_Standalone )
     {
-        C.StrLen( class'ScoreBoardDeathMatch'.default.NetText, XL, YL );
+        C.TextSize( class'ScoreBoardDeathMatch'.default.NetText, XL, YL );
         PX = ((XClipOffset+X)-XL);
 
-        C.SetPos( PX - 4, TY );
-        BTInterClass.static.DrawHeaderTile( C, PX-8, TY, XL+4, YL );
-        BTInterClass.static.DrawHeaderText( C, PX-8, TY, class'ScoreBoardDeathMatch'.default.NetText );
+        C.SetPos( PX - inset, TY );
+        BTInterClass.static.DrawHeaderTile( C, PX - 2*inset, TY, XL + inset, YL );
+        BTInterClass.static.DrawHeaderText( C, PX - 2*inset, TY, class'ScoreBoardDeathMatch'.default.NetText, scale );
 
-        C.SetPos( PX - 4, TY+YL+2 );
+        C.SetPos( PX - inset, TY + YL + 2*scale );
         C.DrawColor = SecondaryColor;
         C.DrawText( "P/L" );
     }
 
     // Get Height of this font
-    C.StrLen( "A", XL, YL );
+    C.TextSize( "A", XL, YL );
     // 4 = offset from table
-    rowTileX = XClipOffset + 4;
-    rowTextX = rowTileX + 4;
+    rowTileX = XClipOffset + inset;
 
-    YOffset = TY-4;
+    YOffset = TY - inset;
 
     // Draw Players
     j = SortedPlayers.Length;
@@ -307,17 +312,14 @@ simulated function UpdateScoreBoard(Canvas C)
         if( SortedPlayers[i] == None )
             continue;
 
-        if( YOffset+YL*2+rowMargin+4 >= C.ClipY-YClipOffset )
+        if( YOffset+rowHeight + rowMargin >= C.ClipY-YClipOffset )
             break;
 
-        YOffset += YL*2+rowMargin+4;
-        RenderPlayerRow( C, SortedPlayers[i], rowTileX, YOffset, rowWidth, rowHeight );
+        YOffset += rowHeight + rowMargin;
+        RenderPlayerRow( C, SortedPlayers[i], rowTileX, YOffset, rowWidth, rowHeight, scale );
     }
 
-    if( SortedSpectators.Length == 0 )
-        return;
-
-    YOffset += 8;
+    YOffset += 2*inset;
 
     // Draw Spectators
     j = SortedSpectators.Length;
@@ -326,18 +328,19 @@ simulated function UpdateScoreBoard(Canvas C)
         if( SortedSpectators[i] == None )
             continue;
 
-        if( YOffset+YL*2+rowMargin+4 >= C.ClipY-YClipOffset )
+        if( YOffset+rowHeight + rowMargin >= C.ClipY-YClipOffset )
             break;
 
-        YOffset += YL*2+rowMargin+4;
-        RenderPlayerRow( C, SortedSpectators[i], rowTileX, YOffset, rowWidth, rowHeight );
+        YOffset += rowHeight + rowMargin;
+        RenderPlayerRow( C, SortedSpectators[i], rowTileX, YOffset, rowWidth, rowHeight, scale );
     }
+    C.Font = oldFont;
 }
 
-protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float x, float y, float rowWidth, float rowHeight)
+protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float x, float y, float rowWidth, float rowHeight, float scale)
 {
     local float rowTileX, rowTileY, rowTextY, xl, yl;
-    local float rowSegmentHeight;
+    local float rowSegmentHeight, inset;
     local float countryFlagWidth, countryFlagHeight, playerNameX, titleX, titleWidth, personalTitleWidth;
     local string s, countryCode, personalTitleText;
     local bool isSpectator;
@@ -353,7 +356,8 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
 
     rowTileX = x;
     rowTileY = y;
-    rowTextY = rowTileY + 2;
+    rowTextY = rowTileY + 2*scale;
+    inset = ColumnTextInset*scale;
     rowSegmentHeight = rowHeight*0.5;
     isSpectator = player.bIsSpectator || player.bOnlySpectator;
 
@@ -378,7 +382,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     // </BACKGROUND>
 
     // Draw Player Name
-    playerNameX = NX + ColumnTextInset;
+    playerNameX = NX + inset;
     if( CRI != none && CRI.CountryCode != "" )
     {
         if( CRI.CountryFlag == none )
@@ -386,30 +390,33 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
             CRI.CountryFlag = class'BTClient_CountryFlags'.static.LoadCountryFlag(CRI.CountryCode);
         }
 
-        C.StrLen( "M", countryFlagWidth, countryFlagHeight );
-        class'BTClient_CountryFlags'.static.GetCountryFlagSize(countryFlagHeight, countryFlagWidth, countryFlagHeight);
+        C.TextSize( "M", countryFlagWidth, countryFlagHeight );
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(countryFlagHeight/scale, countryFlagWidth, countryFlagHeight);
+        countryFlagWidth *= scale;
+        countryFlagHeight *= scale;
         C.DrawColor = class'HUD'.default.WhiteColor;
         if( CRI.CountryFlag != none )
         {
-            C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5);
+            C.SetPos(NX + inset, rowTextY + rowSegmentHeight*0.5 - countryFlagHeight*0.5);
             C.DrawTile( CRI.CountryFlag, countryFlagWidth, countryFlagHeight, 0, 0, 128, 96 );
         }
         else
         {
             countryCode = Left( CRI.CountryCode, 3 );
-            C.SetPos(NX + ColumnTextInset, rowTextY);
+            C.SetPos(NX + inset, rowTextY);
             C.DrawText( countryCode );
-            C.StrLen( countryCode, countryFlagWidth, countryFlagHeight );
+            C.TextSize( countryCode, countryFlagWidth, countryFlagHeight );
         }
-        playerNameX += countryFlagWidth + 8;
+        playerNameX += countryFlagWidth + 8*scale;
     }
 
     C.SetPos( playerNameX, rowTextY );
     C.DrawColor = TextColor;
-    C.DrawText( Class'UTComp_PRIMock'.static.GetColoredName(player) );
+    s = class'UTComp_PRIMock'.static.GetColoredName(player);
+    C.DrawText(class'BTStaticUtils'.static.FitMessageText(C, s, OX - playerNameX - inset));
 
     // Draw Player Region
-    C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
+    C.SetPos(NX + inset, rowTextY + rowSegmentHeight);
     s = "";
     if( player.bAdmin )
     {
@@ -436,34 +443,34 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
         s $= player.GetLocationName();
     }
     if (CRI != none && CRI.Title != "") {
-        C.StrLen(s, xl, yl);
+        C.TextSize(s, xl, yl);
         titleX = playerNameX;
-        titleWidth = OX - titleX - xl - 8;
+        titleWidth = OX - titleX - xl - 8*scale;
         if (titleWidth > 0) {
             personalTitleText = class'BTStaticUtils'.static.FitMessageText(C, CRI.Title, titleWidth);
             C.SetPos(titleX, rowTextY + rowSegmentHeight);
             C.DrawColor = CRI.PersonalTitleEffectColor;
             C.DrawText(personalTitleText);
-            C.StrLen(personalTitleText, personalTitleWidth, yl);
+            C.TextSize(personalTitleText, personalTitleWidth, yl);
             if (s != "") {
-                C.SetPos(titleX + personalTitleWidth + 4, rowTextY + rowSegmentHeight);
+                C.SetPos(titleX + personalTitleWidth + inset, rowTextY + rowSegmentHeight);
                 C.DrawColor = SecondaryColor;
                 C.DrawText(s);
             }
         } else {
-            C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
+            C.SetPos(NX + inset, rowTextY + rowSegmentHeight);
             C.DrawColor = SecondaryColor;
             C.DrawText(s);
         }
     } else {
-        C.SetPos(NX + ColumnTextInset, rowTextY + rowSegmentHeight);
+        C.SetPos(NX + inset, rowTextY + rowSegmentHeight);
         C.DrawText(s);
     }
 
     // Draw Score
     if( !isSpectator )
     {
-        C.SetPos(OX + ColumnTextInset, rowTextY);
+        C.SetPos(OX + inset, rowTextY);
         C.DrawColor = TextColor;
         C.DrawText( string(Min( int(player.Score), 9999 )), true );
 
@@ -472,12 +479,12 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
             OSize = rowSegmentHeight*1.5f;
 
             // Draw Objectives
-            C.SetPos(OX + ColumnTextInset, rowTextY - (OSize - rowSegmentHeight)*0.5f + rowSegmentHeight);
-            C.DrawTile( Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', OSize-4, OSize-4, 0.0, 0.0, 128, 128 );
+            C.SetPos(OX + inset, rowTextY - (OSize - rowSegmentHeight)*0.5f + rowSegmentHeight);
+            C.DrawTile( Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', OSize - inset, OSize - inset, 0.0, 0.0, 128, 128 );
 
             s = string(ASPlayerReplicationInfo(player).DisabledObjectivesCount+ASPlayerReplicationInfo(player).DisabledFinalObjective);
-            C.StrLen( s, XL, YL );
-            C.SetPos(OX + ColumnTextInset + OSize*0.5 - XL*0.5, rowTextY + rowSegmentHeight - 1);
+            C.TextSize( s, XL, YL );
+            C.SetPos(OX + inset + OSize*0.5 - XL*0.5, rowTextY + rowSegmentHeight - scale);
             C.DrawColor = HUDClass.default.GoldColor;
             C.DrawText( s );
         }
@@ -486,7 +493,7 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     if( !isSpectator )
     {
         // Draw Deaths
-        C.SetPos(DX + ColumnTextInset, rowTextY);
+        C.SetPos(DX + inset, rowTextY);
         C.DrawColor = TextColor;
         C.DrawText( string(int(player.Deaths)) );
     }
@@ -496,17 +503,22 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     {
         BTInterClass.static.DrawRecordTimeText(
             C,
-            TX + ColumnTextInset,
+            TX + inset,
             rowTextY+rowSegmentHeight,
             class'BTClient_Interaction'.static.FormatTime( CRI.PersonalTime ),
-            class'BTStaticUtils'.default.PersonalBestColor
+            class'BTStaticUtils'.default.PersonalBestColor,
+            0.0,
+            0.0,
+            false,
+            false,
+            scale
         );
     }
 
     if( (GRI.ElapsedTime > 0 && GRI.Winner == none) || SavedElapsedTime == 0 )
         SavedElapsedTime = GRI.ElapsedTime;
 
-    C.SetPos(TX + ColumnTextInset, rowTextY + 2);
+    C.SetPos(TX + inset, rowTextY + 2*scale);
     C.DrawColor = TextColor;
     C.DrawText( class'BTClient_Interaction'.static.StrlNoMS( Max( 0, SavedElapsedTime-player.StartTime ) ) );
 
@@ -537,16 +549,16 @@ protected function RenderPlayerRow(Canvas C, PlayerReplicationInfo player, float
     if( Level.NetMode != NM_Standalone && !player.bBot )
     {
         s = string(Min( 999, 4*player.Ping ));
-        C.StrLen( s, XL, YL );
-        C.SetPos( rowTileX + rowWidth - XL - 4, rowTextY );
+        C.TextSize( s, XL, YL );
+        C.SetPos( rowTileX + rowWidth - XL - inset, rowTextY );
         C.DrawColor = TextColor;
         C.DrawText( s );
 
         if( player.PacketLoss > 0 )
         {
             s = string(player.PacketLoss);
-            C.StrLen( s, XL, YL );
-            C.SetPos( rowTileX + rowWidth - XL - 4, rowTextY+rowSegmentHeight );
+            C.TextSize( s, XL, YL );
+            C.SetPos( rowTileX + rowWidth - XL - inset, rowTextY+rowSegmentHeight );
             C.DrawColor = SecondaryColor;
             C.DrawText( s );
         }
