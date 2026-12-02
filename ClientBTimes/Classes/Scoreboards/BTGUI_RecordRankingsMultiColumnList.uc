@@ -529,7 +529,7 @@ function string GetSortString( int i )
             return CRI.RecordsPRI.RecordRanks[i].Name;
 
         case 3:
-            return class'BTClient_Interaction'.static.FormatTime( CRI.RecordsPRI.RecordRanks[i].Time, true );
+            return class'BTStaticUtils'.static.GetRecordTimeSortKey(CRI.RecordsPRI.RecordRanks[i].Time);
 
         case 4:
             return MyPadLeft( CRI.RecordsPRI.RecordRanks[i].Date, 8, "0" );

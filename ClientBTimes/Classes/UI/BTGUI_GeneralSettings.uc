@@ -138,7 +138,7 @@ defaultproperties
         WinWidth=0.467
         WinHeight=0.043
         Caption="Render Full Timer"
-        Hint="The record timer will render all decimals, even if they are null e.g. 00:00:10.41"
+        Hint="Show hours even when zero, for example 00:00:10.410 for records."
         bAutoSizeCaption=True
         OnChange=InternalOnChange
     End Object

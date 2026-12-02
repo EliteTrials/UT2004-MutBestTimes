@@ -174,7 +174,7 @@ static final function float CalculateNextTarget(
     out byte tier)
 {
     local int i, competitors, rankLimit, ticks, count, projectedCount;
-    local float boundary, meanBoundary, maximum, personalLimit, candidate, otherSum;
+    local float boundary, meanBoundary, maximum, wholeSeconds, candidate, otherSum;
     local bool bStrict;
 
     tier = 0;
@@ -197,7 +197,7 @@ static final function float CalculateNextTarget(
         if (records.Rec[mapIndex].PSRL[i].PLs != playerId) {
             ++competitors;
             if (competitors == rankLimit) {
-                boundary = class'MutBestTimes'.static.GetFixedTime(records.Rec[mapIndex].PSRL[i].SRT);
+                boundary = records.Rec[mapIndex].PSRL[i].SRT;
                 break;
             }
         }
@@ -215,18 +215,20 @@ static final function float CalculateNextTarget(
 
     maximum = FMax(boundary, meanBoundary);
     if (personalTime > 0.0) {
-        personalLimit = class'MutBestTimes'.static.GetFixedTime(personalTime);
-        maximum = FMin(maximum, personalLimit);
+        maximum = FMin(maximum, personalTime);
     }
-    ticks = Round(maximum*100.0) + 1;
-    while (ticks > 0) {
-        candidate = float(ticks)/100.0;
-        if ((personalTime <= 0.0 || candidate < personalLimit)
-            && (class'MutBestTimes'.static.GetFixedTime(candidate) <= boundary
-                || (bStrict && candidate < (otherSum + candidate)/projectedCount))) {
+
+    // Show a target the player can actually hit at the precision of the displayed time.
+    wholeSeconds = int(maximum);
+    ticks = Round((maximum - wholeSeconds)*1000.0) + 1;
+    candidate = wholeSeconds + float(ticks)/1000.0;
+    while (candidate > 0.0) {
+        if ((personalTime <= 0.0 || candidate < personalTime)
+            && (candidate <= boundary || (bStrict && candidate < (otherSum + candidate)/projectedCount))) {
             return candidate;
         }
         --ticks;
+        candidate = wholeSeconds + float(ticks)/1000.0;
     }
     return 0.0;
 }

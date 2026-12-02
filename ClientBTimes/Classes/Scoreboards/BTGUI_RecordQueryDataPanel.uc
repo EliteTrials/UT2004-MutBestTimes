@@ -217,6 +217,15 @@ function bool InternalOnDrawMapSummary(Canvas C)
     return true;
 }
 
+private static function string FormatDodgeTiming(float time)
+{
+    if (time == 0.0) {
+        return "N/A";
+    }
+
+    return class'BTClient_Interaction'.static.FormatTimeCompact(time, true);
+}
+
 function ApplyData( BTQueryDataReplicationInfo queryRI )
 {
     local BTRecordReplicationInfo myQueryRI;
@@ -234,9 +243,9 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
 
     // Completed Objectives
     DataRows[0].Value = Formatize(myQueryRI.Completed, F_Numeric);
-    DataRows[1].Value = Format(myQueryRI.AverageDodgeTiming);
-    DataRows[2].Value = Format(myQueryRI.BestDodgeTiming);
-    DataRows[3].Value = Format(myQueryRI.WorstDodgeTiming);
+    DataRows[1].Value = FormatDodgeTiming(myQueryRI.AverageDodgeTiming);
+    DataRows[2].Value = FormatDodgeTiming(myQueryRI.BestDodgeTiming);
+    DataRows[3].Value = FormatDodgeTiming(myQueryRI.WorstDodgeTiming);
     DataRows[4].Value = Eval(myQueryRI.GhostId > 0, "Yes", "No");
 
     if (myQueryRI.bRequesterHasRecord)

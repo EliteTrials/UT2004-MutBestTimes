@@ -742,7 +742,7 @@ private function string ColorMedalName(string medalName, Color baseColor)
 
 private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBriefing briefing)
 {
-    local int centiseconds;
+    local float gap;
     local string timeText;
 
     if (!briefing.bWeeklyRanked) {
@@ -757,9 +757,9 @@ private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBrie
     if (briefing.WeeklyRank == 0) {
         return ColorMedalName(briefing.TargetMedal, WeeklyTarget.TextColor) @ "target" @ class'BTClient_Interaction'.static.FormatTimeCompact(briefing.TargetTime);
     }
-    centiseconds = Max(0, Round((briefing.PersonalTime - briefing.TargetTime)*100.0));
-    timeText = class'BTClient_Interaction'.static.FormatTimeCompact((float(centiseconds) + 0.5)*0.01, true);
-    if (centiseconds < 6000) {
+    gap = FMax(0.0, briefing.PersonalTime - briefing.TargetTime);
+    timeText = class'BTClient_Interaction'.static.FormatTimeCompact(gap, true);
+    if (InStr(timeText, ":") < 0) {
         timeText $= "s";
     }
     return ColorMedalName(briefing.TargetMedal, WeeklyTarget.TextColor) @ "|" @ ColorMedalDelta(timeText, WeeklyTarget.TextColor) @ "faster";

@@ -1079,7 +1079,7 @@ function bool InternalOnDrawDetails(Canvas C)
 
         y = titleHeight + labelHeight + 16;
         columnWidth = (width - 10) * 0.5;
-        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, "00.00", textWidth, valueHeight, 1.0);
+        class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, "00.000", textWidth, valueHeight, 1.0);
         valueHeight = FMax(valueHeight, labelHeight);
         cardHeight = labelHeight * 2 + valueHeight + 24;
         holderText = entry.TopHolders;

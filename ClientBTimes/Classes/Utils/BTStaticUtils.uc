@@ -7,6 +7,18 @@ var const Color PersonalBestColor, RacingBestTimeColor;
 var const Color RecordMedalColors[8];
 var localized string PersonalBestLabel, CompactPersonalBestLabel;
 
+static final function string GetRecordTimeSortKey(float time)
+{
+    local int wholeSeconds, fraction;
+
+    wholeSeconds = int(time);
+    fraction = int((time - wholeSeconds)*1000000000.0);
+
+    // Keep fractional ordering without multiplying the entire duration into an int.
+    return Right("0000000000" $ string(wholeSeconds), 10)
+        $ Right("0000000000" $ string(fraction), 10);
+}
+
 static final function Color GetHUDRecordTimeColor(int rank, bool bCheckpointTime, bool bPersonalBest)
 {
     if (bPersonalBest) {

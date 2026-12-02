@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 625;
+const BTClientBuildRevision = 627;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1293,7 +1293,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
             C.SetPos(markerX, markerY + 3.0*scale);
             C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
         }
-        DrawMovementTimingText(C, FormatTimeCompact(duration, true), markerX + markerWidth + 4.0*scale,
+        DrawMovementTimingText(C, FormatTimeCompact(duration, true, jumpCount == 1), markerX + markerWidth + 4.0*scale,
             y, timerHUDScale, 2.0*scale, tint, opacity);
     }
 
@@ -2569,11 +2569,11 @@ private function RenderPathTimers(Canvas C, PlayerController player)
             T = topTime * (Marking.MoveTimeIndex/ActiveLevel.PrimaryGhostNumMoves);
             YT = T - (topTime - GetTimeLeft());
             if (YT >= 0f) {
-                S = "-"$FormatTimeCompact(YT, true);
+                S = "-"$FormatTimeCompact(YT, true, true);
                 C.DrawColor = TimePositiveColor;
             }
             else {
-                S = "+"$FormatTimeCompact(-YT, true);
+                S = "+"$FormatTimeCompact(-YT, true, true);
                 C.DrawColor = TimeNegativeColor;
             }
 
@@ -3463,7 +3463,7 @@ function PostRender( Canvas C )
                 C.DrawColor = C.Default.DrawColor;
             else C.DrawColor = class'HUD'.default.WhiteColor;
 
-            DrawTextWithBackground( C, FormatTime( ElapsedTime ), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
+            DrawTextWithBackground( C, FormatTime(ElapsedTime, false, true), C.DrawColor, C.ClipX*0.5, C.ClipY*0.75 );
             return;
         }
 
@@ -3794,7 +3794,7 @@ private function float GetHUDRecordWidth(Canvas C)
     local float labelWidth, labelHeight, timeWidth, timeHeight;
 
     C.StrLen(class'BTStaticUtils'.default.PersonalBestLabel, labelWidth, labelHeight);
-    RecordTimeTextSize(C, "00:00.00", timeWidth, timeHeight);
+    RecordTimeTextSize(C, "00:00.000", timeWidth, timeHeight);
     return FMin(C.ClipX - COLUMN_PADDING_X*2, FMax(284, labelWidth + timeWidth + 120));
 }
 
@@ -3823,8 +3823,7 @@ private function float DrawRecordsWidget(Canvas C, out float recordWidth)
                 break;
             }
 
-            bPersonalOnPodium = bPersonalOnPodium
-                || int(row.RecordTime*100.0) == int(personalRecords.PersonalBest.RecordTime*100.0);
+            bPersonalOnPodium = bPersonalOnPodium || row.RecordTime == personalRecords.PersonalBest.RecordTime;
             for (tiedIndex = 1; tiedIndex < arraycount(ActiveLevel.TopRecords[place].PlayerRecords); ++tiedIndex) {
                 if (ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].Rank <= 0) {
                     break;
@@ -3873,7 +3872,7 @@ private function DrawTimerWidget(Canvas C)
     }
     if (targetTime > 0.0) {
         timeLeft = targetTime - ElapsedTimer;
-        timeText = FormatTimeInverted(timeLeft);
+        timeText = FormatTimeInverted(timeLeft, false, true);
         timeColor = TimePositiveColor;
         if (BTConfig.bTimeCountDown) {
             if (BTConfig.bBaseTimeLeftOnPersonal && SpectatedClient != none
@@ -3898,7 +3897,7 @@ private function DrawTimerWidget(Canvas C)
             timeColor.B = byte(float(timeColor.B) + (float(tickColor.B) - timeColor.B)*tickPulse);
         }
     } else {
-        timeText = FormatTimeCompact(ElapsedTimer);
+        timeText = FormatTimeCompact(ElapsedTimer, false, true);
         timeColor = class'HUD'.default.WhiteColor;
     }
 
@@ -4538,53 +4537,19 @@ private function DrawTextWithBackground(
     C.bNoSmooth = oldNoSmooth;
 }
 
-/** Formats the time inverted like in other racing games. e.g. a negative time is presented as +01.00 and vice versa. */
-static final function string FormatTimeInverted(float time, optional bool forceFull)
+// Match the sign convention used by the race timer and record deltas.
+static final function string FormatTimeInverted(float time, optional bool forceFull, optional bool bLive)
 {
     if (time >= 0.0) {
-        return "-" $ FormatTime(time, forceFull);
+        return "-" $ FormatTime(time, forceFull, bLive);
     }
 
-    return "+" $ FormatTime(-time, forceFull);
+    return "+" $ FormatTime(-time, forceFull, bLive);
 }
 
-/** Formats the given time in seconds.deci_centi.
-    Outputs:[-][00:00:]00.00 */
-static final function string FormatTime( float time, optional bool forceFull )                          // Based upon epic's Time Format code
+static final function string FormatTime(float time, optional bool forceFull, optional bool bLive)
 {
-    local string hourString, minuteString, secondString, output;
-    local int minutes, hours;
-    local float seconds;
-
-    seconds = Abs(int(time*100.0)/100.0);
-    minutes = int(seconds) / 60;
-    hours   = minutes / 60;
-    seconds = seconds - (minutes * 60);
-    minutes = minutes - (hours * 60);
-
-    if( seconds < 10 ) secondString = "0" $ seconds; else secondString = string(seconds);
-    if( minutes < 10 ) minuteString = "0" $ minutes; else minuteString = string(minutes);
-    if( hours < 10 ) hourString = "0" $ hours; else hourString = string(hours);
-
-    if( forceFull || Class'BTClient_Config'.static.FindSavedData().bDisplayFullTime )
-    {
-        if( time < 0 )
-            return "-" $ hourString $ ":" $ minuteString $ ":" $ secondString;
-        else return hourString $ ":" $ minuteString $ ":" $ secondString;
-    }
-    else
-    {
-        if( hours != 0 )
-            output = hourString $ ":";
-
-        // Commented out, let's always display the "00:" as that immediately signals this a timer.
-        // if( minutes != 0 )
-            output $= minuteString $ ":";
-
-        if( time < 0 )
-            return "-" $ output $ secondString;
-        else return output $ secondString;
-    }
+    return FormatTimeFields(time, forceFull || class'BTClient_Config'.static.FindSavedData().bDisplayFullTime, false, bLive);
 }
 
 static final function string StrlNoMS( int time )
@@ -4634,34 +4599,54 @@ static final function string StrlNoMS( int time )
     }
 }
 
-/** Formats the given time in seconds.deci_centi.
-    Outputs:[-][00:00:]00.00 but only if the units are greater than null! */
-static final function string FormatTimeCompact( float time, optional bool filterMinutePart )
+static final function string FormatTimeCompact(float time, optional bool filterMinutePart, optional bool bLive)
 {
-    local string hourString, minuteString, secondString, output;
-    local int minutes, hours;
-    local float seconds;
+    return FormatTimeFields(time, false, filterMinutePart, bLive);
+}
 
-    seconds = Abs(int(time*100.0)/100.0);
-    minutes = int(seconds) / 60;
-    hours   = minutes / 60;
-    seconds = seconds - (minutes * 60);
-    minutes = minutes - (hours * 60);
+private static function string FormatTimeFields(float time, bool bFull, bool bFilterMinutes, bool bLive)
+{
+    local float magnitude;
+    local int ticks, wholeSeconds, hours, minutes, seconds, fraction;
+    local string output;
 
-    if( seconds < 10 ) secondString = "0" $ seconds; else secondString = string(seconds);
-    if( minutes < 10 ) minuteString = "0" $ minutes; else minuteString = string(minutes);
-    if( hours < 10 ) hourString = "0" $ hours; else hourString = string(hours);
+    magnitude = Abs(time);
+    if (bLive) {
+        ticks = int(magnitude*100.0);
+        wholeSeconds = ticks/100;
+        fraction = ticks % 100;
+    } else {
+        wholeSeconds = int(magnitude);
+        // Rounding preserves the last digit of stored hundredths and float differences.
+        fraction = Round((magnitude - wholeSeconds)*1000.0);
+        if (fraction == 1000) {
+            ++wholeSeconds;
+            fraction = 0;
+        }
+    }
 
-    if( hours != 0 )
-        output = hourString $ ":";
+    hours = wholeSeconds/3600;
+    minutes = (wholeSeconds/60) % 60;
+    seconds = wholeSeconds % 60;
+    if (time < 0.0) {
+        output = "-";
+    }
+    if (bFull || hours > 0) {
+        if (hours < 10) {
+            output $= "0";
+        }
+        output $= string(hours) $ ":";
+    }
+    if (bFull || hours > 0 || minutes > 0 || !bFilterMinutes) {
+        output $= Right("0" $ string(minutes), 2) $ ":";
+    }
 
-    // Commented out, let's always display the "00:" as that immediately signals this a timer.
-    if( hours != 0 || minutes != 0 || !filterMinutePart )
-        output $= minuteString $ ":";
+    output $= Right("0" $ string(seconds), 2) $ ".";
+    if (bLive) {
+        return output $ Right("0" $ string(fraction), 2);
+    }
 
-    if( time < 0 )
-        return "-" $ output $ secondString;
-    else return output $ secondString;
+    return output $ Right("00" $ string(fraction), 3);
 }
 
 static final function string CompactDateToString( int date )

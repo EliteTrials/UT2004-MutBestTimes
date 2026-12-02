@@ -225,7 +225,7 @@ simulated function UpdateScoreBoard(Canvas C)
     HX += 8+DXL;
     // C.StrLen( SubHeader_Time, XL, YL );
     TX = HX;
-    BTInterClass.static.RecordTimeTextSize(C, "00:00:00.00", TXL, YL); // Time Width
+    BTInterClass.static.RecordTimeTextSize(C, "00:00:00.000", TXL, YL); // Time Width
 
     // Calc Other
     HX += 60+TXL;

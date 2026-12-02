@@ -257,7 +257,7 @@ final function bool GetJumpTiming(
     }
 
     opacity = 0.0;
-    jumpCount = 1;
+    jumpCount = 0;
     readiness = -1.0;
     if (config.bShowDoubleJumpWindow) {
         readiness = DoubleJumpProgress;
@@ -270,6 +270,8 @@ final function bool GetJumpTiming(
         } else if (DoubleJumpSplit >= 0.0) {
             duration = DoubleJumpSplit;
             jumpCount = 2;
+        } else {
+            jumpCount = 1;
         }
     }
 

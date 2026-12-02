@@ -345,7 +345,7 @@ function string GetSortString( int i )
             return Caps(mapEntry.MapName);
 
         case 2:
-            return MyPadLeft(string(int(mapEntry.BestTime*100.0)), 12, "0");
+            return class'BTStaticUtils'.static.GetRecordTimeSortKey(mapEntry.BestTime);
 
         case 3:
             return Caps(class'GUIComponent'.static.StripColorCodes(mapEntry.HolderName));

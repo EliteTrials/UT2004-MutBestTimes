@@ -90,7 +90,7 @@ function bool ChatCommandExecuted( PlayerController sender, string command, stri
         return;
     }
 
-    CurrentPlaySeconds = GetFixedTime( Level.TimeSeconds - CR.RunTimer.StartedAt );
+    CurrentPlaySeconds = Level.TimeSeconds - CR.RunTimer.StartedAt;
     GetGroupMembersByController( PC, GroupMembers );
     for( i = 0; i < GroupMembers.Length; ++ i )
     {

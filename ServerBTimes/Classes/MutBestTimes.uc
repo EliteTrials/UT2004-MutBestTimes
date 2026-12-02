@@ -20,7 +20,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 528;
+const BTServerBuildRevision             = 538;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;                                   // The max recent records that is saved.
 const MaxPlayerRecentRecords            = 5;                                    // The max recent records that are saved per player.
@@ -612,7 +612,7 @@ final function OnMapAchievementTrigger( name eventId, Pawn instigator )
         return;
     }
 
-    playTime = GetFixedTime( Level.TimeSeconds - CRI.RunTimer.StartedAt );
+    playTime = Level.TimeSeconds - CRI.RunTimer.StartedAt;
     if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playTime, eventId) )
     {
         PDatManager.ProgressAchievementByID( CRI.myPlayerSlot, outTargetAchievementId );
@@ -1758,10 +1758,10 @@ final function string GetRecordTopHolders( int mapIndex )
         return "";
     }
 
-    time = GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT );
+    time = RDat.Rec[mapIndex].PSRL[0].SRT;
     for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
     {
-        if( GetFixedTime( RDat.Rec[mapIndex].PSRL[i].SRT ) != time )
+        if (RDat.Rec[mapIndex].PSRL[i].SRT != time)
         {
             break;
         }
@@ -4899,7 +4899,7 @@ private function byte GetCompletionMedal(int mapIndex, float playTime)
     if (!RDat.IsRankedMap(mapIndex)) {
         return 0;
     }
-    while (rank < 5 && GetFixedTime(RDat.Rec[mapIndex].PSRL[rank].SRT) < playTime) {
+    while (rank < 5 && RDat.Rec[mapIndex].PSRL[rank].SRT < playTime) {
         ++rank;
     }
     if (rank == 5) {
@@ -5113,7 +5113,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
         return;
     }
 
-    playTime = GetFixedTime( Level.TimeSeconds - CR.RunTimer.StartedAt );
+    playTime = Level.TimeSeconds - CR.RunTimer.StartedAt;
     if( bGroupMap )
     {
         GroupManager.GetMembersByGroupIndex( groupindex, GroupMembers );
@@ -5280,10 +5280,10 @@ final private function bool SubmitPlayerTime(
     {
         previousRecordTime = RDat.Rec[mapIndex].PSRL[PLi].SRT;
         oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
-        finishDiff = GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) - playTime;
+        finishDiff = previousRecordTime - playTime;
 
         // Player has improved his/her existing record's time.
-        if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) > playTime )
+        if (previousRecordTime > playTime)
         {
             previousRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
             PDat.AddExperience( self, playerIndex, EXP_ImprovedRecord + numObjectives );
@@ -5295,7 +5295,7 @@ final private function bool SubmitPlayerTime(
             completion.Medal = GetCompletionMedal(mapIndex, playTime);
             ++ RDat.Rec[mapIndex].TMFailures;
             // Tie?
-            if( GetFixedTime( RDat.Rec[mapIndex].PSRL[PLi].SRT ) == playTime )
+            if (previousRecordTime == playTime)
             {
                 completion.Outcome = LCO_PersonalTie;
                 BroadcastFinishMessage(PC, completion);
@@ -5304,7 +5304,7 @@ final private function bool SubmitPlayerTime(
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
             }
             // Tie #1 time?
-            else if( GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ) == playTime )
+            else if (RDat.Rec[mapIndex].PSRL[0].SRT == playTime)
             {
                 completion.Outcome = LCO_RecordTie;
                 completion.Rank = 1;
@@ -5555,7 +5555,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
         return;
     }
 
-    playTime = GetFixedTime( Level.TimeSeconds - MRI.MatchStartTime );
+    playTime = Level.TimeSeconds - MRI.MatchStartTime;
 
     contributors = GetBestPlayers();
     for( i = 0; i < contributors.Length; ++ i )
@@ -6308,31 +6308,9 @@ private function CreateWebBTimes()
     }
 }
 
-private static function string TimeToStr( float Value )
+private static function string TimeToStr(float value)
 {
-    // Rewroten for Milliseconds support by Eliot
-    local int Minutes;
-    local float Seconds;
-    local string MinuteString, SecondString;
-
-    Seconds     =   Abs( Value );
-    Minutes     =   int( Seconds ) / 60;
-    Seconds     -=  (Minutes * 60.00);
-
-    SecondString    = Eval( Seconds < 10.00, "0"$Seconds, string( Seconds ) );
-    if( Minutes == 0 )
-    {
-        if( Value < 0 )
-            return "-"$SecondString;
-        else return SecondString;
-    }
-
-    MinuteString    = Eval( Minutes < 10, "0"$Minutes, string( Minutes ) );
-
-    // Negative?
-    if( Value < 0 )
-        return "-"$MinuteString$":"$SecondString;
-    else return MinuteString$":"$SecondString;
+    return class'BTClient_Interaction'.static.FormatTimeCompact(value, true);
 }
 
 // Thx to: http://alcor.concordia.ca/~gpkatch/gdate-algorithm.html
@@ -6478,7 +6456,7 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
 {
     local BTClient_LevelReplication.sPersonalLevelRecords records;
     local int mapIndex, recordIndex, neighborIndex;
-    local float personalTime, rankedTime;
+    local float personalTime;
 
     recordIndex = -1;
     records.RecordLevel = myLevel;
@@ -6490,15 +6468,14 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     if (recordIndex >= 0) {
         records.PersonalBest = BuildHUDRecord(myLevel, recordIndex, recordIndex + 1);
         personalTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
-        rankedTime = GetFixedTime(personalTime);
         for (neighborIndex = recordIndex - 1; neighborIndex >= 0; --neighborIndex) {
-            if (GetFixedTime(RDat.Rec[mapIndex].PSRL[neighborIndex].SRT) < rankedTime) {
+            if (RDat.Rec[mapIndex].PSRL[neighborIndex].SRT < personalTime) {
                 records.Better = BuildHUDRecord(myLevel, neighborIndex, neighborIndex + 1);
                 break;
             }
         }
         for (neighborIndex = recordIndex + 1; neighborIndex < RDat.Rec[mapIndex].PSRL.Length; ++neighborIndex) {
-            if (GetFixedTime(RDat.Rec[mapIndex].PSRL[neighborIndex].SRT) > rankedTime) {
+            if (RDat.Rec[mapIndex].PSRL[neighborIndex].SRT > personalTime) {
                 records.Worse = BuildHUDRecord(myLevel, neighborIndex, neighborIndex + 1);
                 break;
             }
@@ -6722,7 +6699,7 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
     myLevel.TopRanks = GetRecordTopHolders(mapIndex);
     myLevel.TopTime = 0;
     if (myLevel.NumRecords > 0) {
-        myLevel.TopTime = GetFixedTime(RDat.Rec[mapIndex].PSRL[0].SRT);
+        myLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
     }
 
     for (place = 0; place < arraycount(myLevel.TopRecords); ++place) {
@@ -6732,8 +6709,8 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
         }
 
         firstIndex = i;
-        time = GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT);
-        while (i < myLevel.NumRecords && GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT) == time) {
+        time = RDat.Rec[mapIndex].PSRL[i].SRT;
+        while (i < myLevel.NumRecords && RDat.Rec[mapIndex].PSRL[i].SRT == time) {
             tiedCount = i - firstIndex;
             if (tiedCount < arraycount(emptyRecords.PlayerRecords)) {
                 myLevel.TopRecords[place].PlayerRecords[tiedCount] = BuildHUDRecord(myLevel, i, firstIndex + 1);
@@ -6955,11 +6932,6 @@ static final function bool IsAdmin( PlayerReplicationInfo PRI )
         return True;
 
     return False;
-}
-
-static final function float GetFixedTime( float val )
-{
-    return int(val*100)/100.f;
 }
 
 state QuickStart

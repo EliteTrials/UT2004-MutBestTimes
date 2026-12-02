@@ -81,13 +81,13 @@ event Timer()
 private function InsertResult(BTClient_ClientReplication.sMedalTargetRow row)
 {
     local int first, last, middle;
-    local int gap, otherGap;
+    local float gap, otherGap;
 
-    gap = Round((row.PersonalTime - row.TargetTime)*100.0);
+    gap = row.PersonalTime - row.TargetTime;
     last = Results.Length;
     while (first < last) {
         middle = (first + last)/2;
-        otherGap = Round((Results[middle].PersonalTime - Results[middle].TargetTime)*100.0);
+        otherGap = Results[middle].PersonalTime - Results[middle].TargetTime;
         if (otherGap < gap || (otherGap == gap && Results[middle].MapIndex < row.MapIndex)) {
             first = middle + 1;
         } else {

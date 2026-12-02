@@ -26,7 +26,7 @@ event PostBeginPlay()
 static final function bool IsLeadingTime(BTServer_RecordsData records, int mapIndex, float time)
 {
     return records.IsRankedMap(mapIndex)
-        && class'MutBestTimes'.static.GetFixedTime(time) == class'MutBestTimes'.static.GetFixedTime(records.Rec[mapIndex].PSRL[0].SRT);
+        && time == records.Rec[mapIndex].PSRL[0].SRT;
 }
 
 static final function byte GetDisplayMask(BTServer_RecordsData records, int mapIndex, int recordIndex)
@@ -167,16 +167,16 @@ final function AwardPersonalBest(int mapIndex, int recordIndex, bool bWasRanked)
     AwardMedals(mapIndex, recordIndex, rank, averageTime);
 }
 
-// Find the first position in the tied group using the same timing precision as the HUD.
+// Find the first position with exactly the same saved time.
 static final function int GetTimeRank(BTServer_RecordsData records, int mapIndex, int recordIndex)
 {
     local int first, middle;
     local float time;
 
-    time = class'MutBestTimes'.static.GetFixedTime(records.Rec[mapIndex].PSRL[recordIndex].SRT);
+    time = records.Rec[mapIndex].PSRL[recordIndex].SRT;
     while (first < recordIndex) {
         middle = (first + recordIndex) / 2;
-        if (class'MutBestTimes'.static.GetFixedTime(records.Rec[mapIndex].PSRL[middle].SRT) < time) {
+        if (records.Rec[mapIndex].PSRL[middle].SRT < time) {
             first = middle + 1;
         } else {
             recordIndex = middle;
@@ -199,7 +199,7 @@ private function BackfillMap(int mapIndex, optional int submittingRecord, option
     count = RDat.Rec[mapIndex].PSRL.Length;
     averageTime = BT.MedalTarget.GetMeanTime(mapIndex);
     for (i = 0; i < count; ++i) {
-        time = class'MutBestTimes'.static.GetFixedTime(RDat.Rec[mapIndex].PSRL[i].SRT);
+        time = RDat.Rec[mapIndex].PSRL[i].SRT;
         if (i == 0 || time != previousTime) {
             rank = i + 1;
             previousTime = time;
