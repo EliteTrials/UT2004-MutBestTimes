@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 552;
+const BTServerBuildRevision             = 558;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -153,6 +153,8 @@ var private config bool bUpdateWebOnNextMap;
 // Legacy config input for the one-time Recent Records import.
 var private globalconfig string LastRecords[MaxRecentRecords];
 var globalconfig string EventDescription;
+// Minutes east of UTC in the server's system clock. Leave zero for a UTC clock.
+var globalconfig int TimestampUTCOffsetMinutes;
 
 var private array<string> EventMessages;
 
@@ -1432,8 +1434,8 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
     mapData.PlayHours = RDat.Rec[mapIndex].PlayHours;
     mapData.bIsRanked = RDat.IsRankedMap(mapIndex);
     mapData.bMapIsActive = RDat.Rec[mapIndex].bMapIsActive;
-    mapData.RegisterDate = RDat.Rec[mapIndex].RegisterDate;
-    mapData.LastPlayedDate = RDat.Rec[mapIndex].LastPlayedDate;
+    mapData.RegisterDate = RDat.Rec[mapIndex].RegisteredAt;
+    mapData.LastPlayedDate = RDat.Rec[mapIndex].LastPlayedAt;
     mapData.Rating = RDat.Rec[mapIndex].Rating;
 
     return mapData;
@@ -1460,11 +1462,7 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
     recordData.MapName = RDat.Rec[mapIndex].TMN;
     recordData.RecordRank = recordIndex + 1;
     recordData.RecordTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
-    recordData.RecordDate = RDat.DateToCompactDate(
-        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2],
-        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1],
-        RDat.Rec[mapIndex].PSRL[recordIndex].SRD[0]
-    );
+    recordData.RecordDate = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     if ((RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0/*RFLAG_GHOST*/) {
         recordData.GhostId = recordIndex + 1;
 
@@ -1502,8 +1500,8 @@ final function BTPlayerProfileReplicationInfo BuildPlayerProfileData( BTPlayerPr
     profileData.PlayerId = playerId;
     profileData.PlayerName = PDat.Player[playerIndex].PLName;
     profileData.CountryCode = PDat.Player[playerIndex].IpCountry;
-    profileData.RegisterDate = PDat.Player[playerIndex].RegisterDate;
-    profileData.LastPlayedDate = PDat.Player[playerIndex].LastPlayedDate;
+    profileData.RegisterDate = PDat.Player[playerIndex].RegisteredAt;
+    profileData.LastPlayedDate = PDat.Player[playerIndex].LastPlayedAt;
     profileData.RankedELORating = PDat.Player[playerIndex].PLPoints[0];
     profileData.RankedELORatingChange = profileData.RankedELORating - PDat.Player[playerIndex].LastknownPoints;
     profileData.NumStars = PDat.Player[playerIndex].PLTopRecords[0];
@@ -1972,8 +1970,8 @@ final function QueryPlayerMeta( int playerSlot, out array<string> columns )
     columns[columns.Length] = "This player has hijacked a record" @ cGold$PDat.Player[playerSlot].PLHijacks$cWhite
         @ "times, and played" @ cDarkGray$PDat.Player[playerSlot].Played$cWhite
         @ "rounds in" @ cDarkGray$int(PDat.Player[playerSlot].PlayHours)$cWhite @ "hours";
-    columns[columns.Length] = "Last played:" @ cDarkGray$MaskToDate(PDat.Player[playerSlot].LastPlayedDate);
-    columns[columns.Length] = "Join date:" @ cDarkGray$MaskToDate(PDat.Player[playerSlot].RegisterDate);
+    columns[columns.Length] = "Last played:" @ cDarkGray$class'BTClient_Interaction'.static.UnixDateToString(PDat.Player[playerSlot].LastPlayedAt);
+    columns[columns.Length] = "Join date:" @ cDarkGray$class'BTClient_Interaction'.static.UnixDateToString(PDat.Player[playerSlot].RegisteredAt);
 }
 
 final function QueryPlayerRecords( int playerSlot, out array<string> records )
@@ -4627,9 +4625,14 @@ final function SetClientMatchStartingTime()
     }
 }
 
+final function int GetCurrentTimestamp()
+{
+    return class'BTUnixTime'.static.FromLevelClock(Level, TimestampUTCOffsetMinutes);
+}
+
 private function SetSoloRecordTime( PlayerController player, int mapIndex, int recordIndex, float newTime )
 {
-    RDat.Rec[mapIndex].LastRecordedDate = RDat.MakeCompactDate( Level );
+    RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
 
     // Send webservers that a record has been set.
@@ -5361,9 +5364,7 @@ final private function bool SubmitPlayerTime(
         newSoloRecord = RDat.Rec[mapIndex].PSRL[PLi];
         // This time has its own recording. The saver sets the flag after the package is written.
         newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
-        newSoloRecord.SRD[0] = Level.Day;
-        newSoloRecord.SRD[1] = Level.Month;
-        newSoloRecord.SRD[2] = Level.Year;
+        newSoloRecord.RecordedAt = GetCurrentTimestamp();
         newSoloRecord.ExtraPoints = xp;
         newSoloRecord.ObjectivesCount = numObjectives;
         if (bUsedPersonalCheckpoint)
@@ -5390,7 +5391,7 @@ final private function bool SubmitPlayerTime(
         newMedals = byte(recordMedals & ~oldMedals);
         completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
         if (RecentRecordsManager != none) {
-            AddRecentRecord(mapIndex, playerIndex, completion.Rank, playTime);
+            AddRecentRecord(mapIndex, PLi, playerIndex, completion.Rank, playTime);
         }
         if (previousRank > 0) {
             completion.RankGain = previousRank - completion.Rank;
@@ -6384,24 +6385,6 @@ private static function string TimeToStr(float value)
     return class'BTClient_Interaction'.static.FormatTimeCompact(value, true);
 }
 
-// Thx to: http://alcor.concordia.ca/~gpkatch/gdate-algorithm.html
-public static function int DateToDays( int y, int m, int d )
-{
-    m = (m + 9) % 12;
-    y -= m/10;
-    return 365*y + y/4 - y/100 + y/400 + (m*306 + 5)/10 + ( d - 1 );
-}
-
-final function int GetDaysSince( int y, int m, int d )
-{
-    return DateToDays( Level.Year, Level.Month, Level.Day ) - DateToDays( y, m, d );
-}
-
-static final function int DateToUnixTimestamp(int year, int month, int day)
-{
-    return (DateToDays(year, month, day) - DateToDays(1970, 1, 1)) * 86400;
-}
-
 function GetServerPlayers( out GameInfo.ServerResponseLine ServerState )
 {
     if( bCountSpectatorsAsPlayers )
@@ -6484,11 +6467,11 @@ final function NotifyPostLogin( PlayerController client, string guid )
     local int playerSlot;
     local int loginDate;
 
-    loginDate = RDat.MakeCompactDate( Level );
+    loginDate = GetCurrentTimestamp();
 
     playerSlot = FindPlayerSlot( guid );
     if( playerSlot == -1 )
-        playerSlot = PDat.CreatePlayer( guid, loginDate );
+        playerSlot = PDat.CreatePlayer(guid, loginDate);
 
     -- playerSlot; // Real slot!
 
@@ -6499,7 +6482,7 @@ final function NotifyPostLogin( PlayerController client, string guid )
     }
 
     PDat.Player[playerSlot]._LastLoginTime = Level.TimeSeconds;
-    PDat.Player[playerSlot].LastPlayedDate = loginDate;
+    PDat.Player[playerSlot].LastPlayedAt = loginDate;
     ++ PDat.Player[playerSlot].Played;
 
     RetrieveScore( client, guid );
@@ -6706,39 +6689,6 @@ private function SendEventDescription( BTClient_ClientReplication CR )
     }
 }
 
-// Format a compact date as day abbreviated-month year.
-final function string MaskToDate( int date )
-{
-    local int day, month, year;
-    local string dayText, monthName;
-
-    RDat.GetCompactDate( date, year, month, day );
-    if( day <= 0 || month < 1 || month > 12 || year <= 0 )
-        return "N/A";
-
-    switch( month )
-    {
-        case 1: monthName = "jan"; break;
-        case 2: monthName = "feb"; break;
-        case 3: monthName = "mar"; break;
-        case 4: monthName = "apr"; break;
-        case 5: monthName = "may"; break;
-        case 6: monthName = "jun"; break;
-        case 7: monthName = "jul"; break;
-        case 8: monthName = "aug"; break;
-        case 9: monthName = "sep"; break;
-        case 10: monthName = "oct"; break;
-        case 11: monthName = "nov"; break;
-        case 12: monthName = "dec"; break;
-    }
-
-    if( day < 10 )
-        dayText = "0" $ string(day);
-    else dayText = string(day);
-
-    return dayText $ " " $ monthName $ " " $ string(year);
-}
-
 private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(
     BTClient_LevelReplication myLevel,
     int recordIndex,
@@ -6871,7 +6821,7 @@ final function float GetAverageRecordTime(int recordSlot)
     return mean / i;
 }
 
-private function AddRecentRecord(int mapIndex, int playerIndex, int rank, float playTime)
+private function AddRecentRecord(int mapIndex, int recordIndex, int playerIndex, int rank, float playTime)
 {
     local BTClient_ClientReplication.sRecentRecordRow row;
 
@@ -6881,7 +6831,7 @@ private function AddRecentRecord(int mapIndex, int playerIndex, int rank, float 
     row.PlayerName = PDat.Player[playerIndex].PLName;
     row.CountryCode = PDat.Player[playerIndex].IpCountry;
     row.Tier = RDat.Rec[mapIndex].MapTier;
-    row.Date = RDat.DateToCompactDate(Level.Year, Level.Month, Level.Day);
+    row.RecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     RecentRecordsManager.AddRecord(row, playerIndex + 1);
 }
 

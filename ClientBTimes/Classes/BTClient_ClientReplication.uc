@@ -164,7 +164,8 @@ struct sRecentRecordRow
     var int Sequence, Rank;
     var string MapName, PlayerName, CountryCode;
     var float RecordTime, Tier;
-    var int Date;
+    var int Date; // Deprecated packed date, read only during migration.
+    var int RecordedAt;
 };
 
 var transient array<sRecentRecordRow> RecentRecordRows;

@@ -16,12 +16,12 @@ protected function InitializeMode()
     UsedSlot = RDat.FindRecord( CurrentMapName );
     if( UsedSlot == -1 )
     {
-        UsedSlot = RDat.CreateRecord( CurrentMapName, RDat.MakeCompactDate( Level ) );
+        UsedSlot = RDat.CreateRecord( CurrentMapName, GetCurrentTimestamp());
     }
 
     FullLog( "Found map index:"$UsedSlot$" for "$CurrentMapName );
     RDat.Rec[UsedSlot].bMapIsActive = true;
-    RDat.Rec[UsedSlot].LastPlayedDate = RDat.MakeCompactDate( Level );
+    RDat.Rec[UsedSlot].LastPlayedAt = GetCurrentTimestamp();
     MRI.OnRequestLevelMenu = InternalOnRequestLevelMenu;
 }
 

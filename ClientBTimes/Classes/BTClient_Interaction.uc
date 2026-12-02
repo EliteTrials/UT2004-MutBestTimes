@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 645;
+const BTClientBuildRevision = 650;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -4585,14 +4585,16 @@ private static function string FormatTimeFields(float time, bool bFull, bool bFi
     return output $ Right("00" $ string(fraction), 3);
 }
 
-static final function string CompactDateToString( int date )
+static final function string UnixDateToString(int timestamp)
 {
-    local int d[3];
+    local int date[3];
 
-    d[0] = byte(date & 0xFF);
-    d[1] = byte(date >> 8);
-    d[2] = date >> 16;
-    return FixDate( d );
+    if (timestamp == 0) {
+        return "N/A";
+    }
+
+    class'BTUnixTime'.static.ToDate(timestamp, date[2], date[1], date[0]);
+    return FixDate(date);
 }
 
 private static function string FixDate( int Date[3] )

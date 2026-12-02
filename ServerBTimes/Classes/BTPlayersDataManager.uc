@@ -12,7 +12,9 @@ final function BTServer_PlayersData Init()
     {
         PDat = Level.Game.CreateDataObject( class'BTServer_PlayersData', DataFileName, DataFileName );
     }
-    PDat.Init( BT );
+    if (PDat.Init(BT)) {
+        MarkDirty();
+    }
     return PDat;
 }
 

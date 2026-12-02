@@ -36,6 +36,18 @@ final function Init()
         History.RingCapacity = class'BTClient_ClientReplication'.static.GetRecentRecordLimit();
     }
     if (History != none) {
+        if (!History.bUnixDatesMigrated) {
+            for (i = 0; i < History.TopRecords.Length; ++i) {
+                History.TopRecords[i].RecordedAt = class'BTUnixTime'.static.ImportPackedDate(History.TopRecords[i].Date);
+                History.TopRecords[i].Date = 0;
+            }
+            for (i = 0; i < History.PersonalRecords.Length; ++i) {
+                History.PersonalRecords[i].RecordedAt = class'BTUnixTime'.static.ImportPackedDate(History.PersonalRecords[i].Date);
+                History.PersonalRecords[i].Date = 0;
+            }
+            History.bUnixDatesMigrated = true;
+            MarkDirty();
+        }
         NextPlayerHistory.Length = History.PlayerHistories.Length;
         for (i = 0; i < History.PlayerHistories.Length; ++i) {
             LinkPlayerHistory(i, GetPlayerHistoryBucket(History.PlayerHistories[i].PlayerId));

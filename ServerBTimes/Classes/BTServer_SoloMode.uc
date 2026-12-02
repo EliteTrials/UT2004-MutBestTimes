@@ -201,7 +201,7 @@ protected function InitializeSoloSupreme()
         mapIndex = RDat.FindRecord( levelMapName );
         if( mapIndex == -1 )
         {
-            mapIndex = RDat.CreateRecord( levelMapName, RDat.MakeCompactDate( Level ) );
+            mapIndex = RDat.CreateRecord( levelMapName, GetCurrentTimestamp());
         }
         if( isSupremeMap )
         {

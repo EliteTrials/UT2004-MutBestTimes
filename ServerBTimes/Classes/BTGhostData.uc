@@ -11,6 +11,8 @@ const Version = 6;
 const FrameBufferGrowth = 256;
 
 // Legacy rotation format used by ghost data versions 1 through 5.
+// Used to be stored in a .ini file, so variable names had to be compact
+// -- and were kept as-is to port .ini based ghosts to .uvx
 struct sTinyRot
 {
     var byte
@@ -129,7 +131,7 @@ var float PlayerRecordTime;
 // (Version 6+) One-based slot in the map's personal-record list when saved.
 var int RecordId;
 
-// (Version 6+) Record date converted to a Unix timestamp at midnight UTC.
+// Unix timestamp in seconds.
 var int RecordDate;
 
 // (Version 6+) Unique ghost-file identity, separate from the owner's PLID.

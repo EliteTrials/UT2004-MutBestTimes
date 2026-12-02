@@ -207,10 +207,7 @@ private static final function BTClient_LevelReplication FindImproveLevel(
         }
         recordIndex = BT.RDat.FindRecordSlot(trial.MapIndex, client.PlayerId);
         if (recordIndex >= 0) {
-            date = class'BTServer_RecordsData'.static.DateToCompactDate(
-                BT.RDat.Rec[trial.MapIndex].PSRL[recordIndex].SRD[2],
-                BT.RDat.Rec[trial.MapIndex].PSRL[recordIndex].SRD[1],
-                BT.RDat.Rec[trial.MapIndex].PSRL[recordIndex].SRD[0]);
+            date = class'BTUnixTime'.static.GetUnixDay(BT.RDat.Rec[trial.MapIndex].PSRL[recordIndex].RecordedAt);
             if (bestTrial == none || date > bestDate) {
                 bestTrial = trial;
                 bestDate = date;

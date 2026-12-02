@@ -19,7 +19,7 @@ struct sPlayerHistory
 
 var array<sPlayerHistory> PlayerHistories;
 var int LastWebsiteSequence;
-var bool bLegacyImported;
+var bool bLegacyImported, bUnixDatesMigrated;
 
 struct sLostRecord
 {

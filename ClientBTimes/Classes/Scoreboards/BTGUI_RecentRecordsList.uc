@@ -196,8 +196,8 @@ private function DrawRecordRow(
         tierText = Left(tierText, InStr(tierText, ".") + 3);
     }
     DrawTextCell(C, 4, y, height, tierText, #0xBBD3E7FF);
-    if (row.Date > 0) {
-        DrawTextCell(C, 5, y, height, class'BTClient_Interaction'.static.CompactDateToString(row.Date), #0xBBD3E7FF);
+    if (row.RecordedAt != 0) {
+        DrawTextCell(C, 5, y, height, class'BTClient_Interaction'.static.UnixDateToString(row.RecordedAt), #0xBBD3E7FF);
     } else {
         DrawTextCell(C, 5, y, height, "-", #0xBBD3E7FF);
     }

@@ -82,7 +82,7 @@ private function BTGhostData LoadOrMigrateGhostData(
             ghostData.MapId = mapId;
             ghostData.MapName = mapName;
             if (!bForSave && mapId > 0 && playerId > 0
-                && (ghostData.RecordId <= 0 || ghostData.PlayerRecordTime <= 0.0 || ghostData.RecordDate <= 0)) {
+                && (ghostData.RecordId <= 0 || ghostData.PlayerRecordTime <= 0.0 || ghostData.RecordDate == 0)) {
                 recordIndex = BT.RDat.FindRecordSlot(mapId - 1, playerId);
                 knownGhostRank = recordIndex + 1;
                 if (recordIndex < 0) {
@@ -142,7 +142,7 @@ private function BTGhostData LoadOrMigrateGhostData(
     ghostData.RelativeStartTime = legacyGhostData.RelativeStartTime;
     ghostData.UpgradeData();
     if (!bForSave && mapId > 0 && playerId > 0
-        && (ghostData.RecordId <= 0 || ghostData.PlayerRecordTime <= 0.0 || ghostData.RecordDate <= 0)) {
+        && (ghostData.RecordId <= 0 || ghostData.PlayerRecordTime <= 0.0 || ghostData.RecordDate == 0)) {
         recordIndex = BT.RDat.FindRecordSlot(mapId - 1, playerId);
         knownGhostRank = recordIndex + 1;
         if (recordIndex < 0) {
@@ -173,14 +173,8 @@ private function bool SetGhostRecordMetadata(BTGhostData ghostData, int mapIndex
         ghostData.PlayerRecordTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
         bChanged = true;
     }
-    if (ghostData.RecordDate <= 0 && BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2] >= 1970
-        && BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1] > 0
-        && BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[0] > 0) {
-        ghostData.RecordDate = class'MutBestTimes'.static.DateToUnixTimestamp(
-            BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2],
-            BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1],
-            BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRD[0]
-        );
+    if (ghostData.RecordDate == 0 && BT.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt != 0) {
+        ghostData.RecordDate = BT.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
         bChanged = true;
     }
 

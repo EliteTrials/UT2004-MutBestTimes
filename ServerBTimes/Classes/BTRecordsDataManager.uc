@@ -11,7 +11,9 @@ final function BTServer_RecordsData Init()
     {
         RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
     }
-    RDat.Init( BT );
+    if (RDat.Init(BT)) {
+        MarkDirty();
+    }
     return RDat;
 }
 

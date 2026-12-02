@@ -10,7 +10,8 @@ class BTServer_PlayersData extends Object
 // Data structure changelog:
 //      Version 1 30/11/2026:
 //          Added SavedDataVersion
-const VERSION = 1;
+//      Version 2: Converted packed dates to Unix timestamps.
+const VERSION = 2;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
 struct sBTPlayerInfo
@@ -37,9 +38,8 @@ struct sBTPlayerInfo
         RecentLostRecords,
         RecentSetRecords; // Legacy input for the one-time import.
 
-    // First 16 bits are the Year, next 8 bits is Month, last 8 bits is Day.
-    var int RegisterDate;
-    var int LastPlayedDate;
+    var int RegisterDate, LastPlayedDate; // Deprecated packed dates, read only during migration.
+    var int RegisteredAt, LastPlayedAt;
     var string LastIpAddress;
     var string IpCountry;
 
@@ -146,17 +146,19 @@ var array<sMedalTargetPins> PinnedMedalTargets;
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
 
-final function Init( MutBestTimes mut )
+final function bool Init( MutBestTimes mut )
 {
     if (SavedSignature == "") {
         SavedSignature = SIGNATURE;
     }
 
-    ConvertData();
+    return ConvertData();
 }
 
 final function bool ConvertData()
 {
+    local int i;
+
     if (SavedDataVersion >= VERSION) {
         return false;
     }
@@ -166,8 +168,15 @@ final function bool ConvertData()
         return false;
     }
 
-    // N/A
-    return false;
+    for (i = 0; i < Player.Length; ++i) {
+        Player[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].RegisterDate);
+        Player[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].LastPlayedDate);
+        Player[i].RegisterDate = 0;
+        Player[i].LastPlayedDate = 0;
+    }
+
+    SavedDataVersion = VERSION;
+    return true;
 }
 
 final function InvalidateCache()
@@ -564,14 +573,14 @@ final function int FindPlayerByID( string playerGuid )
 // Creates a player account on basis of a GUID.
 // Note to access the real index always cut the return value by -1
 // 0 and -1 are used as NONE
-final function int CreatePlayer( string playerGuid, int loginDate )
+final function int CreatePlayer(string playerGuid, int loginDate)
 {
     local int j;
 
     j = Player.Length;
     Player.Length = j+1;
     Player[j].PLID = playerGuid;
-    Player[j].RegisterDate = loginDate;
+    Player[j].RegisteredAt = loginDate;
     return j+1;
 }
 

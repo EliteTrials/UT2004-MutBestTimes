@@ -207,7 +207,7 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
     ghostInfo.Data = data;
     ghostInfo.PlayerIndex = playerIndex;
     ghostInfo.MapIndex = mapIndex;
-    ghostInfo.RecordDate = class'MutBestTimes'.static.DateToUnixTimestamp(Level.Year, Level.Month, Level.Day);
+    ghostInfo.RecordDate = BT.GetCurrentTimestamp();
     ghostInfo.RecordTime = recordTime;
     index = SaveQueue.Length;
     SaveQueue.Length = index + 1;

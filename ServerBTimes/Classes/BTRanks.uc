@@ -108,7 +108,23 @@ private function InsertRankedRecord(out array<int> rankedRecords, int recordRefe
 private function CachePlayers()
 {
     local int i;
-    local int ly, lm, ld;
+    local int today, firstOfYear, nextYear, firstOfMonth, nextMonth, month, year, day, timestamp;
+
+    timestamp = BT.GetCurrentTimestamp();
+    class'BTUnixTime'.static.ToDate(timestamp, year, month, day);
+    today = class'BTUnixTime'.static.GetUnixDay(timestamp);
+    firstOfYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, 1, 1));
+    nextYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year + 1, 1, 1));
+    firstOfMonth = today - day + 1;
+    year += int(month == 12);
+    month = month % 12 + 1;
+    nextMonth = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, month, 1));
+    if (nextYear == 0) {
+        nextYear = class'BTUnixTime'.static.GetUnixDay(-1) + 1;
+    }
+    if (nextMonth == 0) {
+        nextMonth = nextYear;
+    }
 
     PDat.TotalActivePlayersCount = 0;
     for( i = 0; i < PDat.Player.Length; ++ i )
@@ -117,16 +133,15 @@ private function CachePlayers()
         if( BT.DaysCountToConsiderPlayerInactive != 0 )
         {
             // Skips most players that are inactive, as this is the most common case.
-            if( PDat.Player[i].LastPlayedDate == 0 )
+            if( PDat.Player[i].LastPlayedAt == 0 )
                 continue;
 
-            RDat.GetCompactDate( PDat.Player[i].LastPlayedDate, ly, lm, ld );
-            if( BT.GetDaysSince( ly, lm, ld ) > BT.DaysCountToConsiderPlayerInactive )
+            if (today - class'BTUnixTime'.static.GetUnixDay(PDat.Player[i].LastPlayedAt) > BT.DaysCountToConsiderPlayerInactive)
                 continue;
         }
 
         PDat.Player[i].bIsActive = true;
-        CachePlayer(i, PDat.Player[i].RankedRecords);
+        CachePlayer(i, PDat.Player[i].RankedRecords, firstOfYear, nextYear, firstOfMonth, nextMonth);
         ++ PDat.TotalActivePlayersCount;
         if (PDat.Player[i].PLRankedRecords[0] >= MIN_PLAYER_RECORDS) {
             OverallTopList.Items[OverallTopList.Items.Length] = i;
@@ -140,10 +155,16 @@ private function CachePlayers()
     }
 }
 
-private function CachePlayer(int playerIndex, out array<int> rankedRecords)
+private function CachePlayer(
+    int playerIndex,
+    out array<int> rankedRecords,
+    int firstOfYear,
+    int nextYear,
+    int firstOfMonth,
+    int nextMonth)
 {
 	local int mapIndex, recordIndex;
-    local int i;
+    local int i, recordDay;
     local float meanRating;
 
     PDat.Player[playerIndex].PLPoints[0] = 0;
@@ -163,10 +184,11 @@ private function CachePlayer(int playerIndex, out array<int> rankedRecords)
 
         // All time
         CachePlayerRecord( playerIndex, mapIndex, recordIndex, 0, i < MAX_RANKED_RECORDS );
-        if( Level.Year == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[2] ) // Yearly
+        recordDay = class'BTUnixTime'.static.GetUnixDay(RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt);
+        if (recordDay >= firstOfYear && recordDay < nextYear)
         {
             CachePlayerRecord( playerIndex, mapIndex, recordIndex, 1, PDat.Player[playerIndex].PLRankedRecords[1] < MAX_RANKED_RECORDS );
-            if (Level.Month == RDat.Rec[mapIndex].PSRL[recordIndex].SRD[1])
+            if (recordDay >= firstOfMonth && recordDay < nextMonth)
             {
             	CachePlayerRecord( playerIndex, mapIndex, recordIndex, 2, PDat.Player[playerIndex].PLRankedRecords[2] < MAX_RANKED_RECORDS );
             }

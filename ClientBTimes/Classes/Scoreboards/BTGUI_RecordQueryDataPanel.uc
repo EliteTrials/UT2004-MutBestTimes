@@ -239,7 +239,7 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
     RecordPlayerName = class'GUIComponent'.static.StripColorCodes(myQueryRI.PlayerName);
     RecordRank = myQueryRI.RecordRank;
     RecordTimeText = class'BTClient_Interaction'.static.FormatTimeCompact(myQueryRI.RecordTime);
-    RecordDateText = class'BTClient_Interaction'.static.CompactDateToString(myQueryRI.RecordDate);
+    RecordDateText = class'BTClient_Interaction'.static.UnixDateToString(myQueryRI.RecordDate);
 
     // Completed Objectives
     DataRows[0].Value = Formatize(myQueryRI.Completed, F_Numeric);

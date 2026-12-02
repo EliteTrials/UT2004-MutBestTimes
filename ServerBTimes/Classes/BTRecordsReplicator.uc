@@ -222,11 +222,7 @@ state SendMapRecords extends SendRecords
         else recordRank.Points = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Points;///HighestAcquiredPoints*10.00;
 
         recordRank.Time         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRT;
-        recordRank.Date         = RecordsSource.DateToCompactDate(
-            RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[2],
-            RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[1],
-            RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRD[0]
-        );
+        recordRank.Date         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].RecordedAt;
         recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags);
         recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags));
         if( Client.CRI != none && recordRank.PlayerId == Client.CRI.PlayerId )
@@ -279,11 +275,7 @@ state SendPlayerRecords extends SendRecords
         recordRank.Name         = RecordsSource.Rec[mapIndex].TMN;
         recordRank.Points       = RecordsSource.Rec[mapIndex].PSRL[recordIndex].Points;///RecordsSource.Rec[mapIndex].PSRL[0].Points*10.00;
         recordRank.Time         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRT;
-        recordRank.Date         = RecordsSource.DateToCompactDate(
-            RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[2],
-            RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[1],
-            RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRD[0]
-        );
+        recordRank.Date         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
         recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags);
         recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags));
         if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
@@ -354,7 +346,7 @@ state SendMapLevels extends SendRecords
             // Time is realized as the average time it takes for the top players to complete this level.
             recordRank.Time     = RecordsSource.Rec[mapIndex].AverageRecordTime;
             // Date is realized as the registration date as oppossed to the last record date.
-            recordRank.Date     = RecordsSource.Rec[mapIndex].RegisterDate;
+            recordRank.Date     = RecordsSource.Rec[mapIndex].RegisteredAt;
         }
         if( RecordsSource.Rec[mapIndex].bIgnoreStats )
         {

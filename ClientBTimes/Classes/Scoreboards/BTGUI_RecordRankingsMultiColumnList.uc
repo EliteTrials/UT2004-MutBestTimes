@@ -449,7 +449,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Right,
-        class'BTClient_Interaction'.static.CompactDateToString( recordsPRI.RecordRanks[sortItem].Date ), FontScale );
+        class'BTClient_Interaction'.static.UnixDateToString( recordsPRI.RecordRanks[sortItem].Date ), FontScale );
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
 }
@@ -532,7 +532,7 @@ function string GetSortString( int i )
             return class'BTStaticUtils'.static.GetRecordTimeSortKey(CRI.RecordsPRI.RecordRanks[i].Time);
 
         case 4:
-            return MyPadLeft( CRI.RecordsPRI.RecordRanks[i].Date, 8, "0" );
+            return MyPadLeft(class'BTUnixTime'.static.GetUnixDay(CRI.RecordsPRI.RecordRanks[i].Date), 8, "0");
     }
     return MyPadLeft(i, 10, "0");
 }

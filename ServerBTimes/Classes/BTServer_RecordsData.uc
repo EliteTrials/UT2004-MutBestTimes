@@ -7,7 +7,8 @@ class BTServer_RecordsData extends Object
 // Data structure changelog:
 //      Version 0:
 //          ...
-const VERSION = 5;
+//      Version 6: Converted packed and split dates to Unix timestamps.
+const VERSION = 6;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
 const MEDAL_BACKFILL_VERSION = 5;
@@ -49,8 +50,8 @@ struct sSoloRecord
     /** The record time in seconds. */
     var float SRT "Time";
 
-    /** Solo Record Data as Day/Month/Year */
-    var int SRD[3];
+    var deprecated int SRD[3]; // Deprecated day/month/year fields, read only during migration.
+    var int RecordedAt;
 
     /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
     var int ExtraPoints;
@@ -124,12 +125,9 @@ struct long sBTRecordInfo
     /** True if we have this map in our maps folder. */
     var transient bool bMapIsActive;
 
-    // First 16 bits are the Year, next 8 bits is Month, last 8 bits is Day.
-    var int RegisterDate;
-    var int LastPlayedDate;
-
-    // Last time this record was updated(in case of Solo any personal rec will update this as well)
-    var int LastRecordedDate;
+    // Deprecated packed dates, read only during migration.
+    var deprecated int RegisterDate, LastPlayedDate, LastRecordedDate;
+    var int RegisteredAt, LastPlayedAt, LastRecordedAt;
 
     /** Amount of times this map has been played inc revotes. */
     var int Played;
@@ -214,24 +212,22 @@ final function bool IsRankedMap(int mapIndex)
     return Rec[mapIndex].bMapIsActive && !Rec[mapIndex].bIgnoreStats && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
 }
 
-final function Init( MutBestTimes mut )
+final function bool Init(MutBestTimes mut)
 {
-    if (SavedSignature == "") {
-        SavedSignature = SIGNATURE;
-    }
-
-    ConvertData();
+    return ConvertData();
 }
 
 final function bool ConvertData()
 {
     local int i, j, l;
-    local int y, m, d;
 
     if (DataVersion >= VERSION) {
         return false;
     }
 
+    if (SavedSignature == "") {
+        SavedSignature = SIGNATURE;
+    }
     if (SIGNATURE != SavedSignature) {
         Warn("Data incompatible, Data signature mismatch.");
         return false;
@@ -251,7 +247,6 @@ final function bool ConvertData()
             // Convert RTR records to the solo format.
             if( Rec[i].TMT != 0 && Rec[i].PLs[0] != 0 && Rec[i].PSRL.Length == 0 )
             {
-                GetCompactDate( Rec[i].LastRecordedDate, y, m, d );
                 for( l = 0; l < 4; ++ l )
                 {
                     if( Rec[i].PLs[l] == 0 )
@@ -262,9 +257,7 @@ final function bool ConvertData()
                     Rec[i].PSRL.Length = j + 1;
                     Rec[i].PSRL[j].PLs = Rec[i].PLs[l];
                     Rec[i].PSRL[j].SRT = Rec[i].TMT;
-                    Rec[i].PSRL[j].SRD[0] = d;
-                    Rec[i].PSRL[j].SRD[1] = m;
-                    Rec[i].PSRL[j].SRD[2] = y;
+                    Rec[i].PSRL[j].RecordedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastRecordedDate);
                     Rec[i].PSRL[j].ObjectivesCount = Rec[i].Objs[l];
                     Rec[i].PLs[l] = 0; // deprecated
                 }
@@ -277,6 +270,26 @@ final function bool ConvertData()
         bMedalTierTotalsInitialized = false;
         for (i = 0; i < Rec.Length; ++i) {
             SetMedalsInitialized(i, false);
+        }
+    }
+
+    for (i = 0; i < Rec.Length; ++i) {
+        Rec[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].RegisterDate);
+        Rec[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastPlayedDate);
+        Rec[i].LastRecordedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastRecordedDate);
+        Rec[i].RegisterDate = 0;
+        Rec[i].LastPlayedDate = 0;
+        Rec[i].LastRecordedDate = 0;
+        for (j = 0; j < Rec[i].PSRL.Length; ++j) {
+            if (Rec[i].PSRL[j].SRD[2] == 0) {
+                continue;
+            }
+
+            Rec[i].PSRL[j].RecordedAt = class'BTUnixTime'.static.FromDate(
+                Rec[i].PSRL[j].SRD[2], Rec[i].PSRL[j].SRD[1], Rec[i].PSRL[j].SRD[0]);
+            Rec[i].PSRL[j].SRD[0] = 0;
+            Rec[i].PSRL[j].SRD[1] = 0;
+            Rec[i].PSRL[j].SRD[2] = 0;
         }
     }
 
@@ -343,9 +356,7 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
                     // Log( "Adding improved record to" @ other.Rec[i].TMN, 'MutBestTimes' );
                     Rec[mapIdx].PSRL[recIdx].PLs = other.Rec[i].PSRL[j].PLs;
                     Rec[mapIdx].PSRL[recIdx].SRT = other.Rec[i].PSRL[j].SRT;
-                    Rec[mapIdx].PSRL[recIdx].SRD[0] = other.Rec[i].PSRL[j].SRD[0];
-                    Rec[mapIdx].PSRL[recIdx].SRD[1] = other.Rec[i].PSRL[j].SRD[1];
-                    Rec[mapIdx].PSRL[recIdx].SRD[2] = other.Rec[i].PSRL[j].SRD[2];
+                    Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
                     Rec[mapIdx].PSRL[recIdx].Flags = (other.Rec[i].PSRL[j].Flags & ~(RFLAG_STAR | RFLAG_UNRANKED))
@@ -384,32 +395,15 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
     }
 }
 
-final function int CreateRecord( string mapName, int registerDate )
+final function int CreateRecord(string mapName, int registeredAt)
 {
     local int i;
 
     i = Rec.Length;
     Rec.Length = i + 1;
     Rec[i].TMN = mapName;
-    Rec[i].RegisterDate = registerDate;
+    Rec[i].RegisteredAt = registeredAt;
     return i;
-}
-
-final static function int MakeCompactDate( LevelInfo Level )
-{
-    return DateToCompactDate( Level.Year, Level.Month, Level.Day );
-}
-
-final static function int DateToCompactDate( int year, int month, int day )
-{
-    return year << 16 | month << 8 | day;
-}
-
-final static function GetCompactDate( int date, out int year, out int month, out int day )
-{
-    year = date >> 16;
-    month = byte(date >> 8);
-    day = byte(date & 0xFF);
 }
 
 final function int FindRecord( string mapName )

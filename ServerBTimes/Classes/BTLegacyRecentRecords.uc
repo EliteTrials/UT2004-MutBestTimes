@@ -110,7 +110,7 @@ private static function bool ParseTopRecord(string text, out BTClient_ClientRepl
 
             row.Rank = 1;
             row.PlayerName = playerName;
-            row.Date = 0;
+            row.RecordedAt = 0;
             return true;
         }
 

@@ -701,7 +701,7 @@ private function string ApplyMapVoteTier(
         return "The tier changed. Reopen the editor to see the new value.";
     }
     if (recordIndex < 0) {
-        recordIndex = BT.RDat.CreateRecord(mapName, BT.RDat.MakeCompactDate(Level));
+        recordIndex = BT.RDat.CreateRecord(mapName, BT.GetCurrentTimestamp());
         BT.RDatManager.MarkDirty();
     }
     BT.SetMapTier(recordIndex, newTier);

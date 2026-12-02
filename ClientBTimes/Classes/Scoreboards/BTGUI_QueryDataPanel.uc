@@ -203,7 +203,7 @@ final protected function string Formatize( coerce string value, EFormating forma
         case F_Date:
             if( int(value) == 0 )
                 return "N/A";
-            return class'BTClient_Interaction'.static.CompactDateToString( int(value) );
+            return class'BTClient_Interaction'.static.UnixDateToString( int(value) );
 
         case F_Time:
             if (value == "" || float(value) <= 0) {
