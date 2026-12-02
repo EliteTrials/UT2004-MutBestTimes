@@ -19,6 +19,8 @@ struct CheckpointSnapshot
     var float ElapsedTime;
     var int RecordedFrameCount, UseLimit;
     var bool bPlayerSet, bGhostCheckpoint;
+    // Older snapshots use the standing spawn path.
+    var bool bMapSpawnCrouched;
 };
 
 struct CheckpointState

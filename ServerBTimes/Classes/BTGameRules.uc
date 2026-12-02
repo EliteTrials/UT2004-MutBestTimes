@@ -110,17 +110,15 @@ private final function bool FindRoundEnd()
 
 function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> damageType, vector HitLocation )
 {
-    //local Pawn Clone;
     local Controller C;
+    local bool bSuicide, bPrevented;
 
-    // FIXME: if bDisableForceSpawn is true then features like !Wager will break.
-    if( !BT.ModeIsTrials()
-        || BT.bDisableForceRespawn
-        || Level.Game.bGameEnded
-        || Killed.IsA('BTClient_Ghost') )
+    if (!BT.ModeIsTrials() || Level.Game.bGameEnded || Killed == none || Killed.IsA('BTClient_Ghost'))
         return super.PreventDeath(Killed,Killer,damageType,HitLocation);
 
-    if( !Killed.IsA('Monster')
+    bSuicide = class<Suicided>(damageType) != none;
+    // FIXME: if force respawn is disabled, features like !Wager may break.
+    if( !BT.bDisableForceRespawn && !Killed.IsA('Monster')
         && (
             (Killed != none && Killed.Controller == Killer)
             ||
@@ -136,7 +134,7 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             if( PlayerController(Killed.Controller).Player == none )
                 return False;
 
-            if( (!BT.IsCompetitiveModeActive() && class<Suicided>(damageType) == none) )
+            if (!BT.IsCompetitiveModeActive() && !bSuicide)
                 return super.PreventDeath(Killed,Killer,damageType,HitLocation);
 
             C = Killed.Controller;
@@ -172,6 +170,9 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
                     Level.Game.BroadcastDeathMessage( none, Killed.Controller, damageType );
                 }
             }
+            if (bSuicide && BT.CheckPointHandler != none) {
+                BT.CheckPointHandler.ClearMapCheckpointOnSuicide(C);
+            }
             BT.CurMode.ModePlayerKilled( C );
             // Quick Respawn with no gibbing.
             RespawnPlayer( Killed );
@@ -180,7 +181,12 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             return True;
         }
     }
-    return super.PreventDeath(Killed,Killer,damageType,HitLocation);
+    bPrevented = super.PreventDeath(Killed, Killer, damageType, HitLocation);
+    if (!bPrevented && bSuicide && BT.CheckPointHandler != none) {
+        BT.CheckPointHandler.ClearMapCheckpointOnSuicide(Killed.Controller);
+    }
+
+    return bPrevented;
 }
 
 final function RespawnPlayer( Pawn other )
