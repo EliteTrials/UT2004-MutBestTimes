@@ -406,6 +406,23 @@ final function int CreateRecord(string mapName, int registeredAt)
     return i;
 }
 
+final function DeleteMapRecord(int mapIndex)
+{
+    local int i, j, sublevelIndex;
+
+    Rec.Remove(mapIndex, 1);
+    for (i = 0; i < Rec.Length; ++i) {
+        for (j = Rec[i].SubLevels.Length - 1; j >= 0; --j) {
+            sublevelIndex = Rec[i].SubLevels[j];
+            if (sublevelIndex == mapIndex) {
+                Rec[i].SubLevels.Remove(j, 1);
+            } else if (sublevelIndex > mapIndex) {
+                Rec[i].SubLevels[j] = sublevelIndex - 1;
+            }
+        }
+    }
+}
+
 final function int FindRecord( string mapName )
 {
     local int i;
@@ -445,7 +462,8 @@ final function PopulateMapVoteStats(
     BTServer_PlayersData playerData,
     int requesterPlayerId,
     bool bDailyTrophy,
-    out BTClient_VRI.MapVoteItem item)
+    out BTClient_VRI.MapVoteItem item,
+    optional bool bSublevel)
 {
     local int playerIndex, i, levelIndex, personalRecordIndex;
 
@@ -454,11 +472,13 @@ final function PopulateMapVoteStats(
     item.Tier = Rec[mapIndex].MapTier;
     item.RecordCount = Rec[mapIndex].PSRL.Length;
 
-    // Trial times belong to individual levels, but their record counts can be combined.
-    for (i = 0; i < Rec[mapIndex].SubLevels.Length; ++i) {
-        levelIndex = Rec[mapIndex].SubLevels[i];
-        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != mapIndex) {
-            item.RecordCount += Rec[levelIndex].PSRL.Length;
+    if (!bSublevel) {
+        // Trial times belong to individual levels, but their record counts can be combined.
+        for (i = 0; i < Rec[mapIndex].SubLevels.Length; ++i) {
+            levelIndex = Rec[mapIndex].SubLevels[i];
+            if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != mapIndex) {
+                item.RecordCount += Rec[levelIndex].PSRL.Length;
+            }
         }
     }
 
@@ -471,7 +491,7 @@ final function PopulateMapVoteStats(
         if (personalRecordIndex >= 0) {
             item.MedalMask = class'BTMedals'.static.GetDisplayMask(self, mapIndex, personalRecordIndex);
         }
-        if (personalRecordIndex >= 0 || HasSubLevelPersonalBest(mapIndex, requesterPlayerId)) {
+        if (personalRecordIndex >= 0 || (!bSublevel && HasSubLevelPersonalBest(mapIndex, requesterPlayerId))) {
             item.Flags = item.Flags | class'BTClient_VRI'.default.MVF_PersonalBest;
         }
     }

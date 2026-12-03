@@ -18,14 +18,16 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
 private function bool OpenMapContextMenu(GUIContextMenu sender)
 {
     local BTClient_MapVotingPage page;
+    local BTClient_MapVoteMultiColumnList mapList;
     local BTClient_VRI.MapVoteItem item;
 
     sender.ContextItems.Length = EditTierOption;
     TierVoteIndex = -1;
     TierMapName = "";
     page = BTClient_MapVotingPage(MenuOwner);
-    if (page != none && List != none
-        && page.GetEditableMapTierItem(BTClient_MapVoteMultiColumnList(List).GetSelectedMapIndex(), item)) {
+    mapList = BTClient_MapVoteMultiColumnList(List);
+    if (page != none && mapList != none && !mapList.IsSelectedSublevel()
+        && page.GetEditableMapTierItem(mapList.GetSelectedMapIndex(), item)) {
         TierVoteIndex = item.VoteIndex;
         TierMapName = item.MapName;
         sender.AddItem("Edit Tier");

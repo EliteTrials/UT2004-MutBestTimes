@@ -6,7 +6,7 @@ var automated GUIMultiColumnListBox MapData;
 var private automated GUILabel PreviewStatus;
 var private automated GUIScrollTextBox MapDescription;
 var private automated GUIImage DescriptionBackground;
-var transient string SelectedMapName;
+var transient string SelectedMapName, SelectedSublevelName;
 var private bool bDetailsLayout;
 
 var private array<struct sMapKey
@@ -95,16 +95,22 @@ delegate OnMapSelected( GUIComponent sender, string mapName );
 
 function InternalOnMapSelected( GUIComponent sender, string mapName )
 {
+    ShowMapDetails(mapName);
+}
+
+final function ShowMapDetails(string mapName, optional string sublevelName, optional string sublevelTitle)
+{
 	local LevelInfo mapInfo;
 	local CacheManager.MapRecord mapRecord;
 	local string mapTitle;
     local string description;
 
-    if (bDetailsLayout && mapName != "" && mapName ~= SelectedMapName) {
+    if (bDetailsLayout && mapName != "" && mapName ~= SelectedMapName && sublevelName ~= SelectedSublevelName) {
         return;
     }
 
     SelectedMapName = mapName;
+    SelectedSublevelName = sublevelName;
     Clear();
     if (mapName == "") {
         MapLabel.Caption = "";
@@ -125,6 +131,13 @@ function InternalOnMapSelected( GUIComponent sender, string mapName )
         return;
     }
 
+    if (sublevelName != "") {
+        AddValue("Hub", mapName);
+        if (sublevelTitle == "") {
+            sublevelTitle = sublevelName;
+        }
+    }
+
 	mapRecord = class'CacheManager'.static.GetMapRecord( mapName );
 	if( mapRecord.MapName == "" )
 	{
@@ -132,7 +145,7 @@ function InternalOnMapSelected( GUIComponent sender, string mapName )
 		if( mapInfo == none )
 		{
             MapScreenshot.Image = none;
-            SetMapDetailsCaption(mapName);
+            SetMapDetailsCaption(Eval(sublevelTitle != "", sublevelTitle, mapName));
             return;
 		}
 
@@ -168,7 +181,7 @@ function InternalOnMapSelected( GUIComponent sender, string mapName )
     if (mapTitle == "") {
         mapTitle = mapName;
     }
-    SetMapDetailsCaption(mapTitle, description);
+    SetMapDetailsCaption(Eval(sublevelTitle != "", sublevelTitle, mapTitle), description);
 }
 
 private function SetMapDetailsCaption(string caption, optional string description)

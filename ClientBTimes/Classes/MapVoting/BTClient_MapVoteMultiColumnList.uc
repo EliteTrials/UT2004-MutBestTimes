@@ -1,7 +1,26 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_MapVoteMultiColumnList extends MapVoteMultiColumnList;
 
+const MapNamePadding = 5.0;
+const HubDisclosureWidth = 16.0;
+
+struct MapVoteRow
+{
+    var int MapIndex, Sublevel;
+};
+
+struct ExpandedHub
+{
+    var string MapName;
+    var int VisibleSublevelCount;
+    var bool bLocalSublevelsLoaded;
+    var array<BTClient_VRI.MapVoteItem> LocalSublevels;
+};
+
 var private array<BTClient_VRI.MapVoteItem> LocalMaps;
+var private array<MapVoteRow> Rows;
+var private array<ExpandedHub> ExpandedHubs;
+var private BTClient_MutatorReplicationInfo LocalMRI;
 var private bool bLocalMaps;
 var private int LoadedSourceCount;
 
@@ -29,7 +48,7 @@ final function string GetMapNameAtRow(int row)
     local BTClient_VRI.MapVoteItem mapEntry;
 
     if (row >= 0 && row < SortData.Length) {
-        mapEntry = GetMapEntry(SortData[row].SortItem);
+        GetMapEntry(SortData[row].SortItem, mapEntry);
     }
     return mapEntry.MapName;
 }
@@ -39,22 +58,38 @@ final function int GetMapIndexAtRow(int row)
     if (row < 0 || row >= SortData.Length) {
         return -1;
     }
-    return MapVoteData[SortData[row].SortItem];
+    return Rows[SortData[row].SortItem].MapIndex;
 }
 
-final function int FindMapRow(int mapIndex)
+final function int FindMapRow(int mapIndex, optional string mapName)
 {
-    local int itemIndex;
+    local int i, row, parentRow;
+    local BTClient_VRI.MapVoteItem mapEntry;
 
-    if (mapIndex >= 0) {
-        for (itemIndex = 0; itemIndex < MapVoteData.Length; ++itemIndex) {
-            if (MapVoteData[itemIndex] == mapIndex) {
-                return GetListIndex(itemIndex);
+    if (mapIndex < 0) {
+        return -1;
+    }
+
+    parentRow = -1;
+    // The scan stops at the hub for a map-only lookup. A child selection can
+    // use its record name to survive refreshes of the visible row indices.
+    for (i = 0; i < Rows.Length; ++i) {
+        if (Rows[i].MapIndex != mapIndex) {
+            continue;
+        }
+        row = GetListIndex(i);
+        if (Rows[i].Sublevel == -1) {
+            if (mapName == "") {
+                return row;
             }
+            parentRow = row;
+        }
+        if (GetMapEntry(i, mapEntry) && mapEntry.MapName ~= mapName) {
+            return row;
         }
     }
 
-    return -1;
+    return parentRow;
 }
 
 final function int GetLocalMapCount()
@@ -62,22 +97,52 @@ final function int GetLocalMapCount()
     return LocalMaps.Length;
 }
 
+final function int GetMatchingMapCount()
+{
+    return MapVoteData.Length;
+}
+
 function int GetSelectedMapIndex()
 {
     return GetMapIndexAtRow(Index);
 }
 
-private function BTClient_VRI.MapVoteItem GetMapEntry(int itemIndex)
+final function bool GetSelectedMapEntry(out BTClient_VRI.MapVoteItem mapEntry)
 {
-    local BTClient_VRI.MapVoteItem mapEntry;
+    return Index >= 0 && Index < SortData.Length && GetMapEntry(SortData[Index].SortItem, mapEntry);
+}
 
+final function bool IsSelectedSublevel()
+{
+    return Index >= 0 && Index < SortData.Length && Rows[SortData[Index].SortItem].Sublevel >= 0;
+}
+
+private function bool GetMapEntry(int itemIndex, out BTClient_VRI.MapVoteItem mapEntry)
+{
+    local int mapIndex, sublevel;
+
+    mapIndex = Rows[itemIndex].MapIndex;
+    sublevel = Rows[itemIndex].Sublevel;
+    if (sublevel < 0) {
+        return GetRootMapEntry(mapIndex, mapEntry);
+    }
     if (bLocalMaps) {
-        return LocalMaps[MapVoteData[itemIndex]];
+        mapEntry = ExpandedHubs[mapIndex].LocalSublevels[sublevel];
+        return true;
     }
-    if (VRI != none) {
-        BTClient_VRI(VRI).GetMapVoteItem(MapVoteData[itemIndex], mapEntry);
+    return VRI != none && BTClient_VRI(VRI).GetMapVoteSublevel(mapIndex, sublevel, mapEntry);
+}
+
+final function bool GetRootMapEntry(int mapIndex, out BTClient_VRI.MapVoteItem mapEntry)
+{
+    if (bLocalMaps) {
+        if (mapIndex < 0 || mapIndex >= LocalMaps.Length) {
+            return false;
+        }
+        mapEntry = LocalMaps[mapIndex];
+        return true;
     }
-    return mapEntry;
+    return VRI != none && BTClient_VRI(VRI).GetMapVoteItem(mapIndex, mapEntry);
 }
 
 // Ugly copy from parent, to add additional column rendering style.
@@ -85,16 +150,23 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 {
     local float CellLeft, CellWidth, oldClipX, trophySize;
     local GUIStyles DrawStyle;
-    local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt;
+    local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt, mapName, sequenceTxt;
     local eMenuState oldState;
     local BTClient_VRI.MapVoteItem mapEntry;
-    local int decimalPos;
+    local int decimalPos, itemIndex;
     local Texture trophyIcon;
     local Color tierTint, oldTierColor;
+    local bool bSublevel;
 
-    mapEntry = GetMapEntry(SortData[i].SortItem);
-    if (mapEntry.MapName == "") {
+    itemIndex = SortData[i].SortItem;
+    if (!GetMapEntry(itemIndex, mapEntry) || mapEntry.MapName == "") {
         return;
+    }
+
+    bSublevel = Rows[itemIndex].Sublevel >= 0;
+    mapName = mapEntry.MapName;
+    if (mapEntry.DisplayName != "") {
+        mapName = mapEntry.DisplayName;
     }
 
     hoursTxt = "-";
@@ -150,8 +222,19 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     C.DrawColor = #0xFFFFFFFF;
     GetCellLeftWidth( 0, CellLeft, CellWidth );
-    CellLeft += 5;
-    CellWidth -= 5;
+    CellLeft += MapNamePadding;
+    CellWidth -= MapNamePadding;
+    if (CellWidth >= HubDisclosureWidth) {
+        if (mapEntry.SublevelCount > 0) {
+            DrawHubDisclosure(C, DrawStyle, mapEntry, CellLeft, Y, H);
+        } else if (bSublevel) {
+            DrawSublevelConnector(C, CellLeft, Y, H);
+            CellLeft += HubDisclosureWidth;
+            CellWidth -= HubDisclosureWidth;
+        }
+        CellLeft += HubDisclosureWidth;
+        CellWidth -= HubDisclosureWidth;
+    }
     if ((mapEntry.Flags & class'BTClient_VRI'.default.MVF_DailyTrophy) != 0 && CellWidth >= 30.0 && H > 2.0) {
         trophyIcon = Texture'DossierTrophiesIcon';
         trophySize = FMin(16.0, H - 2.0);
@@ -164,7 +247,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
     DrawStyle.FontColors[0] = GetColumnColor( 0 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        mapEntry.MapName, FontScale );
+        mapName, FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 1 );
@@ -206,14 +289,50 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.FontColors[MenuState] = oldTierColor;
 
     if (!bLocalMaps) {
+        sequenceTxt = "-";
+        if (mapEntry.Sequence >= 0) {
+            sequenceTxt = string(mapEntry.Sequence);
+        }
         GetCellLeftWidth(6, CellLeft, CellWidth);
         DrawStyle.FontColors[0] = GetColumnColor(6);
         DrawStyle.DrawText(C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Right,
-            string(mapEntry.Sequence), FontScale);
+            sequenceTxt, FontScale);
     }
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
     MenuState = oldState;
+}
+
+private function DrawHubDisclosure(
+    Canvas C,
+    GUIStyles drawStyle,
+    BTClient_VRI.MapVoteItem mapEntry,
+    float X,
+    float Y,
+    float H)
+{
+    local string mark;
+
+    mark = "+";
+    if (IsHubExpanded(mapEntry.VoteIndex, mapEntry.MapName)) {
+        mark = "-";
+        if (!bLocalMaps && !BTClient_VRI(VRI).AreMapVoteSublevelsReady(mapEntry.VoteIndex)) {
+            mark = "...";
+        }
+    }
+    drawStyle.FontColors[0] = #0x77C5D8FF;
+    drawStyle.DrawText(C, MenuState, X, Y, HubDisclosureWidth, H, TXTA_Center, mark, FontScale);
+}
+
+private function DrawSublevelConnector(Canvas C, float X, float Y, float H)
+{
+    X += HubDisclosureWidth*0.5;
+    C.DrawColor = #0x28516AFF;
+    C.SetPos(X, Y - 2.0);
+    C.DrawTile(Texture'Engine.WhiteTexture', 1.0, H*0.5 + 2.0, 0, 0, 1, 1);
+    C.SetPos(X, Y + H*0.5);
+    C.DrawTile(Texture'Engine.WhiteTexture', HubDisclosureWidth*0.5, 1.0, 0, 0, 1, 1);
+    C.DrawColor = #0xFFFFFFFF;
 }
 
 private function DrawMapTime(
@@ -330,18 +449,46 @@ static function string MyPadLeft( string Src, byte StrLen, optional string PadSt
     return src;
 }
 
-function string GetSortString( int i )
+function string GetSortString(int i)
 {
     local BTClient_VRI.MapVoteItem mapEntry;
+    local string sublevelKey;
+    local int mapIndex;
 
-    mapEntry = GetMapEntry(i);
-    switch( SortColumn )
-    {
+    if (!GetMapEntry(i, mapEntry)) {
+        return "";
+    }
+    mapIndex = Rows[i].MapIndex;
+    if (Rows[i].Sublevel == -1) {
+        return GetMapGroupSortKey(mapEntry, mapIndex) $ string(int(SortDescending));
+    }
+
+    sublevelKey = GetMapSortKey(mapEntry);
+    if (!GetRootMapEntry(mapIndex, mapEntry)) {
+        return "";
+    }
+
+    // Both rows share the hub's sort value and unique index. Reverse the row
+    // type marker under descending sort so children still follow their hub.
+    return GetMapGroupSortKey(mapEntry, mapIndex) $ string(int(!SortDescending)) $ sublevelKey $ Chr(1);
+}
+
+private function string GetMapGroupSortKey(BTClient_VRI.MapVoteItem mapEntry, int mapIndex)
+{
+    return GetMapSortKey(mapEntry) $ Chr(1) $ MyPadLeft(string(mapIndex), 8, "0") $ Chr(1);
+}
+
+private function string GetMapSortKey(BTClient_VRI.MapVoteItem mapEntry)
+{
+    switch (SortColumn) {
         // MapRating
         case 5:
             return MyPadLeft(string(Max(0, int(mapEntry.Tier*100.0))), 12, "0");
 
         case 0:
+            if (mapEntry.DisplayName != "") {
+                return Caps(mapEntry.DisplayName);
+            }
             return Caps(mapEntry.MapName);
 
         case 2:
@@ -357,15 +504,17 @@ function string GetSortString( int i )
             return MyPadLeft(string(mapEntry.RecordCount), 12, "0");
 
         case 6:
-            return MyPadLeft(string(mapEntry.Sequence), 8, "0");
+            return MyPadLeft(string(Max(0, mapEntry.Sequence)), 8, "0");
     }
 
-    return MyPadLeft(string(i), 4, "0");
+    return "";
 }
 
-final function LoadLocalList(array<BTClient_VRI.MapVoteItem> maps)
+final function LoadLocalList(array<BTClient_VRI.MapVoteItem> maps, BTClient_MutatorReplicationInfo MRI)
 {
     LocalMaps = maps;
+    LocalMRI = MRI;
+    ExpandedHubs.Length = 0;
     bLocalMaps = true;
     ColumnHeadings.Length = 6;
     ColumnHeadingHints.Length = 6;
@@ -393,7 +542,9 @@ final function FilterLocalList(string filter)
     Clear();
     for (i = 0; i < LocalMaps.Length; ++i) {
         if (filter == "" || InStr(Caps(LocalMaps[i].MapName), filter) >= 0) {
-            AddMapRow(i);
+            MapVoteData[MapVoteData.Length] = i;
+            AddMapRow(i, -1);
+            AddSublevelRows(LocalMaps[i]);
         }
     }
     SortList();
@@ -409,17 +560,13 @@ final function bool UpdateOnlineList(
     local BTClient_VRI.MapVoteItem mapEntry;
     local int i, previousItemCount;
     local string mapName;
+    local bool bRefreshSortKeys;
 
     VRI = voteRI;
     OnDrawItem = DrawItem;
     bReset = bReset || voteIndices.Length < LoadedSourceCount;
     if (bReset) {
         Clear();
-        LoadedSourceCount = 0;
-    } else if (bRefreshCachedItems && SortColumn != 0) {
-        for (i = 0; i < MapVoteData.Length; ++i) {
-            UpdatedItem(i);
-        }
     }
 
     previousItemCount = ItemCount;
@@ -428,23 +575,213 @@ final function bool UpdateOnlineList(
         if (voteRI.GetMapVoteItem(voteIndices[i], mapEntry)) {
             mapName = Locs(mapEntry.MapName);
             if (filter == "" || InStr(mapName, filter) >= 0 || MatchesFilter(mapName, filter)) {
-                AddMapRow(voteIndices[i]);
+                MapVoteData[MapVoteData.Length] = voteIndices[i];
+                AddMapRow(voteIndices[i], -1);
+                AddSublevelRows(mapEntry);
             }
         }
     }
     LoadedSourceCount = voteIndices.Length;
 
-    if (ItemCount != previousItemCount || (bRefreshCachedItems && SortColumn != 0)) {
+    if (bRefreshCachedItems && !bReset) {
+        if (HaveSublevelRowsChanged(voteRI)) {
+            RebuildVisibleRows();
+            return true;
+        }
+        bRefreshSortKeys = SortColumn != 0 || Rows.Length != MapVoteData.Length;
+        if (bRefreshSortKeys) {
+            ChangeSortOrder();
+        }
+    }
+
+    if (ItemCount != previousItemCount || bRefreshSortKeys) {
         SortList();
         return true;
     }
     return bReset;
 }
 
-private function AddMapRow(int mapIndex)
+function Clear()
 {
-    MapVoteData[MapVoteData.Length] = mapIndex;
+    Rows.Length = 0;
+    LoadedSourceCount = 0;
+    super.Clear();
+}
+
+private function AddMapRow(int mapIndex, int sublevel)
+{
+    local int rowIndex;
+
+    rowIndex = Rows.Length;
+    Rows.Length = rowIndex + 1;
+    Rows[rowIndex].MapIndex = mapIndex;
+    Rows[rowIndex].Sublevel = sublevel;
     AddedItem();
+}
+
+private function bool IsHubExpanded(int mapIndex, string mapName)
+{
+    return mapIndex >= 0 && mapIndex < ExpandedHubs.Length && ExpandedHubs[mapIndex].MapName == mapName;
+}
+
+private function AddSublevelRows(BTClient_VRI.MapVoteItem mapEntry)
+{
+    local int i, sublevelCount, mapIndex;
+    local array<BTClient_VRI.MapVoteItem> localSublevels;
+
+    mapIndex = mapEntry.VoteIndex;
+    if (mapEntry.SublevelCount <= 0 || !IsHubExpanded(mapIndex, mapEntry.MapName)) {
+        return;
+    }
+
+    if (bLocalMaps) {
+        if (!ExpandedHubs[mapIndex].bLocalSublevelsLoaded && LocalMRI != none) {
+            LocalMRI.OnGetLocalMapSublevels(mapEntry, localSublevels);
+            ExpandedHubs[mapIndex].LocalSublevels = localSublevels;
+            ExpandedHubs[mapIndex].bLocalSublevelsLoaded = true;
+        }
+        sublevelCount = ExpandedHubs[mapIndex].LocalSublevels.Length;
+    } else {
+        BTClient_VRI(VRI).RequestMapVoteSublevels(mapIndex);
+        sublevelCount = BTClient_VRI(VRI).GetMapVoteSublevelCount(mapIndex);
+    }
+    ExpandedHubs[mapIndex].VisibleSublevelCount = sublevelCount;
+    for (i = 0; i < sublevelCount; ++i) {
+        AddMapRow(mapIndex, i);
+    }
+}
+
+private function bool HaveSublevelRowsChanged(BTClient_VRI voteRI)
+{
+    local int i, mapIndex, sublevelCount;
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    for (i = 0; i < MapVoteData.Length; ++i) {
+        mapIndex = MapVoteData[i];
+        if (mapIndex >= ExpandedHubs.Length || ExpandedHubs[mapIndex].MapName == ""
+            || !voteRI.GetMapVoteItem(mapIndex, mapEntry)) {
+            continue;
+        }
+        if (!IsHubExpanded(mapIndex, mapEntry.MapName) || mapEntry.SublevelCount == 0) {
+            sublevelCount = 0;
+        } else {
+            voteRI.RequestMapVoteSublevels(mapIndex);
+            sublevelCount = voteRI.GetMapVoteSublevelCount(mapIndex);
+        }
+        if (sublevelCount != ExpandedHubs[mapIndex].VisibleSublevelCount) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private function RebuildVisibleRows()
+{
+    local int i, mapIndex;
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    Rows.Length = 0;
+    super(GUIMultiColumnList).Clear();
+    for (i = 0; i < MapVoteData.Length; ++i) {
+        mapIndex = MapVoteData[i];
+        if (GetRootMapEntry(mapIndex, mapEntry)) {
+            if (mapIndex < ExpandedHubs.Length) {
+                ExpandedHubs[mapIndex].VisibleSublevelCount = 0;
+            }
+            AddMapRow(mapIndex, -1);
+            AddSublevelRows(mapEntry);
+        }
+    }
+    SortList();
+}
+
+private function SetHubExpanded(BTClient_VRI.MapVoteItem mapEntry, bool bExpanded)
+{
+    local int mapIndex, oldTop;
+    local string oldTopName;
+    local bool bWasNotifying;
+
+    mapIndex = mapEntry.VoteIndex;
+    if (bExpanded) {
+        if (mapIndex >= ExpandedHubs.Length) {
+            ExpandedHubs.Length = mapIndex + 1;
+        }
+        ExpandedHubs[mapIndex].MapName = mapEntry.MapName;
+    } else {
+        ExpandedHubs[mapIndex].MapName = "";
+    }
+    oldTop = GetMapIndexAtRow(Top);
+    oldTopName = GetMapNameAtRow(Top);
+    bWasNotifying = bNotify;
+    bNotify = false;
+    RebuildVisibleRows();
+    SetTopItem(Max(0, FindMapRow(oldTop, oldTopName)));
+    bNotify = bWasNotifying;
+    SetIndex(FindMapRow(mapIndex));
+}
+
+final function bool IsHubDisclosureClick()
+{
+    local int row;
+    local float left, width, offset;
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    if (!IsInClientBounds() || ItemsPerPage <= 0) {
+        return false;
+    }
+    GetCellLeftWidth(0, left, width);
+    offset = Controller.MouseX - left - MapNamePadding;
+    if (offset < 0.0 || offset >= HubDisclosureWidth || width < MapNamePadding + HubDisclosureWidth) {
+        return false;
+    }
+    row = CalculateIndex(true);
+    return row >= 0 && row < SortData.Length
+        && GetMapEntry(SortData[row].SortItem, mapEntry) && mapEntry.SublevelCount > 0;
+}
+
+function bool InternalOnClick(GUIComponent sender)
+{
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    if (IsHubDisclosureClick()) {
+        GetMapEntry(SortData[CalculateIndex(true)].SortItem, mapEntry);
+        SetHubExpanded(mapEntry, !IsHubExpanded(mapEntry.VoteIndex, mapEntry.MapName));
+        return true;
+    }
+    return super.InternalOnClick(sender);
+}
+
+function bool MoveRight()
+{
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    if (!GetSelectedMapEntry(mapEntry) || mapEntry.SublevelCount <= 0) {
+        return super.MoveRight();
+    }
+    if (!IsHubExpanded(mapEntry.VoteIndex, mapEntry.MapName)) {
+        SetHubExpanded(mapEntry, true);
+    } else if (GetMapIndexAtRow(Index + 1) == mapEntry.VoteIndex) {
+        SetIndex(Index + 1);
+    }
+    return true;
+}
+
+function bool MoveLeft()
+{
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    if (!GetSelectedMapEntry(mapEntry)) {
+        return super.MoveLeft();
+    }
+    if (IsSelectedSublevel()) {
+        SetIndex(FindMapRow(mapEntry.VoteIndex));
+        return true;
+    }
+    if (mapEntry.SublevelCount > 0 && IsHubExpanded(mapEntry.VoteIndex, mapEntry.MapName)) {
+        SetHubExpanded(mapEntry, false);
+        return true;
+    }
+    return super.MoveLeft();
 }
 
 final static function bool MatchesVotingMode(string mapName, string prefixes)
@@ -547,7 +884,7 @@ defaultproperties
     ColumnHeadings(6)="Seq"
 
 	ColumnHeadingHints(4)="Number of hours this map has been played for."
-    ColumnHeadingHints(0)="Map name. The trophy marks a daily reward."
+    ColumnHeadingHints(0)="Expand a hub with + or Right. Voting for a trial level votes for its hub. The trophy marks a daily reward."
     ColumnHeadingHints(1)="Ranked personal bests that players have set."
     ColumnHeadingHints(2)="Best time record on this map."
     ColumnHeadingHints(3)="Best time set by."
@@ -555,4 +892,5 @@ defaultproperties
     ColumnHeadingHints(6)="Sequence, The number of games that have been played since this map was last played."
 
     GetItemHeight=InternalGetItemHeight
+    OnClick=InternalOnClick
 }

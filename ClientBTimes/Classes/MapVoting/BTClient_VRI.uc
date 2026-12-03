@@ -12,10 +12,10 @@ const MapVoteRequestTimeout = 10.0;
 struct MapVoteItem
 {
     var int VoteIndex;
-    var string MapName;
+    var string MapName, DisplayName;
     var int PlayCentihours, Sequence;
     var bool bEnabled, bHasStats;
-    var int RecordCount;
+    var int RecordCount, SublevelCount;
     var float Tier, BestTime;
     var string HolderName;
     var byte Flags, TierCategory, MedalMask;
@@ -44,11 +44,24 @@ struct MapVoteModeCategories
     var bool bReady;
 };
 
+struct MapVoteHubLevels
+{
+    var array<MapVoteItem> Items, PendingItems;
+    var int HubVoteIndex, RequestId;
+    var bool bReady;
+};
+
+struct MapVoteHubRequest
+{
+    var int HubVoteIndex, RequestId, Cursor;
+};
+
 var const byte MVF_PersonalBest, MVF_Checkpoint, MVF_DailyTrophy;
 var BTClient_ClientReplication CRI;
 var int MapVoteItemUpdateSerial;
 var int MapVoteTierRequestSerial;
 var private array<MapVoteItem> MapVoteItems;
+var private array<MapVoteHubLevels> MapVoteHubCache;
 var private array<MapVoteQuery> MapVoteQueries;
 var private array<MapVoteModeCategories> MapVoteCategories;
 var private int CatalogRevision, ActiveModeIndex, PendingQueryIndex, PendingRequestId, NextRequestId;
@@ -63,10 +76,17 @@ var private byte ServerCategoryId;
 var private bool bServerBuildCategories;
 var private array<MapVoteCategory> ServerCategories;
 var private array<int> ServerVoteIndices;
-var private array<byte> ServerSentItems;
+// Zero means the row has not been sent. Other values encode its sublevel count plus one.
+var private array<int> ServerSentItems;
+var private array<MapVoteHubRequest> ServerHubRequests;
 var private bool bCatalogRequested;
 
 delegate bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out MapVoteItem item);
+delegate bool BuildMapVoteSublevel(
+    BTClient_VRI vri,
+    int hubVoteIndex,
+    int sublevelIndex,
+    out MapVoteItem item);
 delegate bool BuildMapVoteQuery(BTClient_VRI vri, int modeIndex, byte categoryId, out array<int> voteIndices);
 delegate bool BuildMapVoteCategories(
     BTClient_VRI vri,
@@ -92,12 +112,13 @@ delegate string ApplyMapVoteTier(
 replication
 {
     reliable if (Role < ROLE_Authority)
-        ServerRequestMapVotePage, ServerSendNamedMapVote, ServerSetMapVoteTier;
+        ServerRequestMapVotePage, ServerRequestMapVoteSublevels, ServerSendNamedMapVote, ServerSetMapVoteTier;
 
     // The VRI is owner-only. RPCs outside its own tick must not depend on bNetOwner.
     reliable if (Role == ROLE_Authority)
         ClientInvalidateMapVoteCatalog, ClientBeginMapVotePage, ClientReceiveMapVoteCategory,
         ClientMapVoteCategoriesReady, ClientReceiveMapVoteItem, ClientReceiveMapVoteIndex, ClientFinishMapVotePage,
+        ClientReceiveMapVoteSublevel, ClientFinishMapVoteSublevels,
         ClientResetMapVoteScores, ClientInvalidateMapVoteProgress, ClientMapVoteTierResult;
 }
 
@@ -280,6 +301,70 @@ simulated final function bool GetMapVoteItem(int voteIndex, out MapVoteItem item
         return false;
     }
     item = MapVoteItems[voteIndex];
+    return true;
+}
+
+simulated final function RequestMapVoteSublevels(int hubVoteIndex)
+{
+    local int cacheIndex;
+
+    if (hubVoteIndex < 0 || hubVoteIndex >= MapVoteItems.Length || MapVoteItems[hubVoteIndex].SublevelCount == 0) {
+        return;
+    }
+    cacheIndex = FindMapVoteHubCache(hubVoteIndex);
+    if (cacheIndex == -1) {
+        cacheIndex = MapVoteHubCache.Length;
+        MapVoteHubCache.Length = cacheIndex + 1;
+        MapVoteHubCache[cacheIndex].HubVoteIndex = hubVoteIndex;
+    } else if (MapVoteHubCache[cacheIndex].bReady || MapVoteHubCache[cacheIndex].RequestId != 0) {
+        return;
+    }
+
+    ++NextRequestId;
+    MapVoteHubCache[cacheIndex].RequestId = NextRequestId;
+    ServerRequestMapVoteSublevels(NextRequestId, CatalogRevision, hubVoteIndex);
+}
+
+private simulated function int FindMapVoteHubCache(int hubVoteIndex)
+{
+    local int i;
+
+    for (i = 0; i < MapVoteHubCache.Length; ++i) {
+        if (MapVoteHubCache[i].HubVoteIndex == hubVoteIndex) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+simulated final function bool AreMapVoteSublevelsReady(int hubVoteIndex)
+{
+    local int cacheIndex;
+
+    cacheIndex = FindMapVoteHubCache(hubVoteIndex);
+    return cacheIndex >= 0 && MapVoteHubCache[cacheIndex].bReady;
+}
+
+simulated final function int GetMapVoteSublevelCount(int hubVoteIndex)
+{
+    local int cacheIndex;
+
+    cacheIndex = FindMapVoteHubCache(hubVoteIndex);
+    if (cacheIndex == -1) {
+        return 0;
+    }
+    return MapVoteHubCache[cacheIndex].Items.Length;
+}
+
+simulated final function bool GetMapVoteSublevel(int hubVoteIndex, int childRow, out MapVoteItem item)
+{
+    local int cacheIndex;
+
+    cacheIndex = FindMapVoteHubCache(hubVoteIndex);
+    if (cacheIndex == -1 || childRow < 0 || childRow >= MapVoteHubCache[cacheIndex].Items.Length) {
+        return false;
+    }
+    item = MapVoteHubCache[cacheIndex].Items[childRow];
     return true;
 }
 
@@ -473,14 +558,41 @@ simulated function ReceiveMapVoteCount(VotingHandler.MapVoteScore score, bool bR
     }
 }
 
+private function ServerRequestMapVoteSublevels(int requestId, int revision, int hubVoteIndex)
+{
+    local int i;
+    local MapVoteHubRequest request;
+
+    if (revision != ServerCatalogRevision || requestId <= 0 || hubVoteIndex < 0
+        || hubVoteIndex >= ServerSentItems.Length || ServerSentItems[hubVoteIndex] <= 1) {
+        return;
+    }
+    for (i = 0; i < ServerHubRequests.Length; ++i) {
+        if (ServerHubRequests[i].HubVoteIndex == hubVoteIndex) {
+            break;
+        }
+    }
+    request.HubVoteIndex = hubVoteIndex;
+    request.RequestId = requestId;
+    ServerHubRequests[i] = request;
+    QueueMapVoteStream(self);
+}
+
 // Called for one connection per server tick by the voting handler.
 final function bool StreamMapVotePage()
 {
-    local int rowsRemaining, endIndex, voteIndex, requestId, estimatedBytes, bytesRemaining;
-
-    if (ServerRequestId == 0 || PlayerOwner == none || Level.bLevelChange) {
+    if (PlayerOwner == none || Level.bLevelChange) {
         return false;
     }
+    if (ServerRequestId != 0) {
+        return StreamRootMapVotePage() || ServerHubRequests.Length > 0;
+    }
+    return StreamMapVoteSublevels();
+}
+
+private function bool StreamRootMapVotePage()
+{
+    local int rowsRemaining, endIndex, voteIndex, requestId, estimatedBytes, bytesRemaining;
 
     if (bServerBuildCategories) {
         bServerBuildCategories = !BuildMapVoteCategories(
@@ -544,11 +656,46 @@ private function bool SendMapVoteItem(int requestId, int voteIndex, optional out
     if (!BuildMapVoteItem(self, voteIndex, item)) {
         return false;
     }
-    // Budget conservatively for UTF-16 strings and RPC overhead.
-    estimatedBytes = 64 + 2*(Len(item.MapName) + Len(item.HolderName));
-    ServerSentItems[voteIndex] = 1;
+    estimatedBytes = GetMapVoteItemBytes(item);
+    ServerSentItems[voteIndex] = item.SublevelCount + 1;
     ClientReceiveMapVoteItem(requestId, ServerCatalogRevision, item);
     return true;
+}
+
+private function bool StreamMapVoteSublevels()
+{
+    local MapVoteHubRequest request;
+    local MapVoteItem item;
+    local int childCount, rowsRemaining, bytesRemaining;
+
+    if (ServerHubRequests.Length == 0) {
+        return false;
+    }
+    request = ServerHubRequests[0];
+    childCount = ServerSentItems[request.HubVoteIndex] - 1;
+    rowsRemaining = MapVoteRowsPerTick;
+    bytesRemaining = MapVoteBytesPerTick;
+    while (request.Cursor < childCount && rowsRemaining > 0 && bytesRemaining > 0) {
+        if (BuildMapVoteSublevel(self, request.HubVoteIndex, request.Cursor, item)) {
+            ClientReceiveMapVoteSublevel(request.RequestId, ServerCatalogRevision, item);
+            bytesRemaining -= GetMapVoteItemBytes(item);
+        }
+        ++request.Cursor;
+        --rowsRemaining;
+    }
+    if (request.Cursor >= childCount) {
+        ServerHubRequests.Remove(0, 1);
+        ClientFinishMapVoteSublevels(request.RequestId, ServerCatalogRevision, request.HubVoteIndex);
+    } else {
+        ServerHubRequests[0].Cursor = request.Cursor;
+    }
+    return ServerHubRequests.Length > 0;
+}
+
+private function int GetMapVoteItemBytes(MapVoteItem item)
+{
+    // Budget conservatively for UTF-16 strings and RPC overhead.
+    return 68 + 2*(Len(item.MapName) + Len(item.DisplayName) + Len(item.HolderName));
 }
 
 final function NotifyMapVoteScoreAdded(int voteIndex)
@@ -606,6 +753,7 @@ final function NotifyMapVoteCatalogChanged()
     ServerVoteIndices.Length = 0;
     ServerCategories.Length = 0;
     ServerSentItems.Length = 0;
+    ServerHubRequests.Length = 0;
     if (bCatalogRequested) {
         bCatalogRequested = false;
         ClientInvalidateMapVoteCatalog(ServerCatalogRevision);
@@ -620,6 +768,7 @@ private simulated final function ClientInvalidateMapVoteCatalog(int revision)
     CatalogRevision = revision;
     PendingRequestId = 0;
     MapVoteItems.Length = 0;
+    MapVoteHubCache.Length = 0;
     MapVoteQueries.Length = 0;
     MapVoteCategories.Length = 0;
     bNotifyCatalogChanged = true;
@@ -665,6 +814,8 @@ private simulated final function ClientMapVoteCategoriesReady(int requestId, int
 
 private simulated final function ClientReceiveMapVoteItem(int requestId, int revision, MapVoteItem item)
 {
+    local int cacheIndex;
+
     if (revision != CatalogRevision || item.VoteIndex < 0) {
         return;
     }
@@ -672,9 +823,47 @@ private simulated final function ClientReceiveMapVoteItem(int requestId, int rev
     if (requestId != 0) {
         ClientReceiveMapVoteIndex(requestId, item.VoteIndex);
     } else {
+        cacheIndex = FindMapVoteHubCache(item.VoteIndex);
+        if (cacheIndex >= 0) {
+            MapVoteHubCache[cacheIndex].bReady = false;
+            MapVoteHubCache[cacheIndex].RequestId = 0;
+            MapVoteHubCache[cacheIndex].PendingItems.Length = 0;
+            if (item.SublevelCount == 0) {
+                MapVoteHubCache[cacheIndex].Items.Length = 0;
+            }
+        }
         bNotifyCatalogChanged = true;
         ++MapVoteItemUpdateSerial;
     }
+}
+
+private simulated final function ClientReceiveMapVoteSublevel(int requestId, int revision, MapVoteItem item)
+{
+    local int cacheIndex, i;
+
+    cacheIndex = FindMapVoteHubCache(item.VoteIndex);
+    if (revision != CatalogRevision || cacheIndex == -1 || MapVoteHubCache[cacheIndex].RequestId != requestId) {
+        return;
+    }
+    i = MapVoteHubCache[cacheIndex].PendingItems.Length;
+    MapVoteHubCache[cacheIndex].PendingItems.Length = i + 1;
+    MapVoteHubCache[cacheIndex].PendingItems[i] = item;
+}
+
+private simulated final function ClientFinishMapVoteSublevels(int requestId, int revision, int hubVoteIndex)
+{
+    local int cacheIndex;
+
+    cacheIndex = FindMapVoteHubCache(hubVoteIndex);
+    if (revision != CatalogRevision || cacheIndex == -1 || MapVoteHubCache[cacheIndex].RequestId != requestId) {
+        return;
+    }
+    MapVoteHubCache[cacheIndex].Items = MapVoteHubCache[cacheIndex].PendingItems;
+    MapVoteHubCache[cacheIndex].PendingItems.Length = 0;
+    MapVoteHubCache[cacheIndex].RequestId = 0;
+    MapVoteHubCache[cacheIndex].bReady = true;
+    bMapVoteRowsChanged = true;
+    ++MapVoteItemUpdateSerial;
 }
 
 private simulated final function ClientReceiveMapVoteIndex(int requestId, int voteIndex)

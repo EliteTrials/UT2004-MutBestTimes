@@ -238,7 +238,7 @@ private function OpenLocalMaps()
 
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
     list.OnDblClick = MapListDblClick;
-    list.LoadLocalList(maps);
+    list.LoadLocalList(maps, MRI);
     InternalOnFilterChange(MapNameFilter);
 }
 
@@ -413,12 +413,16 @@ private function bool PlayLocalMap(string mapName)
 
 function bool PlaySelectedMap(GUIComponent sender)
 {
+    local BTClient_MapVoteMultiColumnList list;
+    local BTClient_VRI.MapVoteItem mapEntry;
+
     if (!bLocalMaps) {
         SendVote(lb_MapListBox.List);
         return true;
     }
 
-    return PlayLocalMap(BTClient_MapVoteMultiColumnList(lb_MapListBox.List).GetSelectedMapName());
+    list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
+    return list.GetRootMapEntry(list.GetSelectedMapIndex(), mapEntry) && PlayLocalMap(mapEntry.MapName);
 }
 
 private function int GetVoteModeIndex()
@@ -480,13 +484,15 @@ function bool RandomClicked(GUIComponent sender)
 {
     local int modeIndex, i, eligibleCount, randomMapIndex;
     local BTClient_MapVoteMultiColumnList list;
+    local BTClient_VRI.MapVoteItem mapEntry;
 
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
     if (list.ItemCount == 0) {
         return false;
     }
     if (bLocalMaps) {
-        return PlayLocalMap(list.GetMapNameAtRow(Rand(list.ItemCount)));
+        randomMapIndex = list.MapVoteData[Rand(list.GetMatchingMapCount())];
+        return list.GetRootMapEntry(randomMapIndex, mapEntry) && PlayLocalMap(mapEntry.MapName);
     }
 
     modeIndex = GetVoteModeIndex();
@@ -523,13 +529,16 @@ private function RefreshMapRows(bool bReset, optional bool bRefreshCachedItems)
     local BTClient_VRI voteRI;
     local array<int> voteIndices;
     local int oldSelected, oldTop, row, topRow, modeIndex;
+    local string oldSelectedName, oldTopName;
     local bool bRowsChanged;
 
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
     oldSelected = list.GetSelectedMapIndex();
+    oldSelectedName = list.GetSelectedMapName();
     oldTop = -1;
     if (list.Top > 0) {
         oldTop = list.GetMapIndexAtRow(list.Top);
+        oldTopName = list.GetMapNameAtRow(list.Top);
     }
     list.OnChange = none;
     if (bLocalMaps) {
@@ -543,8 +552,8 @@ private function RefreshMapRows(bool bReset, optional bool bRefreshCachedItems)
     }
 
     if (bRowsChanged && list.ItemCount > 0) {
-        row = Max(0, list.FindMapRow(oldSelected));
-        topRow = Max(0, list.FindMapRow(oldTop));
+        row = Max(0, list.FindMapRow(oldSelected, oldSelectedName));
+        topRow = Max(0, list.FindMapRow(oldTop, oldTopName));
         list.SetIndex(row);
         list.SetTopItem(topRow);
     }
@@ -585,9 +594,9 @@ private function UpdateMapListStatus(BTClient_MapVoteMultiColumnList list)
     }
 
     if (bComplete) {
-        MapCountLabel.Caption = string(list.ItemCount) $ " / " $ total @ "MAPS";
+        MapCountLabel.Caption = string(list.GetMatchingMapCount()) $ " / " $ total @ "MAPS";
     } else if (total >= 0) {
-        MapCountLabel.Caption = string(list.ItemCount) @ "SHOWN  |" @ EmptyMapsLabel.Caption;
+        MapCountLabel.Caption = string(list.GetMatchingMapCount()) @ "SHOWN  |" @ EmptyMapsLabel.Caption;
     } else {
         MapCountLabel.Caption = EmptyMapsLabel.Caption;
     }
@@ -604,10 +613,15 @@ function MapSelectionChanged(GUIComponent sender)
 {
     local string mapName;
     local BTClient_MapVoteMultiColumnList list;
+    local BTClient_VRI.MapVoteItem sublevel, hub;
 
     list = BTClient_MapVoteMultiColumnList(lb_MapListBox.List);
     mapName = list.GetSelectedMapName();
-    MapPanel.OnMapSelected(sender, mapName);
+    if (list.IsSelectedSublevel() && list.GetSelectedMapEntry(sublevel) && list.GetRootMapEntry(sublevel.VoteIndex, hub)) {
+        MapPanel.ShowMapDetails(hub.MapName, mapName, sublevel.DisplayName);
+    } else {
+        MapPanel.OnMapSelected(sender, mapName);
+    }
     if (mapName != "" && (bLocalMaps || CanVoteForMap(list.GetSelectedMapIndex()))) {
         PlayButton.EnableMe();
     } else {
@@ -669,6 +683,17 @@ function bool ViewSelectedMapRecords(GUIComponent sender)
 function bool AlignBK(Canvas C)
 {
     return false;
+}
+
+function bool MapListDblClick(GUIComponent sender)
+{
+    local BTClient_MapVoteMultiColumnList list;
+
+    list = BTClient_MapVoteMultiColumnList(sender);
+    if (list == none || !list.IsHubDisclosureClick()) {
+        SendVote(sender);
+    }
+    return true;
 }
 
 function SendVote(GUIComponent sender)

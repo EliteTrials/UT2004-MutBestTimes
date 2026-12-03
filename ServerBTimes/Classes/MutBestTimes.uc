@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 558;
+const BTServerBuildRevision             = 560;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -1254,9 +1254,7 @@ final function bool IsTrialLevelLocked(
 
 private function InternalOnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry)
 {
-    local PlayerController player;
-    local BTClient_ClientReplication CRI;
-    local int recordIndex, requesterPlayerId;
+    local int recordIndex, i, sublevelIndex;
 
     if (Level.NetMode != NM_Standalone || Level.bLevelChange || RDat == none) {
         return;
@@ -1267,17 +1265,75 @@ private function InternalOnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntr
         return;
     }
 
+    for (i = 0; i < RDat.Rec[recordIndex].SubLevels.Length; ++i) {
+        sublevelIndex = RDat.Rec[recordIndex].SubLevels[i];
+        if (IsLocalMapVoteSublevel(recordIndex, sublevelIndex)) {
+            ++mapEntry.SublevelCount;
+        }
+    }
+    class'BTServer_VotingHandler'.static.PopulateMapVoteStats(self, recordIndex, GetLocalMapVotePlayerId(), mapEntry);
+    if (mapEntry.Tier > 0.0) {
+        mapEntry.LocalTierTint = class'BTServer_VotingHandler'.static.GetLocalTierTint(mapEntry.Tier);
+    }
+}
+
+private function InternalOnGetLocalMapSublevels(
+    BTClient_VRI.MapVoteItem hubEntry,
+    out array<BTClient_VRI.MapVoteItem> sublevels)
+{
+    local BTClient_VRI.MapVoteItem item;
+    local int hubIndex, i, j, sublevelIndex, playerId;
+
+    if (Level.NetMode != NM_Standalone || Level.bLevelChange || RDat == none) {
+        return;
+    }
+    hubIndex = RDat.FindRecord(hubEntry.MapName);
+    if (hubIndex == -1) {
+        return;
+    }
+    playerId = GetLocalMapVotePlayerId();
+    for (i = 0; i < RDat.Rec[hubIndex].SubLevels.Length; ++i) {
+        sublevelIndex = RDat.Rec[hubIndex].SubLevels[i];
+        if (!IsLocalMapVoteSublevel(hubIndex, sublevelIndex)) {
+            continue;
+        }
+        for (j = 0; j < sublevels.Length; ++j) {
+            if (sublevels[j].MapName ~= RDat.Rec[sublevelIndex].TMN) {
+                break;
+            }
+        }
+        if (j == sublevels.Length) {
+            class'BTServer_VotingHandler'.static.PopulateMapVoteSublevel(
+                self, hubEntry.MapName, sublevelIndex, playerId, item);
+            item.VoteIndex = hubEntry.VoteIndex;
+            item.bEnabled = true;
+            if (item.Tier > 0.0) {
+                item.LocalTierTint = class'BTServer_VotingHandler'.static.GetLocalTierTint(item.Tier);
+            }
+            sublevels[j] = item;
+        }
+    }
+}
+
+private function bool IsLocalMapVoteSublevel(int hubIndex, int sublevelIndex)
+{
+    return sublevelIndex >= 0 && sublevelIndex < RDat.Rec.Length && sublevelIndex != hubIndex
+        && RDat.Rec[sublevelIndex].TMN != "";
+}
+
+private function int GetLocalMapVotePlayerId()
+{
+    local PlayerController player;
+    local BTClient_ClientReplication CRI;
+
     player = Level.GetLocalPlayerController();
     if (player != none && player.PlayerReplicationInfo != none) {
         CRI = GetRep(player);
         if (CRI != none) {
-            requesterPlayerId = CRI.PlayerId;
+            return CRI.PlayerId;
         }
     }
-    class'BTServer_VotingHandler'.static.PopulateMapVoteStats(self, recordIndex, requesterPlayerId, mapEntry);
-    if (mapEntry.Tier > 0.0) {
-        mapEntry.LocalTierTint = class'BTServer_VotingHandler'.static.GetLocalTierTint(mapEntry.Tier);
-    }
+    return 0;
 }
 
 final function bool InternalOnPlayerChangeLevel( Controller other,
@@ -1690,6 +1746,7 @@ event PreBeginPlay()
     MRI.OnPlayerChangeLevel = InternalOnPlayerChangeLevel;
     if (Level.NetMode == NM_Standalone) {
         MRI.OnGetLocalMapStats = InternalOnGetLocalMapStats;
+        MRI.OnGetLocalMapSublevels = InternalOnGetLocalMapSublevels;
     }
 
     // Dangerous code
@@ -3717,7 +3774,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
     }
 
     Medals.RemoveMapFromTotals(mapIndex);
-    RDat.Rec.Remove( mapIndex, 1 );
+    RDat.DeleteMapRecord(mapIndex);
     RDatManager.MarkDirty();
 
     bPinsChanged = PDat.RemoveMedalTargetMapId(mapIndex + 1);

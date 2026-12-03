@@ -29,10 +29,16 @@ struct sMapVoteModeCatalog
     var bool bBuilt;
 };
 
+struct sMapVoteRecordIndices
+{
+    var int RecordIndex;
+    var array<int> Sublevels;
+};
+
 var() globalconfig array<sMapVoteDifficultyCategory> MapVoteDifficultyCategories;
 var private array<sMapVoteDifficultyCategory> DefaultMapVoteDifficultyCategories;
 var private transient array<sMapVoteModeCatalog> MapVoteModeCatalogs;
-var private transient array<int> MapVoteRecordIndices;
+var private transient array<sMapVoteRecordIndices> MapVoteRecordIndices;
 var private transient array<BTClient_VRI> MapVoteStreams;
 var private int MapVoteStreamCursor;
 var private transient BTServer_RecordsData MapVoteRecordsSource;
@@ -219,6 +225,7 @@ Function AddMapVoteReplicationInfo( PlayerController Player )
         VRI.CRI = BT.GetRep(Player);
     }
     VRI.BuildMapVoteItem = BuildMapVoteItem;
+    VRI.BuildMapVoteSublevel = BuildMapVoteSublevel;
     VRI.BuildMapVoteQuery = BuildMapVoteQuery;
     VRI.BuildMapVoteCategories = BuildMapVoteCategories;
     VRI.QueueMapVoteStream = QueueMapVoteStream;
@@ -526,9 +533,9 @@ private static function bool MatchesInstalledMapPrefix(string mapName, string pr
 
 private function CacheMapVoteRecordIndices()
 {
-    local array<int> nextRecord;
+    local array<int> nextRecord, sublevelHub;
     local int firstRecord[257];
-    local int voteIndex, recordIndex, bucket;
+    local int voteIndex, recordIndex, bucket, i, sublevelIndex;
 
     if (MapVoteRecordsSource == BT.RDat && MapVoteRecordCount == BT.RDat.Rec.Length
         && MapVoteRecordIndices.Length == MapCount) {
@@ -538,6 +545,7 @@ private function CacheMapVoteRecordIndices()
     MapVoteRecordsSource = BT.RDat;
     MapVoteRecordCount = BT.RDat.Rec.Length;
     nextRecord.Length = MapVoteRecordCount;
+    sublevelHub.Length = MapVoteRecordCount;
     for (recordIndex = MapVoteRecordCount - 1; recordIndex >= 0; --recordIndex) {
         bucket = GetMapRecordBucket(BT.RDat.Rec[recordIndex].TMN);
         nextRecord[recordIndex] = firstRecord[bucket];
@@ -546,13 +554,28 @@ private function CacheMapVoteRecordIndices()
 
     MapVoteRecordIndices.Length = MapCount;
     for (voteIndex = 0; voteIndex < MapCount; ++voteIndex) {
-        MapVoteRecordIndices[voteIndex] = -1;
+        MapVoteRecordIndices[voteIndex].RecordIndex = -1;
+        MapVoteRecordIndices[voteIndex].Sublevels.Length = 0;
         bucket = GetMapRecordBucket(MapList[voteIndex].MapName);
         for (recordIndex = firstRecord[bucket] - 1; recordIndex >= 0; recordIndex = nextRecord[recordIndex] - 1) {
             if (BT.RDat.Rec[recordIndex].TMN ~= MapList[voteIndex].MapName) {
-                MapVoteRecordIndices[voteIndex] = recordIndex;
+                MapVoteRecordIndices[voteIndex].RecordIndex = recordIndex;
                 break;
             }
+        }
+        if (recordIndex < 0) {
+            continue;
+        }
+        for (i = 0; i < BT.RDat.Rec[recordIndex].SubLevels.Length; ++i) {
+            sublevelIndex = BT.RDat.Rec[recordIndex].SubLevels[i];
+            if (sublevelIndex < 0 || sublevelIndex >= MapVoteRecordCount || sublevelIndex == recordIndex
+                || sublevelHub[sublevelIndex] == voteIndex + 1 || BT.RDat.Rec[sublevelIndex].TMN == "") {
+                continue;
+            }
+            sublevelHub[sublevelIndex] = voteIndex + 1;
+            bucket = MapVoteRecordIndices[voteIndex].Sublevels.Length;
+            MapVoteRecordIndices[voteIndex].Sublevels.Length = bucket + 1;
+            MapVoteRecordIndices[voteIndex].Sublevels[bucket] = sublevelIndex;
         }
     }
 }
@@ -655,7 +678,7 @@ private function byte GetMapVoteCategory(int voteIndex)
     if (class'BTClient_VRI'.static.IsMapVoteOption(mapName)) {
         return VOTE_OPTIONS_CATEGORY;
     }
-    recordIndex = MapVoteRecordIndices[voteIndex];
+    recordIndex = MapVoteRecordIndices[voteIndex].RecordIndex;
     if (recordIndex >= 0) {
         return GetTierCategory(BT.RDat.Rec[recordIndex].MapTier);
     }
@@ -690,7 +713,7 @@ private function string ApplyMapVoteTier(
     }
 
     CacheMapVoteRecordIndices();
-    recordIndex = MapVoteRecordIndices[voteIndex];
+    recordIndex = MapVoteRecordIndices[voteIndex].RecordIndex;
     if (recordIndex >= 0) {
         currentTier = BT.RDat.Rec[recordIndex].MapTier;
     }
@@ -762,7 +785,7 @@ private function bool BuildMapVoteCategories(
         voteIndex = MapVoteModeCatalogs[modeIndex].VoteIndices[i];
         categoryId = GetMapVoteCategory(voteIndex);
         if (categoryId != VOTE_OPTIONS_CATEGORY) {
-            recordIndex = MapVoteRecordIndices[voteIndex];
+            recordIndex = MapVoteRecordIndices[voteIndex].RecordIndex;
             if (recordIndex >= 0 && BT.RDat.HasMapPersonalBest(recordIndex, requesterPlayerId)) {
                 ++categories[0].Completed;
                 ++categories[categoryId].Completed;
@@ -812,10 +835,60 @@ private function bool BuildMapVoteItem(BTClient_VRI vri, int voteIndex, out BTCl
     item.MapName = MapList[voteIndex].MapName;
     item.Sequence = MapList[voteIndex].Sequence;
     item.bEnabled = MapList[voteIndex].bEnabled;
-    PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex], GetMapVoteRequesterId(vri), item);
+    item.SublevelCount = MapVoteRecordIndices[voteIndex].Sublevels.Length;
+    PopulateMapVoteStats(BT, MapVoteRecordIndices[voteIndex].RecordIndex, GetMapVoteRequesterId(vri), item);
     item.TierCategory = GetTierCategory(item.Tier);
 
     return true;
+}
+
+private function bool BuildMapVoteSublevel(
+    BTClient_VRI vri,
+    int hubVoteIndex,
+    int sublevelIndex,
+    out BTClient_VRI.MapVoteItem item)
+{
+    local int recordIndex;
+
+    if (!CanBuildMapVoteCatalog() || vri == none || !IsVoteIndexValid(hubVoteIndex) || sublevelIndex < 0) {
+        return false;
+    }
+
+    CacheMapVoteRecordIndices();
+    if (sublevelIndex >= MapVoteRecordIndices[hubVoteIndex].Sublevels.Length) {
+        return false;
+    }
+
+    recordIndex = MapVoteRecordIndices[hubVoteIndex].Sublevels[sublevelIndex];
+    PopulateMapVoteSublevel(BT, MapList[hubVoteIndex].MapName, recordIndex, GetMapVoteRequesterId(vri), item);
+    item.VoteIndex = hubVoteIndex;
+    item.Sequence = MapList[hubVoteIndex].Sequence;
+    item.bEnabled = MapList[hubVoteIndex].bEnabled;
+    item.TierCategory = GetTierCategory(item.Tier);
+
+    return true;
+}
+
+static final function PopulateMapVoteSublevel(
+    MutBestTimes mutator,
+    string hubName,
+    int recordIndex,
+    int requesterPlayerId,
+    out BTClient_VRI.MapVoteItem item)
+{
+    local BTClient_VRI.MapVoteItem emptyItem;
+    local string namePrefix;
+
+    item = emptyItem;
+    item.MapName = mutator.RDat.Rec[recordIndex].TMN;
+    namePrefix = hubName$"-";
+    if (!(Left(item.MapName, Len(namePrefix)) ~= namePrefix)) {
+        namePrefix = class'BTClient_LevelReplication'.static.GetMapTag(hubName)$"-";
+    }
+    if (Len(item.MapName) > Len(namePrefix) && Left(item.MapName, Len(namePrefix)) ~= namePrefix) {
+        item.DisplayName = Mid(item.MapName, Len(namePrefix));
+    }
+    PopulateMapVoteStats(mutator, recordIndex, requesterPlayerId, item, true);
 }
 
 private function int GetMapVoteRequesterId(BTClient_VRI vri)
@@ -846,7 +919,8 @@ static final function PopulateMapVoteStats(
     MutBestTimes mutator,
     int recordIndex,
     int requesterPlayerId,
-    out BTClient_VRI.MapVoteItem item)
+    out BTClient_VRI.MapVoteItem item,
+    optional bool bSublevel)
 {
     local bool bDailyTrophy;
 
@@ -856,7 +930,7 @@ static final function PopulateMapVoteStats(
     if (mutator.ChallengesManager != none) {
         bDailyTrophy = mutator.ChallengesManager.IsTodaysChallenge(mutator.RDat.Rec[recordIndex].TMN);
     }
-    mutator.RDat.PopulateMapVoteStats(recordIndex, mutator.PDat, requesterPlayerId, bDailyTrophy, item);
+    mutator.RDat.PopulateMapVoteStats(recordIndex, mutator.PDat, requesterPlayerId, bDailyTrophy, item, bSublevel);
 }
 
 final function InvalidateMapVoteCatalog(optional bool bRecordsRemapped)
@@ -878,7 +952,7 @@ final function InvalidateMapVoteCatalog(optional bool bRecordsRemapped)
 
 final function NotifyMapVoteRecordChanged(int recordIndex)
 {
-    local int i, j, mapRecordIndex;
+    local int i, j;
 
     if (MapVoteRecordIndices.Length == 0 || !CanBuildMapVoteCatalog()
         || recordIndex < 0 || recordIndex >= BT.RDat.Rec.Length) {
@@ -887,13 +961,12 @@ final function NotifyMapVoteRecordChanged(int recordIndex)
 
     CacheMapVoteRecordIndices();
     for (i = 0; i < MapVoteRecordIndices.Length; ++i) {
-        mapRecordIndex = MapVoteRecordIndices[i];
-        if (mapRecordIndex == recordIndex) {
+        if (MapVoteRecordIndices[i].RecordIndex == recordIndex) {
             NotifyMapVoteItemChanged(i);
-        } else if (mapRecordIndex >= 0) {
+        } else {
             // A hub row includes all of its levels' records.
-            for (j = 0; j < BT.RDat.Rec[mapRecordIndex].SubLevels.Length; ++j) {
-                if (BT.RDat.Rec[mapRecordIndex].SubLevels[j] == recordIndex) {
+            for (j = 0; j < MapVoteRecordIndices[i].Sublevels.Length; ++j) {
+                if (MapVoteRecordIndices[i].Sublevels[j] == recordIndex) {
                     NotifyMapVoteItemChanged(i);
                     break;
                 }
@@ -904,41 +977,69 @@ final function NotifyMapVoteRecordChanged(int recordIndex)
 
 final function NotifyMapVoteTierChanged(int recordIndex, float previousTier)
 {
-    if (GetTierCategory(previousTier) != GetTierCategory(BT.RDat.Rec[recordIndex].MapTier)) {
-        InvalidateMapVoteCatalog();
-    } else {
-        NotifyMapVoteRecordChanged(recordIndex);
+    local int i;
+
+    if (MapVoteRecordIndices.Length == 0 || !CanBuildMapVoteCatalog()) {
+        return;
     }
+    if (GetTierCategory(previousTier) != GetTierCategory(BT.RDat.Rec[recordIndex].MapTier)) {
+        CacheMapVoteRecordIndices();
+        // Only top-level maps affect the difficulty category membership.
+        for (i = 0; i < MapVoteRecordIndices.Length; ++i) {
+            if (MapVoteRecordIndices[i].RecordIndex == recordIndex) {
+                InvalidateMapVoteCatalog();
+                return;
+            }
+        }
+    }
+    NotifyMapVoteRecordChanged(recordIndex);
 }
 
 final function NotifyDailyMapVoteItemsChanged(array<string> previousMaps, array<string> currentMaps)
 {
-    local int i, j;
-    local bool bPrevious, bCurrent;
+    local int i, j, sublevelIndex;
 
     if (MapVoteRecordIndices.Length == 0 || !CanBuildMapVoteCatalog()) {
         return;
     }
 
+    CacheMapVoteRecordIndices();
     for (i = 0; i < MapCount; ++i) {
-        bPrevious = false;
-        bCurrent = false;
-        for (j = 0; j < previousMaps.Length; ++j) {
-            if (MapList[i].MapName ~= previousMaps[j]) {
-                bPrevious = true;
-                break;
-            }
-        }
-        for (j = 0; j < currentMaps.Length; ++j) {
-            if (MapList[i].MapName ~= currentMaps[j]) {
-                bCurrent = true;
-                break;
-            }
-        }
-        if (bPrevious != bCurrent) {
+        if (HasMapVoteTrophyChanged(MapList[i].MapName, previousMaps, currentMaps)) {
             NotifyMapVoteItemChanged(i);
+            continue;
+        }
+        for (j = 0; j < MapVoteRecordIndices[i].Sublevels.Length; ++j) {
+            sublevelIndex = MapVoteRecordIndices[i].Sublevels[j];
+            if (HasMapVoteTrophyChanged(BT.RDat.Rec[sublevelIndex].TMN, previousMaps, currentMaps)) {
+                NotifyMapVoteItemChanged(i);
+                break;
+            }
         }
     }
+}
+
+private static function bool HasMapVoteTrophyChanged(
+    string mapName,
+    out array<string> previousMaps,
+    out array<string> currentMaps)
+{
+    local int i;
+    local bool bPrevious;
+
+    for (i = 0; i < previousMaps.Length; ++i) {
+        if (mapName ~= previousMaps[i]) {
+            bPrevious = true;
+            break;
+        }
+    }
+    for (i = 0; i < currentMaps.Length; ++i) {
+        if (mapName ~= currentMaps[i]) {
+            return !bPrevious;
+        }
+    }
+
+    return bPrevious;
 }
 
 private function NotifyMapVoteItemChanged(int voteIndex)
