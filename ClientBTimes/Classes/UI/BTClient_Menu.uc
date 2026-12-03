@@ -40,6 +40,7 @@ private function ApplyCompetitorButtonStyle(GUIComponent component, GUIButton ta
     local GUICheckBoxButton checkBox;
     local GUIEditBox editBox;
     local GUIButton button;
+    local GUISpinnerButton spinner;
     local GUIGripButtonBase gripButton;
     local GUIScrollBarBase scrollBar;
     local GUIScrollButtonBase scrollButton;
@@ -72,9 +73,15 @@ private function ApplyCompetitorButtonStyle(GUIComponent component, GUIButton ta
         class'BTStaticUtils'.static.ApplyCompactScrollBar(scrollBar, Controller);
     }
 
+    spinner = GUISpinnerButton(component);
+    if (spinner != none) {
+        spinner.StyleName = "BTSpinner";
+        spinner.Style = Controller.GetStyle(spinner.StyleName, spinner.FontScale);
+    }
+
     button = GUIButton(component);
     if (button != none && button != tabButton && editBox == none && checkBox == none
-        && scrollButton == none && gripButton == none && GUISpinnerButton(button) == none) {
+        && scrollButton == none && gripButton == none && spinner == none) {
         button.StyleName = "BTButton";
         button.Style = Controller.GetStyle("BTButton", button.FontScale);
     }

@@ -65,6 +65,9 @@ done
 for texture_name in RatingChangeUp RatingChangeDown; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
+for texture_name in BTSpinnerIdle BTSpinnerHover BTSpinnerPressed BTSpinnerDisabled; do
+    cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
+done
 cp -f "$project_dir/Resources/InventoryCheckedIcon.tga" "$build_dir/Resources/InventoryCheckedIcon.tga"
 cp -f "$project_dir/Resources/InventoryInactiveIcon.tga" "$build_dir/Resources/InventoryInactiveIcon.tga"
 cp -f "$project_dir/Resources/LiandriCreditsIcon.tga" "$build_dir/Resources/LiandriCreditsIcon.tga"

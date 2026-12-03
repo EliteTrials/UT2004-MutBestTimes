@@ -384,6 +384,11 @@ final function CalcRecordPoints( int mapIndex )
 	local float timeMean, timeStd, timeMedian;
 
 	LogTimes( mapIndex, times );
+    if (times.Length == 0) {
+        RDat.Rec[mapIndex].AverageRecordTime = 0.0;
+        RDat.Rec[mapIndex].Rating = 0.0;
+        return;
+    }
 	timeMean = Mean( times );
 	timeStd = FMax( Std( times, timeMean ), 0.000001 );
 	for( i = 0; i < times.Length; ++ i )

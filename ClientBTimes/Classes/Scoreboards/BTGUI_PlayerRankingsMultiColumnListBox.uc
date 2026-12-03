@@ -91,7 +91,7 @@ defaultproperties
         // OnOpen=InternalOnOpen
         // OnClose=InternalOnClose
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=oContextMenu
 }

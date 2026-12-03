@@ -12,7 +12,7 @@ defaultproperties
 		ContextItems(0)="Vote for this Map"
         OnSelect=InternalOnClick
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=RCMenu
     MapInfoPage=""

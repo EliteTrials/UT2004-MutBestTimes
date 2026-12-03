@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 650;
+const BTClientBuildRevision = 661;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1539,10 +1539,12 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_TabButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CloseButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ContextMenu', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_ContextSelection', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ScrollZone', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ScrollGrip', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_VertUpButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_VertDownButton', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_Spinner', true);
 }
 
 exec function UpdateToggleKey()
@@ -2595,7 +2597,7 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
 
             if (BTConfig.bShowGhostMarkerArrows) {
                 GetAxes(Marking.Rotation, mX, mY, z);
-                MarkerArrow.Rotation.Yaw = Atan(Normal(mX).X, Normal(mY).Y) * 32768 / PI;
+                MarkerArrow.Rotation.Yaw = Atan(Normal(mX).X, Normal(mY).Y) * 32768.0 / PI;
                 ArrowBounds.X = Scr.X - YL*0.5;
                 ArrowBounds.Y = Scr.Y - YL*1.5 - 4.0*scale;
                 ArrowBounds.Z = YL;
@@ -2610,11 +2612,11 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
         } else if (lastRenderTimeDelta <= 2.0) {
             YT = Marking.LastRecordTimeDelta;
             if (YT >= 0f) {
-                S = "-"$FormatTimeCompact(YT);
+                S = "-"$FormatTimeCompact(YT, true);
                 C.DrawColor = TimeCheckColor;
             }
             else {
-                S = "+"$FormatTimeCompact(-YT);
+                S = "+"$FormatTimeCompact(-YT, true);
                 C.DrawColor = TimeNegativeColor;
             }
 
@@ -3730,7 +3732,7 @@ private function float GetHUDRecordWidth(Canvas C, float scale)
 private function float DrawRecordsWidget(Canvas C, float scale, out float recordWidth)
 {
     local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
-    local BTClient_LevelReplication.sLevelPlayerRecord row;
+    local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRecord;
     local float x, y;
     local int place, tiedIndex;
     local bool bPersonalOnPodium, bOldCenter;
@@ -3746,18 +3748,19 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
             personalRecords = MRI.CR.PersonalLevelRecords;
         }
 
-        for (place = 0; place < arraycount(ActiveLevel.TopRecords); ++place) {
-            row = ActiveLevel.TopRecords[place].PlayerRecords[0];
+        for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
+            row = ActiveLevel.GetTopRecord(place, 0);
             if (row.Rank <= 0) {
                 break;
             }
 
             bPersonalOnPodium = bPersonalOnPodium || row.RecordTime == personalRecords.PersonalBest.RecordTime;
-            for (tiedIndex = 1; tiedIndex < arraycount(ActiveLevel.TopRecords[place].PlayerRecords); ++tiedIndex) {
-                if (ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].Rank <= 0) {
+            for (tiedIndex = 1; tiedIndex < class'BTClient_LevelReplication'.default.TopRecordTieSlots; ++tiedIndex) {
+                tiedRecord = ActiveLevel.GetTopRecord(place, tiedIndex);
+                if (tiedRecord.Rank <= 0) {
                     break;
                 }
-                row.PlayerName $= ", " $ ActiveLevel.TopRecords[place].PlayerRecords[tiedIndex].PlayerName;
+                row.PlayerName $= ", " $ tiedRecord.PlayerName;
             }
             y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale);
         }

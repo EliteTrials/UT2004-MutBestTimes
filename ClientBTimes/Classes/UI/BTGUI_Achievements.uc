@@ -1407,7 +1407,7 @@ defaultproperties
 
     Begin Object Class=GUIContextMenu Name=oAchievementContextMenu
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
 
     begin object class=BTGUI_VertImageListBox name=oAchievementsListBox

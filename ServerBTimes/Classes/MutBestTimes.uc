@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 560;
+const BTServerBuildRevision             = 567;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -6598,6 +6598,7 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     }
 
     CRI.PersonalLevelRecords = records;
+    CRI.NetUpdateTime = Level.TimeSeconds - 1.0;
     CRI.SoloRank = recordIndex + 1;
     if (CRI.PersonalTime != personalTime) {
         CRI.ClientSetPersonalTime(personalTime);
@@ -6771,7 +6772,6 @@ private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(
 
 final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
 {
-    local BTClient_LevelReplication.sLevelRecords emptyRecords;
     local int mapIndex, i, place, firstIndex, tiedCount;
     local float time;
 
@@ -6783,8 +6783,8 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
         myLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
     }
 
-    for (place = 0; place < arraycount(myLevel.TopRecords); ++place) {
-        myLevel.TopRecords[place] = emptyRecords;
+    myLevel.ClearTopRecords();
+    for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
         if (i >= myLevel.NumRecords) {
             continue;
         }
@@ -6793,12 +6793,13 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
         time = RDat.Rec[mapIndex].PSRL[i].SRT;
         while (i < myLevel.NumRecords && RDat.Rec[mapIndex].PSRL[i].SRT == time) {
             tiedCount = i - firstIndex;
-            if (tiedCount < arraycount(emptyRecords.PlayerRecords)) {
-                myLevel.TopRecords[place].PlayerRecords[tiedCount] = BuildHUDRecord(myLevel, i, firstIndex + 1);
+            if (tiedCount < class'BTClient_LevelReplication'.default.TopRecordTieSlots) {
+                myLevel.SetTopRecord(place, tiedCount, BuildHUDRecord(myLevel, i, firstIndex + 1));
             }
             ++i;
         }
     }
+    myLevel.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 
 private function NotifyMapVoteProgressChanged(optional int playerId)

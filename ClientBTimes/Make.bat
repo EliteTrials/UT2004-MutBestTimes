@@ -74,7 +74,7 @@ for %%T in (RatingChangeUp RatingChangeDown) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )
-for %%T in (BTScrollArrowUp BTScrollArrowDown) do (
+for %%T in (BTScrollArrowUp BTScrollArrowDown BTSpinnerIdle BTSpinnerHover BTSpinnerPressed BTSpinnerDisabled) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )

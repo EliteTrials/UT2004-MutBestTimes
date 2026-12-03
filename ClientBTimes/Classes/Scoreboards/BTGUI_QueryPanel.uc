@@ -89,6 +89,10 @@ function DoQuery( string query )
 {
     local BTClient_ClientReplication CRI;
 
+    if (bWaitingForQuery && CurrentQuery == query) {
+        return;
+    }
+
     CurrentQuery = query;
     KillTimer();
     bWaitingForQuery = false;

@@ -66,7 +66,7 @@ defaultproperties
         OnOpen=OpenMapContextMenu
         OnSelect=InternalOnClick
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=oRCMenu
     StyleName="NoBackground"
