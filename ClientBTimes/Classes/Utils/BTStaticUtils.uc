@@ -19,6 +19,24 @@ static final function string GetRecordTimeSortKey(float time)
         $ Right("0000000000" $ string(fraction), 10);
 }
 
+static final function string FormatMapRating(float rating)
+{
+    local string ratingText;
+    local int decimalPoint;
+
+    if (rating <= 0.0) {
+        return "-";
+    }
+
+    ratingText = string(rating);
+    decimalPoint = InStr(ratingText, ".");
+    if (decimalPoint >= 0) {
+        ratingText = Left(ratingText, decimalPoint + 3);
+    }
+
+    return ratingText;
+}
+
 static final function Color GetHUDRecordTimeColor(int rank, bool bCheckpointTime, bool bPersonalBest)
 {
     if (bPersonalBest) {

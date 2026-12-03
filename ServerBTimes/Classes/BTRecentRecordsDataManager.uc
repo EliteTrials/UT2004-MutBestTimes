@@ -403,6 +403,8 @@ event Timer()
 private function SendNextSnapshotRow(out sSubscriber subscriber)
 {
     local bool bTop, bPersonal;
+    local int serverTimestamp;
+    local MutBestTimes mutator;
     local BTClient_ClientReplication.sRecentRecordRow topRow, personalRow;
 
     if (!subscriber.bStarted) {
@@ -411,7 +413,11 @@ private function SendNextSnapshotRow(out sSubscriber subscriber)
             subscriber.TopCursor = History.TopCount;
             subscriber.PersonalCursor = History.PersonalCount;
         }
-        subscriber.Client.ClientBeginRecentRecords(subscriber.SubscriptionId);
+        mutator = MutBestTimes(Owner);
+        if (mutator != none) {
+            serverTimestamp = mutator.GetCurrentTimestamp();
+        }
+        subscriber.Client.ClientBeginRecentRecords(subscriber.SubscriptionId, serverTimestamp);
     }
 
     if (History != none) {

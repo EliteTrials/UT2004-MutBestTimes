@@ -5,6 +5,59 @@ const SecondsPerDay = 86400;
 const EpochDay = 719468;
 const LastDay = 49710;
 
+static final function string FormatRelativeAge(int timestamp, int referenceTimestamp)
+{
+    local int elapsed, amount;
+
+    if (timestamp <= 0 || referenceTimestamp <= 0) {
+        return "";
+    }
+
+    elapsed = Max(0, referenceTimestamp - timestamp);
+    if (elapsed < 60) {
+        return "Just now";
+    }
+    if (elapsed < 3600) {
+        return FormatRelativeUnit(elapsed/60, "min", "min");
+    }
+    if (elapsed < SecondsPerDay) {
+        return FormatRelativeUnit(elapsed/3600, "hr", "hr");
+    }
+    if (elapsed < SecondsPerDay*7) {
+        return FormatRelativeUnit(elapsed/SecondsPerDay, "day", "days");
+    }
+    if (elapsed < SecondsPerDay*30) {
+        return FormatRelativeUnit(elapsed/(SecondsPerDay*7), "week", "weeks");
+    }
+    if (elapsed < SecondsPerDay*365) {
+        amount = elapsed/(SecondsPerDay*30);
+        return FormatRelativeUnit(amount, "mo", "mo");
+    }
+
+    return FormatRelativeUnit(elapsed/(SecondsPerDay*365), "yr", "yr");
+}
+
+static final function string FormatRecentDate(int timestamp, int referenceTimestamp, string exactDate)
+{
+    local string relativeAge;
+
+    relativeAge = FormatRelativeAge(timestamp, referenceTimestamp);
+    if (relativeAge == "" || exactDate == "" || exactDate == "N/A") {
+        return exactDate;
+    }
+
+    return relativeAge $ " | " $ exactDate;
+}
+
+private static function string FormatRelativeUnit(int amount, string singular, string plural)
+{
+    if (amount == 1) {
+        return "1" @ singular @ "ago";
+    }
+
+    return string(amount) @ plural @ "ago";
+}
+
 // Convert calendar dates at midnight UTC. Zero denotes an unknown timestamp.
 static final function int FromDate(int year, int month, int day)
 {

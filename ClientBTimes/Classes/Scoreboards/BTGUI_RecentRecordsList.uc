@@ -5,6 +5,7 @@ class BTGUI_RecentRecordsList extends GUIMultiColumnList
 struct sVisibleRecord
 {
     var int SourceIndex, Sequence;
+    var string DateText;
     var Texture CountryFlag;
     var bool bCountryFlagResolved;
 };
@@ -12,6 +13,7 @@ struct sVisibleRecord
 var private BTClient_ClientReplication Client;
 var private array<sVisibleRecord> VisibleRecords;
 var private bool bTopOnly;
+var private int LastDateTextMinute;
 
 final function SetSource(BTClient_ClientReplication source)
 {
@@ -75,8 +77,67 @@ final function RefreshRows()
         AddedItem(i);
     }
 
+    UpdateDateText(true);
     SetIndex(selectedRow);
     SetTopItem(topRow);
+}
+
+final function bool GetSelectedRecord(out BTClient_ClientReplication.sRecentRecordRow row)
+{
+    local int sourceIndex, itemIndex;
+
+    itemIndex = CurrentListId();
+    if (Client == none || itemIndex < 0 || itemIndex >= VisibleRecords.Length) {
+        return false;
+    }
+
+    sourceIndex = VisibleRecords[itemIndex].SourceIndex;
+    if (sourceIndex < 0 || sourceIndex >= Client.RecentRecordRows.Length) {
+        return false;
+    }
+
+    row = Client.RecentRecordRows[sourceIndex];
+    return true;
+}
+
+private function UpdateDateText(bool bForce)
+{
+    local int i, sourceIndex, referenceTimestamp, currentMinute;
+    local string exactDate;
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    if (Client == none) {
+        return;
+    }
+    currentMinute = int(Client.Level.TimeSeconds) / 60;
+    if (!bForce) {
+        if (currentMinute == LastDateTextMinute) {
+            return;
+        }
+    }
+
+    referenceTimestamp = Client.GetRecentRecordsReferenceTimestamp();
+    for (i = 0; i < VisibleRecords.Length; ++i) {
+        sourceIndex = VisibleRecords[i].SourceIndex;
+        if (sourceIndex < 0 || sourceIndex >= Client.RecentRecordRows.Length) {
+            continue;
+        }
+
+        row = Client.RecentRecordRows[sourceIndex];
+        exactDate = "-";
+        if (row.RecordedAt != 0) {
+            exactDate = class'BTClient_Interaction'.static.UnixDateToString(row.RecordedAt);
+        }
+        VisibleRecords[i].DateText = class'BTUnixTime'.static.FormatRecentDate(
+            row.RecordedAt, referenceTimestamp, exactDate);
+    }
+    LastDateTextMinute = currentMinute;
+}
+
+private function bool UpdateRecentDateText(Canvas C)
+{
+    UpdateDateText(false);
+    return false;
 }
 
 private function float MeasureRow(Canvas C)
@@ -119,7 +180,7 @@ private function DrawRecordRow(
     local int sourceIndex;
     local float cellX, cellWidth, timeWidth, timeHeight;
     local float oldClipX, flagWidth, flagHeight;
-    local string timeText, tierText;
+    local string timeText;
     local Color timeColor;
     local Texture flag;
     local BTClient_ClientReplication.sRecentRecordRow row;
@@ -190,17 +251,8 @@ private function DrawRecordRow(
         C.ClipX = oldClipX;
     }
 
-    tierText = "-";
-    if (row.Tier > 0.0) {
-        tierText = string(row.Tier);
-        tierText = Left(tierText, InStr(tierText, ".") + 3);
-    }
-    DrawTextCell(C, 4, y, height, tierText, #0xBBD3E7FF);
-    if (row.RecordedAt != 0) {
-        DrawTextCell(C, 5, y, height, class'BTClient_Interaction'.static.UnixDateToString(row.RecordedAt), #0xBBD3E7FF);
-    } else {
-        DrawTextCell(C, 5, y, height, "-", #0xBBD3E7FF);
-    }
+    DrawTextCell(C, 4, y, height, class'BTStaticUtils'.static.FormatMapRating(row.Tier), #0xBBD3E7FF);
+    DrawTextCell(C, 5, y, height, VisibleRecords[item].DateText, #0xBBD3E7FF);
 }
 
 #include classes/BTColorHashUtil.uci
@@ -219,14 +271,16 @@ defaultproperties
     ColumnHeadings(1)="Map Name"
     ColumnHeadings(2)="Time"
     ColumnHeadings(3)="Set By"
-    ColumnHeadings(4)="Tier"
+    ColumnHeadings(4)="Map Rating"
     ColumnHeadings(5)="Date"
-    InitColumnPerc(0)=0.075
-    InitColumnPerc(1)=0.295
-    InitColumnPerc(2)=0.145
-    InitColumnPerc(3)=0.250
-    InitColumnPerc(4)=0.075
-    InitColumnPerc(5)=0.160
+    InitColumnPerc(0)=0.060
+    InitColumnPerc(1)=0.240
+    InitColumnPerc(2)=0.140
+    InitColumnPerc(3)=0.200
+    InitColumnPerc(4)=0.120
+    InitColumnPerc(5)=0.240
+    OnPreDraw=UpdateRecentDateText
     OnDrawItem=DrawRecordRow
     GetItemHeight=MeasureRow
+    LastDateTextMinute=-1
 }

@@ -7,12 +7,20 @@ var private automated BTGUI_Footer Footer;
 var private BTGUI_RecentRecordsList RecordsList;
 var private BTClient_ClientReplication Client;
 
+delegate OnViewMapRecords(string mapName);
+
 event InitComponent(GUIController myController, GUIComponent myOwner)
 {
     super.InitComponent(myController, myOwner);
     TopOnly.MyCheckBox.StyleName = "BTCheckBox";
     TopOnly.MyCheckBox.Style = myController.GetStyle("BTCheckBox", TopOnly.MyCheckBox.FontScale);
     RecordsList = BTGUI_RecentRecordsList(RecordsListBox.List);
+    if (RecordsListBox.ContextMenu != none) {
+        RecordsListBox.ContextMenu.OnSelect = InternalOnContext;
+    }
+    if (RecordsList != none) {
+        RecordsList.OnDblClick = InternalOnRowAction;
+    }
     class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
 }
 
@@ -54,6 +62,37 @@ private function InternalOnTopOnlyChanged(GUIComponent sender)
 {
     RecordsList.SetTopOnly(TopOnly.IsChecked());
     UpdateStatus();
+}
+
+private function InternalOnContext(GUIContextMenu sender, int clickIndex)
+{
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    if (RecordsList == none || !RecordsList.GetSelectedRecord(row)) {
+        return;
+    }
+
+    switch (clickIndex) {
+        case 0:
+            if (PlayerOwner() != none) {
+                PlayerOwner().ConsoleCommand("VoteMap" @ row.MapName);
+            }
+            break;
+        case 1:
+            OnViewMapRecords(row.MapName);
+            break;
+    }
+}
+
+private function bool InternalOnRowAction(GUIComponent sender)
+{
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    if (RecordsList != none && RecordsList.GetSelectedRecord(row)) {
+        OnViewMapRecords(row.MapName);
+    }
+
+    return false;
 }
 
 private function UpdateStatus()

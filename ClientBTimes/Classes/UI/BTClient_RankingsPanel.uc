@@ -44,7 +44,7 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
         "Recent Records",
         string(class'BTGUI_RecentRecordsScoreboard'),
         RecentRecordsScoreboard,
-        "View a live feed of personal bests and #1 records"
+        "View recent personal bests, vote for maps, or open their records"
     );
 
     class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
@@ -320,6 +320,7 @@ defaultproperties
     RecordsScoreboard=oRecordsPanel
 
     Begin Object Class=BTGUI_RecentRecordsScoreboard Name=oRecentRecordsPanel
+        OnViewMapRecords=InternalOnQueryMapRecords
     End Object
     RecentRecordsScoreboard=oRecentRecordsPanel
 

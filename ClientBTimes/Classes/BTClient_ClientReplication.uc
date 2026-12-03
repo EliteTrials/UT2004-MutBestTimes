@@ -173,6 +173,8 @@ var private transient array<sRecentRecordRow> PendingRecentRecordRows;
 var transient bool bRecentRecordsLoading, bRecentRecordsLoaded;
 var private transient bool bRecentRecordsSubscribed;
 var private transient int RecentRecordsSubscriptionId;
+var private transient int RecentRecordsServerTimestamp;
+var private transient float RecentRecordsServerTimeSeconds;
 
 struct sMedalTargetRow
 {
@@ -552,6 +554,15 @@ final simulated function SetRecentRecordsSubscribed(bool bSubscribe)
     ServerSetRecentRecordsSubscribed(bSubscribe, RecentRecordsSubscriptionId);
 }
 
+final simulated function int GetRecentRecordsReferenceTimestamp()
+{
+    if (RecentRecordsServerTimestamp <= 0 || Level == none) {
+        return 0;
+    }
+
+    return RecentRecordsServerTimestamp + Max(0, int(Level.TimeSeconds - RecentRecordsServerTimeSeconds));
+}
+
 final function ServerSetRecentRecordsSubscribed(bool bSubscribe, int subscriptionId)
 {
     if (Owner != none && subscriptionId > 0) {
@@ -559,11 +570,15 @@ final function ServerSetRecentRecordsSubscribed(bool bSubscribe, int subscriptio
     }
 }
 
-final simulated function ClientBeginRecentRecords(int subscriptionId)
+final simulated function ClientBeginRecentRecords(int subscriptionId, int serverTimestamp)
 {
     if (bRecentRecordsSubscribed && RecentRecordsSubscriptionId == subscriptionId) {
         PendingRecentRecordRows.Length = 0;
         bRecentRecordsLoading = true;
+        RecentRecordsServerTimestamp = serverTimestamp;
+        if (Level != none) {
+            RecentRecordsServerTimeSeconds = Level.TimeSeconds;
+        }
     }
 }
 
