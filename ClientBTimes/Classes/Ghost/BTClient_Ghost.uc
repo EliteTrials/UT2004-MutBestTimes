@@ -121,7 +121,7 @@ private simulated function UpdateSkinOpacity()
         proximity = GetProximityOpacity(player);
     }
     propTint = GetPulseTint();
-    UpdateReplayProps(propTint, proximity);
+    UpdateReplayProps(propTint, proximity, player != none && player.ViewTarget == self);
     UpdateReplayActions();
     tint = propTint*0.3;
     if (ReplayHealthPulseUntil > Level.TimeSeconds) {
@@ -354,7 +354,7 @@ private simulated function UpdateReplayActions()
     bReplayActionsReady = true;
 }
 
-private simulated function UpdateReplayProps(color tint, float opacity)
+private simulated function UpdateReplayProps(color tint, float opacity, bool bViewingGhost)
 {
     if (ReplayVehicleClass != RenderedVehicleClass) {
         RenderedVehicleClass = ReplayVehicleClass;
@@ -362,6 +362,9 @@ private simulated function UpdateReplayProps(color tint, float opacity)
             FadingVehicleProp.Destroy();
         }
         FadingVehicleProp = VehicleProp;
+        if (FadingVehicleProp != none) {
+            FadingVehicleProp.UpdateDrivingVisual(vect(0,0,0), false);
+        }
         ReplayVehicleFadeUntil = Level.TimeSeconds + ReplayVehicleFadeDuration;
         VehicleProp = none;
         if (ReplayVehicleClass != "") {
@@ -378,9 +381,10 @@ private simulated function UpdateReplayProps(color tint, float opacity)
         }
     }
     if (VehicleProp != none) {
-        VehicleProp.SetLocation(Location);
+        VehicleProp.MoveReplayVehicle(Location, ReplayCycle);
         VehicleProp.SetRotation(Rotation);
         VehicleProp.UpdateAppearance(tint, opacity);
+        VehicleProp.UpdateDrivingVisual(Velocity, bViewingGhost);
         opacity = 0.0;
     }
     if (ReplayWeaponClass != RenderedWeaponClass) {
