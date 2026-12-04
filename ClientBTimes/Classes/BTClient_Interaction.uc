@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 699;
+const BTClientBuildRevision = 709;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1256,7 +1256,7 @@ private function float RenderDodgeTiming(
             arrowPositions[3].Y = GetWeaponCooldownTop(C, player, crosshair.Z,
                 weaponScale, timerScale) + 32.0*weaponScale;
         }
-        arrowPitch = FMax(1.0, 1.2*resolutionScale)*crosshairHUDScale;
+        arrowPitch = FMax(1.15, 1.4*resolutionScale)*crosshairHUDScale;
         C.DrawColor = tint;
         C.DrawColor.A = 132;
         for (direction = 0; direction < ArrayCount(arrowPositions); ++direction) {
@@ -2080,7 +2080,7 @@ private function RenderLevelNotice(
     optional string alternate)
 {
     local float X, Y, W, H, titleWidth, titleHeight, detailWidth, detailHeight, keyWidth, textWidth;
-    local float alternateWidth, alternateHeight;
+    local float alternateWidth, alternateHeight, keyHeight;
     local float oldX, oldY, oldYL;
     local Font oldFont, titleFont;
     local Color oldColor;
@@ -2105,10 +2105,15 @@ private function RenderLevelNotice(
     C.Font = GetScreenFont(C, scale);
     if (keyLabel != "") {
         keyLabel = class'BTStaticUtils'.static.FitMessageText(C, keyLabel, textWidth*0.38);
-        C.TextSize(keyLabel, keyWidth, detailHeight);
+        C.TextSize(keyLabel, keyWidth, keyHeight);
         keyWidth += 24.0*scale;
+        C.Font = titleFont;
+        title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth - keyWidth);
+        C.TextSize(title, titleWidth, titleHeight);
+        titleHeight = FMax(titleHeight, keyHeight);
+        C.Font = GetScreenFont(C, scale);
     }
-    detail = class'BTStaticUtils'.static.FitMessageText(C, detail, textWidth - keyWidth);
+    detail = class'BTStaticUtils'.static.FitMessageText(C, detail, textWidth);
     C.TextSize(detail, detailWidth, detailHeight);
     if (alternate != "") {
         alternate = class'BTStaticUtils'.static.FitMessageText(C, alternate, textWidth);
@@ -2116,7 +2121,7 @@ private function RenderLevelNotice(
         alternateHeight += 4.0*scale;
     }
 
-    W = FMax(alternateWidth, FMax(titleWidth, detailWidth + keyWidth)) + 28.0*scale;
+    W = FMax(alternateWidth, FMax(titleWidth + keyWidth, detailWidth)) + 28.0*scale;
     H = titleHeight + detailHeight + alternateHeight + 24.0*scale;
     X = (C.ClipX - W)*0.5;
     Y = C.ClipY*0.60 - H*0.5;
@@ -2139,16 +2144,16 @@ private function RenderLevelNotice(
     if (keyLabel != "") {
         C.DrawColor = #0x1D465FFF;
         C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + 14.0*scale, Y + titleHeight + 11.0*scale);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8.0*scale, detailHeight + 4.0*scale, 0, 0, 1, 1);
+        C.SetPos(X + W - keyWidth - 6.0*scale, Y + 6.0*scale);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8.0*scale, keyHeight + 4.0*scale, 0, 0, 1, 1);
         C.DrawColor = #0xF1F6FCFF;
         C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + 22.0*scale, Y + titleHeight + 13.0*scale);
+        C.SetPos(X + W - keyWidth + 2.0*scale, Y + 8.0*scale);
         C.DrawTextClipped(keyLabel);
     }
     C.DrawColor = #0xBBD2E4FF;
     C.DrawColor.A = byte(255.0*opacity);
-    C.SetPos(X + 14.0*scale + keyWidth, Y + titleHeight + 13.0*scale);
+    C.SetPos(X + 14.0*scale, Y + titleHeight + 13.0*scale);
     C.DrawTextClipped(detail);
     if (alternate != "") {
         C.SetPos(X + 14.0*scale, Y + titleHeight + detailHeight + 17.0*scale);
@@ -2170,9 +2175,16 @@ private function float GetWorldMarkerOpacity(float viewerDistance, float cameraD
         FClamp((1536.0 - cameraDistance)/768.0, 0.0, 1.0));
 }
 
-private function RenderLevelMarker(Canvas C, vector screen, string title, bool bActive, float opacity, float scale)
+private function RenderLevelMarker(
+    Canvas C,
+    vector screen,
+    string title,
+    bool bActive,
+    float opacity,
+    float scale,
+    optional string useHint)
 {
-    local float X, Y, W, H, textWidth, textHeight, iconSize, oldX, oldY, oldYL;
+    local float X, Y, W, H, textWidth, textHeight, iconSize, oldX, oldY, oldYL, hintWidth, unused;
     local byte oldStyle;
     local Color oldColor, accent;
     local bool bOldCenter;
@@ -2181,14 +2193,18 @@ private function RenderLevelMarker(Canvas C, vector screen, string title, bool b
         return;
     }
 
-    title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0*scale, C.ClipX*0.4) - 36.0*scale);
+    if (useHint != "") {
+        C.TextSize(useHint, hintWidth, unused);
+        hintWidth += 12.0*scale;
+    }
+    title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0*scale, C.ClipX*0.4) - 36.0*scale - hintWidth);
     if (title == "") {
         return;
     }
 
     C.TextSize(title, textWidth, textHeight);
     iconSize = FMax(14.0*scale, textHeight);
-    W = 22.0*scale + iconSize + textWidth;
+    W = 22.0*scale + iconSize + textWidth + hintWidth;
     H = iconSize + 10.0*scale;
     X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
     Y = screen.Y - H - 12.0*scale;
@@ -2231,6 +2247,12 @@ private function RenderLevelMarker(Canvas C, vector screen, string title, bool b
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(X + 14.0*scale + iconSize, Y + (H - textHeight)*0.5);
     C.DrawTextClipped(title);
+    if (useHint != "") {
+        C.DrawColor = accent;
+        C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
+        C.SetPos(X + W - hintWidth + 4.0*scale, Y + (H - textHeight)*0.5);
+        C.DrawTextClipped(useHint);
+    }
 
     C.CurX = oldX;
     C.CurY = oldY;
@@ -2301,7 +2323,12 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
 
         screen = C.WorldToScreen(level.MyTeleporter.Location);
         levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(level.GetLevelName());
-        RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale);
+        if (bShowLocalHints && VSize(level.MyTeleporter.Location - player.Pawn.Location) < MaxLevelInfoDistance) {
+            UpdateLevelUseKey(player, player.Level.TimeSeconds);
+            RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale, LevelUseKey);
+        } else {
+            RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale);
+        }
     }
 
     if (bShowCheckpointMarker) {
@@ -2422,7 +2449,7 @@ private function RenderCheckpointMarker(
         deleteHint = "Delete: clear";
     }
     if (bShowHistoryAction) {
-        historyHint = "Use: history";
+        historyHint = "[Use]";
     }
     if (checkpointInfo.bCheckpointHasLocation || checkpointInfo.bCheckpointPractice
         || checkpointInfo.CheckpointNumber > 0 || checkpointInfo.CheckpointUses > 0) {
@@ -2452,7 +2479,9 @@ private function RenderCheckpointMarker(
 
     C.Font = titleFont;
     titleMaxWidth = contentWidth;
-    if (deleteWidth > 0.0) {
+    if (historyWidth > 0.0) {
+        titleMaxWidth -= historyWidth + 10.0*scale;
+    } else if (deleteWidth > 0.0) {
         titleMaxWidth -= deleteWidth + 10.0*scale;
     }
     title = class'BTStaticUtils'.static.FitMessageText(C, title, titleMaxWidth);
@@ -2462,7 +2491,7 @@ private function RenderCheckpointMarker(
     C.Font = hintFont;
     statusMaxWidth = contentWidth;
     if (historyWidth > 0.0) {
-        statusMaxWidth -= historyWidth + 10.0*scale;
+        statusMaxWidth -= deleteWidth + 10.0*scale;
     }
     statusText = class'BTStaticUtils'.static.FitMessageText(C, statusText, statusMaxWidth);
     C.TextSize(statusText, statusWidth, statusHeight);
@@ -2532,7 +2561,11 @@ private function RenderCheckpointMarker(
     if (deleteHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - deleteWidth - 10.0*scale, textY + (textHeight - deleteHeight)*0.5);
+        if (historyHint != "") {
+            C.SetPos(X + W - deleteWidth - 10.0*scale, textY + textHeight + 2.0*scale + (statusHeight - deleteHeight)*0.5);
+        } else {
+            C.SetPos(X + W - deleteWidth - 10.0*scale, textY + (textHeight - deleteHeight)*0.5);
+        }
         C.DrawTextClipped(deleteHint);
     }
     C.DrawColor = #0xBBD2E4FF;
@@ -2542,7 +2575,7 @@ private function RenderCheckpointMarker(
     if (historyHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - historyWidth - 10.0*scale, textY + textHeight + 2.0*scale + (statusHeight - historyHeight)*0.5);
+        C.SetPos(X + W - historyWidth - 10.0*scale, textY + (textHeight - historyHeight)*0.5);
         C.DrawTextClipped(historyHint);
     }
 
@@ -2558,7 +2591,7 @@ private function RenderCheckpointMarker(
 private function UpdateLevelUseKey(PlayerController player, float now)
 {
     if (now >= NextUseKeyLookup) {
-        LevelUseKey = Repl(player.ConsoleCommand("BINDINGTOKEY Use"), ",", " / ");
+        LevelUseKey = Eval(player.ConsoleCommand("BINDINGTOKEY Use") != "", "[Use]", "");
         NextUseKeyLookup = now + 1.0;
     }
 }
@@ -3783,7 +3816,7 @@ private function float GetHUDRecordWidth(Canvas C, float scale)
     local float labelWidth, labelHeight, timeWidth, timeHeight;
 
     C.TextSize(class'BTStaticUtils'.default.PersonalBestLabel, labelWidth, labelHeight);
-    RecordTimeTextSize(C, "00:00.000", timeWidth, timeHeight,,, scale);
+    RecordTimeTextSize(C, Eval(BTConfig.bShowHUDRecordDeltas, "+00:00.000", "00:00.000"), timeWidth, timeHeight,,, scale);
     return FMin(C.ClipX - COLUMN_PADDING_X*2*scale, FMax(284.0*scale, labelWidth + timeWidth + 120.0*scale));
 }
 
@@ -3791,7 +3824,7 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
 {
     local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
     local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRecord;
-    local float x, y;
+    local float x, y, referenceTime, personalReferenceTime;
     local int place, tiedIndex;
     local bool bPersonalOnPodium, bOldCenter;
 
@@ -3802,8 +3835,14 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
     y = COLUMN_PADDING_Y*scale;
 
     if (ActiveLevel != none) {
+        if (BTConfig.bShowHUDRecordDeltas) {
+            referenceTime = ActiveLevel.GetTopRecord(0, 0).RecordTime;
+        }
         if (MRI.CR.PersonalLevelRecords.RecordLevel == ActiveLevel) {
             personalRecords = MRI.CR.PersonalLevelRecords;
+            if (BTConfig.bShowHUDRecordDeltas) {
+                personalReferenceTime = personalRecords.PersonalBest.RecordTime;
+            }
         }
 
         for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
@@ -3820,25 +3859,36 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
                 }
                 row.PlayerName $= ", " $ tiedRecord.PlayerName;
             }
-            y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale);
+            y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale,,,,,
+                GetHUDRecordGapReference(row.RecordTime, personalRecords.PersonalBest.RecordTime, referenceTime));
         }
 
         if (!bPersonalOnPodium && personalRecords.PersonalBest.Rank > 0) {
             if (y > COLUMN_PADDING_Y*scale) {
                 y += 6.0*scale;
             }
-            if (personalRecords.Better.Rank > 0) {
-                y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth, scale);
+            if (BTConfig.bShowPersonalBestNeighbors && personalRecords.Better.Rank > 0) {
+                y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth, scale,,,,,
+                    personalReferenceTime);
             }
             y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, scale, true);
-            if (personalRecords.Worse.Rank > 0) {
-                y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth, scale);
+            if (BTConfig.bShowPersonalBestNeighbors && personalRecords.Worse.Rank > 0) {
+                y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth, scale,,,,,
+                    personalReferenceTime);
             }
         }
     }
 
     C.bCenter = bOldCenter;
     return y;
+}
+
+private function float GetHUDRecordGapReference(float recordTime, float personalBestTime, float referenceTime)
+{
+    if (recordTime == personalBestTime) {
+        return 0.0;
+    }
+    return referenceTime;
 }
 
 private function DrawTimerWidget(Canvas C)
@@ -4176,7 +4226,8 @@ private function float DrawHUDRecordRow(
     optional bool bPersonalBest,
     optional Texture flag,
     optional bool bGhost,
-    optional bool bViewedGhost)
+    optional bool bViewedGhost,
+    optional float referenceTime)
 {
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
@@ -4186,7 +4237,18 @@ private function float DrawHUDRecordRow(
 
     rankText = string(row.Rank);
     playerName = row.PlayerName;
-    timeText = FormatTimeCompact(row.RecordTime);
+    timeColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(row.Rank, row.bCheckpointTime, bPersonalBest);
+    if (referenceTime > 0.0 && row.Rank > 1 && !bPersonalBest && row.RecordTime != referenceTime) {
+        if (row.RecordTime < referenceTime) {
+            timeText = "-" $ FormatTimeCompact(referenceTime - row.RecordTime);
+            timeColor = default.TimeCheckColor;
+        } else {
+            timeText = "+" $ FormatTimeCompact(row.RecordTime - referenceTime);
+            timeColor = default.TimeNegativeColor;
+        }
+    } else {
+        timeText = FormatTimeCompact(row.RecordTime);
+    }
     C.TextSize("00", rankWidth, textHeight);
     RecordTimeTextSize(C, timeText, timeWidth, timeHeight,,, scale);
     height = FMax(textHeight, timeHeight) + 8.0*scale;
@@ -4204,7 +4266,6 @@ private function float DrawHUDRecordRow(
         // Reserve a full stack and both indicators so every row shares the same time column.
         timeX -= medalWidth;
     }
-    timeColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(row.Rank, row.bCheckpointTime, bPersonalBest);
     nameColor = class'HUD'.default.WhiteColor;
     if (bPersonalBest) {
         playerName = class'BTStaticUtils'.default.PersonalBestLabel;

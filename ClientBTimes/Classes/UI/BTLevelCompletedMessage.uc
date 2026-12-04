@@ -201,7 +201,7 @@ static final function float DrawProgressCount(
     progress = FClamp(elapsed/duration, 0.0, 1.0);
     displayedTotal = total - change + int(change*progress);
     totalText = prefix $ class'BTClient_Interaction'.static.Decimal(displayedTotal);
-    gainText = "+" $ int(Abs(change));
+    gainText = Eval(change < 0, "-", "+") $ int(Abs(change));
 
     oldColor = C.DrawColor;
     oldStyle = C.Style;

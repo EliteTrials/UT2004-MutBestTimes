@@ -4,6 +4,7 @@ class BTGUI_RecordRankingsMultiColumnList extends GUIMultiColumnList;
 var array<BTGUI_RecordRankingsReplicationInfo.sRecordRank> Ranks;
 
 var transient BTClient_ClientReplication CRI;
+var private BTClient_Config RecordDisplayConfig;
 var private GUIToolTip RecordIconToolTip;
 var protected transient bool
     bItemIsSelected,
@@ -18,6 +19,7 @@ function Free()
 {
     super.Free();
     CRI = none;
+    RecordDisplayConfig = none;
 }
 
 function float InternalGetItemHeight( Canvas C )
@@ -238,6 +240,9 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         return;
     }
 
+    if (RecordDisplayConfig == none) {
+        RecordDisplayConfig = class'BTClient_Config'.static.FindSavedData();
+    }
     recordsPRI = CRI.RecordsPRI;
     sortItem = SortData[i].SortItem;
     bItemIsSelected = bSelected;
@@ -371,7 +376,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     }
 
     if (recordsPRI.RecordsSource == "Map") {
-        if (sortItem > 0) {
+        if (sortItem > 0 && (RecordDisplayConfig.bShowRecordDeltas || recordsPRI.RecordRanks[sortItem].PlayerId == CRI.PlayerId)) {
             deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
             if (deltaTime > 0) {
                 deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";

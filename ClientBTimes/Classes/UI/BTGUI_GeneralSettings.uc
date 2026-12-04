@@ -2,7 +2,7 @@
 class BTGUI_GeneralSettings extends GUITabPanel;
 
 var private automated BTGUI_SectionPanel TimersHeading, DisplayHeading, SoundHeading, GameplayHeading;
-var private automated GUILabel TickSoundLabel, LastTickSoundLabel, ToggleKeyLabel;
+var private automated GUILabel ToggleKeyLabel;
 
 var private automated moCheckBox
     cb_ShowZoneActors,
@@ -21,13 +21,7 @@ var private automated moCheckBox
     cb_RenderPathTimerIndexes,
     cb_DisplayPlayerExperience;
 
-var private automated GUIEditBox
-    eb_TickSound,
-    eb_LastTickSound,
-    eb_FailSound,
-    eb_TiedSound,
-    eb_SucceedSound,
-    eb_ToggleKey;
+var private automated GUIEditBox eb_ToggleKey;
 
 delegate OnSettingsChanged(GUIComponent sender);
 
@@ -58,11 +52,6 @@ final function LoadBTConfig(BTClient_Config btConfig)
     cb_PM.Checked( btConfig.bProfesionalMode );
     cb_ABV.Checked( btConfig.bAutoBehindView );
 
-    eb_TickSound.SetText( string(btConfig.TickSound) );
-    eb_LastTickSound.SetText( string(btConfig.LastTickSound) );
-    eb_FailSound.SetText( string(btConfig.FailSound) );
-    eb_TiedSound.SetText(string(btConfig.TiedSound));
-    eb_SucceedSound.SetText( string(btConfig.NewSound) );
     eb_ToggleKey.SetText( class'Interactions'.static.GetFriendlyName( btConfig.RankingTableKey ) );
 
     cb_RenderPathTimers.Checked( btConfig.bRenderPathTimers );
@@ -84,11 +73,6 @@ final function SaveBTConfig(BTClient_Config btConfig)
     btConfig.bDisplayFullTime = cb_DFT.IsChecked();
     btConfig.bProfesionalMode = cb_PM.IsChecked();
     btConfig.bAutoBehindView = cb_ABV.IsChecked();
-    btConfig.TickSound = Sound(DynamicLoadObject( eb_TickSound.GetText(), Class'Sound', True ));
-    btConfig.LastTickSound = Sound(DynamicLoadObject( eb_LastTickSound.GetText(), Class'Sound', True ));
-    btConfig.FailSound = Sound(DynamicLoadObject( eb_FailSound.GetText(), Class'Sound', True ));
-    btConfig.TiedSound = Sound(DynamicLoadObject(eb_TiedSound.GetText(), Class'Sound', True));
-    btConfig.NewSound = Sound(DynamicLoadObject( eb_SucceedSound.GetText(), Class'Sound', True ));
     btConfig.RankingTableKey = class'BTClient_Config'.static.ConvertToKey(eb_ToggleKey.GetText());
     btConfig.bRenderPathTimers = cb_RenderPathTimers.IsChecked();
     btConfig.bRenderPathTimerIndex = cb_RenderPathTimerIndexes.IsChecked();
@@ -250,62 +234,10 @@ defaultproperties
     End Object
     cb_PTS=PTS
 
-    Begin Object Class=GUILabel Name=oTickSoundLabel
-        Caption="Timer Tick"
-        WinLeft=0.519
-        WinTop=0.145
-        WinWidth=0.165
-        WinHeight=0.05
-        TextAlign=TXTA_Left
-        TextFont="UT2SmallFont"
-        TextColor=(R=166,G=205,B=225,A=255)
-        bTransparent=true
-    End Object
-    TickSoundLabel=oTickSoundLabel
-
-    Begin Object class=GUIEditBox name=TickSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.145
-        WinLeft=0.695
-        WinWidth=0.291
-        WinHeight=0.050000
-        FontScale=FNS_Small
-        Hint="Path to the sound to play for timer ticks"
-        OnChange=InternalOnChange
-    End Object
-    eb_TickSound=TickSound
-
-    Begin Object Class=GUILabel Name=oLastTickSoundLabel
-        Caption="Final Tick"
-        WinLeft=0.519
-        WinTop=0.205
-        WinWidth=0.165
-        WinHeight=0.05
-        TextAlign=TXTA_Left
-        TextFont="UT2SmallFont"
-        TextColor=(R=166,G=205,B=225,A=255)
-        bTransparent=true
-    End Object
-    LastTickSoundLabel=oLastTickSoundLabel
-
-    Begin Object class=GUIEditBox name=LastTickSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.205
-        WinLeft=0.695
-        WinWidth=0.291
-        WinHeight=0.050000
-        FontScale=FNS_Small
-        Hint="Path to the final sound to play for timer ticks"
-        OnChange=InternalOnChange
-    End Object
-    eb_LastTickSound=LastTickSound
-
     Begin Object class=moCheckBox name=OIF
-        WinTop=0.265
+        WinTop=0.175
         WinLeft=0.519
-        WinWidth=0.165
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="Record Missed"
         Hint="Record failure notifications will play a sound"
@@ -314,23 +246,10 @@ defaultproperties
     End Object
     cb_OIF=OIF
 
-    Begin Object class=GUIEditBox name=FailSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.265
-        WinLeft=0.695
-        WinWidth=0.291
-        WinHeight=0.050000
-        FontScale=FNS_Small
-        Hint="Path to the sound to play on a record failure"
-        OnChange=InternalOnChange
-    End Object
-    eb_FailSound=FailSound
-
     Begin Object class=moCheckBox name=OIN
-        WinTop=0.325
+        WinTop=0.265
         WinLeft=0.519
-        WinWidth=0.165
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="New Record"
         Hint="New record notifications will play a sound"
@@ -339,23 +258,10 @@ defaultproperties
     End Object
     cb_OIN=OIN
 
-    Begin Object class=GUIEditBox name=SucceedSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.325
-        WinLeft=0.695
-        WinWidth=0.291
-        WinHeight=0.050000
-        FontScale=FNS_Small
-        Hint="Path to the sound to play on a new record"
-        OnChange=InternalOnChange
-    End Object
-    eb_SucceedSound=SucceedSound
-
     Begin Object class=moCheckBox name=OTied
-        WinTop=0.385
+        WinTop=0.355
         WinLeft=0.519
-        WinWidth=0.165
+        WinWidth=0.467
         WinHeight=0.048125
         Caption="Record Tied"
         Hint="Tied record notifications will play a sound"
@@ -363,19 +269,6 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     cb_OTied=OTied
-
-    Begin Object class=GUIEditBox name=TiedSound
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.385
-        WinLeft=0.695
-        WinWidth=0.291
-        WinHeight=0.050000
-        FontScale=FNS_Small
-        Hint="Path to the sound to play when a record is tied"
-        OnChange=InternalOnChange
-    End Object
-    eb_TiedSound=TiedSound
 
     Begin Object Class=BTGUI_SectionPanel Name=oGameplayHeading
         Caption="GAMEPLAY"

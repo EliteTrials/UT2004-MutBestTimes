@@ -54,7 +54,10 @@ var() globalconfig
     bDodgeTimerAboveSpeed,
     bShowDodgeDirectionalArrows,
     bDisplayPlayerExperience,
-    bShowRecordIcons;
+    bShowRecordIcons,
+    bShowRecordDeltas,
+    bShowPersonalBestNeighbors,
+    bShowHUDRecordDeltas;
 
 #exec obj load file="MenuSounds.uax"
 
@@ -185,6 +188,9 @@ final function ResetSavedData()
 {
     RankingTableKey                 = default.RankingTableKey;
     bShowRecordIcons               = default.bShowRecordIcons;
+    bShowRecordDeltas              = default.bShowRecordDeltas;
+    bShowPersonalBestNeighbors     = default.bShowPersonalBestNeighbors;
+    bShowHUDRecordDeltas           = default.bShowHUDRecordDeltas;
     BestTimesHUDScale               = default.BestTimesHUDScale;
     RecordsHUDScale                 = default.RecordsHUDScale;
     RunTimerHUDScale                = default.RunTimerHUDScale;
@@ -237,6 +243,9 @@ defaultproperties
     RankingTableKey=IK_F12
     ScreenFontSize=1
     bShowRecordIcons=false
+    bShowRecordDeltas=true
+    bShowPersonalBestNeighbors=true
+    bShowHUDRecordDeltas=true
     BestTimesHUDScale=1.0
     RecordsHUDScale=1.0
     RunTimerHUDScale=1.0
@@ -251,8 +260,8 @@ defaultproperties
     TickSound=Sound'MenuSounds.select3'
     LastTickSound=Sound'MenuSounds.denied1'
 
-    bBaseTimeLeftOnPersonal=false
-    bTimeCountDown=false
+    bBaseTimeLeftOnPersonal=true
+    bTimeCountDown=true
     bShowZoneActors=False
     bShowGhostMarkerArrows=True
     bFadeTextColors=true

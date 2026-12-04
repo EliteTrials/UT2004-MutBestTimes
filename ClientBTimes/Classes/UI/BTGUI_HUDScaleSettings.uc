@@ -2,7 +2,7 @@
 class BTGUI_HUDScaleSettings extends GUITabPanel;
 
 var private automated BTGUI_SectionPanel OverallPanel, AreasPanel;
-var private automated moCheckBox ShowRecordIcons;
+var private automated moCheckBox ShowRecordIcons, ShowRecordDeltas, ShowPersonalBestNeighbors, ShowHUDRecordDeltas;
 var private automated moNumericEdit
     BestTimesHUDScale,
     RecordsHUDScale,
@@ -40,6 +40,9 @@ final function LoadBTConfig(BTClient_Config config)
     StatusHUDScale.SetValue(Round(config.StatusHUDScale*100.0));
     ScoreboardHUDScale.SetValue(Round(config.ScoreboardHUDScale*100.0));
     ShowRecordIcons.Checked(config.bShowRecordIcons);
+    ShowRecordDeltas.Checked(config.bShowRecordDeltas);
+    ShowPersonalBestNeighbors.Checked(config.bShowPersonalBestNeighbors);
+    ShowHUDRecordDeltas.Checked(config.bShowHUDRecordDeltas);
 }
 
 final function SaveBTConfig(BTClient_Config config)
@@ -54,6 +57,9 @@ final function SaveBTConfig(BTClient_Config config)
     config.StatusHUDScale = StatusHUDScale.GetValue()/100.0;
     config.ScoreboardHUDScale = ScoreboardHUDScale.GetValue()/100.0;
     config.bShowRecordIcons = ShowRecordIcons.IsChecked();
+    config.bShowRecordDeltas = ShowRecordDeltas.IsChecked();
+    config.bShowPersonalBestNeighbors = ShowPersonalBestNeighbors.IsChecked();
+    config.bShowHUDRecordDeltas = ShowHUDRecordDeltas.IsChecked();
 }
 
 defaultproperties
@@ -216,7 +222,7 @@ defaultproperties
     ScoreboardHUDScale=oScoreboardHUDScale
 
     Begin Object Class=moCheckBox Name=oShowRecordIcons
-        Caption="Show Record Icons"
+        Caption="Show Record Medals"
         Hint="Show medals and record indicators. Ghost race rows always keep their ghost icon."
         WinTop=0.678
         WinLeft=0.016
@@ -226,4 +232,40 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     ShowRecordIcons=oShowRecordIcons
+
+    Begin Object Class=moCheckBox Name=oShowRecordDeltas
+        Caption="Show Record Deltas"
+        Hint="Show time differences for other records. Your personal best and first place always keep their deltas."
+        WinTop=0.678
+        WinLeft=0.520
+        WinWidth=0.459
+        WinHeight=0.043
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    ShowRecordDeltas=oShowRecordDeltas
+
+    Begin Object Class=moCheckBox Name=oShowPersonalBestNeighbors
+        Caption="Show Records Around Personal Best"
+        Hint="Show the records immediately above and below your personal best in the HUD."
+        WinTop=0.735
+        WinLeft=0.016
+        WinWidth=0.459
+        WinHeight=0.043
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    ShowPersonalBestNeighbors=oShowPersonalBestNeighbors
+
+    Begin Object Class=moCheckBox Name=oShowHUDRecordDeltas
+        Caption="Show HUD Record Gaps"
+        Hint="Compare top records to first place and nearby records to your personal best."
+        WinTop=0.792
+        WinLeft=0.016
+        WinWidth=0.459
+        WinHeight=0.043
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    ShowHUDRecordDeltas=oShowHUDRecordDeltas
 }

@@ -596,7 +596,7 @@ private function ReceiveBriefing()
         RecapStandingValue = "#" $ briefing.Rank;
         RecapRatingValue = string(briefing.Rating);
         if (RecapRankChange != 0) {
-            RecapRankDelta = Eval(RecapRankChange > 0, "+", "") $ RecapRankChange;
+            RecapRankDelta = Eval(RecapRankChange < 0, "+", "") $ (-RecapRankChange);
         }
         if (Abs(briefing.Recap.RatingChange) >= 0.01) {
             RecapRatingDelta = SignedNumber(briefing.Recap.RatingChange);
