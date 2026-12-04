@@ -57,6 +57,7 @@ defaultproperties
     Mesh=SkeletalMesh'SkaarjAnims.Skaarj_Skel'
 
     Physics=PHYS_None
+    bPhysicsAnimUpdate=false
     RotationRate=(Yaw=0,Roll=0,Pitch=0)
     bServerMoveSetPawnRot=false
     bUseDynamicLights=false

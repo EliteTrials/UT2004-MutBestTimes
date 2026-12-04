@@ -18,6 +18,8 @@ struct sItem
     var() string ID;
     var() string Type;
     var() string ItemClass;
+    /** Optional GUI-only render class and overlay for items implemented by gameplay scripts. */
+    var() string PreviewClass, PreviewOverlay;
     var() int Cost;
     var() string Desc;
     var() string IMG;
@@ -531,14 +533,20 @@ final function GetPlayerItemMetadata(
 
     item.Name = Items[itemIndex].Name;
     item.ItemClass = Items[itemIndex].ItemClass;
+    if (Items[itemIndex].PreviewClass != "") {
+        item.ItemClass = Items[itemIndex].PreviewClass;
+    }
     item.ItemType = Items[itemIndex].Type;
     item.Desc = Items[itemIndex].Desc;
     item.Access = Items[itemIndex].Access;
     item.Rarity = Items[itemIndex].Rarity;
     item.IconTexture = Items[itemIndex].CachedIMG;
-    for (i = 0; i < Items[itemIndex].Vars.Length; ++i) {
-        if (Divide(Items[itemIndex].Vars[i], ":", key, value) && key ~= "OverlayMat") {
-            item.PreviewOverlay = value;
+    item.PreviewOverlay = Items[itemIndex].PreviewOverlay;
+    if (item.PreviewOverlay == "") {
+        for (i = 0; i < Items[itemIndex].Vars.Length; ++i) {
+            if (Divide(Items[itemIndex].Vars[i], ":", key, value) && key ~= "OverlayMat") {
+                item.PreviewOverlay = value;
+            }
         }
     }
 }

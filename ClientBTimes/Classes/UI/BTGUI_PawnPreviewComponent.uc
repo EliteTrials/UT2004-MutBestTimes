@@ -11,15 +11,17 @@ struct PreviewBounds
     var float Left, Top, Width, Height;
 };
 
-struct PreviewVehicle
+struct PreviewModel
 {
     var BTGUI_ItemPreviewProp Model;
-    var float Distance;
+    var float Distance, Radius;
+    var vector CenterOffset;
 };
 
 var private array<BTGUI_ItemPreviewProp> ItemModels;
 var private array<BTClient_PreviewTrailer> ItemTrailers;
-var private array<PreviewVehicle> ItemVehicles;
+var private array<PreviewModel> StandaloneModels;
+var private BTGUI_ItemPreviewProp HeldWeaponModel;
 var private string PreviewItemId;
 var private bool bHasVisualPreview, bShowingLoadout;
 
@@ -68,7 +70,7 @@ function OnInternalRender( Canvas C )
 {
     local vector camLoc, x, y, z, pivot;
     local rotator camRot, previewRot;
-    local PreviewBounds viewportBounds, vehicleBounds;
+    local PreviewBounds viewportBounds, modelBounds;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY;
     local byte oldStyle;
     local Color oldDrawColor;
@@ -98,23 +100,23 @@ function OnInternalRender( Canvas C )
     viewportBounds.Width = ActualWidth() - 16.0;
     viewportBounds.Height = ActualHeight() - 44.0;
 
-    if (ItemVehicles.Length > 0 && !bShowingLoadout) {
+    if (StandaloneModels.Length > 0 && !bShowingLoadout) {
         previewRot.Yaw -= 6500;
-        DrawVehicles(C, viewportBounds, pivot, x, previewRot);
+        DrawStandaloneModels(C, viewportBounds, camLoc, pivot, x, previewRot);
     } else {
-        if (ItemVehicles.Length > 0) {
-            vehicleBounds = viewportBounds;
-            vehicleBounds.Height = viewportBounds.Height*0.37;
-            vehicleBounds.Top += viewportBounds.Height - vehicleBounds.Height;
-            viewportBounds.Height -= vehicleBounds.Height;
+        if (StandaloneModels.Length > 0) {
+            modelBounds = viewportBounds;
+            modelBounds.Height = viewportBounds.Height*0.37;
+            modelBounds.Top += viewportBounds.Height - modelBounds.Height;
+            viewportBounds.Height -= modelBounds.Height;
         }
         if (bHasVisualPreview) {
             previewRot.Yaw -= 2900;
         }
         DrawCharacter(C, viewportBounds, pivot, x, y, z, previewRot);
-        if (ItemVehicles.Length > 0) {
+        if (StandaloneModels.Length > 0) {
             previewRot.Yaw -= 3600;
-            DrawVehicles(C, vehicleBounds, pivot, x, previewRot);
+            DrawStandaloneModels(C, modelBounds, camLoc, pivot, x, previewRot);
         }
     }
 
@@ -144,7 +146,14 @@ private function DrawCharacter(
     Pawn3D.SetRotation(previewRot);
     Pawn3D.PrePivot = vect(0, 0, 0);
     Pawn3D.SetLocation(pivot + pullback*forward);
+    // The pawn render resolves the socket transform and draws visible attachments.
+    if (HeldWeaponModel != none) {
+        HeldWeaponModel.bHidden = false;
+    }
     DrawPreviewActor(C, Pawn3D, viewportBounds, true);
+    if (HeldWeaponModel != none) {
+        HeldWeaponModel.bHidden = true;
+    }
 
     if (ItemModels.Length > 0) {
         head = Pawn3D.GetBoneCoords('head');
@@ -160,24 +169,44 @@ private function DrawCharacter(
     }
 }
 
-private function DrawVehicles(Canvas C, PreviewBounds viewportBounds, vector pivot, vector forward, rotator previewRot)
+private function DrawStandaloneModels(
+    Canvas C,
+    PreviewBounds viewportBounds,
+    vector cameraLocation,
+    vector pivot,
+    vector forward,
+    rotator previewRot)
 {
     local PreviewBounds cell;
     local BTGUI_ItemPreviewProp model;
     local int i, columns, rows;
-    local float pullback;
+    local float pullback, viewportLimit, radius, distance;
+    local rotator modelRot;
 
-    columns = Min(ItemVehicles.Length, 3);
-    rows = (ItemVehicles.Length + columns - 1)/columns;
+    columns = Min(StandaloneModels.Length, 3);
+    rows = (StandaloneModels.Length + columns - 1)/columns;
     cell.Width = viewportBounds.Width/columns;
     cell.Height = viewportBounds.Height/rows;
     pullback = FMax(0.0, cell.Width/(2.0*cell.Height) - 1.0)*Pawn3DPivot.X;
-    for (i = 0; i < ItemVehicles.Length; ++i) {
-        model = ItemVehicles[i].Model;
+    // At 90 degrees horizontal FOV, fit the sphere inside 76% of the shorter viewport edge.
+    viewportLimit = 0.76*FMin(1.0, cell.Height/cell.Width);
+    for (i = 0; i < StandaloneModels.Length; ++i) {
+        model = StandaloneModels[i].Model;
         cell.Left = viewportBounds.Left + (i - (i/columns)*columns)*cell.Width;
         cell.Top = viewportBounds.Top + (i/columns)*cell.Height;
-        model.SetRotation(previewRot);
-        model.SetLocation(pivot + (ItemVehicles[i].Distance + pullback)*forward);
+        radius = StandaloneModels[i].Radius;
+        if (radius > 0.0) {
+            modelRot = previewRot;
+            modelRot.Yaw -= 6000;
+            // Third-person weapon meshes are authored for the hand socket.
+            modelRot.Roll += 32768;
+            distance = FMax(radius + 12.0, radius*Sqrt(1.0 + Square(viewportLimit))/viewportLimit);
+            model.SetRotation(modelRot);
+            model.SetLocation(cameraLocation + distance*forward - (StandaloneModels[i].CenterOffset >> modelRot));
+        } else {
+            model.SetRotation(previewRot);
+            model.SetLocation(pivot + (StandaloneModels[i].Distance + pullback)*forward);
+        }
         DrawPreviewActor(C, model, cell, true);
     }
 }
@@ -212,15 +241,16 @@ final function ClearPlayerItem()
 
     if (Pawn3D != none && bHasVisualPreview) {
         Pawn3D.ClearPreview();
+        Pawn3D.LoopAnim(Pawn3D.IdleRestAnim, 1.0);
     }
     for (i = 0; i < ItemModels.Length; ++i) {
         if (ItemModels[i] != none) {
             ItemModels[i].Destroy();
         }
     }
-    for (i = 0; i < ItemVehicles.Length; ++i) {
-        if (ItemVehicles[i].Model != none) {
-            ItemVehicles[i].Model.Destroy();
+    for (i = 0; i < StandaloneModels.Length; ++i) {
+        if (StandaloneModels[i].Model != none) {
+            StandaloneModels[i].Model.Destroy();
         }
     }
     for (i = 0; i < ItemTrailers.Length; ++i) {
@@ -228,8 +258,13 @@ final function ClearPlayerItem()
             ItemTrailers[i].Destroy();
         }
     }
+    if (HeldWeaponModel != none) {
+        Pawn3D.DetachFromBone(HeldWeaponModel);
+        HeldWeaponModel.Destroy();
+        HeldWeaponModel = none;
+    }
     ItemModels.Length = 0;
-    ItemVehicles.Length = 0;
+    StandaloneModels.Length = 0;
     ItemTrailers.Length = 0;
     PreviewItemId = "";
     bHasVisualPreview = false;
@@ -249,6 +284,9 @@ final function bool ApplyPlayerItem(BTClient_ClientReplication.sPlayerItemClient
     ClearPlayerItem();
     PreviewItemId = item.Id;
     bHasVisualPreview = BuildPlayerItemPreview(item);
+    if (bHasVisualPreview) {
+        UpdateAttachmentAnimation();
+    }
     return bHasVisualPreview;
 }
 
@@ -266,6 +304,19 @@ final function ApplyLoadout(out array<BTClient_ClientReplication.sPlayerItemClie
             bHasVisualPreview = true;
         }
     }
+    if (bHasVisualPreview) {
+        UpdateAttachmentAnimation();
+    }
+}
+
+private function UpdateAttachmentAnimation()
+{
+    local name runAnim;
+
+    runAnim = Pawn3D.MovementAnims[0];
+    if ((HeldWeaponModel != none || ItemModels.Length > 0 || ItemTrailers.Length > 0) && Pawn3D.HasAnim(runAnim)) {
+        Pawn3D.LoopAnim(runAnim, 1.0);
+    }
 }
 
 private function bool BuildPlayerItemPreview(BTClient_ClientReplication.sPlayerItemClient item)
@@ -276,7 +327,6 @@ private function bool BuildPlayerItemPreview(BTClient_ClientReplication.sPlayerI
     local Vehicle playerVehicle;
     local PlayerController player;
     local BTGUI_ItemPreviewProp model;
-    local int index;
 
     if (item.Id ~= "Trailer" || item.ItemType ~= "FeetTrailer" || item.ItemType ~= "Trailer") {
         return BuildTrailerPreview();
@@ -290,6 +340,9 @@ private function bool BuildPlayerItemPreview(BTClient_ClientReplication.sPlayerI
     }
     if (item.PreviewOverlay != "") {
         overlay = Material(DynamicLoadObject(item.PreviewOverlay, class'Material', true));
+    }
+    if (ClassIsChildOf(source, class'Weapon')) {
+        return BuildWeaponPreview(class<Weapon>(source), overlay);
     }
     if (ClassIsChildOf(source, class'Vehicle')) {
         if (source.default.Mesh == none && source.default.StaticMesh == none) {
@@ -307,10 +360,7 @@ private function bool BuildPlayerItemPreview(BTClient_ClientReplication.sPlayerI
         if (model == none) {
             return false;
         }
-        index = ItemVehicles.Length;
-        ItemVehicles.Length = index + 1;
-        ItemVehicles[index].Model = model;
-        ItemVehicles[index].Distance = FMax(20.0, source.default.CollisionRadius*1.35);
+        AddStandaloneModel(model, FMax(20.0, source.default.CollisionRadius*1.35));
         return true;
     }
     if (ClassIsChildOf(Pawn3D.Class, source)) {
@@ -333,6 +383,90 @@ private function bool BuildPlayerItemPreview(BTClient_ClientReplication.sPlayerI
     }
     ItemModels[ItemModels.Length] = model;
     return true;
+}
+
+private function AddStandaloneModel(BTGUI_ItemPreviewProp model, float distance, optional bool bFitBounds)
+{
+    local int index;
+    local plane renderSphere;
+    local vector center;
+
+    index = StandaloneModels.Length;
+    StandaloneModels.Length = index + 1;
+    StandaloneModels[index].Model = model;
+    StandaloneModels[index].Distance = distance;
+    if (bFitBounds) {
+        renderSphere = model.GetRenderBoundingSphere();
+        center.X = renderSphere.X;
+        center.Y = renderSphere.Y;
+        center.Z = renderSphere.Z;
+        StandaloneModels[index].CenterOffset = (center - model.Location) << model.Rotation;
+        StandaloneModels[index].Radius = renderSphere.W;
+    }
+}
+
+private function bool BuildWeaponPreview(class<Weapon> weaponClass, Material overlay)
+{
+    local PlayerController player;
+    local Pawn sourcePawn;
+    local BTGUI_ItemPreviewProp model;
+    local class<Weapon> resolvedClass;
+    local class<xWeaponAttachment> attachmentClass;
+    local name idleAnim;
+
+    if (weaponClass == class'Weapon') {
+        player = PlayerController(Pawn3D.Owner);
+        if (player != none) {
+            sourcePawn = player.Pawn;
+            if (Vehicle(sourcePawn) != none) {
+                sourcePawn = Vehicle(sourcePawn).Driver;
+            }
+        }
+        if (sourcePawn != none && sourcePawn.Weapon != none) {
+            resolvedClass = sourcePawn.Weapon.Class;
+            model = CreateWeaponModel(resolvedClass, overlay);
+        }
+        if (model == none) {
+            resolvedClass = class'ShieldGun';
+            model = CreateWeaponModel(resolvedClass, overlay);
+        }
+    } else {
+        resolvedClass = weaponClass;
+        model = CreateWeaponModel(resolvedClass, overlay);
+    }
+
+    if (model == none) {
+        return false;
+    }
+    attachmentClass = class<xWeaponAttachment>(resolvedClass.default.AttachmentClass);
+    if (bShowingLoadout && HeldWeaponModel == none && attachmentClass != none
+        && model.Mesh == attachmentClass.default.Mesh
+        && Pawn3D.AttachToBone(model, Pawn3D.GetWeaponBoneFor(none))) {
+        HeldWeaponModel = model;
+        model.SetRelativeLocation(attachmentClass.default.RelativeLocation);
+        model.SetRelativeRotation(attachmentClass.default.RelativeRotation);
+        idleAnim = Pawn3D.IdleRifleAnim;
+        if (attachmentClass.default.bHeavy) {
+            idleAnim = Pawn3D.IdleHeavyAnim;
+        }
+        if (Pawn3D.HasAnim(idleAnim)) {
+            Pawn3D.LoopAnim(idleAnim, 1.0);
+        }
+    } else {
+        AddStandaloneModel(model, 0.0, true);
+    }
+    return true;
+}
+
+private function BTGUI_ItemPreviewProp CreateWeaponModel(class<Weapon> weaponClass, Material overlay)
+{
+    local BTGUI_ItemPreviewProp model;
+
+    model = CreateItemModel(weaponClass.default.AttachmentClass, overlay);
+    if (model == none) {
+        model = CreateItemModel(weaponClass, overlay);
+    }
+    return model;
 }
 
 private function BTGUI_ItemPreviewProp CreateItemModel(class<Actor> source, Material overlay)
