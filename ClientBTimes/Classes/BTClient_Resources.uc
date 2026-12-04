@@ -156,12 +156,12 @@ static final function DrawScaledHUDNotification(Canvas C, string message, out fl
     C.Font = oldFont;
 }
 
-static final function Font GetHUDTextFont(int baseIndex, optional float scale)
+static final function Font GetHUDTextFont(int baseIndex, optional float scale, optional int smallerSteps)
 {
     if (scale > 0.0 && scale != 1.0) {
         baseIndex = GetNearestHUDFontIndex(default.HUDTextHeights[baseIndex]*scale);
     }
-    return class'HUDBase'.static.LoadFontStatic(baseIndex);
+    return class'HUDBase'.static.LoadFontStatic(Clamp(baseIndex + smallerSteps, 0, arraycount(default.HUDTextHeights) - 1));
 }
 
 static final function Font GetScaledHUDTextFont(Canvas C, Font sourceFont, float scale)

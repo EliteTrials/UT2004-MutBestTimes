@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 683;
+const BTClientBuildRevision = 699;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -405,6 +405,10 @@ function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta 
 
     if( Action == IST_Press )
     {
+        if (TryActivateTrialScoreboard(Key)) {
+            return true;
+        }
+
         if ((Key == IK_LeftMouse || Key == IK_RightMouse) && TryStopGhostWatch()) {
             return true;
         }
@@ -456,6 +460,61 @@ function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta 
         ObserveCooldownFirePress(Key);
     }
     return false;
+}
+
+static final function bool IsKeyBoundToCommand(PlayerController player, int key, string command)
+{
+    local array<string> actions;
+    local string keyName, binding, action;
+    local int i, separator;
+
+    keyName = player.ConsoleCommand("KEYNAME" @ key);
+    binding = player.ConsoleCommand("KEYBINDING" @ keyName);
+    Split(Repl(binding, Chr(9), " "), "|", actions);
+    for (i = 0; i < actions.Length; ++i) {
+        action = actions[i];
+        while (Left(action, 1) == " ") {
+            action = Mid(action, 1);
+        }
+        separator = InStr(action, " ");
+        if (separator >= 0) {
+            action = Left(action, separator);
+        }
+        if (action ~= command) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+private function bool TryActivateTrialScoreboard(EInputKey key)
+{
+    local PlayerController player;
+    local HUD hud;
+    local BTClient_TrialScoreBoard scoreboard;
+    local GUIController controller;
+
+    player = ViewportOwner.Actor;
+    hud = player.myHUD;
+    if (hud == none || !hud.bShowScoreBoard || hud.bHideHUD || hud.bShowLocalStats || hud.bShowDebugInfo) {
+        return false;
+    }
+
+    scoreboard = BTClient_TrialScoreBoard(hud.ScoreBoard);
+    controller = GUIController(ViewportOwner.GUIController);
+    if (scoreboard == none || controller == none || controller.ActivePage != none
+        || !IsKeyBoundToCommand(player, int(key), "Fire")
+        || !controller.OpenMenu(string(class'BTGUI_TrialScoreboardPage'))) {
+        return false;
+    }
+
+    BTGUI_TrialScoreboardPage(controller.ActivePage).BindScoreboard(scoreboard);
+    if (key == IK_LeftMouse) {
+        controller.bIgnoreNextRelease = true;
+    }
+
+    return true;
 }
 
 private function bool TrySetCheckpoint()

@@ -435,13 +435,13 @@ replication
         CPRI;
 
     reliable if (bNetInitial || bNetDirty)
-        RunTimer;
+        RunTimer, PlayerId;
 
     reliable if (bNetOwner && bNetDirty)
         PersonalLevelRecords;
 
     reliable if( bNetOwner )
-        ProhibitedCappingPawn, PlayerId, bCanResumeCheckpoint, CheckpointResumeStart,
+        ProhibitedCappingPawn, bCanResumeCheckpoint, CheckpointResumeStart,
         bOpenTrialBriefing;
 
     reliable if( Role == ROLE_Authority )

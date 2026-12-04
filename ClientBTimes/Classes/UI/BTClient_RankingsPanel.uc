@@ -190,9 +190,10 @@ private function InternalOnQueryPlayer(coerce string playerId)
     }
 }
 
-private function InternalOnQueryPlayerRecords(string playerId)
+final function ShowPlayerRecords(string playerId)
 {
-    if (playerId != "" && Tabs.ActivateTabByPanel(RecordsScoreboard, true)) {
+    Connect();
+    if (playerId != "" && Client != none && Tabs.ActivateTabByPanel(RecordsScoreboard, true)) {
         RecordsScoreboard.QueryPlayerRecords(playerId);
     }
 }
@@ -308,7 +309,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_PlayerRankingsScoreboard Name=oPlayersPanel
         OnQueryPlayer=InternalOnQueryPlayer
-        OnQueryPlayerRecords=InternalOnQueryPlayerRecords
+        OnQueryPlayerRecords=ShowPlayerRecords
     End Object
     PlayersScoreboard=oPlayersPanel
 
@@ -329,7 +330,7 @@ defaultproperties
         WinHeight=0.940
         WinTop=0.010
         WinLeft=0.650
-        OnQueryPlayerRecords=InternalOnQueryPlayerRecords
+        OnQueryPlayerRecords=ShowPlayerRecords
         OnQueryMapRecords=InternalOnQueryMapRecords
     End Object
     QueryPanel=oQueryPanel
