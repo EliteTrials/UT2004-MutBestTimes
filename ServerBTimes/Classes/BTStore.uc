@@ -361,7 +361,7 @@ final function Cache()
             }
         }
 
-        if( Items[i].bAdminGiven )
+        if( Items[i].bAdminGiven && Items[i].Access != Vaulted )
         {
             Items[i].Access = Admin;
         }
@@ -394,7 +394,7 @@ final function Material GetCategoryIcon(string categoryName)
     local string matchedCategory;
 
     for (i = 0; i < Items.Length; ++i) {
-        if (Items[i].CachedIMG == none) {
+        if (Items[i].CachedIMG == none || Items[i].Access == Vaulted) {
             continue;
         }
 
@@ -520,6 +520,27 @@ tryagain:
 final function float GetResalePrice( int itemIndex )
 {
     return Items[itemIndex].Cost*0.25;
+}
+
+final function GetPlayerItemMetadata(
+    int itemIndex,
+    out BTClient_ClientReplication.sPlayerItemClient item)
+{
+    local int i;
+    local string key, value;
+
+    item.Name = Items[itemIndex].Name;
+    item.ItemClass = Items[itemIndex].ItemClass;
+    item.ItemType = Items[itemIndex].Type;
+    item.Desc = Items[itemIndex].Desc;
+    item.Access = Items[itemIndex].Access;
+    item.Rarity = Items[itemIndex].Rarity;
+    item.IconTexture = Items[itemIndex].CachedIMG;
+    for (i = 0; i < Items[itemIndex].Vars.Length; ++i) {
+        if (Divide(Items[itemIndex].Vars[i], ":", key, value) && key ~= "OverlayMat") {
+            item.PreviewOverlay = value;
+        }
+    }
 }
 
 /** Called when an item is activated/deactivated either through the store or via a programmatic function. */
@@ -658,7 +679,7 @@ private final function ApplyOwnedItems( Actor other, BTServer_PlayersData data, 
         }
 
         itemSlot = FindItemByID( data.Player[playerSlot].Inventory.BoughtItems[i].ID );
-        if( itemSlot == -1 || Items[itemSlot].ApplyOn != target )
+        if( itemSlot == -1 || Items[itemSlot].Access == Vaulted || Items[itemSlot].ApplyOn != target )
         {
             continue;
         }
@@ -667,7 +688,7 @@ private final function ApplyOwnedItems( Actor other, BTServer_PlayersData data, 
         {
             for( curType = 0; curType < addedTypes.Length; ++ curType )
             {
-                if( addedTypes[curType] == Items[itemSlot].Type )
+                if( addedTypes[curType] ~= Items[itemSlot].Type )
                 {
                     bIsKnown = true;
                     break;
@@ -693,6 +714,10 @@ public final function bool ActivateItem( Actor other, int index )
 {
     local class<Actor> itemClass;
     local Actor itemObject;
+
+    if (Items[index].Access == Vaulted) {
+        return false;
+    }
 
     // Items with no defined class should always return true e.g. Experience booster items.
     if( Items[index].ItemClass == "" )
@@ -749,6 +774,11 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
 {
     local int playerSlot;
 
+    if (Items[index].Access == Vaulted) {
+        msg = Items[index].Name @ "has been vaulted and can no longer be bought.";
+        return false;
+    }
+
     playerSlot = CRI.myPlayerSlot;
     if( PDat.HasItem( playerSlot, Items[index].Id ) )
     {
@@ -793,11 +823,6 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
 
         case Private:
             msg = "Sorry" @ Items[index].Name @ "is an exclusive item!";
-            return false;
-            break;
-
-        case Vaulted:
-            msg = "Sorry" @ Items[index].Name @ "has been vaulted and can no longer be bought!";
             return false;
             break;
 

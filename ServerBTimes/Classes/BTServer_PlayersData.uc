@@ -291,7 +291,7 @@ final function bool HasEquippedItemOfType( MutBestTimes BT, int playerIndex, str
         }
 
         itemIndex = BT.Store.FindItemById(Player[playerIndex].Inventory.BoughtItems[i].ID);
-        if (itemIndex == -1) { // no longer in store?
+        if (itemIndex == -1 || BT.Store.Items[itemIndex].Access == Vaulted) {
             continue;
         }
 

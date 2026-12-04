@@ -44,7 +44,6 @@ final private function SendPlayerItem( int index )
     local int itemIndex;
 
     item.Id = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].ID;
-    item.bEnabled = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].bEnabled;
 
     itemIndex = BT.Store.FindItemByID( item.Id );
     if (itemIndex == -1) // Can happen if a player has an item that is longer available in the store.
@@ -52,10 +51,9 @@ final private function SendPlayerItem( int index )
         return;
     }
 
-    item.Name = BT.Store.Items[itemIndex].Name;
-    item.ItemClass = BT.Store.Items[itemIndex].ItemClass;
-    item.Rarity = BT.Store.Items[itemIndex].Rarity;
-    item.IconTexture = BT.Store.Items[itemIndex].CachedIMG;
+    item.bEnabled = BT.Store.Items[itemIndex].Access != Vaulted
+        && BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].bEnabled;
+    BT.Store.GetPlayerItemMetadata(itemIndex, item);
     CR.ClientSendPlayerItem(item);
 }
 

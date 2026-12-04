@@ -7,6 +7,8 @@ defaultproperties
 {
     Begin Object Class=GUIContextMenu Name=oContextMenu
         ContextItems(0)="Buy this item"
+        StyleName="BTContextMenu"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=oContextMenu
 }

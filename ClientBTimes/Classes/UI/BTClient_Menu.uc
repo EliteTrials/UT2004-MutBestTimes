@@ -196,7 +196,7 @@ defaultproperties
     WinTop=0.100000
 
     BTTabs(0)=(Caption="Dossier",TabClass=class'BTGUI_CompetitorHero',Hint="View your competitor dossier and BestTimes statistics")
-    BTTabs(1)=(Caption="Locker",TabClass=class'BTGUI_PlayerInventory',Hint="View owned items and activate your gear")
+    BTTabs(1)=(Caption="Locker",TabClass=class'BTGUI_PlayerInventory',Hint="Browse equipment slots and equip owned items")
     BTTabs(2)=(Caption="Accolades",TabClass=class'BTGUI_Achievements',Hint="View your earned Tournament accolades")
     BTTabs(3)=(Caption="Trophies",TabClass=class'BTGUI_Trophies',Hint="View and claim your trophies!")
     BTTabs(4)=(Caption="Medal Challenges",TabClass=class'BTGUI_MedalTarget',Hint="Find your closest medal targets")

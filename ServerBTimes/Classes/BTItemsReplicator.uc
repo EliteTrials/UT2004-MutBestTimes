@@ -23,6 +23,9 @@ final function Initialize( BTClient_ClientReplication client, string selector, b
 
     for( i = 0; i < BT.Store.Items.Length; ++ i )
     {
+        if (BT.Store.Items[i].Access == Vaulted) {
+            continue;
+        }
         if( selector ~= "Premium" )
         {
             if( BT.Store.Items[i].Access != Premium )

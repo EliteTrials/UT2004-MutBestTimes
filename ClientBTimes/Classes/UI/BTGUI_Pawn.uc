@@ -6,6 +6,8 @@ class BTGUI_Pawn extends xPawn;
 
 #exec obj load file="SkaarjAnims.ukx"
 
+var private int PreviewBoneScales;
+
 function SetupPreview(Pawn other)
 {
     if (other != none) {
@@ -15,20 +17,22 @@ function SetupPreview(Pawn other)
     LoopAnim('Idle_Rest', 1.0);
 }
 
-function ClearPreview()
+final function ClearPreview()
 {
     local int i;
 
-    for (i = 0; i < Attached.Length; ++ i) {
-        if (Attached[i] == none) continue;
-        Attached[i].Destroy();
+    if (OverlayMaterial != none) {
+        SetOverlayMaterial(none, 0.0, true);
     }
+    for (i = 0; i < PreviewBoneScales; ++i) {
+        SetBoneScale(i);
+    }
+    PreviewBoneScales = 0;
 }
 
-event Destroyed()
+final function AddPreviewBoneScale(float scale, name bone)
 {
-    super.Destroyed();
-    ClearPreview();
+    SetBoneScale(PreviewBoneScales++, scale, bone);
 }
 
 defaultproperties
@@ -36,6 +40,8 @@ defaultproperties
 	bAlwaysTick=true
 
     bCanBeDamaged=false
+    bGameRelevant=true
+    bDontPossess=true
     bCollideActors=false
     bCollideWorld=false
     bBlockActors=false

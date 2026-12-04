@@ -14,5 +14,9 @@ Function Tick( float Delta );
 DefaultProperties
 {
     bAlwaysTick=True
+    bGameRelevant=true
+    bHidden=true
+    RemoteRole=ROLE_None
+    Physics=PHYS_None
     DrawScale=4
 }

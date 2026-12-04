@@ -50,6 +50,8 @@ struct sTrophyClient
     var string Title;
 };
 
+const VaultedItemAccess = 5; // BTStore.EAccess.Vaulted on the wire.
+
 struct sPlayerItemClient
 {
     var string Name;
@@ -64,6 +66,7 @@ struct sPlayerItemClient
     var Material IconTexture;
 
     var byte Count;
+    var string ItemType, PreviewOverlay;
 };
 
 var(DEBUG) array<sPlayerItemClient> PlayerItems;
@@ -79,6 +82,8 @@ struct sStoreItemClient
 
     var string Desc;
     var Material IconTexture;
+
+    var string ItemClass, ItemType, PreviewOverlay;
 
     var transient bool bSync;
     var transient bool bHasMeta;
@@ -479,7 +484,7 @@ replication
         ServerSetPersonalTitle,
         ServerRequestAchievementSummary, ServerRequestCompetitorStats,
         ServerRequestPlayerCurrency,
-        ServerRequestPlayerItems, ServerRequestStoreItems,
+        ServerRequestPlayerItems, ServerRequestStoreItems, ServerSetItemEquipped,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
         ServerPlayBriefingTrial, ServerRequestMedalTarget, ServerMedalTargetAction,
         ServerRequestPlayerRanks, ServerRequestRecordRanks, ServerSetRecentRecordsSubscribed,
@@ -688,6 +693,7 @@ final simulated function ClientAddMedalTargetDifficulty(byte id, string label)
 
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
+delegate OnSetPlayerItemEquipped(BTClient_ClientReplication client, string itemId, bool bEquip);
 
 delegate OnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
 
@@ -1510,6 +1516,11 @@ final function ServerRequestStoreItems( string filter )
     OnRequestStoreItems( PlayerController(Owner), self, filter );
 }
 
+static final function bool IsVaultedItem(byte access)
+{
+    return access == VaultedItemAccess;
+}
+
 simulated final function ClientSendPlayerItem( sPlayerItemClient item )
 {
     local int i;
@@ -1517,7 +1528,7 @@ simulated final function ClientSendPlayerItem( sPlayerItemClient item )
     SetCachedStoreOwnership(item.ID, true);
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
-        if( PlayerItems[i].ID == item.ID )
+        if( PlayerItems[i].ID ~= item.ID )
         {
             PlayerItems[i] = item;
             OnPlayerItemUpdated( i );
@@ -1539,7 +1550,7 @@ simulated function ClientNotifyItemRemoved( string id )
     SetCachedStoreOwnership(id, false);
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
-        if( PlayerItems[i].Id == id )
+        if( PlayerItems[i].Id ~= id )
         {
             OnPlayerItemRemoved( i );
             PlayerItems.Remove( i, 1 );
@@ -1554,7 +1565,7 @@ simulated function ClientNotifyItemUpdated( string id, bool bEnabled, byte newCo
 
     for( i = 0; i < PlayerItems.Length; ++ i )
     {
-        if( PlayerItems[i].Id == id )
+        if( PlayerItems[i].Id ~= id )
         {
             PlayerItems[i].bEnabled = bEnabled;
             PlayerItems[i].Count = newCount;
@@ -1710,29 +1721,42 @@ simulated final function ClientSendItem(string itemName, string id, int cost, by
     OnStoreItemReceived( itemIndex );
 }
 
-simulated final function ClientSendItemMeta(string id, string desc)
+simulated final function ClientSendItemMeta(
+    string id,
+    string desc,
+    string itemClass,
+    string itemType,
+    string previewOverlay)
 {
     local int categoryIndex, i;
 
     for (i = 0; i < Items.Length; ++i) {
         if (Items[i].ID == id) {
-            ApplyStoreItemDescription(Items[i], desc);
+            ApplyStoreItemMetadata(Items[i], desc, itemClass, itemType, previewOverlay);
             break;
         }
     }
     for (categoryIndex = 0; categoryIndex < Categories.Length; ++categoryIndex) {
         for (i = 0; i < Categories[categoryIndex].CachedItems.Length; ++i) {
             if (Categories[categoryIndex].CachedItems[i].ID == id) {
-                ApplyStoreItemDescription(Categories[categoryIndex].CachedItems[i], desc);
+                ApplyStoreItemMetadata(Categories[categoryIndex].CachedItems[i], desc, itemClass, itemType, previewOverlay);
                 break;
             }
         }
     }
 }
 
-private simulated function ApplyStoreItemDescription(out sStoreItemClient item, string desc)
+private simulated function ApplyStoreItemMetadata(
+    out sStoreItemClient item,
+    string desc,
+    string itemClass,
+    string itemType,
+    string previewOverlay)
 {
     item.Desc = desc;
+    item.ItemClass = itemClass;
+    item.ItemType = itemType;
+    item.PreviewOverlay = previewOverlay;
     item.bSync = true;
     item.bHasMeta = true;
     item.bMetaRequested = false;
@@ -1795,6 +1819,13 @@ simulated final function ClientSendStoreItemsCompleted()
 simulated function ServerToggleItem( string id )
 {
     PlayerController(Owner).ConsoleCommand( "Store ToggleItem" @ id );
+}
+
+final function ServerSetItemEquipped(string id, bool bEquip)
+{
+    if (PlayerController(Owner) != none && myPlayerSlot >= 0) {
+        OnSetPlayerItemEquipped(self, id, bEquip);
+    }
 }
 
 simulated function ServerBuyItem( string id )

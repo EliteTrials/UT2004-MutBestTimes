@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 567;
+const BTServerBuildRevision             = 574;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -1022,6 +1022,7 @@ final function SendItemMeta( PlayerController requester, string id )
 {
     local int i;
     local BTClient_ClientReplication Rep;
+    local BTClient_ClientReplication.sPlayerItemClient item;
 
     Rep = GetRep( requester );
     if( Rep == none )
@@ -1034,9 +1035,12 @@ final function SendItemMeta( PlayerController requester, string id )
         return;
     }
 
-    //Log( "SendItemMeta:Sending item data for id:" @ id );
+    if (Store.Items[i].Access == Vaulted) {
+        return;
+    }
 
-    Rep.ClientSendItemMeta(id, Store.Items[i].Desc);
+    Store.GetPlayerItemMetadata(i, item);
+    Rep.ClientSendItemMeta(Store.Items[i].Id, item.Desc, item.ItemClass, item.ItemType, item.PreviewOverlay);
 }
 
 final function SendStoreItems( PlayerController requester, string filter )
@@ -2205,7 +2209,6 @@ final private function bool ClientExecuted( PlayerController sender, string comm
     local string S;
     local Controller C;
     local array<string> output;
-    local byte byteOne, byteTwo;
     local int playerSlot;
 
     switch( command )
@@ -2711,6 +2714,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             s = Locs( params[1] );
             i = Store.FindItemByID(s);
+            if (i >= 0 && Store.Items[i].Access == Vaulted) {
+                SendErrorMessage(sender, "Vaulted items can no longer be granted.");
+                break;
+            }
             if( i != -1 )
             {
                 for( C = Level.ControllerList; C != none; C = C.NextController )
@@ -2862,6 +2869,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             {
                 if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[i].ID) )
                 {
+                    if (Store.Items[i].Access == Vaulted) {
+                        SendErrorMessage(sender, "Vaulted items can only be destroyed.");
+                        break;
+                    }
                     if( Store.Items[i].Access >= Free && !IsAdmin( sender.PlayerReplicationInfo ) )
                     {
                         SendErrorMessage( sender, "Sorry you cannot sell items that have no price." );
@@ -2904,7 +2915,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             {
                 if( PDat.HasItem(Rep.myPlayerSlot, Store.Items[i].ID) )
                 {
-                    if( Store.Items[i].bPassive )
+                    if( Store.Items[i].bPassive && Store.Items[i].Access != Vaulted )
                     {
                         SendErrorMessage( sender, "Sorry, passive items are indestructable!" );
                         break;
@@ -2922,25 +2933,9 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             break;
 
         case "toggleitem":
-            Rep = GetRep( sender );
-            if( Rep == none )
-                break;
-
-            s = Locs( params[0] );
-            if( s ~= "all" )
-            {
-                PDatManager.ToggleItem( Rep.myPlayerSlot, "all" );
-                break;
-            }
-
-            i = Store.FindItemByID(s);
-            if( i != -1 )
-            {
-                PDatManager.ToggleItem( Rep.myPlayerSlot, Store.Items[i].ID );
-
-                // bBought, bEnabled
-                PDat.GetItemState( Rep.myPlayerSlot, Store.Items[i].ID, byteOne, byteTwo );
-                Rep.ClientNotifyItemUpdated( Store.Items[i].ID, bool(byteTwo), 0 );
+            Rep = GetRep(sender);
+            if (Rep != none && params.Length > 0) {
+                PDatManager.ToggleItem(Rep, params[0]);
             }
             break;
 
@@ -3136,7 +3131,7 @@ final function KeyVerified( BTActivateKey handler )
         // Key was generated for the purpose of giving items!
         case "item":
             itemStoreSlot = Store.FindItemByID(handler.Serial.Code);
-            if( itemStoreSlot == -1 )
+            if( itemStoreSlot == -1 || Store.Items[itemStoreSlot].Access == Vaulted )
             {
                 SendKeyActivationFeedback( handler.Requester, "This key's reward is not available on this server." );
                 handler.Destroy();
@@ -3239,7 +3234,7 @@ private final function bool ConsumeKey( BTActivateKey handler, out string failur
         // Key was generated for the purpose of giving items!
         case "item":
             itemStoreSlot = Store.FindItemByID(handler.Serial.Code);
-            if( itemStoreSlot == -1 )
+            if( itemStoreSlot == -1 || Store.Items[itemStoreSlot].Access == Vaulted )
             {
                 failureMessage = "The reward is not available on this server.";
                 return false;
@@ -5866,6 +5861,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnPlayBriefingTrial = InternalOnPlayBriefingTrial;
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
+            CR.OnSetPlayerItemEquipped = PDatManager.SetItemEquipped;
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
             CR.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
             PlayerReplicationInfo(Other).CustomReplicationInfo = CR;
@@ -6679,6 +6675,7 @@ private function InitClientReplication( PlayerController PC, int playerIndex )
             PDat.Player[playerIndex].bPendingTeamReward = false;
             PDat.Player[playerIndex].TeamPointsContribution = 0;
         }
+        PDatManager.ClearVaultedEquipment(playerIndex);
         Store.ModifyPlayer( PC, PDat, CRI );
     }
     class'BTTrialBriefing'.static.CaptureLoginRecap(self, CRI, RecentRecordsManager);

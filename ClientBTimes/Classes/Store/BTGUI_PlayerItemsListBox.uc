@@ -10,6 +10,8 @@ defaultproperties
         ContextItems(1)="Edit Item (if available)"
         ContextItems(2)="Sell Item to Vendor"
         ContextItems(3)="Destroy Item"
+        StyleName="BTContextMenu"
+        SelectionStyleName="BTContextSelection"
     end object
     ContextMenu=oContextMenu
 }

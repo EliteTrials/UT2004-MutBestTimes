@@ -24,8 +24,10 @@ final function GiveItem( BTClient_ClientReplication CRI, string itemId )
     local BTClient_ClientReplication.sPlayerItemClient item;
 
     playerSlot = CRI.myPlayerSlot;
-    if( playerSlot == -1 )
+    itemIndex = BT.Store.FindItemByID(itemId);
+    if (playerSlot < 0 || playerSlot >= PDat.Player.Length || itemIndex < 0 || BT.Store.Items[itemIndex].Access == Vaulted) {
         return;
+    }
 
     // TODO: Support stackable items.
     invIndex = PDat.Player[playerSlot].Inventory.BoughtItems.Length;
@@ -36,40 +38,106 @@ final function GiveItem( BTClient_ClientReplication CRI, string itemId )
     BT.Store.OnItemAcquired( CRI, itemId );
 
     // Notify our player that an item has been added to his inventory, to give UIs a chance to reflect changes.
-    itemIndex = BT.Store.FindItemByID( itemId );
-    item.Id = itemId;
-    item.Name = BT.Store.Items[itemIndex].Name;
-    item.IconTexture = BT.Store.Items[itemIndex].CachedIMG;
-    item.Rarity = BT.Store.Items[itemIndex].Rarity;
-    item.ItemClass = BT.Store.Items[itemIndex].ItemClass;
+    item.Id = BT.Store.Items[itemIndex].ID;
+    BT.Store.GetPlayerItemMetadata(itemIndex, item);
     CRI.ClientSendPlayerItem( item );
 }
 
-final function ToggleItem( int playerSlot, string itemId )
+final function ToggleItem(BTClient_ClientReplication client, string itemId)
 {
-    local int i, playerItemIndex;
-    local bool isEnabled;
-    local int j;
+    local int playerSlot, i, itemSlot;
 
-    if( itemId ~= "all" )
-    {
-        j = PDat.Player[playerSlot].Inventory.BoughtItems.Length;
-        for( i = 0; i < j; ++ i )
-        {
-            PDat.Player[playerSlot].Inventory.BoughtItems[i].bEnabled = false;
-            BT.Store.ItemToggled( playerSlot, PDat.Player[playerSlot].Inventory.BoughtItems[i].ID, false );
+    playerSlot = client.myPlayerSlot;
+    if (playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+        return;
+    }
+
+    if (itemId ~= "all") {
+        for (i = 0; i < PDat.Player[playerSlot].Inventory.BoughtItems.Length; ++i) {
+            if (SetItemEnabled(client, i, false)) {
+                client.ClientNotifyItemUpdated(PDat.Player[playerSlot].Inventory.BoughtItems[i].ID, false, 0);
+            }
         }
         return;
     }
 
-    if( !PDat.HasItem( playerSlot, itemId, playerItemIndex ) )
-    {
+    if (PDat.HasItem(playerSlot, itemId, itemSlot)) {
+        SetItemEquipped(client, itemId, !PDat.Player[playerSlot].Inventory.BoughtItems[itemSlot].bEnabled);
+    }
+}
+
+final function SetItemEquipped(BTClient_ClientReplication client, string itemId, bool bEquip)
+{
+    local int playerSlot, itemSlot, itemIndex, otherIndex, i;
+    local string itemType, otherId;
+
+    playerSlot = client.myPlayerSlot;
+    if (playerSlot < 0 || playerSlot >= PDat.Player.Length || !PDat.HasItem(playerSlot, itemId, itemSlot)) {
+        return;
+    }
+    itemIndex = BT.Store.FindItemByID(itemId);
+    if (itemIndex == -1) {
         return;
     }
 
-    isEnabled = !PDat.Player[playerSlot].Inventory.BoughtItems[playerItemIndex].bEnabled;
-    PDat.Player[playerSlot].Inventory.BoughtItems[playerItemIndex].bEnabled = isEnabled;
-    BT.Store.ItemToggled( playerSlot, PDat.Player[playerSlot].Inventory.BoughtItems[playerItemIndex].ID, isEnabled );
+    if (BT.Store.Items[itemIndex].Access == Vaulted) {
+        return;
+    }
+
+    itemId = BT.Store.Items[itemIndex].ID;
+    itemType = BT.Store.Items[itemIndex].Type;
+    if (itemType != "") {
+        for (i = 0; i < PDat.Player[playerSlot].Inventory.BoughtItems.Length; ++i) {
+            if (i == itemSlot || !PDat.Player[playerSlot].Inventory.BoughtItems[i].bEnabled) {
+                continue;
+            }
+            otherId = PDat.Player[playerSlot].Inventory.BoughtItems[i].ID;
+            otherIndex = BT.Store.FindItemByID(otherId);
+            if (otherIndex >= 0 && BT.Store.Items[otherIndex].Type ~= itemType) {
+                // A duplicate inventory entry for the selected item shares its effect and client row.
+                if (bEquip && otherIndex == itemIndex) {
+                    PDat.Player[playerSlot].Inventory.BoughtItems[i].bEnabled = false;
+                    MarkDirty();
+                } else if (SetItemEnabled(client, i, false)) {
+                    client.ClientNotifyItemUpdated(BT.Store.Items[otherIndex].ID, false, 0);
+                }
+            }
+        }
+    }
+
+    SetItemEnabled(client, itemSlot, bEquip);
+    client.ClientNotifyItemUpdated(itemId, bEquip, 0);
+}
+
+private function bool SetItemEnabled(BTClient_ClientReplication client, int itemSlot, bool bEnabled)
+{
+    local int playerSlot;
+
+    playerSlot = client.myPlayerSlot;
+    if (PDat.Player[playerSlot].Inventory.BoughtItems[itemSlot].bEnabled == bEnabled) {
+        return false;
+    }
+
+    PDat.Player[playerSlot].Inventory.BoughtItems[itemSlot].bEnabled = bEnabled;
+    MarkDirty();
+    BT.Store.ItemToggled(playerSlot, PDat.Player[playerSlot].Inventory.BoughtItems[itemSlot].ID, bEnabled);
+    return true;
+}
+
+final function ClearVaultedEquipment(int playerSlot)
+{
+    local int i, itemIndex;
+
+    for (i = 0; i < PDat.Player[playerSlot].Inventory.BoughtItems.Length; ++i) {
+        if (!PDat.Player[playerSlot].Inventory.BoughtItems[i].bEnabled) {
+            continue;
+        }
+        itemIndex = BT.Store.FindItemByID(PDat.Player[playerSlot].Inventory.BoughtItems[i].ID);
+        if (itemIndex >= 0 && BT.Store.Items[itemIndex].Access == Vaulted) {
+            PDat.Player[playerSlot].Inventory.BoughtItems[i].bEnabled = false;
+            MarkDirty();
+        }
+    }
 }
 
 final function SilentRemoveItem( int playerSlot, string itemId )
@@ -79,7 +147,10 @@ final function SilentRemoveItem( int playerSlot, string itemId )
 
 final function RemoveItem( BTClient_ClientReplication CRI, string itemId )
 {
-    PDat.RemoveItem( BT, CRI, itemId );
+    if (PDat.HasItem(CRI.myPlayerSlot, itemId)) {
+        PDat.RemoveItem(BT, CRI, itemId);
+        MarkDirty();
+    }
 }
 
 final function ProgressAchievementByID( int playerSlot, name achievementId, optional int count )
