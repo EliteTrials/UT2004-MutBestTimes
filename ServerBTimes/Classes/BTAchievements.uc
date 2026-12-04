@@ -375,7 +375,7 @@ defaultproperties
     Achievements(5)=(Title="TechChallenge whore",ID=map_1,Count=50,CatID="cat_map",Type=FinishTech,Description="Complete any TechChallenge map 50 times",Points=2,EffectColor=(R=255,G=165,A=255))
     Achievements(6)=(Title="Another fan",ID=map_2,CatID="cat_map",Description="Set a record on Eliot'sTrial of 4 minutes or less",Points=10,EffectColor=(R=255,G=165,A=255))
     Achievements(7)=(Title="What's a Checkpoint?",ID=checkpoint_1,CatID="cat_trials",Type=CheckpointUses,Count=10,Description="Reach 10 Checkpoints",Points=1,EffectColor=(G=128,B=128,A=255))
-    Achievements(8)=(Title="Epic failer",ID=clientspawn_1,CatID="cat_trials",Description="Set a checkpoint with !cp",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(8)=(Title="Epic failer",ID=clientspawn_1,CatID="cat_trials",Description="Set a personal checkpoint! Use !cp in chat.",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(9)=(Title="Jani maps hater",ID=jani_1,CatID="cat_trials",Description="Insult a jani's map while playing one",Points=1,EffectColor=(G=128,B=128,A=255))    // Done
     Achievements(10)=(Title="Group lover",ID=mode_1,CatID="cat_trials",Description="Complete a Group map",Points=5,EffectColor=(G=128,B=128,A=255))    // Done
     Achievements(11)=(Title="I like it Regular",ID=mode_2,CatID="cat_trials",Description="Complete a Regular map",Points=2,EffectColor=(G=128,B=128,A=255)) // Done

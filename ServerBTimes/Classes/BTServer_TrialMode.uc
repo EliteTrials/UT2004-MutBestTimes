@@ -248,6 +248,7 @@ function bool ChatCommandExecuted(PlayerController sender, string command, strin
         case "cp":
         case "setcp":
         case "nocp":
+        case "resetcp":
             if (CheckPointHandler != none) {
                 return CheckPointHandler.HandleChatCommand(sender, command, value);
             }

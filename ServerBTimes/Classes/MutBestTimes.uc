@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 574;
+const BTServerBuildRevision             = 575;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -2515,10 +2515,10 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             }
             break;
 
-        case "removecheckpoint":
+        case "clearcheckpoint":
         case "deleteclientspawn": case "removeclientspawn": case "killclientspawn":
             if (CheckPointHandler != none) {
-                CheckPointHandler.HandleClientCommand(sender, "removecheckpoint");
+                CheckPointHandler.HandleClientCommand(sender, "clearcheckpoint");
             }
             break;
 

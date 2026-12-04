@@ -271,16 +271,6 @@ function bool ClientExecuted( PlayerController sender, string command, array<str
 
     switch( command )
     {
-        case "resetcp":
-            if( bQuickStart )
-            {
-                break;
-            }
-            if (CheckPointHandler != none) {
-                CheckPointHandler.ResetCheckpoint(sender);
-            }
-            break;
-
         case "gotolevel":
             if (params.length == 0) {
                 return true;

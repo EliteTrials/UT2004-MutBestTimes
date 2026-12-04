@@ -156,55 +156,62 @@ final function ClearAssaultSpawnAreaCheckpoints()
     }
 }
 
-final function HandleClientCommand(PlayerController player, string command)
+final function HandleClientCommand(PlayerController sender, string command)
 {
     if (command == "clientspawn") {
         command = "setcheckpoint";
-        if (HasCommandCheckpoint(player)) {
-            command = "removecheckpoint";
+        if (HasCommandCheckpoint(sender)) {
+            command = "clearcheckpoint";
         }
     }
 
     if (command == "setcheckpoint") {
         if (BT.ModeIsTrials()) {
-            SetPersonalCheckpointCommand(player);
+            SetPersonalCheckpointCommand(sender);
         }
-    } else if (command == "removecheckpoint") {
+    } else if (command == "clearcheckpoint") {
         if (BT.bQuickStart) {
-            BT.SendErrorMessage(player, BT.lzCS_NoQuickStartDelete);
+            BT.SendErrorMessage(sender, BT.lzCS_NoQuickStartDelete);
         } else {
-            ResetCheckpoint(player);
+            if (ClearPlayerCheckpoint(sender)) {
+                sender.ClientMessage("Checkpoint cleared");
+            }
         }
     }
 }
 
-final function bool HandleChatCommand(PlayerController player, string command, string value)
+final function bool HandleChatCommand(PlayerController sender, string command, string value)
 {
     local string resumeError;
 
+    if (command == "resetcp") {
+        BT.SendErrorMessage(sender, "Deprecated command, instead use !nocp");
+        return true;
+    }
+
     if (command == "cp" && value ~= "resume") {
         if (!SupportsCheckpointHistory()) {
-            BT.SendErrorMessage(player, "Saved checkpoint resume is unavailable in this trials mode.");
+            BT.SendErrorMessage(sender, "Saved checkpoint resume is unavailable in this trials mode.");
         } else {
-            resumeError = ResumeSavedCheckpoint(player);
+            resumeError = ResumeSavedCheckpoint(sender);
             if (resumeError != "") {
-                BT.SendErrorMessage(player, resumeError);
+                BT.SendErrorMessage(sender, resumeError);
             }
         }
     } else if (command == "nocp") {
-        HandleClientCommand(player, "removecheckpoint");
+        HandleClientCommand(sender, "clearcheckpoint");
     } else if (command == "cp" && value ~= "ghost") {
-        if (BTServer_SoloMode(BT.CurMode) != none && !BT.bQuickStart && BT.CurMode.CanSetClientSpawn(player)) {
-            SetPersonalCheckpoint(player, true);
+        if (BTServer_SoloMode(BT.CurMode) != none && !BT.bQuickStart && BT.CurMode.CanSetClientSpawn(sender)) {
+            SetPersonalCheckpoint(sender, true);
         } else {
-            BT.SendErrorMessage(player, BT.lzCS_NotEnabled);
+            BT.SendErrorMessage(sender, BT.lzCS_NotEnabled);
         }
     } else if (command == "cp" && value == "") {
-        HandleClientCommand(player, "clientspawn");
+        HandleClientCommand(sender, "clientspawn");
     } else if (value == "" || value ~= "set") {
-        HandleClientCommand(player, "setcheckpoint");
+        HandleClientCommand(sender, "setcheckpoint");
     } else {
-        BT.SendErrorMessage(player, "Use !cp, !cp set, !cp ghost, !cp resume, or !nocp.");
+        BT.SendErrorMessage(sender, "Use !cp, !cp set, !cp ghost, !cp resume, or !nocp.");
     }
 
     return true;
@@ -217,19 +224,9 @@ private function SetPersonalCheckpointCommand(PlayerController player)
     }
 }
 
-final function ResetCheckpoint(PlayerController player)
+private function ProgressPersonalCheckpointAchievement(BTClient_ClientReplication client)
 {
-    if (ClearPlayerCheckpoint(player)) {
-        player.ClientMessage("Checkpoint cleared");
-    }
-}
-
-private function ProgressPersonalCheckpointAchievement(PlayerController player)
-{
-    local BTClient_ClientReplication client;
-
-    client = BT.GetRep(player);
-    if (client != none && client.myPlayerSlot >= 0) {
+    if (client.myPlayerSlot >= 0) {
         BT.PDatManager.ProgressAchievementByID(client.myPlayerSlot, 'clientspawn_1');
     }
 }
@@ -375,7 +372,7 @@ private function string GetPlayerLevelName(BTClient_ClientReplication client)
 
 private function string GetPlayerGuid(BTClient_ClientReplication client)
 {
-    if (client == none || BT.PDat == none || client.myPlayerSlot < 0 || client.myPlayerSlot >= BT.PDat.Player.Length) {
+    if (client == none || client.myPlayerSlot < 0 || client.myPlayerSlot >= BT.PDat.Player.Length) {
         return "";
     }
 
@@ -785,7 +782,7 @@ private function bool SetMapCheckpoint(Controller player, Actor checkpointSource
         Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass,
             int(client.GetRunTimerElapsed(client)*100.0), player.PlayerReplicationInfo);
     } else {
-        xPawn(player.Pawn).ClientMessage( "Checkpoint denied" );
+        PlayerController(player).ClientMessage( "Checkpoint denied" );
         return false;
     }
 
@@ -833,7 +830,7 @@ final function bool SetPersonalCheckpoint(PlayerController player, bool bGhost)
         }
 
         if (!IsCheckpointPractice(player)) {
-            ProgressPersonalCheckpointAchievement(player);
+            ProgressPersonalCheckpointAchievement(client);
         }
     }
 
@@ -1375,7 +1372,7 @@ private function BlockCheckpointInteractions(Pawn pawn, optional bool bAddTrigge
     pawn.bCanUse = false;
     // Stock destroyable objectives scale damage from the pawn without calling GameRules.NetDamage.
     // pawn.DamageScaling = 0.0;
-    pawn.bBlockZeroExtentTraces = false;
+    // pawn.bBlockZeroExtentTraces = false;
     pawn.bBlockNonZeroExtentTraces = false;
     if (pawn.bCollideActors || pawn.bBlockActors || pawn.bBlockPlayers) {
         pawn.SetCollision(false, false, false);
@@ -1383,9 +1380,7 @@ private function BlockCheckpointInteractions(Pawn pawn, optional bool bAddTrigge
 
     if (bAddTriggerSafety) {
         triggerSafety = Spawn(class'BTServer_ClientSpawnInfo', pawn);
-        if (triggerSafety != none) {
-            triggerSafety.BT = BT;
-        }
+        triggerSafety.BT = BT;
     }
 }
 
@@ -1627,7 +1622,7 @@ private function int ReattachRoundCheckpoint(BTClient_ClientReplication client)
         return -1;
     }
     guid = GetPlayerGuid(client);
-    if (guid == "" && client.myPlayerSlot < 0 && BT.PDat != none) {
+    if (guid == "" && client.myPlayerSlot < 0) {
         // FindPlayerStart can run before the login callback initializes the client slot.
         playerSlot = BT.FindPlayerSlot(player.GetPlayerIDHash());
         if (playerSlot > 0) {
@@ -1683,7 +1678,7 @@ private function bool QueueGhostDraft(Controller player, int savedIndex, int pla
     local int mapIndex, index;
     local BTGhostRecorder recorder;
 
-    if (BT.GhostManager == none || BT.GhostManager.Saver == none || BT.PDat == none || BT.RDat == none
+    if (BT.GhostManager == none || BT.GhostManager.Saver == none
         || playerIndex < 0 || playerIndex >= BT.PDat.Player.Length
         || BT.PDat.Player[playerIndex].PLID != Storage.SavedRuns[savedIndex].PlayerGuid) {
         return false;

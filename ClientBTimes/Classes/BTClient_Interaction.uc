@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 661;
+const BTClientBuildRevision = 683;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -350,9 +350,9 @@ exec function SetCheckpoint()
     BT( "SetClientSpawn" );
 }
 
-exec function RemoveCheckpoint()
+exec function ClearCheckpoint()
 {
-    BT( "RemoveCheckpoint" );
+    BT( "ClearCheckpoint" );
 }
 
 exec function VoteMapSeq( int sequence )
@@ -474,14 +474,13 @@ private function bool TryReset()
         return false;
     }
 
-    if (MRI.CR.CPRI != none && MRI.CR.CPRI.IsNearCheckpoint(ViewportOwner.Actor.Pawn)) {
-        RemoveCheckpoint();
+    if (MRI.CR.CPRI != none) {
+        ClearCheckpoint();
+        ViewportOwner.Actor.ConsoleCommand("Suicide");
         return true;
     }
 
-    // The server respawns the player at their checkpoint when one is active.
-    ViewportOwner.Actor.ConsoleCommand("Suicide");
-    return true;
+    return false;
 }
 
 private function bool TryOpenUseMenu(EInputKey key)
