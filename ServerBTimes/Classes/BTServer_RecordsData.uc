@@ -503,6 +503,7 @@ final function PopulateMapVoteStats(
         playerIndex = Rec[mapIndex].PSRL[0].PLs - 1;
         if (playerIndex >= 0 && playerIndex < playerData.Player.Length) {
             item.HolderName = playerData.Player[playerIndex].PLName;
+            item.HolderCountryCode = playerData.Player[playerIndex].IpCountry;
         }
     }
 }

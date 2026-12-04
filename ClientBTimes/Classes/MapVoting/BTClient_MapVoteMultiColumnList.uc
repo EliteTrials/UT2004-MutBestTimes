@@ -17,6 +17,13 @@ struct ExpandedHub
     var array<BTClient_VRI.MapVoteItem> LocalSublevels;
 };
 
+struct HolderFlagEntry
+{
+    var string CountryCode;
+    var Texture Flag;
+};
+
+var private transient array<HolderFlagEntry> HolderFlags;
 var private array<BTClient_VRI.MapVoteItem> LocalMaps;
 var private array<MapVoteRow> Rows;
 var private array<ExpandedHub> ExpandedHubs;
@@ -148,13 +155,13 @@ final function bool GetRootMapEntry(int mapIndex, out BTClient_VRI.MapVoteItem m
 // Ugly copy from parent, to add additional column rendering style.
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local float CellLeft, CellWidth, oldClipX, trophySize;
+    local float CellLeft, CellWidth, oldClipX, trophySize, flagWidth, flagHeight;
     local GUIStyles DrawStyle;
     local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt, mapName, sequenceTxt;
     local eMenuState oldState;
     local BTClient_VRI.MapVoteItem mapEntry;
     local int decimalPos, itemIndex;
-    local Texture trophyIcon;
+    local Texture trophyIcon, holderFlag;
     local Color tierTint, oldTierColor;
     local bool bSublevel;
 
@@ -264,6 +271,19 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
     oldClipX = C.ClipX;
     C.ClipX = FMin(oldClipX, CellLeft + FMax(0.0, CellWidth - 6.0));
+    if (mapEntry.HolderCountryCode != "") {
+        holderFlag = GetHolderFlag(mapEntry.HolderCountryCode);
+        class'BTClient_CountryFlags'.static.GetCountryFlagSize(H, flagWidth, flagHeight);
+        if (holderFlag != none && CellWidth > flagWidth + 18.0) {
+            C.Style = 5;
+            C.DrawColor = class'HUD'.default.WhiteColor;
+            C.SetPos(CellLeft, Y + (H - flagHeight)*0.5);
+            C.DrawTile(holderFlag, flagWidth, flagHeight, 0, 0, 128, 96);
+            C.Style = 1;
+            CellLeft += flagWidth + 5.0;
+            CellWidth -= flagWidth + 5.0;
+        }
+    }
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, FMax(0.0, CellWidth - 6.0), H, TXTA_Left,
         holderTxt, FontScale );
     C.ClipX = oldClipX;
@@ -471,6 +491,21 @@ function string GetSortString(int i)
     // Both rows share the hub's sort value and unique index. Reverse the row
     // type marker under descending sort so children still follow their hub.
     return GetMapGroupSortKey(mapEntry, mapIndex) $ string(int(!SortDescending)) $ sublevelKey $ Chr(1);
+}
+
+private function Texture GetHolderFlag(string countryCode)
+{
+    local int i;
+
+    for (i = 0; i < HolderFlags.Length; ++i) {
+        if (HolderFlags[i].CountryCode == countryCode) {
+            return HolderFlags[i].Flag;
+        }
+    }
+    HolderFlags.Length = i + 1;
+    HolderFlags[i].CountryCode = countryCode;
+    HolderFlags[i].Flag = class'BTClient_CountryFlags'.static.LoadCountryFlag(countryCode);
+    return HolderFlags[i].Flag;
 }
 
 private function string GetMapGroupSortKey(BTClient_VRI.MapVoteItem mapEntry, int mapIndex)

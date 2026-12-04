@@ -17,7 +17,7 @@ struct MapVoteItem
     var bool bEnabled, bHasStats;
     var int RecordCount, SublevelCount;
     var float Tier, BestTime;
-    var string HolderName;
+    var string HolderName, HolderCountryCode;
     var byte Flags, TierCategory, MedalMask;
     var Color LocalTierTint;
 };
@@ -695,7 +695,7 @@ private function bool StreamMapVoteSublevels()
 private function int GetMapVoteItemBytes(MapVoteItem item)
 {
     // Budget conservatively for UTF-16 strings and RPC overhead.
-    return 68 + 2*(Len(item.MapName) + Len(item.DisplayName) + Len(item.HolderName));
+    return 68 + 2*(Len(item.MapName) + Len(item.DisplayName) + Len(item.HolderName) + Len(item.HolderCountryCode));
 }
 
 final function NotifyMapVoteScoreAdded(int voteIndex)
