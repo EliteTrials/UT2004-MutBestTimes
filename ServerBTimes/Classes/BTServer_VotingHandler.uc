@@ -1475,4 +1475,10 @@ DefaultProperties
     RandomMapModes(1)="Solo|AS-Solo|STR"
     RandomMapModes(2)="Group|AS-Group|GTR"
     RandomMapModes(3)="ShieldGun|AS-ShieldGun"
+
+    // Useful defaults for servers using UT04TrialGame
+    GameConfig(0)=(GameClass="UT04TrialGame.UT04Trial_SoloGameInfo",Prefix="STR,AS-Solo",Acronym="STR",GameName="Solo Trials",Mutators="ServerBTimes.MutBestTimes")
+    GameConfig(1)=(GameClass="UT04TrialGame.UT04Trial_RegularGameInfo",Prefix="RTR,AS",Acronym="RTR",GameName="Regular Trials",Mutators="ServerBTimes.MutBestTimes")
+    GameConfig(2)=(GameClass="UT04TrialGame.UT04Trial_GroupGameInfo",Prefix="GTR,AS-Group",Acronym="GTR",GameName="Group Trials",Mutators="ServerBTimes.MutBestTimes")
+    GameConfig(3)=(GameClass="XGame.xCTFGame",Prefix="CTF-BT",Acronym="BT",GameName="Bunnytrack",Mutators="ServerBTimes.MutBestTimes")
 }
