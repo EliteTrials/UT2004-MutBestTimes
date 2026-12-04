@@ -1184,12 +1184,12 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
         savedIndex = Active[index].SavedRunIndex;
         if (BT.GhostManager != none && BT.GhostManager.Saver != none) {
             if (savedIndex >= 0 && Storage != none && savedIndex < Storage.SavedRuns.Length) {
-                bHasDraft = ResumeGhostDraft(player, savedIndex, snapshot.RecordedFrameCount);
+                bHasDraft = ResumeGhostDraft(player, savedIndex, snapshot.RecordedFrameCount, snapshot.ElapsedTime);
             } else {
                 recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
                 if (snapshot.RecordedFrameCount >= 0 && recorder != none
                     && recorder.FrameCount >= snapshot.RecordedFrameCount) {
-                    BT.GhostManager.Saver.RewindPlayerRecording(player, snapshot.RecordedFrameCount);
+                    BT.GhostManager.Saver.RewindPlayerRecording(player, snapshot.RecordedFrameCount, snapshot.ElapsedTime);
                     bHasDraft = true;
                 } else {
                     DiscardPlayerRecording(player);
@@ -1700,6 +1700,7 @@ private function bool QueueGhostDraft(Controller player, int savedIndex, int pla
     recorder = BT.GhostManager.Saver.TakePlayerRecorder(player);
     // Keep the frozen recording alive after its original controller disconnects or starts a new run.
     recorder.SetOwner(self);
+    recorder.Timeline.TrimTimeline(frameCount);
     CancelPendingGhostDraft(savedIndex, true);
     index = GhostDraftQueue.Length;
     GhostDraftQueue.Length = index + 1;
@@ -1838,6 +1839,7 @@ private function ProcessGhostDraft(bool bDrain)
         data.Draft.MapName = Storage.SavedRuns[savedIndex].LevelName;
         data.Draft.MapId = GhostDraftQueue[0].MapIndex + 1;
         data.Draft.FramesPerSecond = recorder.FramesPerSecond;
+        data.Timeline = recorder.Timeline.Timeline;
         GhostDraftQueue[0].Data = data;
         GhostDraftQueue[0].PackageName = draftPackage;
     }
@@ -1893,7 +1895,7 @@ private function ProcessGhostDraft(bool bDrain)
     }
 }
 
-private function bool ResumeGhostDraft(PlayerController player, int savedIndex, int expectedFrames)
+private function bool ResumeGhostDraft(PlayerController player, int savedIndex, int expectedFrames, float elapsedTime)
 {
     local BTGhostDataDraft data;
     local BTGhostRecorder recorder;
@@ -1905,7 +1907,7 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
         return false;
     }
     if (expectedFrames == 0) {
-        BT.GhostManager.Saver.RewindPlayerRecording(player, 0);
+        BT.GhostManager.Saver.RewindPlayerRecording(player, 0, elapsedTime);
         return true;
     }
 
@@ -1933,7 +1935,9 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
                 recorder.AccelerationFrames,
                 recorder.RotationFrames,
                 recorder.FramesPerSecond,
-                expectedFrames
+                expectedFrames,
+                recorder.Timeline.Timeline,
+                elapsedTime
             );
             return true;
         }
@@ -1954,7 +1958,9 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
                         data.Draft.AccelerationFrames,
                         data.Draft.RotationFrames,
                         data.Draft.FramesPerSecond,
-                        expectedFrames
+                        expectedFrames,
+                        data.Timeline,
+                        elapsedTime
                     );
                     return true;
                 }

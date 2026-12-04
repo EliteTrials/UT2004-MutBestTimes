@@ -1,5 +1,6 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTGhostPlayback extends Info;
+class BTGhostPlayback extends Info
+    dependson(BTGhostData);
 
 var const class<BTClient_GhostMarker> GhostMarkerClass;
 var const class<BTGhostController> GhostControllerClass;
@@ -18,9 +19,12 @@ var int                 GhostMapIndex;
 
 var private MutBestTimes BT;
 var private BTClient_LevelReplication MyLevel;
-var private int NextFrameIndex;
+var private int NextFrameIndex, NextEventIndex;
+var private float TimelineStartTime, TimelineSeekTime;
 var private vector SpawnOffset;
 var private bool bOwnsMarkers, bSkipStartDelay;
+var private bool bTimelineStarted, bRestoreTimeline;
+var private bool bTimelineHasPresence, bTimelineHasHealth, bTimelineHasPhysics;
 
 delegate OnGhostEndPlay( BTGhostPlayback playback );
 
@@ -43,7 +47,9 @@ final function InstallMarkers( optional bool replaceOld )
     if( ghostLevel != none )
     {
         sampleInterval = PlayFPS();
-        if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
+        if (GhostData.GetEventCount() > 0) {
+            ghostLevel.PrimaryGhostNumMoves = GetTimelineDuration() / sampleInterval;
+        } else if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
             ghostLevel.PrimaryGhostNumMoves = GhostData.PlayerRecordTime / sampleInterval;
         } else {
             ghostLevel.PrimaryGhostNumMoves = ghostLevel.TopTime / sampleInterval;
@@ -88,17 +94,31 @@ private function AddMarkers()
             if ((marker == none && VSize(firstMove.P - move.P) >= MinimumFrameDistance)
                 || (marker != none && VSize(marker.Location - SpawnOffset - move.P) >= MinimumFrameDistance)) {
                 marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
-                marker.MoveIndex = i;
-                marker.MoveTimeIndex = i;
+                if (marker != none) {
+                    marker.MoveIndex = i;
+                    marker.MoveTimeIndex = GhostData.GetMoveTime(i) / PlayFPS();
+                }
             }
         }
 
-        if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
+        if (GhostData.GetEventCount() > 0 && (marker == none || marker.MoveIndex != moveCount - 1)) {
+            GhostData.GetMoveData(moveCount - 2, firstMove);
+            GhostData.GetMoveData(moveCount - 1, move);
+            if (VSize(firstMove.P - move.P) > 1.0) {
+                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
+                if (marker != none) {
+                    marker.MoveIndex = moveCount - 1;
+                    marker.MoveTimeIndex = GhostData.GetMoveTime(moveCount - 1) / PlayFPS();
+                }
+            }
+        } else if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
             GhostData.GetMoveData(moveCount - 1, firstMove);
             if (VSize(firstMove.P - move.P) > 1.0) {
                 marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
-                marker.MoveIndex = moveCount - 1;
-                marker.MoveTimeIndex = GhostData.PlayerRecordTime / PlayFPS();
+                if (marker != none) {
+                    marker.MoveIndex = moveCount - 1;
+                    marker.MoveTimeIndex = GhostData.PlayerRecordTime / PlayFPS();
+                }
             }
         }
     }
@@ -134,7 +154,7 @@ private function CreateGhostController()
     local PlayerReplicationInfo PRI;
 
     Controller = Spawn( GhostControllerClass );
-    if (Controller.PlayerReplicationInfo == none) {
+    if (Controller == none || Controller.PlayerReplicationInfo == none) {
         return;
     }
 
@@ -259,6 +279,22 @@ final function GetRelativeFrame(int frameIndex, out vector location, out rotator
 final function EPhysics GetFramePhysics(int frameIndex)
 {
     local BTGhostData.sGhostFrameDataType move;
+    local BTGhostData.MoveDeltaFrameType eventType;
+    local int stateIndex, stateValue;
+    local float eventTime;
+
+    stateIndex = FindTimelineIndex(GhostData.GetMoveTime(frameIndex), true);
+    while (stateIndex-- > 0) {
+        if (!GhostData.GetEvent(GhostData.GetStateEventIndex(stateIndex), eventTime, eventType, stateValue)) {
+            break;
+        }
+        if (eventType == FT_PhysicsChange && IsValidTimelinePayload(eventType, stateValue)) {
+            return EPhysics(stateValue & 255);
+        }
+        if (eventType == FT_Spawn || eventType == FT_Died) {
+            break;
+        }
+    }
 
     GhostData.GetMoveData(frameIndex, move);
     if (Abs(move.V.Z) > 1.0 || Abs(move.A.Z) > 1.0) {
@@ -307,10 +343,24 @@ final function RefreshSpectatorRecord(optional BTGhostData newRecording)
 {
     local BTClient_ClientReplication CRI;
     local int recordIndex, playerIndex;
+    local float elapsed;
 
     if (newRecording != none) {
+        if (bTimelineStarted) {
+            elapsed = Level.TimeSeconds - TimelineStartTime;
+        } else {
+            elapsed = GhostData.GetMoveTime(NextFrameIndex);
+        }
         GhostData = newRecording;
         ResolveSpawnOffset();
+        bTimelineStarted = false;
+        NextEventIndex = 0;
+        ClearTimelineState();
+        if (GhostData.GetEventCount() > 0) {
+            TimelineSeekTime = FClamp(elapsed, 0.0, GetTimelineDuration());
+            NextFrameIndex = GhostData.FindMoveAtTime(TimelineSeekTime);
+            bRestoreTimeline = true;
+        }
         if (!GhostDisabled) {
             SetTimer(PlayFPS(), true);
         }
@@ -368,6 +418,14 @@ final function RestartPlay(optional int frameIndex, optional bool bSeek)
     }
 
     NextFrameIndex = Clamp(frameIndex, 0, GhostData.GetMoveCount() - 1);
+    NextEventIndex = 0;
+    bTimelineStarted = false;
+    bRestoreTimeline = bSeek;
+    TimelineSeekTime = 0.0;
+    if (bSeek || NextFrameIndex > 0) {
+        TimelineSeekTime = GhostData.GetMoveTime(NextFrameIndex);
+    }
+    ClearTimelineState();
     bSkipStartDelay = bSeek;
     GhostDisabled = false;
     StartPlay();
@@ -380,7 +438,9 @@ private function bool IsDisabled()
 
 private function PlayNextFrame()
 {
-    local Pawn p;
+    local BTClient_Ghost p;
+    local int eventCount;
+    local float elapsed, remaining;
 
     if (bControlsWatchView && Controller != none && Controller.Pawn != none && CustomController != none
         && (CustomController.ViewTarget != Controller.Pawn || IsDisabled())) {
@@ -395,41 +455,56 @@ private function PlayNextFrame()
     if (!bSkipStartDelay && Level.TimeSeconds - BT.MRI.MatchStartTime < GhostData.RelativeStartTime)
     	return;
 
-    if (NextFrameIndex >= GhostData.GetMoveCount()) {
-        FinishPlayback();
-        return;
-    }
-
     if (Controller == none) {
         return;
     }
 
-    p = Controller.Pawn;
-    if( p == none )
-    {
-        if( Controller == none )
-        {
-            Warn( "Creating unexpectedly new ghost controller!!" );
-            CreateGhostController();
-            if( Controller.bDeleteMe )
-                return;
+    eventCount = GhostData.GetEventCount();
+    if (eventCount > 0) {
+        if (!bTimelineStarted) {
+            bTimelineStarted = true;
+            TimelineStartTime = Level.TimeSeconds - TimelineSeekTime;
         }
+        elapsed = FMax(TimelineSeekTime, Level.TimeSeconds - TimelineStartTime);
+        if (NextEventIndex >= eventCount) {
+            remaining = GetTimelineDuration() - elapsed;
+            if (remaining > 0.0) {
+                SetTimer(FMax(0.001, remaining), false);
+            } else {
+                FinishPlayback();
+            }
+            return;
+        }
+        remaining = GhostData.GetMoveTime(0) - elapsed;
+        if (remaining > 0.0) {
+            SetTimer(FMax(0.001, remaining), false);
+            return;
+        }
+    } else if (NextFrameIndex >= GhostData.GetMoveCount()) {
+        FinishPlayback();
+        return;
+    }
 
-        p = Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset);
-        if( p == none )
-        {
-            // Perhaps we tried to spawn the ghost in an invalid location.
-            ++ NextFrameIndex;
+    p = BTClient_Ghost(Controller.Pawn);
+    if (p == none) {
+        p = BTClient_Ghost(Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset));
+        if (p == none) {
+            // Retry on a subsequent sample if the current position cannot spawn a ghost.
+            if (++NextFrameIndex >= GhostData.GetMoveCount()) {
+                FinishPlayback();
+            } else if (eventCount > 0) {
+                SetTimer(PlayFPS(), false);
+            }
             return;
         }
 
-        UpdateReplayRecord(BTClient_Ghost(p));
+        UpdateReplayRecord(p);
 
         // Summoned ghost?
         if (CustomController != none) {
-            BTClient_Ghost(p).ReplayRequester = CustomController.PlayerReplicationInfo;
-            BTClient_Ghost(p).bPersonalBest = bPersonalBest;
-            BTClient_Ghost(p).bWatchReplay = bWatchReplay;
+            p.ReplayRequester = CustomController.PlayerReplicationInfo;
+            p.bPersonalBest = bPersonalBest;
+            p.bWatchReplay = bWatchReplay;
 
             // p.bOnlyRelevantToOwner = true;
             // p.SetOwner( CustomController );
@@ -444,13 +519,23 @@ private function PlayNextFrame()
         p.SetCollision( false, false, false );
     }
 
-    if( !PerformNextMove(NextFrameIndex, BTClient_Ghost(p), SpawnOffset) )
-    {
-        p.Velocity = vect( 0, 0, 0 );
-        // Give the final watched frame one interval before returning the camera.
-        if (!bWatchReplay) {
-            FinishPlayback();
+    if (eventCount > 0) {
+        if (PlayTimeline(p, eventCount, elapsed)) {
+            SetTimer(FMax(0.001, GhostData.GetEventTime(NextEventIndex) - elapsed), false);
+            return;
         }
+        remaining = GetTimelineDuration() - elapsed;
+    } else if (PerformNextMove(NextFrameIndex, p, SpawnOffset)) {
+        return;
+    }
+
+    p.Velocity = vect(0,0,0);
+    p.Acceleration = vect(0,0,0);
+    // Give the final watched frame one interval before returning the camera.
+    if (eventCount > 0 && (bWatchReplay || remaining > 0.0)) {
+        SetTimer(FMax(PlayFPS(), remaining), false);
+    } else if (!bWatchReplay) {
+        FinishPlayback();
     }
 }
 
@@ -460,22 +545,25 @@ private function PlayNextFrame()
  */
 final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector spawnOffset)
 {
-    local BTGhostData.sGhostFrameDataType move;
-    local Rotator rot;
-
-    if (GhostData.GetMoveCount() == 0) {
-        nextMove = 0;
-    }
-
     if (nextMove >= GhostData.GetMoveCount()) {
         return false;
     }
 
-    GhostData.GetMoveData(nextMove, move);
+    ApplyMove(nextMove, p, spawnOffset, true);
+    return ++nextMove < GhostData.GetMoveCount();
+}
 
-    if (p.Health != move.H) {
+private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset, bool bLegacy)
+{
+    local BTGhostData.sGhostFrameDataType move;
+    local rotator rot;
+
+    GhostData.GetMoveData(frameIndex, move);
+    if (bLegacy || !bTimelineHasHealth) {
         p.Health = move.H;
-        p.bHidden = p.Health <= 0;
+        if (bLegacy || !bTimelineHasPresence) {
+            p.bHidden = p.Health <= 0;
+        }
     }
 
     // Pawns don't use pitch!
@@ -485,13 +573,271 @@ final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector s
     p.SetRotation(rot);
     p.SetViewRotation(move.R);
     p.Velocity = move.V;
-    if (p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
+    if ((bLegacy || !bTimelineHasPhysics) && p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
         p.SetPhysics(PHYS_Falling);
     }
     p.Acceleration = move.A;
     p.NetUpdateTime = p.Level.TimeSeconds - 1.0;
+}
 
-    return !(++nextMove >= GhostData.GetMoveCount());
+private function float GetTimelineDuration()
+{
+    return FMax(GhostData.GetLastEventTime(), GhostData.PlayerRecordTime - GhostData.RelativeStartTime);
+}
+
+private function bool PlayTimeline(BTClient_Ghost p, int eventCount, float elapsed)
+{
+    local float eventTime;
+    local BTGhostData.MoveDeltaFrameType eventType;
+    local int stateValue;
+
+    if (bRestoreTimeline) {
+        RestoreTimelineState(p, TimelineSeekTime);
+        bRestoreTimeline = false;
+    }
+    while (NextEventIndex < eventCount) {
+        if (!GhostData.GetEvent(NextEventIndex, eventTime, eventType, stateValue)) {
+            NextEventIndex = eventCount;
+            return false;
+        }
+        if (eventTime > elapsed) {
+            break;
+        }
+        if (IsValidTimelinePayload(eventType, stateValue)) {
+            ApplyTimelineEvent(p, eventType, stateValue);
+        }
+        ++NextEventIndex;
+    }
+    return NextEventIndex < eventCount;
+}
+
+// First event (or state event) after the requested time.
+private function int FindTimelineIndex(float timeStamp, optional bool bStateOnly)
+{
+    local int low, middle, high, eventIndex;
+
+    if (bStateOnly) {
+        high = GhostData.GetStateEventCount();
+    } else {
+        high = GhostData.GetEventCount();
+    }
+    while (low < high) {
+        middle = low + (high - low)/2;
+        eventIndex = middle;
+        if (bStateOnly) {
+            eventIndex = GhostData.GetStateEventIndex(middle);
+        }
+        if (GhostData.GetEventTime(eventIndex) <= timeStamp) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+private function RestoreTimelineState(BTClient_Ghost p, float timeStamp)
+{
+    local int stateIndex, stateValue;
+    local float eventTime;
+    local BTGhostData.MoveDeltaFrameType eventType;
+    local bool bHasPresence, bHasPhysics, bHasHealth, bHasWeapon, bHasVehicle, bHasCamera;
+
+    p.ResetReplayState();
+    ClearTimelineState();
+    NextFrameIndex = GhostData.FindMoveAtTime(timeStamp);
+    NextEventIndex = FindTimelineIndex(timeStamp);
+
+    stateIndex = FindTimelineIndex(timeStamp, true);
+    while (stateIndex-- > 0) {
+        if (!GhostData.GetEvent(GhostData.GetStateEventIndex(stateIndex), eventTime, eventType, stateValue)) {
+            break;
+        }
+        if (!IsValidTimelinePayload(eventType, stateValue)) {
+            continue;
+        }
+        switch (eventType) {
+            case FT_Spawn:
+            case FT_Died:
+                if (!bHasPresence) {
+                    p.bHidden = eventType == FT_Died;
+                    bHasPresence = true;
+                }
+                break;
+
+            case FT_HealthChange:
+                if (!bHasHealth) {
+                    p.SetReplayHealth(GhostData.Timeline.HealthFrames[stateValue].Health,
+                        GhostData.Timeline.HealthFrames[stateValue].Shield, false);
+                    bHasHealth = true;
+                }
+                break;
+
+            case FT_PhysicsChange:
+                if (!bHasPhysics) {
+                    ApplyTimelineEvent(p, eventType, stateValue);
+                    bHasPhysics = true;
+                }
+                break;
+
+            case FT_SwitchWeapon:
+                if (!bHasWeapon) {
+                    ApplyTimelineEvent(p, eventType, stateValue);
+                    bHasWeapon = true;
+                }
+                break;
+
+            case FT_EnterVehicle:
+            case FT_ExitVehicle:
+                if (!bHasVehicle) {
+                    ApplyTimelineEvent(p, eventType, stateValue);
+                    bHasVehicle = true;
+                }
+                break;
+
+            case FT_BehindView:
+                if (!bHasCamera) {
+                    ApplyTimelineEvent(p, eventType, stateValue);
+                    bHasCamera = true;
+                }
+                break;
+        }
+
+        // Spawn starts a fresh snapshot of every state channel.
+        if (eventType == FT_Spawn || (bHasPresence && bHasPhysics && bHasHealth && bHasWeapon && bHasVehicle && bHasCamera)) {
+            break;
+        }
+    }
+    // Applying a crouch transition can move the pawn's collision cylinder.
+    bTimelineHasPresence = bHasPresence;
+    bTimelineHasHealth = bHasHealth;
+    bTimelineHasPhysics = bHasPhysics;
+    ApplyMove(NextFrameIndex, p, SpawnOffset, false);
+    if (p.bHidden) {
+        p.Velocity = vect(0,0,0);
+        p.SetPhysics(PHYS_None);
+    }
+}
+
+private function ClearTimelineState()
+{
+    bTimelineHasPresence = false;
+    bTimelineHasHealth = false;
+    bTimelineHasPhysics = false;
+}
+
+private function bool IsValidTimelinePayload(BTGhostData.MoveDeltaFrameType eventType, int stateValue)
+{
+    local int direction;
+
+    switch (eventType) {
+        case FT_Spawn:
+        case FT_Move:
+            return stateValue < GhostData.GetMoveCount();
+
+        case FT_HealthChange:
+            return stateValue < GhostData.Timeline.HealthFrames.Length;
+
+        case FT_PhysicsChange:
+            return stateValue < 512 && EPhysics(stateValue & 255) <= PHYS_KarmaRagDoll;
+
+        case FT_EnterVehicle:
+            return stateValue < GhostData.Timeline.VehicleClasses.Length;
+
+        case FT_SwitchWeapon:
+            return stateValue <= GhostData.Timeline.WeaponClasses.Length;
+
+        case FT_Jump:
+        case FT_DoubleJump:
+            return stateValue < GhostData.Timeline.JumpFrames.Length;
+
+        case FT_Dodge:
+            if (stateValue >= GhostData.Timeline.DodgeFrames.Length) {
+                return false;
+            }
+            direction = GhostData.Timeline.DodgeFrames[stateValue].Direction;
+            return direction >= 0 && direction <= 255 && EDoubleClickDir(direction) >= DCLICK_Left
+                && EDoubleClickDir(direction) <= DCLICK_Back;
+
+        case FT_BehindView:
+        case FT_Fire:
+            return stateValue <= 1;
+
+        case FT_ExitVehicle:
+        case FT_Died:
+            return true;
+    }
+    return false;
+}
+
+private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrameType eventType, int stateValue)
+{
+    switch (eventType) {
+        case FT_Spawn:
+            p.ResetReplayState();
+            ClearTimelineState();
+            bTimelineHasPresence = true;
+            NextFrameIndex = stateValue;
+            ApplyMove(NextFrameIndex, p, SpawnOffset, false);
+            break;
+
+        case FT_Move:
+            NextFrameIndex = stateValue;
+            ApplyMove(NextFrameIndex, p, SpawnOffset, false);
+            break;
+
+        case FT_Died:
+            bTimelineHasPresence = true;
+            p.bHidden = true;
+            p.Velocity = vect(0,0,0);
+            p.SetPhysics(PHYS_None);
+            break;
+
+        case FT_HealthChange:
+            p.SetReplayHealth(GhostData.Timeline.HealthFrames[stateValue].Health,
+                GhostData.Timeline.HealthFrames[stateValue].Shield, true);
+            bTimelineHasHealth = true;
+            break;
+
+        case FT_PhysicsChange:
+            p.SetReplayPose(EPhysics(stateValue & 255), (stateValue & 256) != 0);
+            bTimelineHasPhysics = true;
+            break;
+
+        case FT_EnterVehicle:
+            p.ReplayVehicleClass = GhostData.Timeline.VehicleClasses[stateValue];
+            break;
+
+        case FT_ExitVehicle:
+            p.ReplayVehicleClass = "";
+            break;
+
+        case FT_SwitchWeapon:
+            if (stateValue == 0) {
+                p.ReplayWeaponClass = "";
+            } else {
+                p.ReplayWeaponClass = GhostData.Timeline.WeaponClasses[stateValue - 1];
+            }
+            break;
+
+        case FT_BehindView:
+            p.bReplayBehindView = stateValue != 0;
+            break;
+
+        case FT_Jump:
+        case FT_DoubleJump:
+            p.SetReplayJump(eventType == FT_DoubleJump, GhostData.Timeline.JumpFrames[stateValue].bEdgeJump);
+            break;
+
+        case FT_Dodge:
+            p.SetReplayDodge(EDoubleClickDir(GhostData.Timeline.DodgeFrames[stateValue].Direction));
+            break;
+
+        case FT_Fire:
+            p.SetReplayFire(byte(stateValue));
+            break;
+    }
+    p.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 
 private function FinishPlayback()

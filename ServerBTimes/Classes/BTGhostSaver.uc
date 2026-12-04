@@ -15,7 +15,7 @@ struct sGhostInfo
     var int SavedMovesCount, SavedVelocityCount, SavedAccelerationCount, SavedRotationCount;
     var int SaveAttempts;
     var float RetryAt;
-    var bool bPrepared, bHasDeltaMove;
+    var bool bPrepared;
 };
 
 var private array<sGhostInfo> SaveQueue;
@@ -69,7 +69,9 @@ final function ResumePlayerRecording(
     out array<Vector> accelerationFrames,
     out array<Rotator> rotationFrames,
     float fps,
-    int frameCount)
+    int frameCount,
+    out BTGhostData.sGhostTimelineData timeline,
+    float elapsedTime)
 {
     local BTGhostRecorder recorder;
     local int i, usedFrameCount, velocityCount, accelerationCount, rotationCount;
@@ -109,9 +111,10 @@ final function ResumePlayerRecording(
         fps = BT.GhostPlaybackFPS;
     }
     recorder.ResumeGhostCapturing(fps);
+    recorder.ResumeTimeline(timeline, usedFrameCount, elapsedTime);
 }
 
-final function RewindPlayerRecording(PlayerController player, int frameCount)
+final function RewindPlayerRecording(PlayerController player, int frameCount, float elapsedTime)
 {
     local BTGhostRecorder recorder;
 
@@ -122,42 +125,47 @@ final function RewindPlayerRecording(PlayerController player, int frameCount)
         recorder.VelocityFrameCount = class'BTGhostData'.static.GetVelocityFrameCount(recorder.Frames, recorder.FrameCount);
         recorder.AccelerationFrameCount = class'BTGhostData'.static.GetAccelerationFrameCount(recorder.Frames, recorder.FrameCount);
         recorder.RotationFrameCount = class'BTGhostData'.static.GetRotationFrameCount(recorder.Frames, recorder.FrameCount);
+        recorder.RewindTimeline(recorder.FrameCount, elapsedTime);
     }
 }
 
-final function RecordPlayer( PlayerController other )
+final function RecordPlayer(PlayerController other)
 {
-    local int i, j;
+    local BTGhostRecorder recorder;
+    local BTClient_ClientReplication client;
+    local float startedAt;
+    local int i;
 
-    // Leaving player?
-    if( other.Player == none )
-    	return;
-
-    // Check if this player is being recorded already?
-    j = Recorders.Length;
-    for( i = 0; i < j; ++ i )
-    {
-    	if( Recorders[i] == none )
-    	{
-    		Recorders.Remove( i --, 1 );
-    		-- j;
-    		continue;
-    	}
-        if( Recorders[i].Owner == other && BT.bSoloMap )
-        {
-        	// Restart
-            Recorders[i].StartGhostCapturing( BT.GhostPlaybackFPS );
+    if (other == none || other.Player == none) {
+        return;
+    }
+    if (BT.bSoloMap) {
+        client = BT.GetRep(other);
+        if (client != none) {
+            startedAt = client.RunTimer.StartedAt;
+        }
+    }
+    for (i = 0; i < Recorders.Length; ++i) {
+        recorder = Recorders[i];
+        if (recorder == none) {
+            Recorders.Remove(i--, 1);
+        } else if (recorder.Owner == other) {
+            // Team recordings span respawns. Solo spawns start a new timed run.
+            if (BT.bSoloMap) {
+                recorder.StartGhostCapturing(BT.GhostPlaybackFPS, startedAt);
+            }
             return;
         }
     }
 
-    Recorders.Length = j + 1;
-    Recorders[j] = Spawn( Class'BTGhostRecorder', other );
-    if( !BT.bSoloMap )
-    {
-        Recorders[j].RelativeStartTime = Level.TimeSeconds - BT.MRI.MatchStartTime;
+    recorder = Spawn(class'BTGhostRecorder', other);
+    if (recorder != none) {
+        Recorders[Recorders.Length] = recorder;
+        if (!BT.bSoloMap) {
+            recorder.RelativeStartTime = Level.TimeSeconds - BT.MRI.MatchStartTime;
+        }
+        recorder.StartGhostCapturing(BT.GhostPlaybackFPS, startedAt);
     }
-    Recorders[j].StartGhostCapturing( BT.GhostPlaybackFPS );
 }
 
 final function EndRecording()
@@ -184,7 +192,7 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
         Warn("Tried to save a player's ghost with no recorder!");
         return false;
     }
-    ghostInfo.bHasDeltaMove = recorder.CaptureDeltaMove();
+    recorder.CaptureFinalFrame(recordTime);
 
     ghostInfo.PlayerGuid = BT.PDat.Player[playerIndex].PLID;
     ghostInfo.MapName = BT.RDat.Rec[mapIndex].TMN;
@@ -308,28 +316,12 @@ private function FinishNextGhost(optional bool bCopyAllFrames, optional bool bLe
                 data.RotationFrames.Length = recorder.RotationFrameCount;
             } else {
                 data.Moves = staging.Moves;
-                if (SaveQueue[0].bHasDeltaMove) {
-                    if (recorder.DeltaMove.ChannelIndices.Pitch == SaveQueue[0].SavedVelocityCount) {
-                        staging.VelocityFrames[SaveQueue[0].SavedVelocityCount] = recorder.VelocityFrames[SaveQueue[0].SavedVelocityCount];
-                        ++SaveQueue[0].SavedVelocityCount;
-                    }
-                    if (recorder.DeltaMove.ChannelIndices.Yaw == SaveQueue[0].SavedAccelerationCount) {
-                        staging.AccelerationFrames[SaveQueue[0].SavedAccelerationCount] = recorder.AccelerationFrames[SaveQueue[0].SavedAccelerationCount];
-                        ++SaveQueue[0].SavedAccelerationCount;
-                    }
-                    if (recorder.DeltaMove.ChannelIndices.Roll == SaveQueue[0].SavedRotationCount) {
-                        staging.RotationFrames[SaveQueue[0].SavedRotationCount] = recorder.RotationFrames[SaveQueue[0].SavedRotationCount];
-                        ++SaveQueue[0].SavedRotationCount;
-                    }
-                }
                 data.VelocityFrames = staging.VelocityFrames;
-                data.VelocityFrames.Length = SaveQueue[0].SavedVelocityCount;
                 data.AccelerationFrames = staging.AccelerationFrames;
-                data.AccelerationFrames.Length = SaveQueue[0].SavedAccelerationCount;
                 data.RotationFrames = staging.RotationFrames;
-                data.RotationFrames.Length = SaveQueue[0].SavedRotationCount;
             }
             data.MO.Length = 0;
+            data.SetTimeline(recorder.Timeline.Timeline);
             data.Init();
             data.UsedGhostFPS = recorder.FramesPerSecond;
             data.RelativeStartTime = recorder.RelativeStartTime;
@@ -346,8 +338,8 @@ private function FinishNextGhost(optional bool bCopyAllFrames, optional bool bLe
             data.MapName = SaveQueue[0].MapName;
             data.RecordId = recordIndex + 1;
             data.RecordDate = SaveQueue[0].RecordDate;
-            data.DeltaMove = recorder.DeltaMove;
-            data.bHasDeltaMove = SaveQueue[0].bHasDeltaMove;
+            data.DeltaMove = class'BTGhostData'.default.DeltaMove;
+            data.bHasDeltaMove = false;
             SaveQueue[0].bPrepared = true;
         }
 

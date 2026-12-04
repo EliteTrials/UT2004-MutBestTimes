@@ -15,3 +15,4 @@ struct SavedGhostDraft
 };
 
 var SavedGhostDraft Draft;
+var BTGhostData.sGhostTimelineData Timeline;

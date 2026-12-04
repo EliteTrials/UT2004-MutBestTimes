@@ -119,15 +119,7 @@ private function BTGhostData LoadOrMigrateGhostData(
         return none;
     }
 
-    ghostData.MO = legacyGhostData.MO;
-    ghostData.Moves = legacyGhostData.Moves;
-    ghostData.VelocityFrames = legacyGhostData.VelocityFrames;
-    ghostData.AccelerationFrames = legacyGhostData.AccelerationFrames;
-    ghostData.RotationFrames = legacyGhostData.RotationFrames;
-    ghostData.DeltaMove = legacyGhostData.DeltaMove;
-    ghostData.bHasDeltaMove = legacyGhostData.bHasDeltaMove;
-    ghostData.UsedGhostFPS = legacyGhostData.UsedGhostFPS;
-    ghostData.DataVersion = legacyGhostData.DataVersion;
+    ghostData.CopyRecordingFrom(legacyGhostData);
     ghostData.PlayerRecordTime = legacyGhostData.PlayerRecordTime;
     ghostData.RecordId = legacyGhostData.RecordId;
     ghostData.RecordDate = legacyGhostData.RecordDate;
@@ -139,7 +131,6 @@ private function BTGhostData LoadOrMigrateGhostData(
     ghostData.PlayerId = playerId;
     ghostData.MapId = mapId;
     ghostData.MapName = mapName;
-    ghostData.RelativeStartTime = legacyGhostData.RelativeStartTime;
     ghostData.UpgradeData();
     if (!bForSave && mapId > 0 && playerId > 0
         && (ghostData.RecordId <= 0 || ghostData.PlayerRecordTime <= 0.0 || ghostData.RecordDate == 0)) {
@@ -241,15 +232,7 @@ private function ConvertGhosts( BTClient_LevelReplication myLevel, string packag
 
         newPackageName = GetPackageNameFor( mapName, ghostData.PLID );
         newGhostData = Level.Game.CreateDataObject( class'BTGhostData', GHOST_OBJECT_NAME, newPackageName );
-        newGhostData.MO = ghostData.MO;
-        newGhostData.Moves = ghostData.Moves;
-        newGhostData.VelocityFrames = ghostData.VelocityFrames;
-        newGhostData.AccelerationFrames = ghostData.AccelerationFrames;
-        newGhostData.RotationFrames = ghostData.RotationFrames;
-        newGhostData.DeltaMove = ghostData.DeltaMove;
-        newGhostData.bHasDeltaMove = ghostData.bHasDeltaMove;
-        newGhostData.UsedGhostFPS = ghostData.UsedGhostFPS;
-        newGhostData.DataVersion = ghostData.DataVersion;
+        newGhostData.CopyRecordingFrom(ghostData);
         newGhostData.PlayerRecordTime = ghostData.PlayerRecordTime;
         newGhostData.RecordId = ghostData.RecordId;
         newGhostData.RecordDate = ghostData.RecordDate;
@@ -260,7 +243,6 @@ private function ConvertGhosts( BTClient_LevelReplication myLevel, string packag
         }
         newGhostData.MapId = myLevel.MapIndex + 1;
         newGhostData.MapName = mapName;
-        newGhostData.RelativeStartTime = ghostData.RelativeStartTime;
         newGhostData.UpgradeData();
 
         playerIndex = BT.PDat.FindPlayerByID(newGhostData.PLID);
@@ -860,7 +842,7 @@ final function bool FindClosestGhostMarker(
     acceleration = move.A;
     health = move.H;
     physics = nearestGhost.GetFramePhysics(nearestFrame);
-    elapsedTime = float(nearestFrame)/nearestGhost.GhostData.UsedGhostFPS;
+    elapsedTime = nearestGhost.GhostData.GetMoveTime(nearestFrame);
 
     return true;
 }

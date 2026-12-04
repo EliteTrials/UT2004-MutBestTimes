@@ -8,13 +8,14 @@ class BTClient_Ghost extends xPawn
 const GhostSkinAlpha = 200;
 const GhostFadeNearDistance = 0.0; // zero, because a low alpha on the color modifier takes quite an amount to show up.
 const GhostFadeFarDistance = 256.0;
+const ReplayHealthPulseDuration = 0.35;
+const ReplayVehicleFadeDuration = 0.18;
+
+var() const FadeColor PulseMaterial;
 
 var private FinalBlend BodyBlend, HeadBlend;
 var private Material BodySkin, HeadSkin;
 var private ColorModifier BodyColor, HeadColor;
-var private FadeColor PulseMaterial;
-
-var() globalconfig color FadeColor1, FadeColor2;
 
 var PlayerReplicationInfo ReplayRequester;
 var int ReplayMapIndex, ReplayPlayerId;
@@ -25,11 +26,22 @@ var string ReplayCountryCode;
 var byte ReplayMedal;
 var bool bPersonalBest, bWatchReplay;
 
-var private transient byte RenderedMedal;
-var private transient bool bRenderedPersonalBest;
 var private transient string LoadedFlagCode;
 var private transient Texture ReplayCountryFlag;
 var private Rotator ReplayViewRotation;
+var string ReplayVehicleClass, ReplayWeaponClass;
+var bool bReplayBehindView;
+var private bool bReplayCrouched, bHasReplayHealth;
+var private byte ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection;
+var private byte ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
+var private transient byte RenderedJumpSerial, RenderedDodgeSerial, RenderedFireSerial, RenderedHealthSerial;
+var private transient bool bReplayActionsReady;
+var private transient float ReplayHealthPulseUntil, ReplayVehicleFadeUntil;
+var private transient BTClient_GhostProp VehicleProp, FadingVehicleProp, WeaponProp;
+var private transient string RenderedVehicleClass, RenderedWeaponClass;
+var private transient bool bReplayHeavyWeapon;
+var private transient PlayerController ReplayCameraViewer;
+var private transient bool bLastViewerBehindView, bReplayCameraOverridden;
 
 replication
 {
@@ -39,7 +51,10 @@ replication
 
     reliable if (bNetDirty)
         ReplayPlayerName, ReplayRank, ReplayRecordTime,
-        ReplayCountryCode, ReplayMedal, ReplayViewRotation;
+        ReplayCountryCode, ReplayMedal, ReplayViewRotation,
+        ReplayWeaponClass, ReplayVehicleClass, bReplayBehindView, bReplayCrouched,
+        ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection,
+        ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
 }
 
 simulated final function Texture GetReplayCountryFlag()
@@ -54,19 +69,12 @@ simulated final function Texture GetReplayCountryFlag()
 
 simulated function TickFX( float DeltaTime )
 {
-    if (PulseMaterial != none && Skins[0] == BodyBlend && Skins[1] == HeadBlend) {
-        if (RenderedMedal != ReplayMedal || bRenderedPersonalBest != bPersonalBest) {
-            UpdateReplayPulse();
-        }
+    if (Skins[0] == BodyBlend && Skins[1] == HeadBlend) {
         UpdateSkinOpacity();
         return;
     }
 
     RemoveSkins();
-
-    PulseMaterial = new(self) class'FadeColor';
-    PulseMaterial.FadePeriod = 0.33f;
-    PulseMaterial.ColorFadeType = FC_Sinusoidal;
 
     BodySkin = Skins[0];
     HeadSkin = Skins[1];
@@ -77,7 +85,6 @@ simulated function TickFX( float DeltaTime )
     Skins[0] = BodyBlend;
     Skins[1] = HeadBlend;
 
-    UpdateReplayPulse();
     UpdateSkinOpacity();
 }
 
@@ -96,17 +103,43 @@ private simulated function float GetProximityOpacity(PlayerController player)
 
 private simulated function UpdateSkinOpacity()
 {
+    local float proximity, pulse;
     local byte opacity;
+    local color tint, propTint;
+    local PlayerController player;
     local FinalBlend.EFrameBufferBlending blendMode;
 
-    opacity = byte(float(GhostSkinAlpha)*GetProximityOpacity(Level.GetLocalPlayerController()));
+    player = Level.GetLocalPlayerController();
+    if (ReplayCameraViewer != none && (player != ReplayCameraViewer || player.ViewTarget != self)) {
+        ReplayCameraViewer = none;
+    }
+    if (!bHidden) {
+        proximity = GetProximityOpacity(player);
+    }
+    propTint = GetPulseTint();
+    UpdateReplayProps(propTint, proximity);
+    UpdateReplayActions();
+    tint = propTint*0.3;
+    if (ReplayHealthPulseUntil > Level.TimeSeconds) {
+        pulse = (ReplayHealthPulseUntil - Level.TimeSeconds)/ReplayHealthPulseDuration;
+        if (ReplayHealthEffect == 1) {
+            tint.G = byte(Lerp(pulse, tint.G, 180));
+        } else {
+            tint.R = byte(Lerp(pulse, tint.R, 180));
+        }
+    }
+
+    if (VehicleProp == none) {
+        opacity = byte(GhostSkinAlpha*proximity);
+    }
     blendMode = FB_Brighten;
     if (opacity == 0) {
         blendMode = FB_Invisible;
     }
 
-    BodyColor.Color.A = opacity;
-    HeadColor.Color.A = opacity;
+    tint.A = opacity;
+    BodyColor.Color = tint;
+    HeadColor.Color = tint;
     BodyBlend.FrameBufferBlending = blendMode;
     HeadBlend.FrameBufferBlending = blendMode;
     BodyBlend.ZWrite = opacity > 0;
@@ -157,7 +190,7 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
     return blend;
 }
 
-private function Color GetPulseTint()
+private simulated function color GetPulseTint()
 {
     if (bPersonalBest) {
         return class'BTStaticUtils'.default.PersonalBestColor;
@@ -168,25 +201,216 @@ private function Color GetPulseTint()
     return class'BTStaticUtils'.default.RecordMedalColors[1];
 }
 
-private simulated function UpdateReplayPulse()
+final function ResetReplayState()
 {
-    local color tint;
+    bHasReplayHealth = false;
+    ReplayHealthEffect = 0;
+    ReplayVehicleClass = "";
+    ReplayWeaponClass = "";
+    bReplayBehindView = false;
+    bHidden = false;
+    ShieldStrength = 0.0;
+    SetReplayPose(PHYS_Walking, false);
+}
 
-    RenderedMedal = ReplayMedal;
-    bRenderedPersonalBest = bPersonalBest;
-    tint = GetPulseTint();
+final function SetReplayHealth(int newHealth, float newShield, bool bShowEffect)
+{
+    if (bShowEffect && bHasReplayHealth && (newHealth != Health || newShield != ShieldStrength)) {
+        ReplayHealthEffect = 1;
+        if (newHealth < Health || newShield < ShieldStrength) {
+            ReplayHealthEffect = 2;
+        }
+        ++ReplayHealthSerial;
+    }
+    bHasReplayHealth = true;
+    Health = newHealth;
+    ShieldStrength = newShield;
+}
 
-    // if (tint.A > 0) {
-    //     // Match the default 80-to-30 pulse range for the additive skin.
-    //     PulseMaterial.Color1 = class'Canvas'.static.MakeColor(tint.R/2, tint.G/2, tint.B/2, 255);
-    //     PulseMaterial.Color2 = class'Canvas'.static.MakeColor(tint.R/4, tint.G/4, tint.B/4, 255);
-    // } else {
-        PulseMaterial.Color1 = FadeColor1;
-        PulseMaterial.Color2 = FadeColor2;
-    // }
+final function SetReplayPose(EPhysics newPhysics, bool bCrouched)
+{
+    local vector preservedVelocity, preservedAcceleration;
 
-    BodyColor.Color = GetPulseTint()*0.3f;
-    HeadColor.Color = BodyColor.Color;
+    bReplayCrouched = bCrouched;
+    ShouldCrouch(bCrouched);
+    if (bCrouched && !bIsCrouched) {
+        ForceCrouch();
+    } else if (!bCrouched && bIsCrouched) {
+        preservedVelocity = Velocity;
+        preservedAcceleration = Acceleration;
+        SetPhysics(PHYS_Walking);
+        AutonomousPhysics(0.001);
+        Velocity = preservedVelocity;
+        Acceleration = preservedAcceleration;
+    }
+
+    switch (newPhysics) {
+        case PHYS_None:
+        case PHYS_Walking:
+        case PHYS_Falling:
+        case PHYS_Swimming:
+        case PHYS_Flying:
+            SetPhysics(newPhysics);
+            break;
+
+        default:
+            // Recorded movement places the ghost without binding it to ladders, movers or Karma.
+            SetPhysics(PHYS_Flying);
+            break;
+    }
+}
+
+final function SetReplayJump(bool bDoubleJump, bool bEdgeJump)
+{
+    ++ReplayJumpSerial;
+    ReplayJumpKind = 1;
+    if (bDoubleJump && !bEdgeJump) {
+        ReplayJumpKind = 2;
+    }
+}
+
+final function SetReplayDodge(EDoubleClickDir direction)
+{
+    ++ReplayDodgeSerial;
+    ReplayDodgeDirection = direction;
+}
+
+final function SetReplayFire(byte fireMode)
+{
+    ++ReplayFireSerial;
+    ReplayFireMode = fireMode;
+}
+
+private simulated function UpdateReplayActions()
+{
+    local name animation;
+
+    if (bReplayActionsReady && !bHidden) {
+        if (RenderedJumpSerial != ReplayJumpSerial) {
+            animation = TakeoffAnims[Get4WayDirection()];
+            if (ReplayJumpKind == 2) {
+                animation = DoubleJumpAnims[Get4WayDirection()];
+            }
+        }
+        if (RenderedDodgeSerial != ReplayDodgeSerial) {
+            switch (EDoubleClickDir(ReplayDodgeDirection)) {
+                case DCLICK_Forward:
+                    animation = DodgeAnims[0];
+                    break;
+                case DCLICK_Back:
+                    animation = DodgeAnims[1];
+                    break;
+                case DCLICK_Left:
+                    animation = DodgeAnims[2];
+                    break;
+                case DCLICK_Right:
+                    animation = DodgeAnims[3];
+                    break;
+            }
+        }
+        if (animation != '' && PlayAnim(animation, 1.0, 0.08)) {
+            bWaitForAnim = true;
+        }
+        if (RenderedFireSerial != ReplayFireSerial && WeaponProp != none) {
+            StartFiring(bReplayHeavyWeapon, false);
+            WeaponProp.FlashFire(ReplayFireMode);
+        }
+        if (RenderedHealthSerial != ReplayHealthSerial && ReplayHealthEffect != 0) {
+            ReplayHealthPulseUntil = Level.TimeSeconds + ReplayHealthPulseDuration;
+        }
+    }
+    if (ReplayHealthEffect == 0) {
+        ReplayHealthPulseUntil = 0.0;
+    }
+    RenderedJumpSerial = ReplayJumpSerial;
+    RenderedDodgeSerial = ReplayDodgeSerial;
+    RenderedFireSerial = ReplayFireSerial;
+    RenderedHealthSerial = ReplayHealthSerial;
+    bReplayActionsReady = true;
+}
+
+private simulated function UpdateReplayProps(color tint, float opacity)
+{
+    if (ReplayVehicleClass != RenderedVehicleClass) {
+        RenderedVehicleClass = ReplayVehicleClass;
+        if (FadingVehicleProp != none) {
+            FadingVehicleProp.Destroy();
+        }
+        FadingVehicleProp = VehicleProp;
+        ReplayVehicleFadeUntil = Level.TimeSeconds + ReplayVehicleFadeDuration;
+        VehicleProp = none;
+        if (ReplayVehicleClass != "") {
+            VehicleProp = CreateReplayProp(class<Vehicle>(DynamicLoadObject(ReplayVehicleClass, class'Class', true)));
+        }
+    }
+    if (FadingVehicleProp != none) {
+        if (Level.TimeSeconds >= ReplayVehicleFadeUntil || bHidden) {
+            FadingVehicleProp.Destroy();
+            FadingVehicleProp = none;
+        } else {
+            FadingVehicleProp.UpdateAppearance(tint,
+                opacity*(ReplayVehicleFadeUntil - Level.TimeSeconds)/ReplayVehicleFadeDuration);
+        }
+    }
+    if (VehicleProp != none) {
+        VehicleProp.SetLocation(Location);
+        VehicleProp.SetRotation(Rotation);
+        VehicleProp.UpdateAppearance(tint, opacity);
+        opacity = 0.0;
+    }
+    if (ReplayWeaponClass != RenderedWeaponClass) {
+        UpdateReplayWeapon();
+    }
+    if (WeaponProp != none) {
+        WeaponProp.UpdateAppearance(tint, opacity);
+    }
+}
+
+private simulated function UpdateReplayWeapon()
+{
+    local class<Weapon> weaponClass;
+    local class<InventoryAttachment> attachmentClass;
+    local class<xWeaponAttachment> xAttachmentClass;
+
+    RenderedWeaponClass = ReplayWeaponClass;
+    if (WeaponProp != none) {
+        WeaponProp.Destroy();
+        WeaponProp = none;
+    }
+    if (ReplayWeaponClass == "") {
+        return;
+    }
+    weaponClass = class<Weapon>(DynamicLoadObject(ReplayWeaponClass, class'Class', true));
+    if (weaponClass == none || weaponClass.default.AttachmentClass == none) {
+        return;
+    }
+    attachmentClass = weaponClass.default.AttachmentClass;
+    WeaponProp = CreateReplayProp(attachmentClass);
+    if (WeaponProp != none) {
+        if (!AttachToBone(WeaponProp, attachmentClass.default.AttachmentBone)) {
+            WeaponProp.Destroy();
+            WeaponProp = none;
+            return;
+        }
+        WeaponProp.SetRelativeLocation(attachmentClass.default.RelativeLocation);
+        WeaponProp.SetRelativeRotation(attachmentClass.default.RelativeRotation);
+        xAttachmentClass = class<xWeaponAttachment>(attachmentClass);
+        bReplayHeavyWeapon = xAttachmentClass != none && xAttachmentClass.default.bHeavy;
+    }
+}
+
+private simulated function BTClient_GhostProp CreateReplayProp(class<Actor> visualClass)
+{
+    local BTClient_GhostProp prop;
+
+    if (visualClass != none) {
+        prop = Spawn(class'BTClient_GhostProp', self,, Location, Rotation);
+        if (prop != none && !prop.SetVisualClass(visualClass)) {
+            prop.Destroy();
+            prop = none;
+        }
+    }
+    return prop;
 }
 
 simulated function RemoveSkins()
@@ -204,14 +428,24 @@ simulated function RemoveSkins()
     HeadSkin = none;
     HeadBlend = none;
     HeadColor = none;
-    PulseMaterial = none;
 }
 
 simulated function Destroyed()
 {
     super.Destroyed();
-    if( Level.NetMode != NM_DedicatedServer )
+
+    if (VehicleProp != none) {
+        VehicleProp.Destroy();
+    }
+    if (FadingVehicleProp != none) {
+        FadingVehicleProp.Destroy();
+    }
+    if (WeaponProp != none) {
+        WeaponProp.Destroy();
+    }
+    if (Level.NetMode != NM_DedicatedServer) {
         RemoveSkins();
+    }
 }
 
 function bool IsInPain()
@@ -253,13 +487,38 @@ simulated function bool SpectatorSpecialCalcView(
     out vector cameraLocation,
     out rotator cameraRotation)
 {
+    local vector hitLocation, hitNormal, endLocation;
+    local float replayEyeHeight;
+
+    if (ReplayCameraViewer != viewer) {
+        ReplayCameraViewer = viewer;
+        bLastViewerBehindView = viewer.bBehindView;
+        bReplayCameraOverridden = viewer.bBehindView;
+    } else if (bLastViewerBehindView != viewer.bBehindView) {
+        bLastViewerBehindView = viewer.bBehindView;
+        bReplayCameraOverridden = true;
+    }
     if (viewer.bBehindView) {
         return false;
     }
 
     viewActor = self;
-    cameraLocation = Location + vect(0,0,1)*BaseEyeHeight;
+    replayEyeHeight = BaseEyeHeight;
+    if (bReplayCrouched) {
+        replayEyeHeight = FMin(0.8*CrouchHeight, CrouchHeight - 10.0);
+    }
+    cameraLocation = Location + vect(0,0,1)*replayEyeHeight;
     cameraRotation = ReplayViewRotation;
+    if (bWatchReplay && bReplayBehindView && !bReplayCameraOverridden) {
+        // Keep the viewer's camera preference intact and clip this recorded viewpoint against the map.
+        viewActor = viewer;
+        endLocation = cameraLocation - viewer.CameraDist*Default.CollisionRadius*Vector(cameraRotation);
+        if (Trace(hitLocation, hitNormal, endLocation, cameraLocation, false, vect(8,8,8)) != none) {
+            cameraLocation = hitLocation;
+        } else {
+            cameraLocation = endLocation;
+        }
+    }
     return true;
 }
 
@@ -428,8 +687,13 @@ state Dying
 
 defaultproperties
 {
-    FadeColor1=(R=0,G=0,B=30,A=255)
-    FadeColor2=(R=0,G=0,B=230,A=255)
+    Begin object Class=FadeColor name=oFadeColor
+        FadePeriod=0.33
+        ColorFadeType=FC_Sinusoidal
+        Color1=(R=0,G=0,B=30,A=255)
+        Color2=(R=0,G=0,B=230,A=255)
+    End Object
+    PulseMaterial=oFadeColor
 
     bScriptPostRender=true
     bSpecialCalcView=true
