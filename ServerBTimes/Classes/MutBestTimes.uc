@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 575;
+const BTServerBuildRevision             = 580;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -2195,8 +2195,9 @@ final static function BTClient_ClientReplication GetRep( Controller C )
 
     for( LRI = C.PlayerReplicationInfo.CustomReplicationInfo; LRI != None; LRI = LRI.NextReplicationInfo )
     {
-        if( BTClient_ClientReplication(LRI) != None )
+        if (BTClient_ClientReplication(LRI) != none && BTClient_GhostReplication(LRI) == none) {
             return BTClient_ClientReplication(LRI);
+        }
     }
     return None;
 }
@@ -3661,7 +3662,9 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                     }
                 }
                 foreach DynamicActors(class'BTClient_ClientReplication', Rep) {
-                    Rep.ClientInvalidateAchievementSummary();
+                    if (BTClient_GhostReplication(Rep) == none) {
+                        Rep.ClientInvalidateAchievementSummary();
+                    }
                 }
                 SaveAll();
             }

@@ -16,7 +16,8 @@ enum ESpeedAction
     SA_DoubleJump,
     SA_Dodge,
     SA_WallDodge,
-    SA_Landing
+    SA_Landing,
+    SA_LandToJump
 };
 
 var private transient Pawn SamplePawn;
@@ -24,36 +25,65 @@ var private transient vector PreviousLocation, PreviousVelocity;
 var private transient float PreviousSampleAt;
 var private transient Actor.EPhysics PreviousPhysics;
 var private transient Actor.EDoubleClickDir PreviousDodgeDirection;
-var private transient int PreviousMultiJumps;
+var private transient int PreviousMultiJumps, ReplayCycle, ObservedDoubleJumps;
+var private transient byte LastReplayJump, LastReplayDodge;
+var private transient float LastSpectatorDodgeAt;
+var private transient bool bSpectatedDodgeFlight;
 var private transient bool bPreviousDodge, bVerticalOnly;
 
-var private transient ESpeedAction PendingAction, DisplayedAction;
-var private transient float PendingSpeed, SampleAt, DeltaAt;
-var private transient int SpeedDelta;
+struct MovementMeasurement
+{
+    var ESpeedAction Action;
+    var int Value;
+    var float RecordedAt;
+};
+
+struct MeasurementTile
+{
+    var string Text;
+    var float Width, TextHeight, Opacity;
+};
+
+var private transient ESpeedAction PendingAction;
+var private transient float PendingSpeed, SampleAt;
+var private transient array<MovementMeasurement> SpeedDeltas, LandingMetrics;
 
 var private transient bool bTrackingFlight, bFlightHasJump;
 var private transient float FlightTime, FlightDistance, DoubleJumpSplit;
-var private transient float LandedAt, LastLandingDistance;
+var private transient float LandedAt, GroundedSince;
 var private transient float PeakRiseSpeed, DoubleJumpProgress;
 
-final function Update(PlayerController player, float deltaTime, BTClient_Config config)
+final function Update(
+    PlayerController player,
+    float deltaTime,
+    BTClient_Config config,
+    BTClient_ClientReplication source)
 {
     local Pawn pawn;
     local xPawn movementPawn;
+    local BTClient_Ghost ghost;
+    local Actor.EPhysics currentPhysics;
+    local byte jumpSerial, jumpKind, dodgeSerial, dodgeBit;
+    local float spectatorDodgeAt;
     local vector velocity, displacement;
     local float now, tolerance, dilation, elapsedStep;
     local int multiJumps;
     local bool bDodging, bPerformedDodge, bTrackVertical, bTrackDeltas, bGrounded, bWasGrounded;
     local Actor.EDoubleClickDir dodgeDirection;
     local ESpeedAction action;
+    local bool bLocal, bReplayReset;
 
-    pawn = player.Pawn;
+    pawn = Pawn(player.ViewTarget);
+    bLocal = pawn != none && pawn == player.Pawn;
+    ghost = BTClient_Ghost(pawn);
     DoubleJumpProgress = -1.0;
-    if (pawn == none || pawn.Health <= 0 || player.ViewTarget != pawn || player.Level.Pauser != none) {
+    if (pawn == none || pawn.Health <= 0 || (ghost != none && ghost.bHidden) || player.Level.Pauser != none) {
         SamplePawn = none;
         PendingAction = SA_None;
-        DisplayedAction = SA_None;
+        SpeedDeltas.Length = 0;
         LandedAt = -1.0;
+        LandingMetrics.Length = 0;
+        GroundedSince = -1.0;
         ResetFlight();
         return;
     }
@@ -70,32 +100,56 @@ final function Update(PlayerController player, float deltaTime, BTClient_Config 
     elapsedStep = now - PreviousSampleAt;
     velocity = pawn.Velocity;
     displacement = pawn.Location - PreviousLocation;
-    bGrounded = pawn.Physics == PHYS_Walking || pawn.Physics == PHYS_Spider;
+    currentPhysics = pawn.Physics;
+    if (ghost != none) {
+        if (ghost.ReplayPhysics != PHYS_None) {
+            currentPhysics = ghost.ReplayPhysics;
+        }
+        ghost.GetReplayMovement(jumpSerial, jumpKind, dodgeSerial, dodgeBit);
+        bReplayReset = ReplayCycle != ghost.ReplayCycle;
+        ReplayCycle = ghost.ReplayCycle;
+    }
+    bGrounded = currentPhysics == PHYS_Walking || currentPhysics == PHYS_Spider;
     bWasGrounded = PreviousPhysics == PHYS_Walking || PreviousPhysics == PHYS_Spider;
     bTrackVertical = !config.bDisplaySpeed && config.bDisplaySpeedZUnit;
     bTrackDeltas = config.bDisplaySpeedDeltas && (config.bDisplaySpeed || config.bDisplaySpeedZUnit);
-    bDodging = player.DoubleClickDir == DCLICK_Active;
+    if (bLocal) {
+        bDodging = player.DoubleClickDir == DCLICK_Active;
+    } else if (ghost == none && source != none && source.SpectatorDodgeTiming.SourcePawn == pawn
+        && source.SpectatorDodgeTiming.EventDirection != 0 && source.SpectatorDodgeTiming.Delta >= 0.0) {
+        spectatorDodgeAt = source.SpectatorDodgeTiming.EventAt;
+        bPerformedDodge = spectatorDodgeAt != LastSpectatorDodgeAt && (now - spectatorDodgeAt)/dilation < 0.25;
+    }
     movementPawn = xPawn(pawn);
     if (movementPawn != none) {
         multiJumps = movementPawn.MultiJumpRemaining;
         dodgeDirection = movementPawn.CurrentDir;
-        bPerformedDodge = dodgeDirection != PreviousDodgeDirection
-            && dodgeDirection > DCLICK_None && dodgeDirection < DCLICK_Active;
+        if (bLocal) {
+            bPerformedDodge = dodgeDirection != PreviousDodgeDirection
+                && dodgeDirection > DCLICK_None && dodgeDirection < DCLICK_Active;
+        }
+    }
+    if (ghost != none) {
+        bPerformedDodge = dodgeSerial != LastReplayDodge;
     }
 
     // Respawns, teleports and camera changes cannot contribute a speed delta.
     tolerance = 96.0 + FMax(VSize(velocity), VSize(PreviousVelocity))*elapsedStep;
-    if (pawn != SamplePawn || deltaTime > 0.25 || elapsedStep < 0.0
+    if (pawn != SamplePawn || bReplayReset || deltaTime > 0.25 || elapsedStep < 0.0
         || VSize(displacement) > tolerance) {
         SamplePawn = pawn;
+        ObservedDoubleJumps = 0;
+        bSpectatedDodgeFlight = false;
         PendingAction = SA_None;
-        DisplayedAction = SA_None;
+        SpeedDeltas.Length = 0;
         LandedAt = -1.0;
+        LandingMetrics.Length = 0;
+        GroundedSince = -1.0;
         ResetFlight();
     } else {
         if (!bTrackDeltas || bVerticalOnly != bTrackVertical) {
             PendingAction = SA_None;
-            DisplayedAction = SA_None;
+            SpeedDeltas.Length = 0;
         } else if (PendingAction != SA_None && now >= SampleAt) {
             SetDelta(PendingAction, GetSpeed(velocity, bTrackVertical) - PendingSpeed, now);
             PendingAction = SA_None;
@@ -108,22 +162,56 @@ final function Update(PlayerController player, float deltaTime, BTClient_Config 
             } else {
                 action = SA_Dodge;
             }
-        } else if (pawn.Physics == PHYS_Falling) {
+        } else if (ghost != none && jumpSerial != LastReplayJump) {
+            if (jumpKind == 2) {
+                action = SA_DoubleJump;
+            } else {
+                action = SA_Jump;
+            }
+        } else if (currentPhysics == PHYS_Falling) {
             if (bWasGrounded && velocity.Z > 60.0) {
                 action = SA_Jump;
-            } else if (PreviousPhysics == PHYS_Falling && multiJumps < PreviousMultiJumps
-                && velocity.Z > PreviousVelocity.Z + 60.0) {
-                action = SA_DoubleJump;
+            } else if (PreviousPhysics == PHYS_Falling && velocity.Z > PreviousVelocity.Z + 60.0) {
+                if (bLocal && multiJumps < PreviousMultiJumps) {
+                    action = SA_DoubleJump;
+                } else if (ghost == none && movementPawn != none && !bLocal
+                    && ObservedDoubleJumps < movementPawn.MaxMultiJump && Abs(PreviousVelocity.Z) < 160.0
+                    && Abs(velocity.Z - (pawn.JumpZ + movementPawn.MultiJumpBoost)) < 100.0) {
+                    // Remote pawns do not replicate the number of jumps remaining.
+                    action = SA_DoubleJump;
+                }
             }
         } else if (bGrounded && PreviousPhysics == PHYS_Falling) {
             action = SA_Landing;
         }
 
+        if (action == SA_Landing) {
+            GroundedSince = now;
+        } else if (!bGrounded) {
+            if (action == SA_Jump && bWasGrounded && GroundedSince >= 0.0 && config.bDisplayJumpTiming) {
+                AppendMeasurement(LandingMetrics, SA_LandToJump, Round(1000.0*(now - GroundedSince)/dilation), now);
+            }
+            GroundedSince = -1.0;
+        }
+
+        if (bGrounded) {
+            ObservedDoubleJumps = 0;
+            bSpectatedDodgeFlight = false;
+        } else if (action == SA_DoubleJump) {
+            ++ObservedDoubleJumps;
+        } else if (action == SA_Dodge || action == SA_WallDodge) {
+            bSpectatedDodgeFlight = true;
+        }
+
         if (bTrackDeltas) {
             if (action == SA_Jump || action == SA_DoubleJump) {
+                FlushPendingDelta(PreviousVelocity, bTrackVertical, now);
                 SetDelta(action, velocity.Z - PreviousVelocity.Z, now);
-                PendingAction = SA_None;
+            } else if (action == SA_Landing) {
+                FlushPendingDelta(PreviousVelocity, bTrackVertical, now);
+                SetDelta(action, GetSpeed(velocity, bTrackVertical) - GetSpeed(PreviousVelocity, bTrackVertical), now);
             } else if (action != SA_None) {
+                FlushPendingDelta(PreviousVelocity, bTrackVertical, now);
                 PendingAction = action;
                 PendingSpeed = GetSpeed(PreviousVelocity, bTrackVertical);
                 SampleAt = now + ActionSampleDelay*dilation;
@@ -131,21 +219,24 @@ final function Update(PlayerController player, float deltaTime, BTClient_Config 
         }
 
         if (config.bDisplayJumpTiming || config.bDisplayLandingDistance) {
-            if (pawn.Physics == PHYS_Falling || bTrackingFlight) {
-                UpdateFlight(pawn.Physics, displacement, action, bGrounded, bWasGrounded, now, elapsedStep/dilation);
+            if (currentPhysics == PHYS_Falling || bTrackingFlight) {
+                UpdateFlight(currentPhysics, displacement, action, bGrounded, bWasGrounded, now, elapsedStep/dilation, config.bDisplayLandingDistance);
             }
         } else if (bTrackingFlight || LandedAt >= 0.0) {
             LandedAt = -1.0;
+            LandingMetrics.Length = 0;
             ResetFlight();
         }
 
-        if (config.bShowDoubleJumpWindow && pawn.Physics == PHYS_Falling) {
+        if (config.bShowDoubleJumpWindow && currentPhysics == PHYS_Falling) {
             if (PreviousPhysics != PHYS_Falling || action == SA_DoubleJump || action == SA_WallDodge) {
                 PeakRiseSpeed = 0.0;
             }
             PeakRiseSpeed = FMax(PeakRiseSpeed, velocity.Z);
             if (movementPawn != none && !pawn.bIsCrouched && !pawn.bWantsToCrouch
-                && movementPawn.CanDoubleJump()) {
+                && ((bLocal && movementPawn.CanDoubleJump())
+                    || (!bLocal && ObservedDoubleJumps < movementPawn.MaxMultiJump
+                        && (!bSpectatedDodgeFlight || movementPawn.bCanDodgeDoubleJump)))) {
                 DoubleJumpProgress = GetDoubleJumpProgress(velocity.Z, PeakRiseSpeed);
             }
         }
@@ -155,7 +246,10 @@ final function Update(PlayerController player, float deltaTime, BTClient_Config 
     bVerticalOnly = bTrackVertical;
     PreviousLocation = pawn.Location;
     PreviousVelocity = velocity;
-    PreviousPhysics = pawn.Physics;
+    PreviousPhysics = currentPhysics;
+    LastReplayJump = jumpSerial;
+    LastReplayDodge = dodgeSerial;
+    LastSpectatorDodgeAt = spectatorDodgeAt;
     PreviousMultiJumps = multiJumps;
     bPreviousDodge = bDodging;
     PreviousDodgeDirection = dodgeDirection;
@@ -192,7 +286,8 @@ private function UpdateFlight(
     bool bGrounded,
     bool bWasGrounded,
     float now,
-    float elapsedStep)
+    float elapsedStep,
+    bool bRecordDistance)
 {
     if (physics == PHYS_Falling && bWasGrounded) {
         ResetFlight();
@@ -218,7 +313,9 @@ private function UpdateFlight(
     }
     if (bGrounded) {
         bTrackingFlight = false;
-        LastLandingDistance = FlightDistance;
+        if (bRecordDistance) {
+            AppendMeasurement(LandingMetrics, SA_Landing, Round(FlightDistance), now);
+        }
         LandedAt = now;
     }
 }
@@ -229,9 +326,33 @@ private function SetDelta(ESpeedAction action, float delta, float now)
         return;
     }
 
-    SpeedDelta = Round(delta);
-    DeltaAt = now;
-    DisplayedAction = action;
+    AppendMeasurement(SpeedDeltas, action, Round(delta), now);
+}
+
+private function FlushPendingDelta(vector velocity, bool bVertical, float now)
+{
+    if (PendingAction != SA_None) {
+        SetDelta(PendingAction, GetSpeed(velocity, bVertical) - PendingSpeed, now);
+        PendingAction = SA_None;
+    }
+}
+
+private static function AppendMeasurement(
+    out array<MovementMeasurement> measurements,
+    ESpeedAction action,
+    int value,
+    float now)
+{
+    local int index;
+
+    if (measurements.Length == 4) {
+        measurements.Remove(0, 1);
+    }
+    index = measurements.Length;
+    measurements.Length = index + 1;
+    measurements[index].Action = action;
+    measurements[index].Value = value;
+    measurements[index].RecordedAt = now;
 }
 
 private static function float GetSpeed(vector velocity, bool bVertical)
@@ -250,7 +371,8 @@ final function bool GetJumpTiming(
     out float duration,
     out float opacity,
     out float readiness,
-    out byte jumpCount)
+    out byte jumpCount,
+    out float secondDuration)
 {
     if (viewedPawn == none || viewedPawn != SamplePawn || viewedPawn.Health <= 0) {
         return false;
@@ -267,11 +389,12 @@ final function bool GetJumpTiming(
         opacity = 1.0;
         if (!bTrackingFlight) {
             opacity = GetLandingOpacity();
-        } else if (DoubleJumpSplit >= 0.0) {
+        }
+        jumpCount = 1;
+        if (DoubleJumpSplit >= 0.0) {
+            secondDuration = FMax(0.0, duration - DoubleJumpSplit);
             duration = DoubleJumpSplit;
             jumpCount = 2;
-        } else {
-            jumpCount = 1;
         }
     }
 
@@ -304,14 +427,14 @@ final function float Draw(
     BTClient_Config config)
 {
     local Font oldFont, valueFont, detailFont;
-    local Color oldColor, deltaColor;
+    local Color oldColor;
     local float oldX, oldY, oldYL, scale, padding, gap, x, height, valueY, detailY;
-    local float valueWidth, valueHeight, detailWidth, detailHeight, iconSize, contentWidth, rowWidth;
-    local float opacity, elapsed, deltaWidth, deltaTextWidth, deltaTextHeight, deltaX;
+    local float valueWidth, valueHeight, detailWidth, detailHeight, iconSize, contentWidth, deltaX;
+    local MeasurementTile tiles[4];
     local int fontIndex;
     local byte oldStyle;
     local bool bOldCenter, bOldForceAlpha;
-    local string valueText, detailText, deltaText;
+    local string valueText, detailText;
     local vector velocity;
 
     if (!config.bDisplaySpeed && !config.bDisplaySpeedZUnit) {
@@ -356,36 +479,12 @@ final function float Draw(
         contentWidth += gap + detailWidth;
     }
     height = FMax(FMax(valueHeight, detailHeight), iconSize*0.85) + 6.0*scale;
-    rowWidth = contentWidth + 2.0*padding;
-    if (config.bDisplaySpeedDeltas && SamplePawn == viewedPawn && DisplayedAction != SA_None) {
-        elapsed = (viewedPawn.Level.TimeSeconds - DeltaAt)/FMax(0.01, viewedPawn.Level.TimeDilation);
-        opacity = FClamp(1.0 - (elapsed - DeltaHoldTime)/DeltaFadeTime, 0.0, 1.0);
-        if (opacity <= 0.0) {
-            DisplayedAction = SA_None;
-        } else {
-            if (SpeedDelta > 0) {
-                deltaText = "+" $ class'BTClient_Interaction'.static.Decimal(SpeedDelta);
-                deltaColor = class'BTClient_Interaction'.default.TimePositiveColor;
-            } else {
-                deltaText = "-" $ class'BTClient_Interaction'.static.Decimal(-SpeedDelta);
-                deltaColor = class'BTClient_Interaction'.default.TimeNegativeColor;
-            }
-            if (bVerticalOnly || DisplayedAction == SA_Jump || DisplayedAction == SA_DoubleJump) {
-                deltaText = "Z" @ deltaText;
-            }
-
-            C.Font = detailFont;
-            C.TextSize(deltaText, deltaTextWidth, deltaTextHeight);
-            deltaWidth = iconSize + gap + deltaTextWidth + 2.0*padding;
-            if (rowWidth + gap + deltaWidth <= C.ClipX - 8.0) {
-                rowWidth += gap + deltaWidth;
-            } else {
-                deltaWidth = 0.0;
-            }
-        }
+    x = (C.ClipX - contentWidth)*0.5;
+    deltaX = x + contentWidth + padding + gap;
+    if (config.bDisplaySpeedDeltas && SamplePawn == viewedPawn) {
+        C.Font = detailFont;
+        MeasureTiles(C, SpeedDeltas, tiles, C.ClipX - deltaX - 4.0, iconSize, gap, padding, DeltaHoldTime, true);
     }
-
-    x = (C.ClipX - rowWidth)*0.5 + padding;
     valueY = y + (height - valueHeight)*0.5;
 
     DrawBackdrop(C, x - padding, y, contentWidth + 2.0*padding, height, 145);
@@ -404,17 +503,7 @@ final function float Draw(
         C.SetPos(Round(x + valueWidth + iconSize + 2.0*gap), Round(detailY));
         C.DrawTextClipped(detailText);
     }
-    if (deltaWidth > 0.0) {
-        deltaX = x + contentWidth + padding + gap;
-        DrawBackdrop(C, deltaX, y, deltaWidth, height, byte(116.0*opacity));
-        deltaX += padding;
-        deltaColor.A = byte(255.0*opacity);
-        C.DrawColor = C.MakeColor(255, 255, 255, deltaColor.A);
-        DrawActionIcon(C, DisplayedAction, deltaX, y + (height - iconSize)*0.5, iconSize);
-        C.DrawColor = deltaColor;
-        C.SetPos(Round(deltaX + iconSize + gap), Round(y + (height - deltaTextHeight)*0.5));
-        C.DrawTextClipped(deltaText);
-    }
+    DrawTiles(C, SpeedDeltas, tiles, deltaX, y, height, iconSize, gap, padding, true);
 
     C.Font = oldFont;
     C.DrawColor = oldColor;
@@ -440,24 +529,28 @@ private function float GetLandingOpacity()
     return FClamp(1.0 - (elapsed - LandingHoldTime)/DeltaFadeTime, 0.0, 1.0);
 }
 
-final function float GetLandingDistanceOpacity(Pawn viewedPawn)
-{
-    if (viewedPawn == none || viewedPawn != SamplePawn || viewedPawn.Health <= 0) {
-        return 0.0;
-    }
-
-    return GetLandingOpacity();
-}
-
-final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opacity, float hudScale)
+final function DrawLandingMetrics(
+    Canvas C,
+    Pawn viewedPawn,
+    float y,
+    float rowHeight,
+    float hudScale,
+    BTClient_Config config)
 {
     local Font oldFont;
     local Color oldColor;
-    local string distanceText;
-    local float oldX, oldY, oldYL;
-    local float iconSize, gap, textWidth, textHeight, width, x;
-    local byte oldStyle, alpha;
+    local float oldX, oldY, oldYL, iconSize, gap, x;
+    local byte oldStyle;
     local bool bOldCenter;
+    local MeasurementTile tiles[4];
+
+    if (viewedPawn == none || viewedPawn != SamplePawn || viewedPawn.Health <= 0 || LandingMetrics.Length == 0) {
+        return;
+    }
+    if ((viewedPawn.Level.TimeSeconds - LandingMetrics[LandingMetrics.Length - 1].RecordedAt)
+        /FMax(0.01, viewedPawn.Level.TimeDilation) >= LandingHoldTime + DeltaFadeTime) {
+        return;
+    }
 
     oldFont = C.Font;
     oldColor = C.DrawColor;
@@ -472,18 +565,9 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetSpeedFontIndex(C), hudScale);
     iconSize = rowHeight*0.85;
     gap = rowHeight*0.20;
-    distanceText = class'BTClient_Interaction'.static.Decimal(Round(LastLandingDistance));
-    C.TextSize(distanceText, textWidth, textHeight);
-    width = iconSize + gap + textWidth;
-    x = (C.ClipX - width)*0.5;
-
-    alpha = byte(255.0*opacity);
-    DrawBackdrop(C, x - gap, y, width + 2.0*gap, rowHeight, byte(116.0*opacity));
-    C.DrawColor = C.MakeColor(255, 255, 255, alpha);
-    DrawActionIcon(C, SA_Landing, x, y + (rowHeight - iconSize)*0.5, iconSize);
-    C.DrawColor = C.MakeColor(198, 218, 231, alpha);
-    C.SetPos(Round(x + iconSize + gap), Round(y + (rowHeight - textHeight)*0.5));
-    C.DrawTextClipped(distanceText);
+    x = C.ClipX*0.5 - 1.5*rowHeight;
+    MeasureTiles(C, LandingMetrics, tiles, C.ClipX - x - 4.0, iconSize, gap, gap, LandingHoldTime, false, config);
+    DrawTiles(C, LandingMetrics, tiles, x, y, rowHeight, iconSize, gap, gap, false);
 
     C.Font = oldFont;
     C.DrawColor = oldColor;
@@ -494,11 +578,106 @@ final function DrawLandingDistance(Canvas C, float y, float rowHeight, float opa
     C.bCenter = bOldCenter;
 }
 
+private function MeasureTiles(
+    Canvas C,
+    out array<MovementMeasurement> measurements,
+    out MeasurementTile tiles[4],
+    float availableWidth,
+    float iconSize,
+    float gap,
+    float padding,
+    float holdTime,
+    bool bDelta,
+    optional BTClient_Config config)
+{
+    local float now, dilation, elapsed, textWidth, width;
+    local int i, value;
+
+    if (SamplePawn == none || measurements.Length == 0) {
+        return;
+    }
+    now = SamplePawn.Level.TimeSeconds;
+    dilation = FMax(0.01, SamplePawn.Level.TimeDilation);
+    // Keep the most recent tiles if all live measurements cannot fit the viewport.
+    for (i = measurements.Length - 1; i >= 0; --i) {
+        elapsed = (now - measurements[i].RecordedAt)/dilation;
+        tiles[i].Opacity = FClamp(1.0 - (elapsed - holdTime)/DeltaFadeTime, 0.0, 1.0);
+        if (tiles[i].Opacity <= 0.0) {
+            break;
+        }
+        if (config != none && ((measurements[i].Action == SA_Landing && !config.bDisplayLandingDistance)
+            || (measurements[i].Action == SA_LandToJump && !config.bDisplayJumpTiming))) {
+            continue;
+        }
+        value = measurements[i].Value;
+        tiles[i].Text = class'BTClient_Interaction'.static.Decimal(int(Abs(value)));
+        if (bDelta) {
+            tiles[i].Text = Eval(value > 0, "+", "-") $ tiles[i].Text;
+            if (bVerticalOnly || measurements[i].Action == SA_Jump || measurements[i].Action == SA_DoubleJump) {
+                tiles[i].Text = "Z" @ tiles[i].Text;
+            }
+        }
+        if (measurements[i].Action == SA_LandToJump) {
+            tiles[i].Text = class'BTClient_Interaction'.static.FormatTimeCompact(value*0.001, true, true) $ "s";
+        }
+        C.TextSize(tiles[i].Text, textWidth, tiles[i].TextHeight);
+        width = iconSize + gap + textWidth + 2.0*padding;
+        if (width > availableWidth) {
+            break;
+        }
+        tiles[i].Width = width;
+        availableWidth -= width - padding*0.35;
+    }
+}
+
+private static function DrawTiles(
+    Canvas C,
+    out array<MovementMeasurement> measurements,
+    out MeasurementTile tiles[4],
+    float x,
+    float y,
+    float height,
+    float iconSize,
+    float gap,
+    float padding,
+    bool bDelta)
+{
+    local int i;
+    local Color tint;
+    local byte alpha;
+
+    for (i = measurements.Length - 1; i >= 0; --i) {
+        if (tiles[i].Width <= 0.0) {
+            continue;
+        }
+        alpha = byte(255.0*tiles[i].Opacity);
+        DrawBackdrop(C, x, y, tiles[i].Width, height, byte(116.0*tiles[i].Opacity));
+        C.DrawColor = C.MakeColor(255, 255, 255, alpha);
+        DrawActionIcon(C, measurements[i].Action, x + padding, y + (height - iconSize)*0.5, iconSize);
+        tint = C.MakeColor(198, 218, 231, alpha);
+        if (bDelta) {
+            if (measurements[i].Value > 0) {
+                tint = class'BTClient_Interaction'.default.TimePositiveColor;
+            } else {
+                tint = class'BTClient_Interaction'.default.TimeNegativeColor;
+            }
+            tint.A = alpha;
+        }
+        C.DrawColor = tint;
+        C.SetPos(Round(x + padding + iconSize + gap), Round(y + (height - tiles[i].TextHeight)*0.5));
+        C.DrawTextClipped(tiles[i].Text);
+        x += tiles[i].Width - padding*0.35;
+    }
+}
+
 private static function DrawActionIcon(Canvas C, ESpeedAction action, float x, float y, float size)
 {
     local int sourceX;
 
     // The atlas starts at SA_Jump and follows the enum order.
+    if (action == SA_LandToJump) {
+        action = SA_Jump;
+    }
     sourceX = (int(action) - 1)*ActionIconCellSize;
     C.SetPos(x, y);
     C.DrawTileClipped(Texture'SpeedActionIcons', size, size,
@@ -516,5 +695,6 @@ defaultproperties
 {
     DoubleJumpSplit=-1.0
     LandedAt=-1.0
+    GroundedSince=-1.0
     DoubleJumpProgress=-1.0
 }

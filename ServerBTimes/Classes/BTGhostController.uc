@@ -4,6 +4,8 @@
 class BTGhostController extends PlayerController;
 
 var private Pawn GhostPawn;
+var private PlayerReplicationInfo GhostReplicationPRI;
+var BTClient_GhostReplication GhostReplication;
 
 event PostBeginPlay()
 {
@@ -22,6 +24,14 @@ function InitPlayerReplicationInfo()
     PlayerReplicationInfo.bBot = true;
     PlayerReplicationInfo.bWelcomed = true; // We don't have to notify players that this ghost entered the game.
     PlayerReplicationInfo.bReadyToPlay = true;
+    if (GhostReplication == none) {
+        GhostReplication = Spawn(class'BTClient_GhostReplication', self);
+    }
+    if (GhostReplication != none && GhostReplicationPRI != PlayerReplicationInfo) {
+        GhostReplicationPRI = PlayerReplicationInfo;
+        GhostReplication.NextReplicationInfo = PlayerReplicationInfo.CustomReplicationInfo;
+        PlayerReplicationInfo.CustomReplicationInfo = GhostReplication;
+    }
 }
 
 function Pawn CreateGhostPawn(BTGhostData data, int frameIndex, vector spawnOffset)
@@ -104,6 +114,9 @@ event Destroyed()
     if( Pawn != none )
     {
         Pawn.Destroy();
+    }
+    if (GhostReplication != none) {
+        GhostReplication.Destroy();
     }
     super(Controller).Destroyed();
 }

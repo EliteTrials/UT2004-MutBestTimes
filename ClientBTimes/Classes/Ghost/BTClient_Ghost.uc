@@ -32,6 +32,9 @@ var private Rotator ReplayViewRotation;
 var string ReplayVehicleClass, ReplayWeaponClass;
 var bool bReplayBehindView;
 var private bool bReplayCrouched, bHasReplayHealth;
+var Actor.EPhysics ReplayPhysics;
+var int ReplayCycle;
+var float ReplayDodgeDelta;
 var private byte ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection;
 var private byte ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
 var private transient byte RenderedJumpSerial, RenderedDodgeSerial, RenderedFireSerial, RenderedHealthSerial;
@@ -54,7 +57,8 @@ replication
         ReplayCountryCode, ReplayMedal, ReplayViewRotation,
         ReplayWeaponClass, ReplayVehicleClass, bReplayBehindView, bReplayCrouched,
         ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection,
-        ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
+        ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect,
+        ReplayPhysics, ReplayCycle, ReplayDodgeDelta;
 }
 
 simulated final function Texture GetReplayCountryFlag()
@@ -203,6 +207,7 @@ private simulated function color GetPulseTint()
 
 final function ResetReplayState()
 {
+    ++ReplayCycle;
     bHasReplayHealth = false;
     ReplayHealthEffect = 0;
     ReplayVehicleClass = "";
@@ -231,6 +236,7 @@ final function SetReplayPose(EPhysics newPhysics, bool bCrouched)
 {
     local vector preservedVelocity, preservedAcceleration;
 
+    ReplayPhysics = newPhysics;
     bReplayCrouched = bCrouched;
     ShouldCrouch(bCrouched);
     if (bCrouched && !bIsCrouched) {
@@ -269,16 +275,35 @@ final function SetReplayJump(bool bDoubleJump, bool bEdgeJump)
     }
 }
 
-final function SetReplayDodge(EDoubleClickDir direction)
+final function SetReplayDodge(EDoubleClickDir direction, optional float timing)
 {
     ++ReplayDodgeSerial;
     ReplayDodgeDirection = direction;
+    ReplayDodgeDelta = timing;
 }
 
 final function SetReplayFire(byte fireMode)
 {
     ++ReplayFireSerial;
     ReplayFireMode = fireMode;
+}
+
+simulated final function GetReplayMovement(
+    out byte jumpSerial,
+    out byte jumpKind,
+    out byte dodgeSerial,
+    out byte dodgeDirection)
+{
+    jumpSerial = ReplayJumpSerial;
+    jumpKind = ReplayJumpKind;
+    dodgeSerial = ReplayDodgeSerial;
+    dodgeDirection = ReplayDodgeDirection;
+}
+
+simulated final function GetReplayFire(out byte serial, out byte mode)
+{
+    serial = ReplayFireSerial;
+    mode = ReplayFireMode;
 }
 
 private simulated function UpdateReplayActions()

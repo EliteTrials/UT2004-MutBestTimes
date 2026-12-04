@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 709;
+const BTClientBuildRevision = 720;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -747,17 +747,23 @@ event Tick( float DeltaTime )
             }
         }
 
-        if (MRI.bSoloMap) {
+        SpectatedClient = ResolveSpectatedClient(ViewportOwner.Actor);
+        if (MRI.bSoloMap || BTClient_GhostReplication(SpectatedClient) != none) {
             MRI.CR.UpdateRunTimerClock();
         }
-
-        SpectatedClient = ResolveSpectatedClient(ViewportOwner.Actor);
+        if (BTClient_GhostReplication(SpectatedClient) != none && BTClient_Ghost(ViewportOwner.Actor.ViewTarget) != none
+            && (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows || BTConfig.bDisplayFireRate)) {
+            BTClient_GhostReplication(SpectatedClient).UpdateReplayMetrics(
+                BTClient_Ghost(ViewportOwner.Actor.ViewTarget),
+                BTConfig.bShowDodgeDirectionalArrows || BTConfig.bDisplayDodgeTiming
+            );
+        }
         if (BTConfig.bDisplaySpeed || BTConfig.bDisplaySpeedZUnit || BTConfig.bDisplayJumpTiming
             || BTConfig.bShowDoubleJumpWindow || BTConfig.bDisplayLandingDistance) {
             if (SpeedMeter == none) {
                 SpeedMeter = new(self) class'BTClient_SpeedMeter';
             }
-            SpeedMeter.Update(ViewportOwner.Actor, DeltaTime, BTConfig);
+            SpeedMeter.Update(ViewportOwner.Actor, DeltaTime, BTConfig, SpectatedClient);
         } else {
             SpeedMeter = none;
         }
@@ -1278,7 +1284,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
 {
     local Pawn viewedPawn;
     local vector crosshair;
-    local float duration, opacity, readiness, resolutionScale, hudScale, scale;
+    local float duration, secondDuration, opacity, readiness, resolutionScale, hudScale, scale;
     local float x, y, pitch, lowerY, upperY, markerX, markerWidth, markerHeight, markerY;
     local float oldX, oldY, oldYL;
     local Color oldColor, tint;
@@ -1286,7 +1292,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
     local bool bOldCenter;
 
     viewedPawn = Pawn(player.ViewTarget);
-    if (!SpeedMeter.GetJumpTiming(viewedPawn, BTConfig, duration, opacity, readiness, jumpCount)) {
+    if (!SpeedMeter.GetJumpTiming(viewedPawn, BTConfig, duration, opacity, readiness, jumpCount, secondDuration)) {
         return;
     }
 
@@ -1344,7 +1350,12 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
             C.SetPos(markerX, markerY + 3.0*scale);
             C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
         }
-        DrawMovementTimingText(C, FormatTimeCompact(duration, true, jumpCount == 1), markerX + markerWidth + 4.0*scale,
+        markerX += markerWidth + 4.0*scale;
+        if (jumpCount == 2) {
+            markerX += DrawMovementTimingText(C, FormatTimeCompact(secondDuration, true, true), markerX,
+                y, hudScale, 2.0*scale, tint, opacity) + 8.0*scale;
+        }
+        DrawMovementTimingText(C, FormatTimeCompact(duration, true, true), markerX,
             y, hudScale, 2.0*scale, tint, opacity);
     }
 
@@ -3602,7 +3613,7 @@ private function RenderHUDElements(Canvas C, float statusHUDScale, Font statusFo
     local string s;
     local int i;
     local bool bShowResume;
-    local float movementHUDScale, speedHeight, landingHeight, landingOpacity;
+    local float movementHUDScale, speedHeight, landingHeight;
     local Pawn viewedPawn;
 
     bShowResume = SpectatedClient != none && SpectatedClient == MRI.CR && SpectatedClient.bCanResumeCheckpoint
@@ -3730,17 +3741,14 @@ private function RenderHUDElements(Canvas C, float statusHUDScale, Font statusFo
 
         if (SpeedMeter != none) {
             speedHeight = SpeedMeter.Draw(C, viewedPawn, drawY, movementHUDScale, BTConfig);
-            if (BTConfig.bDisplayLandingDistance && viewedPawn == ViewportOwner.Actor.Pawn) {
-                landingOpacity = SpeedMeter.GetLandingDistanceOpacity(viewedPawn);
-                if (landingOpacity > 0.0) {
-                    landingHeight = SpeedMeter.GetLandingDistanceRowHeight(C, movementHUDScale,
-                        LandingDistanceRowSize*GetHUDResolutionScale(C)*movementHUDScale);
-                    drawY += speedHeight;
-                    if (speedHeight > 0.0) {
-                        drawY += 4.0*movementHUDScale;
-                    }
-                    SpeedMeter.DrawLandingDistance(C, drawY, landingHeight, landingOpacity, movementHUDScale);
+            if (BTConfig.bDisplayLandingDistance || BTConfig.bDisplayJumpTiming) {
+                landingHeight = SpeedMeter.GetLandingDistanceRowHeight(C, movementHUDScale,
+                    LandingDistanceRowSize*GetHUDResolutionScale(C)*movementHUDScale);
+                drawY += speedHeight;
+                if (speedHeight > 0.0) {
+                    drawY += 4.0*movementHUDScale;
                 }
+                SpeedMeter.DrawLandingMetrics(C, viewedPawn, drawY, landingHeight, movementHUDScale, BTConfig);
             }
         }
     }
@@ -4350,7 +4358,7 @@ private function Texture GetHUDRecordFlag(string countryCode)
 
 private function float GetElapsedRecordTime()
 {
-    if (MRI.bSoloMap) {
+    if (MRI.bSoloMap || BTClient_GhostReplication(SpectatedClient) != none) {
         return MRI.CR.GetRunTimerElapsed(SpectatedClient);
     }
     return FMax(0, MRI.Level.TimeSeconds - (MRI.MatchStartTime - MRI.CR.ClientMatchStartTime));

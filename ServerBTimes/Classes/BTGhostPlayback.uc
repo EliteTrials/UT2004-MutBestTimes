@@ -311,15 +311,17 @@ private function float PlayFPS()
 
 private function UpdateReplayRecord(BTClient_Ghost ghost)
 {
-    local int recordIndex;
+    local int recordIndex, playerIndex;
     local float recordTime;
+    local BTClient_GhostReplication replay;
 
     if (ghost == none || GhostPlayerId <= 0 || GhostPlayerId > BT.PDat.Player.Length) {
         return;
     }
 
-    ghost.ReplayPlayerName = BT.PDat.Player[GhostPlayerId - 1].PLName;
-    ghost.ReplayCountryCode = BT.PDat.Player[GhostPlayerId - 1].IpCountry;
+    playerIndex = GhostPlayerId - 1;
+    ghost.ReplayPlayerName = BT.PDat.Player[playerIndex].PLName;
+    ghost.ReplayCountryCode = BT.PDat.Player[playerIndex].IpCountry;
     ghost.ReplayMapIndex = GhostMapIndex;
     ghost.ReplayPlayerId = GhostPlayerId;
 
@@ -336,6 +338,18 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
         ghost.ReplayRecordTime = 0.0;
         ghost.ReplayMedal = 0;
     }
+    replay = Controller.GhostReplication;
+    if (replay != none) {
+        replay.PlayerId = GhostPlayerId;
+        replay.CountryCode = ghost.ReplayCountryCode;
+        replay.SoloRank = ghost.ReplayRank;
+        replay.Rank = BT.PDat.Player[playerIndex].PLARank;
+        replay.Title = BT.PDat.Player[playerIndex].Title;
+        replay.BTLevel = BT.PDat.GetLevel(playerIndex, replay.BTExperience);
+        replay.PersonalTime = ghost.ReplayRecordTime;
+        replay.PlayingLevel = MyLevel;
+        replay.NetUpdateTime = Level.TimeSeconds - 1.0;
+    }
     ghost.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 
@@ -350,6 +364,9 @@ final function RefreshSpectatorRecord(optional BTGhostData newRecording)
             elapsed = Level.TimeSeconds - TimelineStartTime;
         } else {
             elapsed = GhostData.GetMoveTime(NextFrameIndex);
+        }
+        if (Controller != none && Controller.GhostReplication != none) {
+            Controller.GhostReplication.StopRunTimer();
         }
         GhostData = newRecording;
         ResolveSpawnOffset();
@@ -409,6 +426,9 @@ final function StartPlay()
 final function PausePlay()
 {
     SetTimer( 0f, false );
+    if (Controller != none && Controller.GhostReplication != none) {
+        Controller.GhostReplication.StopRunTimer();
+    }
 }
 
 final function RestartPlay(optional int frameIndex, optional bool bSeek)
@@ -426,6 +446,12 @@ final function RestartPlay(optional int frameIndex, optional bool bSeek)
         TimelineSeekTime = GhostData.GetMoveTime(NextFrameIndex);
     }
     ClearTimelineState();
+    if (Controller != none && BTClient_Ghost(Controller.Pawn) != none) {
+        BTClient_Ghost(Controller.Pawn).ResetReplayState();
+        if (Controller.GhostReplication != none) {
+            Controller.GhostReplication.StopRunTimer();
+        }
+    }
     bSkipStartDelay = bSeek;
     GhostDisabled = false;
     StartPlay();
@@ -513,6 +539,14 @@ private function PlayNextFrame()
         }
     }
 
+    if (Controller.GhostReplication != none && (!Controller.GhostReplication.RunTimer.bStarted
+        || Controller.GhostReplication.RunTimer.bStopped)) {
+        if (eventCount == 0) {
+            elapsed = NextFrameIndex*PlayFPS();
+        }
+        Controller.GhostReplication.SetRunTimerStart(Level.TimeSeconds - elapsed);
+    }
+
     // Undo any external collision enables.
     if( p.bCollideActors )
     {
@@ -559,6 +593,9 @@ private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset,
     local rotator rot;
 
     GhostData.GetMoveData(frameIndex, move);
+    if (bLegacy) {
+        p.ReplayPhysics = PHYS_None;
+    }
     if (bLegacy || !bTimelineHasHealth) {
         p.Health = move.H;
         if (bLegacy || !bTimelineHasPresence) {
@@ -789,6 +826,7 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrame
         case FT_Died:
             bTimelineHasPresence = true;
             p.bHidden = true;
+            p.SetReplayPose(PHYS_None, false);
             p.Velocity = vect(0,0,0);
             p.SetPhysics(PHYS_None);
             break;
@@ -830,7 +868,8 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrame
             break;
 
         case FT_Dodge:
-            p.SetReplayDodge(EDoubleClickDir(GhostData.Timeline.DodgeFrames[stateValue].Direction));
+            p.SetReplayDodge(EDoubleClickDir(GhostData.Timeline.DodgeFrames[stateValue].Direction),
+                GhostData.Timeline.DodgeFrames[stateValue].Timing);
             break;
 
         case FT_Fire:
