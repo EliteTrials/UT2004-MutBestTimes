@@ -1,6 +1,8 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_SpeedMeter extends Object;
 
+const TileOverlapPadding = 1.15;
+
 const ActionSampleDelay = 0.065;
 const DeltaHoldTime = 0.65;
 const DeltaFadeTime = 0.40;
@@ -401,9 +403,12 @@ final function bool GetJumpTiming(
     return opacity > 0.0 || readiness >= 0.0;
 }
 
-private static function int GetSpeedFontIndex(Canvas C)
+private static function Font GetMetricFont(Canvas C, float hudScale)
 {
-    return Clamp(class'BTClient_Resources'.static.GetScreenFontIndex(C), 0, 7);
+    local int fontIndex;
+
+    fontIndex = Clamp(class'BTClient_Resources'.static.GetScreenFontIndex(C) + 1, 0, 7);
+    return class'BTClient_Resources'.static.GetHUDTextFont(fontIndex, hudScale);
 }
 
 final function float GetLandingDistanceRowHeight(Canvas C, float hudScale, float minimumHeight)
@@ -412,7 +417,7 @@ final function float GetLandingDistanceRowHeight(Canvas C, float hudScale, float
     local float width, height;
 
     oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetSpeedFontIndex(C), hudScale);
+    C.Font = GetMetricFont(C, hudScale);
     C.TextSize("0", width, height);
     C.Font = oldFont;
 
@@ -426,12 +431,11 @@ final function float Draw(
     float hudScale,
     BTClient_Config config)
 {
-    local Font oldFont, valueFont, detailFont;
+    local Font oldFont;
     local Color oldColor;
     local float oldX, oldY, oldYL, scale, padding, gap, x, height, valueY, detailY;
     local float valueWidth, valueHeight, detailWidth, detailHeight, iconSize, contentWidth, deltaX;
     local MeasurementTile tiles[4];
-    local int fontIndex;
     local byte oldStyle;
     local bool bOldCenter, bOldForceAlpha;
     local string valueText, detailText;
@@ -466,29 +470,23 @@ final function float Draw(
     scale = FClamp(C.ClipY/1080.0, 0.6, 2.0)*hudScale;
     gap = 7.0*scale;
     padding = 12.0*scale;
-    fontIndex = GetSpeedFontIndex(C);
-    valueFont = class'BTClient_Resources'.static.GetHUDTextFont(fontIndex, hudScale);
-    detailFont = class'BTClient_Resources'.static.GetHUDTextFont(Min(fontIndex + 1, 7), hudScale);
-    C.Font = valueFont;
+    C.Font = GetMetricFont(C, hudScale);
     C.TextSize(valueText, valueWidth, valueHeight);
     iconSize = FClamp(1.45*valueHeight, 27.0*scale, 36.0*scale);
     contentWidth = valueWidth + gap + iconSize;
     if (detailText != "") {
-        C.Font = detailFont;
         C.TextSize(detailText, detailWidth, detailHeight);
         contentWidth += gap + detailWidth;
     }
     height = FMax(FMax(valueHeight, detailHeight), iconSize*0.85) + 6.0*scale;
     x = (C.ClipX - contentWidth)*0.5;
-    deltaX = x + contentWidth + padding + gap;
+    deltaX = x + contentWidth + padding*0.65;
     if (config.bDisplaySpeedDeltas && SamplePawn == viewedPawn) {
-        C.Font = detailFont;
         MeasureTiles(C, SpeedDeltas, tiles, C.ClipX - deltaX - 4.0, iconSize, gap, padding, DeltaHoldTime, true);
     }
     valueY = y + (height - valueHeight)*0.5;
 
-    DrawBackdrop(C, x - padding, y, contentWidth + 2.0*padding, height, 145);
-    C.Font = valueFont;
+    class'BTClient_Interaction'.static.DrawFadedWidgetLayer(C, x - padding, y, contentWidth + 2.0*padding, height, 1.0);
     C.DrawColor = C.MakeColor(240, 248, 251, 255);
     C.SetPos(Round(x), Round(valueY));
     C.DrawTextClipped(valueText);
@@ -496,7 +494,6 @@ final function float Draw(
     C.SetPos(x + valueWidth + gap, y + (height - iconSize)*0.5);
     C.DrawTileClipped(Texture'SpeedRunnerIcon', iconSize, iconSize, 0, 0, 64, 64);
 
-    C.Font = detailFont;
     if (detailText != "") {
         detailY = y + (height - detailHeight)*0.5;
         C.DrawColor = C.MakeColor(174, 197, 211, 255);
@@ -562,7 +559,7 @@ final function DrawLandingMetrics(
 
     C.Style = 5;
     C.bCenter = false;
-    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetSpeedFontIndex(C), hudScale);
+    C.Font = GetMetricFont(C, hudScale);
     iconSize = rowHeight*0.85;
     gap = rowHeight*0.20;
     x = C.ClipX*0.5 - 1.5*rowHeight;
@@ -626,7 +623,7 @@ private function MeasureTiles(
             break;
         }
         tiles[i].Width = width;
-        availableWidth -= width - padding*0.35;
+        availableWidth -= width - padding*TileOverlapPadding;
     }
 }
 
@@ -651,22 +648,22 @@ private static function DrawTiles(
             continue;
         }
         alpha = byte(255.0*tiles[i].Opacity);
-        DrawBackdrop(C, x, y, tiles[i].Width, height, byte(116.0*tiles[i].Opacity));
+        class'BTClient_Interaction'.static.DrawFadedWidgetLayer(C, x, y, tiles[i].Width, height, tiles[i].Opacity);
         C.DrawColor = C.MakeColor(255, 255, 255, alpha);
         DrawActionIcon(C, measurements[i].Action, x + padding, y + (height - iconSize)*0.5, iconSize);
         tint = C.MakeColor(198, 218, 231, alpha);
         if (bDelta) {
             if (measurements[i].Value > 0) {
-                tint = class'BTClient_Interaction'.default.TimePositiveColor;
+                tint = C.MakeColor(244, 205, 107, 255);
             } else {
-                tint = class'BTClient_Interaction'.default.TimeNegativeColor;
+                tint = C.MakeColor(182, 183, 190, 255);
             }
             tint.A = alpha;
         }
         C.DrawColor = tint;
         C.SetPos(Round(x + padding + iconSize + gap), Round(y + (height - tiles[i].TextHeight)*0.5));
         C.DrawTextClipped(tiles[i].Text);
-        x += tiles[i].Width - padding*0.35;
+        x += tiles[i].Width - padding*TileOverlapPadding;
     }
 }
 
@@ -682,13 +679,6 @@ private static function DrawActionIcon(Canvas C, ESpeedAction action, float x, f
     C.SetPos(x, y);
     C.DrawTileClipped(Texture'SpeedActionIcons', size, size,
         sourceX, 0, ActionIconCellSize, ActionIconCellSize);
-}
-
-private static function DrawBackdrop(Canvas C, float x, float y, float width, float height, byte opacity)
-{
-    C.DrawColor = C.MakeColor(8, 19, 30, opacity);
-    C.SetPos(x, y);
-    C.DrawTileClipped(Texture'HudContent.Generic.HUD', width, height, 168, 211, 166, 44);
 }
 
 defaultproperties

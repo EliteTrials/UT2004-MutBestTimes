@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 720;
+const BTClientBuildRevision = 727;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -3027,10 +3027,28 @@ final function Vector DrawElement(
 
 final function DrawElementTile( Canvas C, float x, float y, float width, float height )
 {
-    C.DrawColor = WidgetTileColor;
-    C.Style = 3;
-    DrawLayer( C, x, y, width + COLUMN_PADDING_X*2, height + COLUMN_PADDING_Y*2 );
+    DrawWidgetLayer(C, x, y, width + COLUMN_PADDING_X*2, height + COLUMN_PADDING_Y*2, 1.0);
     C.Style = 1;
+}
+
+static final function DrawWidgetLayer(
+    Canvas C,
+    float x,
+    float y,
+    float width,
+    float height,
+    float opacity)
+{
+    local byte oldStyle;
+
+    oldStyle = C.Style;
+    C.Style = 3;
+    C.DrawColor = default.WidgetTileColor;
+    C.DrawColor.R = byte(C.DrawColor.R*opacity);
+    C.DrawColor.G = byte(C.DrawColor.G*opacity);
+    C.DrawColor.B = byte(C.DrawColor.B*opacity);
+    DrawLayer(C, x, y, width, height);
+    C.Style = oldStyle;
 }
 
 final static function DrawElementPart( Canvas C, float x, float y, string title, optional Color textColor )
@@ -3760,7 +3778,7 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
     local string countText, label;
     local Color discColor;
     local float x, rowWidth, rowHeight, textWidth, textHeight, verticalInset;
-    local float iconSize, iconX, iconY, counterWidth, counterHeight, gap;
+    local float iconSize, iconX, iconY, counterWidth, counterHeight, counterX, gap;
 
     label = "Checkpoint";
     discColor = class'BTClient_Resources'.default.CheckpointDiscColor;
@@ -3791,12 +3809,10 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
     rowHeight = FMax(textHeight, iconSize) + COLUMN_PADDING_Y*2*scale;
     x = (C.ClipX - rowWidth)*0.5;
     verticalInset = COLUMN_MARGIN*scale;
-    iconX = (C.ClipX - iconSize - gap - textWidth)*0.5;
+    iconX = x + COLUMN_PADDING_X*scale;
     iconY = drawY + (rowHeight - iconSize)*0.5 + verticalInset;
 
-    C.Style = 3;
-    C.DrawColor = WidgetTileColor;
-    DrawLayer(C, x, drawY, rowWidth, rowHeight);
+    DrawFadedWidgetLayer(C, x, drawY, rowWidth, rowHeight, 1.0);
 
     C.Style = 2;
     C.DrawColor = discColor;
@@ -3805,16 +3821,17 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
 
     C.Style = 1;
     if (countText != "") {
-        x = iconX + (iconSize - counterWidth)*0.5;
+        counterX = iconX + (iconSize - counterWidth)*0.5;
         C.DrawColor = #0x061525FF;
-        C.SetPos(x + 1.0, iconY + (iconSize - counterHeight)*0.5 + 1.0);
+        C.SetPos(counterX + 1.0, iconY + (iconSize - counterHeight)*0.5 + 1.0);
         C.DrawTextClipped(countText);
         C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(x, iconY + (iconSize - counterHeight)*0.5);
+        C.SetPos(counterX, iconY + (iconSize - counterHeight)*0.5);
         C.DrawTextClipped(countText);
     }
     C.DrawColor = class'HUD'.default.WhiteColor;
-    C.SetPos(iconX + iconSize + gap, drawY + (rowHeight - textHeight)*0.5 + verticalInset);
+    C.SetPos(FMax(iconX + iconSize + gap, x + (rowWidth - textWidth)*0.5),
+        drawY + (rowHeight - textHeight)*0.5 + verticalInset);
     C.DrawTextClipped(label);
     return rowHeight;
 }
@@ -4560,6 +4577,30 @@ private function float GetTimeLeft()
 }
 
 // Enhanced copy of HUD_Assault.uc
+static final function DrawFadedWidgetLayer(
+    Canvas C,
+    float x,
+    float y,
+    float width,
+    float height,
+    float opacity)
+{
+    local byte oldStyle;
+
+    oldStyle = C.Style;
+    C.Style = 5;
+    C.DrawColor = default.WidgetTileColor;
+    C.DrawColor.A = byte(120.0*opacity);
+    DrawFadedBackdrop(C, x, y, width, height);
+    C.Style = oldStyle;
+}
+
+private static function DrawFadedBackdrop(Canvas C, float x, float y, float width, float height)
+{
+    C.SetPos(x, y);
+    C.DrawTile(Texture'HudContent.Generic.HUD', width, height, 168, 211, 166, 44);
+}
+
 private function DrawTextWithBackground(
     Canvas C,
     string Text,
@@ -4587,9 +4628,7 @@ private function DrawTextWithBackground(
     textX = Round(XO - XL*0.5);
     textY = Round(YO - YL*0.5);
 
-    C.SetPos( XO - XL2*0.5, YO - YL2*0.5 );
-	C.DrawTile(Texture'HudContent.Generic.HUD', XL2, YL2, 168, 211, 166, 44);
-    // C.DrawTile( BackgroundTexture, XL2, YL2, 0, 0, 256, 256 );
+    DrawFadedBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2);
 
     C.DrawColor = Class'HUD'.default.BlackColor;
     C.DrawColor.A = TextColor.A;
