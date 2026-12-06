@@ -26,7 +26,7 @@ event Free()
 event InitComponent( GUIController myController, GUIComponent myOwner )
 {
 	super.InitComponent( myController, myOwner );
-	RankingsListBox.MyScrollBar.PositionChanged = InternalOnScroll;
+    RankingsListBox.List.OnAdjustTop = InternalOnScroll;
     RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
     RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
     RankingsListBox.List.OnDblClick = InternalOnRowAction;
@@ -433,11 +433,7 @@ protected function InternalOnRecordRanksDone(BTGUI_RecordRankingsReplicationInfo
         return;
     }
 
-    if (!bAll && !RankingsListBox.MyScrollBar.bVisible) {
-        QueryNextRecordRanks();
-    } else {
-        RankingsListBox.List.NeedsSorting = true;
-    }
+    RankingsListBox.List.NeedsSorting = true;
 }
 
 protected function InternalOnRecordRanksCleared(BTGUI_RecordRankingsReplicationInfo source)
@@ -446,10 +442,13 @@ protected function InternalOnRecordRanksCleared(BTGUI_RecordRankingsReplicationI
     QueryNextRecordRanks(true);
 }
 
-protected function InternalOnScroll( int newPos )
+protected function InternalOnScroll(GUIComponent sender)
 {
-    if( newPos > RankingsListBox.MyScrollBar.ItemCount-15 )
-    {
+    local GUIListBase list;
+
+    list = RankingsListBox.List;
+    if (sender == list && list.Top > 0 && list.ItemsPerPage > 0
+        && list.Top + list.ItemsPerPage >= list.ItemCount) {
         QueryNextRecordRanks();
     }
 }
@@ -638,6 +637,10 @@ function bool InternalOnPreDrawLayout(Canvas C)
 
     bHandled = super.InternalOnPreDrawLayout(C);
     LayoutStatusFooter(RankingsListBox, Footer);
+    if (RankingsListBox.List.ItemCount > 0
+        && RankingsListBox.List.ItemCount <= RankingsListBox.List.ItemsPerPage) {
+        QueryNextRecordRanks();
+    }
     return bHandled;
 }
 
