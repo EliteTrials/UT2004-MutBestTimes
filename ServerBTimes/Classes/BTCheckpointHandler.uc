@@ -1906,10 +1906,6 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
         return true;
     }
 
-    if (BT.PDat == none || BT.RDat == none) {
-        DiscardPlayerRecording(player);
-        return false;
-    }
     playerId = BT.FindPlayerSlot(Storage.SavedRuns[savedIndex].PlayerGuid);
     mapId = BT.RDat.FindRecord(Storage.SavedRuns[savedIndex].LevelName) + 1;
     if (playerId <= 0 || mapId <= 0) {

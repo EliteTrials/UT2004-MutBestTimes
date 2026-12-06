@@ -1,0 +1,57 @@
+// A replay body inherits the chassis and wheel definitions. The prop owns its
+// movement, materials and audio, so skip the live vehicle's gameplay hooks.
+function PreBeginPlay() {}
+simulated function PostBeginPlay() {}
+simulated function PostNetBeginPlay() {}
+simulated function Tick(float deltaTime) {}
+simulated function Destroyed() {}
+
+function bool TryToDrive(Pawn driverPawn)
+{
+    return false;
+}
+
+function UsedBy(Pawn user) {}
+function KDriverEnter(Pawn driverPawn) {}
+function TakeDamage(int damage, Pawn instigatedBy, vector hitLocation, vector momentum, class<DamageType> damageType) {}
+function Died(Controller killer, class<DamageType> damageType, vector hitLocation) {}
+simulated function ChunkUp(rotator hitRotation, float chunkPerterbation) {}
+event FellOutOfWorld(eKillZType killType) {}
+
+defaultproperties
+{
+    Physics=PHYS_None
+    RemoteRole=ROLE_None
+    bGameRelevant=true
+    bHidden=true
+    bTravel=false
+    bStasis=false
+    bDontPossess=true
+    bNonHumanControl=true
+    bAutoTurret=false
+    bShouldBaseAtStartup=false
+    bCollideActors=false
+    // BTClient_GhostProp sweeps against the world before moving the body.
+    // Native collision movement can dispatch gameplay callbacks.
+    bCollideWorld=false
+    bIgnoreEncroachers=true
+    bCanTeleport=false
+    bCollideWhenPlacing=false
+    bBlockActors=false
+    bBlockPlayers=false
+    bBlockProjectiles=false
+    bBlockKarma=false
+    bBlockZeroExtentTraces=false
+    bBlockNonZeroExtentTraces=false
+    bCanBeBaseForPawns=false
+    bCanBeDamaged=false
+    bProjTarget=false
+    bHUDTrackVehicle=false
+    bAcceptsProjectors=false
+    bDrawVehicleShadow=false
+    bShadowCast=false
+    bActorShadows=false
+    AmbientSound=none
+    MaxLights=0
+    AmbientGlow=255
+}

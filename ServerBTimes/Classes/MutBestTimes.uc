@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 602;
+const BTServerBuildRevision             = 617;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -5333,7 +5333,7 @@ final private function bool SubmitPlayerTime(
     }
 
     playerIndex = client.myPlayerSlot;
-    playerId = playerIndex + 1;
+    playerId = client.PlayerId;
     UpdatePlayerStand( player, playerIndex, True );      // Update names etc
     ++ PDat.Player[playerIndex].PLSF;               // Amount of times this user finished a solo map.
     ++ RDat.Rec[mapIndex].TMFinish;

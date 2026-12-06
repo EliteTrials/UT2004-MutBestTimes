@@ -13,9 +13,9 @@ const ReplayVehicleFadeDuration = 0.18;
 
 var() const FadeColor PulseMaterial;
 
-var private FinalBlend BodyBlend, HeadBlend;
-var private Material BodySkin, HeadSkin;
-var private ColorModifier BodyColor, HeadColor;
+var private transient FinalBlend BodyBlend, HeadBlend;
+var private transient Material BodySkin, HeadSkin;
+var private transient ColorModifier BodyColor, HeadColor;
 
 var PlayerReplicationInfo ReplayRequester;
 var int ReplayMapIndex, ReplayPlayerId;
@@ -73,13 +73,15 @@ simulated final function Texture GetReplayCountryFlag()
 
 simulated function TickFX( float DeltaTime )
 {
-    if (Skins[0] == BodyBlend && Skins[1] == HeadBlend) {
+    if (BodyBlend != none && HeadBlend != none && Skins.Length >= 2
+        && Skins[0] == BodyBlend && Skins[1] == HeadBlend) {
         UpdateSkinOpacity();
         return;
     }
 
     RemoveSkins();
 
+    Skins.Length = Max(Skins.Length, 2);
     BodySkin = Skins[0];
     HeadSkin = Skins[1];
     BodyBlend = CreateSkinBlend(BodySkin);
@@ -109,7 +111,7 @@ private simulated function UpdateSkinOpacity()
 {
     local float proximity, pulse;
     local byte opacity;
-    local color tint, propTint;
+    local color tint;
     local PlayerController player;
     local FinalBlend.EFrameBufferBlending blendMode;
 
@@ -120,10 +122,8 @@ private simulated function UpdateSkinOpacity()
     if (!bHidden) {
         proximity = GetProximityOpacity(player);
     }
-    propTint = GetPulseTint();
-    UpdateReplayProps(propTint, proximity, player != none && player.ViewTarget == self);
-    UpdateReplayActions();
-    tint = propTint*0.3;
+
+    tint = GetPulseTint() * 0.3;
     if (ReplayHealthPulseUntil > Level.TimeSeconds) {
         pulse = (ReplayHealthPulseUntil - Level.TimeSeconds)/ReplayHealthPulseDuration;
         if (ReplayHealthEffect == 1) {
@@ -133,20 +133,26 @@ private simulated function UpdateSkinOpacity()
         }
     }
 
-    if (VehicleProp == none) {
-        opacity = byte(GhostSkinAlpha*proximity);
+    opacity = byte(GhostSkinAlpha*proximity);
+    tint.A = opacity;
+
+    UpdateReplayProps(tint, opacity, player.ViewTarget == self);
+    UpdateReplayActions();
+
+    if (VehicleProp != none) {
+        opacity = 0.0; // hide the pawn when driving a vehicle
     }
+
     blendMode = FB_Brighten;
-    if (opacity == 0) {
+    if (opacity == 0.0) {
         blendMode = FB_Invisible;
     }
 
-    tint.A = opacity;
     BodyColor.Color = tint;
     HeadColor.Color = tint;
     BodyBlend.FrameBufferBlending = blendMode;
     HeadBlend.FrameBufferBlending = blendMode;
-    BodyBlend.ZWrite = opacity > 0;
+    BodyBlend.ZWrite = opacity > 0.0;
     HeadBlend.ZWrite = BodyBlend.ZWrite;
 }
 
@@ -168,30 +174,62 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
         diffuse = Texture'Engine.WhiteTexture';
     }
 
-    combined = new(self) class'Combiner';
+    combined = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
     combined.Material1 = PulseMaterial;
     combined.Material2 = diffuse;
+    combined.Mask = none;
+    combined.InvertMask = false;
+    combined.Modulate2X = false;
+    combined.Modulate4X = false;
     combined.CombineOperation = CO_ADD;
     combined.AlphaOperation = AO_USE_MASK;
     combined.FallbackMaterial = diffuse;
 
     // Keep the skin visible if the render device rejects the Combiner.
-    colorModified = new(self) class'ColorModifier';
+    colorModified = ColorModifier(Level.ObjectPool.AllocateObject(class'ColorModifier'));
     colorModified.Material = combined;
+    colorModified.Color = class'ColorModifier'.default.Color;
     colorModified.AlphaBlend = true;
     colorModified.RenderTwoSided = false;
     colorModified.FallbackMaterial = diffuse;
 
-    blend = new(self) class'FinalBlend';
+    blend = FinalBlend(Level.ObjectPool.AllocateObject(class'FinalBlend'));
     blend.FrameBufferBlending = FB_Brighten;
     blend.ZWrite = true;
     blend.ZTest = true;
     blend.AlphaTest = false;
+    blend.AlphaRef = 0;
     blend.TwoSided = false;
     blend.Material = colorModified;
     blend.FallbackMaterial = diffuse;
 
     return blend;
+}
+
+private simulated function FreeSkinBlend(FinalBlend blend)
+{
+    local ColorModifier tint;
+    local Combiner combined;
+
+    if (blend == none) {
+        return;
+    }
+
+    tint = ColorModifier(blend.Material);
+    combined = Combiner(tint.Material);
+    blend.Material = none;
+    blend.FallbackMaterial = none;
+    tint.Material = none;
+    tint.FallbackMaterial = none;
+    tint.Color = class'ColorModifier'.default.Color;
+    tint.RenderTwoSided = class'ColorModifier'.default.RenderTwoSided;
+    combined.Material1 = none;
+    combined.Material2 = none;
+    combined.FallbackMaterial = none;
+
+    Level.ObjectPool.FreeObject(blend);
+    Level.ObjectPool.FreeObject(tint);
+    Level.ObjectPool.FreeObject(combined);
 }
 
 private simulated function color GetPulseTint()
@@ -210,12 +248,26 @@ final function ResetReplayState()
     ++ReplayCycle;
     bHasReplayHealth = false;
     ReplayHealthEffect = 0;
-    ReplayVehicleClass = "";
+    SetReplayVehicleClass("");
     ReplayWeaponClass = "";
     bReplayBehindView = false;
     bHidden = false;
     ShieldStrength = 0.0;
     SetReplayPose(PHYS_Walking, false);
+}
+
+final function SetReplayVehicleClass(string vehicleClass)
+{
+    ReplayVehicleClass = vehicleClass;
+    UpdateReplayVehicleCollision();
+}
+
+private simulated function UpdateReplayVehicleCollision()
+{
+    bCollideWorld = ReplayVehicleClass == "" && default.bCollideWorld;
+    if (ReplayVehicleClass != "" && Physics != PHYS_None) {
+        SetPhysics(PHYS_None);
+    }
 }
 
 final function SetReplayHealth(int newHealth, float newShield, bool bShowEffect)
@@ -239,6 +291,10 @@ final function SetReplayPose(EPhysics newPhysics, bool bCrouched)
     ReplayPhysics = newPhysics;
     bReplayCrouched = bCrouched;
     ShouldCrouch(bCrouched);
+    if (ReplayVehicleClass != "") {
+        SetPhysics(PHYS_None);
+        return;
+    }
     if (bCrouched && !bIsCrouched) {
         ForceCrouch();
     } else if (!bCrouched && bIsCrouched) {
@@ -357,6 +413,7 @@ private simulated function UpdateReplayActions()
 private simulated function UpdateReplayProps(color tint, float opacity, bool bViewingGhost)
 {
     if (ReplayVehicleClass != RenderedVehicleClass) {
+        UpdateReplayVehicleCollision();
         RenderedVehicleClass = ReplayVehicleClass;
         if (FadingVehicleProp != none) {
             FadingVehicleProp.Destroy();
@@ -381,11 +438,9 @@ private simulated function UpdateReplayProps(color tint, float opacity, bool bVi
         }
     }
     if (VehicleProp != none) {
-        VehicleProp.MoveReplayVehicle(Location, ReplayCycle);
-        VehicleProp.SetRotation(Rotation);
+        VehicleProp.MoveReplayVehicle(Location, Rotation, Velocity, ReplayCycle);
         VehicleProp.UpdateAppearance(tint, opacity);
         VehicleProp.UpdateDrivingVisual(Velocity, bViewingGhost);
-        opacity = 0.0;
     }
     if (ReplayWeaponClass != RenderedWeaponClass) {
         UpdateReplayWeapon();
@@ -444,13 +499,15 @@ private simulated function BTClient_GhostProp CreateReplayProp(class<Actor> visu
 
 simulated function RemoveSkins()
 {
-    if (BodyBlend != none && Skins[0] == BodyBlend) {
+    if (BodyBlend != none && Skins.Length > 0 && Skins[0] == BodyBlend) {
         Skins[0] = BodySkin;
     }
-    if (HeadBlend != none && Skins[1] == HeadBlend) {
+    if (HeadBlend != none && Skins.Length > 1 && Skins[1] == HeadBlend) {
         Skins[1] = HeadSkin;
     }
 
+    FreeSkinBlend(BodyBlend);
+    FreeSkinBlend(HeadBlend);
     BodySkin = none;
     BodyBlend = none;
     BodyColor = none;
@@ -472,7 +529,7 @@ simulated function Destroyed()
     if (WeaponProp != none) {
         WeaponProp.Destroy();
     }
-    if (Level.NetMode != NM_DedicatedServer) {
+    if (BodyBlend != none || HeadBlend != none) {
         RemoveSkins();
     }
 }
@@ -668,10 +725,10 @@ function Suicide();
 function Reset();
 event FellOutOfWorld(eKillZType KillType);
 
-// To support spectating features.
+// On-foot spectators use player camera behavior. Vehicle replays and unpossessed ghosts must not trigger player volumes.
 simulated function bool IsPlayerPawn()
 {
-    return true;
+    return ReplayVehicleClass == "" && (Role != ROLE_Authority || Controller != none);
 }
 
 state TimingOut
@@ -743,8 +800,12 @@ defaultproperties
 
     CullDistance=5096
 
+    bGameRelevant=true
     bAlwaysRelevant=false
     bAcceptsProjectors=false
+    bCollideActors=false
+    bBlockActors=false
+    bBlockPlayers=false
     bProjTarget=false
     bBlockZeroExtentTraces=false
     bBlockKarma=false

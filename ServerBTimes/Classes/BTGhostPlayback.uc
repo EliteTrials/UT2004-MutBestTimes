@@ -590,7 +590,8 @@ final function bool PerformNextMove(out int nextMove, BTClient_Ghost p, vector s
 private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset, bool bLegacy)
 {
     local BTGhostData.sGhostFrameDataType move;
-    local rotator rot;
+    local Rotator rot;
+    local Vector loc;
 
     GhostData.GetMoveData(frameIndex, move);
     if (bLegacy) {
@@ -603,10 +604,12 @@ private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset,
         }
     }
 
-    // Pawns don't use pitch!
     rot = move.R;
-    rot.Pitch = 0;
-    p.SetLocation(move.P + spawnOffset);
+    rot.Pitch = 0; // Pawns don't use pitch!
+    loc = move.P + spawnOffset;
+    if (!p.Move(loc - p.Location)) {
+        p.SetLocation(loc);
+    }
     p.SetRotation(rot);
     p.SetViewRotation(move.R);
     p.Velocity = move.V;
@@ -809,12 +812,22 @@ private function bool IsValidTimelinePayload(BTGhostData.MoveDeltaFrameType even
 
 private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrameType eventType, int stateValue)
 {
+    local BTGhostData.MoveDeltaFrameType nextType;
+    local float nextTime;
+    local int nextValue;
+
     switch (eventType) {
         case FT_Spawn:
             p.ResetReplayState();
             ClearTimelineState();
             bTimelineHasPresence = true;
             NextFrameIndex = stateValue;
+            // The vehicle snapshot follows a spawn at the same timestamp.
+            if (GhostData.GetEvent(NextEventIndex, nextTime, nextType, nextValue)
+                && nextTime == GhostData.GetEventTime(NextEventIndex - 1)
+                && nextType == FT_EnterVehicle && IsValidTimelinePayload(nextType, nextValue)) {
+                p.SetReplayVehicleClass(GhostData.Timeline.VehicleClasses[nextValue]);
+            }
             ApplyMove(NextFrameIndex, p, SpawnOffset, false);
             break;
 
@@ -843,11 +856,11 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrame
             break;
 
         case FT_EnterVehicle:
-            p.ReplayVehicleClass = GhostData.Timeline.VehicleClasses[stateValue];
+            p.SetReplayVehicleClass(GhostData.Timeline.VehicleClasses[stateValue]);
             break;
 
         case FT_ExitVehicle:
-            p.ReplayVehicleClass = "";
+            p.SetReplayVehicleClass("");
             break;
 
         case FT_SwitchWeapon:
