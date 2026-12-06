@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 586;
+const BTServerBuildRevision             = 602;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -5253,38 +5253,52 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
     myLevel.ResetObjective();
 }
 
-private function LiftPlayer(PlayerController PC)
+private function LiftPlayer(PlayerController player)
 {
-    local BTClient_ClientReplication CRI;
+    local BTClient_ClientReplication client;
+    local Pawn pawn;
+    local Vehicle vehicle;
 
-    PC.ClientFlash( 0.10, vect(255, 255, 0));
-    if (xPawn(PC.Pawn) == none)
-    {
-        return;
+    player.ClientFlash( 0.10, vect(255, 255, 0));
+
+    client = GetRep(player);
+    if (client != none) {
+        client.StopRunTimer();
     }
 
-    CRI = GetRep(PC);
-    if (CRI != none) {
-        CRI.StopRunTimer();
+    if (player.Pawn != none && player.Pawn.IsA('Vehicle')) {
+        vehicle = Vehicle(player.Pawn);
+        pawn = xPawn(vehicle.Driver); // get the driver before we force the driver to leave
+
+        vehicle.PlayTeleportEffect(true, true);
+        vehicle.KDriverLeave(true);
+        vehicle.Destroy();
     }
 
-    Spawn(class'BTLiftPawn', PC.Pawn,, PC.Pawn.Location, PC.Pawn.Rotation);
-    PC.Pawn.bCanUse = false;
-    PC.Pawn.bBlockZeroExtentTraces = false;
-    PC.Pawn.bBlockNonZeroExtentTraces = false;
-    PC.Pawn.SetCollision(false, false, false);
-    PC.Pawn.SetPhysics(PHYS_Falling);
-    PC.Pawn.Velocity = vect(0,0,64);
-    xPawn(PC.Pawn).bSkeletized = true; // Set true so that PlayDying will not trigger a death sound.
-    PC.PawnDied(PC.Pawn);
+    if (pawn == none) {
+        pawn = xPawn(player.Pawn);
+        if (pawn == none) {
+            return;
+        }
+    }
 
-    PC.GotoState('Dead', '');
-    PC.ClientGotoState('Dead', '');
+    Spawn(class'BTLiftPawn', pawn,, pawn.Location, pawn.Rotation);
+    pawn.bCanUse = false;
+    pawn.bBlockZeroExtentTraces = false;
+    pawn.bBlockNonZeroExtentTraces = true;
+    pawn.SetCollision(false, false, false);
+    pawn.SetPhysics(PHYS_Falling);
+    pawn.Velocity = vect(0,0,64);
+    xPawn(pawn).bSkeletized = true; // Set true so that PlayDying will not trigger a death sound.
+    player.PawnDied(pawn);
+
+    player.GotoState('Dead', '');
+    player.ClientGotoState('Dead', '');
 }
 
 final private function bool SubmitPlayerTime(
-    PlayerController PC,
-    BTClient_ClientReplication CR,
+    PlayerController player,
+    BTClient_ClientReplication client,
     BTClient_LevelReplication myLevel,
     float playTime,
     optional int xp,
@@ -5300,30 +5314,30 @@ final private function bool SubmitPlayerTime(
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
 
-    if (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(PC)) {
+    if (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(player)) {
         return false;
     }
 
-    FullLog( "Processing record for player" @ PC.GetHumanReadableName() @ playTime @ myLevel.GetFullName( CurrentMapName ) );
+    FullLog( "Processing record for player" @ player.GetHumanReadableName() @ playTime @ myLevel.GetFullName( CurrentMapName ) );
 
     // macro to playerslot.
     mapIndex = myLevel.MapIndex;
     completion.LevelName = myLevel.GetLevelName();
     completion.FinishTime = playTime;
     if (CheckPointHandler != none) {
-        bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(PC.Pawn);
+        bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(player.Pawn);
         completion.bUsedCheckpoint = bUsedPersonalCheckpoint;
-        CheckPointHandler.GetCompletionCounts(CR, checkpoints, checkpointRespawns);
+        CheckPointHandler.GetCompletionCounts(client, checkpoints, checkpointRespawns);
         completion.Checkpoints = checkpoints;
         completion.Respawns = checkpointRespawns;
     }
 
-    playerIndex = CR.myPlayerSlot;
+    playerIndex = client.myPlayerSlot;
     playerId = playerIndex + 1;
-    UpdatePlayerStand( PC, playerIndex, True );      // Update names etc
+    UpdatePlayerStand( player, playerIndex, True );      // Update names etc
     ++ PDat.Player[playerIndex].PLSF;               // Amount of times this user finished a solo map.
     ++ RDat.Rec[mapIndex].TMFinish;
-    CurMode.PlayerCompletedMap( PC, playerIndex, playTime );
+    CurMode.PlayerCompletedMap( player, playerIndex, playTime );
 
     if( bSoloMap && !bKeyMap && !bGroupMap )
     {
@@ -5331,7 +5345,7 @@ final private function bool SubmitPlayerTime(
     }
     else
     {
-        numObjectives = GetPlayerObjectives( PC );
+        numObjectives = GetPlayerObjectives( player );
     }
 
     bWasRanked = RDat.IsRankedMap(mapIndex);
@@ -5360,7 +5374,7 @@ final private function bool SubmitPlayerTime(
             if (previousRecordTime == playTime)
             {
                 completion.Outcome = LCO_PersonalTie;
-                BroadcastFinishMessage(PC, completion);
+                BroadcastFinishMessage(player, completion);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5370,7 +5384,7 @@ final private function bool SubmitPlayerTime(
             {
                 completion.Outcome = LCO_RecordTie;
                 completion.Rank = 1;
-                BroadcastFinishMessage(PC, completion);
+                BroadcastFinishMessage(player, completion);
 
                 PDat.AddExperience( self, playerIndex, EXP_TiedRecord + numObjectives );
                 PDatManager.ProgressAchievementByType( playerIndex, 'Tied', 1 );
@@ -5379,11 +5393,11 @@ final private function bool SubmitPlayerTime(
             else
             {
                 completion.TimeDelta = -finishDiff;
-                BroadcastFinishMessage(PC, completion);
+                BroadcastFinishMessage(player, completion);
 
-                if( CR.BTWage > 0 )
+                if( client.BTWage > 0 )
                 {
-                    BTServer_SoloMode(CurMode).WageFailed( CR, CR.BTWage );
+                    BTServer_SoloMode(CurMode).WageFailed( client, client.BTWage );
                 }
             }
         }
@@ -5400,7 +5414,7 @@ final private function bool SubmitPlayerTime(
         myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
         if( myLevel.LockedLevel != none )
         {
-            Level.Game.BroadcastLocalized( PC, class'BTLevelUnlockedMessage', 0, none, PC.PlayerReplicationInfo, myLevel.LockedLevel );
+            Level.Game.BroadcastLocalized( player, class'BTLevelUnlockedMessage', 0, none, player.PlayerReplicationInfo, myLevel.LockedLevel );
         }
         hasImprovised = true;
     }
@@ -5429,7 +5443,7 @@ final private function bool SubmitPlayerTime(
         PLi = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
         RDat.Rec[mapIndex].PSRL[PLi] = newSoloRecord;
 
-        SetSoloRecordTime( PC, mapIndex, PLi, playTime );
+        SetSoloRecordTime( player, mapIndex, PLi, playTime );
         MedalTarget.UpdateMapTimeSum(mapIndex, playTime - previousRecordTime);
         if (bFirstRecord) {
             PDat.AppendCachedRecord(playerIndex, mapIndex, PLi);
@@ -5452,10 +5466,10 @@ final private function bool SubmitPlayerTime(
             completion.Medal = GetCompletionMedal(mapIndex, playTime);
         }
         ++PDat.Player[playerIndex].PersonalBestsSet;
-        CR.ClientSetPersonalTime( playTime );
+        client.ClientSetPersonalTime( playTime );
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
-            GhostManager.Saver.QueueGhost(PC, playerIndex, mapIndex, playTime);
+            GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime);
         }
 
         if( Ranks != none )
@@ -5465,23 +5479,23 @@ final private function bool SubmitPlayerTime(
             // Update our local copy to include the freshly calculated points.
             newSoloRecord.Points = RDat.Rec[mapIndex].PSRL[PLi].Points;
 
-            CR.SoloRank = PLi + 1;
+            client.SoloRank = PLi + 1;
         }
 
         // FIXME: point units have changed.
     	score = newSoloRecord.Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00;
         if( Store != none && Store.Teams.Length > 0 )
         {
-            l = Store.FindPlayerTeam( CR );
+            l = Store.FindPlayerTeam( client );
             if( l != -1 )
             {
-                Store.AddPointsForTeam( self, CR, l, 1*(numObjectives*PointsPerObjective) );
-                Level.Game.Broadcast( self, PC.GetHumanReadableName() @ "scored" @ 1*(numObjectives*PointsPerObjective) @ "points for team" @ Store.Teams[l].Name );
-                PDat.GiveCurrencyPoints( self, CR.myPlayerSlot, 2 );
+                Store.AddPointsForTeam( self, client, l, 1*(numObjectives*PointsPerObjective) );
+                Level.Game.Broadcast( self, player.GetHumanReadableName() @ "scored" @ 1*(numObjectives*PointsPerObjective) @ "points for team" @ Store.Teams[l].Name );
+                PDat.GiveCurrencyPoints( self, client.myPlayerSlot, 2 );
             }
             else
             {
-                SendErrorMessage( PC, "You haven't voted for a team! Please vote a team to get extra rewards!" );
+                SendErrorMessage( player, "You haven't voted for a team! Please vote a team to get extra rewards!" );
             }
         }
 
@@ -5543,9 +5557,9 @@ final private function bool SubmitPlayerTime(
             }
 
             myLevel.TopTime = playTime;
-            if( CR.BTWage > 0 )
+            if( client.BTWage > 0 )
             {
-                BTServer_SoloMode(CurMode).WageSuccess( CR, CR.BTWage );
+                BTServer_SoloMode(CurMode).WageSuccess( client, client.BTWage );
             }
 
             if( !bDontEndGameOnRecord )
@@ -5555,33 +5569,33 @@ final private function bool SubmitPlayerTime(
                 MRI.RecordState = RS_Succeed;
                 MRI.PointsReward = string(score);
                 UpdateEndMsg("Completed" @ completion.LevelName);
-                BroadcastFinishMessage(PC, completion);
+                BroadcastFinishMessage(player, completion);
                 if (CheckPointHandler != none) {
 
-                    CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
+                    CheckPointHandler.RemoveSavedCheckPoint(player, false, true);
                 }
                 return true;
             }
             else
             {
-                BroadcastFinishMessage(PC, completion);
+                BroadcastFinishMessage(player, completion);
             }
         }
         else
         {
             completion.Outcome = LCO_PersonalBest;
             completion.TimeDelta = -finishDiff;
-            BroadcastFinishMessage(PC, completion);
+            BroadcastFinishMessage(player, completion);
 
-            if( CR.BTWage > 0 )
+            if( client.BTWage > 0 )
             {
                 if( PLi+1 < RDat.Rec[mapIndex].PSRL.Length )
                 {
-                    BTServer_SoloMode(CurMode).WageSuccess( CR, CR.BTWage );
+                    BTServer_SoloMode(CurMode).WageSuccess( client, client.BTWage );
                 }
                 else
                 {
-                    BTServer_SoloMode(CurMode).WageFailed( CR, CR.BTWage );
+                    BTServer_SoloMode(CurMode).WageFailed( client, client.BTWage );
                 }
             }
         }
@@ -5590,7 +5604,7 @@ final private function bool SubmitPlayerTime(
     if( CheckPointHandler != none )
     {
 
-        CheckPointHandler.RemoveSavedCheckPoint(PC, false, true);
+        CheckPointHandler.RemoveSavedCheckPoint(player, false, true);
     }
     return hasImprovised;
 }
@@ -6083,14 +6097,13 @@ private function ProcessPlayerLogout( PlayerController player )
 
 function NotifyLogout( Controller Exiting )
 {
-    local int i;
-
     super.NotifyLogout( exiting );
 
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
         && Exiting.bIsPlayer && !Exiting.PlayerReplicationInfo.bBot )
     {
         if (Exiting.IsA('PlayerController')) {
+            StorePlayerSession(PlayerController(Exiting));
             ProcessPlayerLogout(PlayerController(Exiting));
         }
 
@@ -6098,27 +6111,6 @@ function NotifyLogout( Controller Exiting )
         if( Exiting.PlayerReplicationInfo.bOnlySpectator && Level.NetMode != NM_Standalone )
         {
             Level.Game.BroadcastLocalizedMessage(Level.Game.GameMessageClass, 4, Exiting.PlayerReplicationInfo);
-        }
-
-        // Backup our disconnected player's stats, so we can restore it when he or she gets back!
-        for( i = 0; i < KeepScoreTable.Length; ++ i )
-        {
-            if( KeepScoreTable[i].ClientFlesh == Exiting )
-            {
-                KeepScoreTable[i].Score = Exiting.PlayerReplicationInfo.Score;
-                if( AssaultGame != none )
-                {
-                    if( !bKeyMap && !bGroupMap )
-                    {
-                        KeepScoreTable[i].Objectives = ASPlayerReplicationInfo(Exiting.PlayerReplicationInfo).DisabledObjectivesCount;
-                        KeepScoreTable[i].FinalObjectives = ASPlayerReplicationInfo(Exiting.PlayerReplicationInfo).DisabledFinalObjective;
-                    }
-
-                    if( ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None )
-                        KeepScoreTable[i].LeftOnRound = ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound;
-                }
-                break;
-            }
         }
     }
 
@@ -6134,7 +6126,38 @@ function ModifyLogin(out string Portal, out string Options)
     Level.Game.bWelcomePending = true;
 }
 
-private function RestorePlayerSession(PlayerController other, int playerId)
+private function bool ShouldPreserveObjectiveCount()
+{
+    return !bKeyMap && !bGroupMap;
+}
+
+private function StorePlayerSession(PlayerController player)
+{
+    local int i;
+
+    for( i = 0; i < KeepScoreTable.Length; ++ i )
+    {
+        if( KeepScoreTable[i].ClientFlesh == player )
+        {
+            KeepScoreTable[i].Score = player.PlayerReplicationInfo.Score;
+            if( AssaultGame != none )
+            {
+                if( ShouldPreserveObjectiveCount() )
+                {
+                    KeepScoreTable[i].Objectives = ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledObjectivesCount;
+                    KeepScoreTable[i].FinalObjectives = ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledFinalObjective;
+                }
+
+                if( ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None )
+                    KeepScoreTable[i].LeftOnRound = ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound;
+            }
+
+            break;
+        }
+    }
+}
+
+private function RestorePlayerSession(PlayerController player, int playerId)
 {
     local int i, j;
 
@@ -6143,21 +6166,21 @@ private function RestorePlayerSession(PlayerController other, int playerId)
     {
         if( KeepScoreTable[i].PlayerId == playerId )
         {
-            //FullLog("Loaded"@Other.PlayerReplicationInfo.PlayerName$"'s score from slot "@i);
             if( AssaultGame == none
                 || (ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None
                     && ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound == KeepScoreTable[i].LeftOnRound) )
             {
-                other.PlayerReplicationInfo.Score = KeepScoreTable[i].Score;
+                player.PlayerReplicationInfo.Score = KeepScoreTable[i].Score;
                 if( AssaultGame != none )
                 {
-                    if( !bKeyMap && !bGroupMap )
+                    if( ShouldPreserveObjectiveCount() )
                     {
-                        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = KeepScoreTable[i].Objectives;
-                        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = KeepScoreTable[i].FinalObjectives;
+                        ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledObjectivesCount = KeepScoreTable[i].Objectives;
+                        ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledFinalObjective = KeepScoreTable[i].FinalObjectives;
                     }
                 }
             }
+
             KeepScoreTable.Remove( i, 1 );
             return;
         }
@@ -6165,7 +6188,7 @@ private function RestorePlayerSession(PlayerController other, int playerId)
 
     KeepScoreTable.Length = j+1;
     KeepScoreTable[j].PlayerId = playerId;
-    KeepScoreTable[j].ClientFlesh = other;
+    KeepScoreTable[j].ClientFlesh = player;
 }
 
 final function FullLog( coerce string Print )

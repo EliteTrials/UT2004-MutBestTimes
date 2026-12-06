@@ -1,10 +1,10 @@
 class BTLiftPawn extends ReplicationInfo;
 
-var xPawn PawnToLift;
+var private xPawn PawnToLift;
 
 replication
 {
-    reliable if (bNetInitial && Role == ROLE_Authority)
+    reliable if (bNetInitial)
         PawnToLift;
 }
 
@@ -33,23 +33,21 @@ private simulated function StartLifting()
 
     effect = Spawn(class'BodyEffect', PawnToLift,, Location, Rotation);
     effect.DamageType = class'BTDamTypeLiftPawn';
-    effect.LifeSpan = 0.3;
+    effect.LifeSpan = 1.5;
 
+    PawnToLift.PlayVictoryAnimation();
     PawnToLift.Velocity = vect(0,0,64);
-    PawnToLift.SetPhysics(PHYS_KarmaRagdoll);
+    PawnToLift.SetPhysics(PHYS_Flying);
     PawnToLift.bSkeletized = true; // Set true so that PlayDying will not trigger a death sound.
     PawnToLift.StartDeRes();
-}
+    PawnToLift.PlayDying(class'BTDamTypeLiftPawn', vect(0,0,0));
+    PawnToLift.Velocity = vect(0,0,64); // Incase it was undone by any the triggered events above.
 
-event Destroyed()
-{
-    if (PawnToLift != none) {
-        PawnToLift.PlayDying(class'BTDamTypeLiftPawn', vect(0,0,0));
-    }
+    Destroy();
 }
 
 defaultproperties
 {
-    LifeSpan=0.64
+    LifeSpan=1.0
     bNetTemporary=true
 }
