@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 751;
+const BTClientBuildRevision = 789;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1642,6 +1642,15 @@ final function ObjectsInitialized( BTClient_MutatorReplicationInfo mutRep )
 
     MRI = mutRep;
     myHUD = ViewportOwner.Actor.myHUD;
+    if (myHUD != none && myHUD.IsA('HUD_Assault')) {
+        // Don't mess with config variables, commented out.
+        // HUD_Assault(myHUD).bShow3DArrow = false;
+        if (HUD_Assault(myHUD).OBJPointingArrow != none) {
+            // Let's render nothing at all
+            HUD_Assault(myHUD).OBJPointingArrow.bHidden = true;
+            HUD_Assault(myHUD).OBJPointingArrow.LinkMesh(none);
+        }
+    }
 
     if( MRI != None )
     {
@@ -3985,6 +3994,7 @@ private function DrawTimerWidget(Canvas C)
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
     DrawTextWithBackground(C, timeText, timeColor, timerX, timerY, hudScale);
+    DrawTimerObjectiveArrow(C, timerX - timerWidth*0.5 - timerHeight*0.8, timerY, timerHeight);
     C.Font = oldFont;
     C.Style = oldStyle;
 
@@ -3992,6 +4002,65 @@ private function DrawTimerWidget(Canvas C)
         && ElapsedTimer >= 0.0 && ElapsedTimer < CountdownTargetLabelLifetime) {
         DrawCountdownTargetLabel(C, timerX, timerY, timerWidth, timerHeight, hudScale);
     }
+}
+
+private function DrawTimerObjectiveArrow(Canvas C, float x, float y, float height)
+{
+    local HUD_Assault assaultHUD;
+    local PlayerController player;
+    local Actor target, cameraActor;
+    local vector cameraLocation, direction, forward, right, point, center;
+    local rotator cameraRotation;
+    local float angle, size, thickness, step;
+    local int i;
+    local Color oldColor;
+
+    player = ViewportOwner.Actor;
+    assaultHUD = HUD_Assault(player.myHUD);
+    if (assaultHUD == none || !assaultHUD.bShow3DArrow) {
+        return;
+    }
+    target = assaultHUD.CurrentObjective;
+    if (assaultHUD.ASGRI != none && assaultHUD.ASGRI.GameObject != none
+        && assaultHUD.ASGRI.GameObject.HolderPRI != player.PlayerReplicationInfo) {
+        target = assaultHUD.ASGRI.GameObject;
+    }
+    if (target == none) {
+        return;
+    }
+    player.PlayerCalcView(cameraActor, cameraLocation, cameraRotation);
+    direction = target.Location - cameraLocation;
+    direction.Z = 0.0;
+    if (VSize(direction) < 1.0) {
+        return;
+    }
+    angle = float(Normalize(rotator(direction) - cameraRotation).Yaw)*PI/32768.0;
+    forward.X = Sin(angle);
+    forward.Y = -Cos(angle);
+    right.X = -forward.Y;
+    right.Y = forward.X;
+    center.X = x;
+    center.Y = y;
+    size = FMax(3.0, height*0.36);
+    thickness = FMax(1.0, height*0.10);
+    oldColor = C.DrawColor;
+    C.DrawColor.R = 158;
+    C.DrawColor.G = 218;
+    C.DrawColor.B = 230;
+    C.DrawColor.A = 235;
+    for (i = 0; i <= 6; ++i) {
+        step = float(i)/6.0;
+        point = center + forward*(size*(1.0 - 1.65*step));
+        C.SetPos(point.X - thickness*0.5, point.Y - thickness*0.5);
+        C.DrawTile(Texture'Engine.WhiteTexture', thickness, thickness, 0, 0, 1, 1);
+        if (i <= 3) {
+            C.SetPos(point.X + right.X*size*step - thickness*0.5, point.Y + right.Y*size*step - thickness*0.5);
+            C.DrawTile(Texture'Engine.WhiteTexture', thickness, thickness, 0, 0, 1, 1);
+            C.SetPos(point.X - right.X*size*step - thickness*0.5, point.Y - right.Y*size*step - thickness*0.5);
+            C.DrawTile(Texture'Engine.WhiteTexture', thickness, thickness, 0, 0, 1, 1);
+        }
+    }
+    C.DrawColor = oldColor;
 }
 
 private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, float timerWidth, float timerHeight, float hudScale)
