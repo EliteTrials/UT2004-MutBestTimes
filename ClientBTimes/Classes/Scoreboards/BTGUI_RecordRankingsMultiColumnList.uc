@@ -224,9 +224,9 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local float CellLeft, CellWidth, deltaTime, deltaWidth, timeWidth, reservedIconWidth;
     local float oldClipX, medalWidth;
     local GUIStyles DrawStyle;
-    local float xl, yl;
+    local float xl, yl, deltaX, deltaTextWidth, deltaTextHeight;
     local string timeText, deltaText;
-    local Color timeColor;
+    local Color timeColor, deltaColor;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local int sortItem, medals;
 
@@ -379,38 +379,28 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         );
     }
 
-    if (recordsPRI.RecordsSource == "Map") {
+    deltaX = Round(CellLeft + xl + 4.0);
+    deltaWidth = FMin(C.ClipX, CellLeft + timeWidth) - deltaX;
+    if (recordsPRI.RecordsSource == "Map" && deltaWidth > 0.0) {
         if (sortItem > 0 && (RecordDisplayConfig.bShowRecordDeltas || recordsPRI.RecordRanks[sortItem].PlayerId == CRI.PlayerId)) {
             deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
             if (deltaTime > 0) {
                 deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
-                deltaWidth = timeWidth - xl - 4;
-                if (deltaWidth > 0) {
-                    class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-                        C,
-                        CellLeft + xl + 4,
-                        Y + (H - yl)*0.5,
-                        deltaText,
-                        class'BTStaticUtils'.default.RecordDeltaSlowerColor,
-                        deltaWidth
-                    );
-                }
+                deltaColor = class'BTStaticUtils'.default.RecordDeltaSlowerColor;
             }
         } else if (sortItem == 0 && recordsPRI.RecordRanks.Length > 1) {
             deltaTime = recordsPRI.RecordRanks[1].Time - recordsPRI.RecordRanks[0].Time;
             if (deltaTime > 0) {
                 deltaText = "(-"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
-                deltaWidth = timeWidth - xl - 4;
-                if (deltaWidth > 0) {
-                    class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-                        C,
-                        CellLeft + xl + 4,
-                        Y + (H - yl)*0.5,
-                        deltaText,
-                        class'BTStaticUtils'.default.RecordDeltaFasterColor,
-                        deltaWidth
-                    );
-                }
+                deltaColor = class'BTStaticUtils'.default.RecordDeltaFasterColor;
+            }
+        }
+
+        if (deltaText != "") {
+            class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, deltaText, deltaTextWidth, deltaTextHeight);
+            if (deltaTextWidth <= deltaWidth) {
+                class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
+                    C, deltaX, Y + (H - deltaTextHeight)*0.5, deltaText, deltaColor, deltaWidth);
             }
         }
     }

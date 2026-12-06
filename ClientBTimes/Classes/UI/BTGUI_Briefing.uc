@@ -28,6 +28,8 @@ var private automated GUIImage RecapMetrics;
 var private string RecapStandingLabel, RecapStandingValue, RecapRatingValue, RecapMedalsValue;
 var private string RecapRankDelta, RecapRatingDelta, RecapMedalDelta;
 var private int RecapRankChange, RecapRatingDirection, RecapMedalChange;
+var private float RecapLineHeight;
+var private bool bStackRecapChanges;
 var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
 var private automated BTGUI_MedalStack EarnedMedalStack, TargetMedalStack;
@@ -126,7 +128,7 @@ private function bool RequestBriefing(Canvas C)
         }
     }
     UpdateTrialActions();
-    LayoutBriefing();
+    LayoutBriefing(C);
     FitWelcomeLabel(C);
     if (PersonalBestLabel.bVisible) {
         FitPersonalBestCaption(C, PersonalBestLabel, class'BTStaticUtils'.default.PersonalBestLabel);
@@ -235,7 +237,7 @@ private function string FormatDailyTrophyCountdown(int remaining)
         $ ":" $ Right("0" $ string(remaining), 2);
 }
 
-private function LayoutBriefing()
+private function LayoutBriefing(Canvas C)
 {
     local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
@@ -270,9 +272,10 @@ private function LayoutBriefing()
         rightX = TrialTabDetailsLeft;
     }
     rightWidth = 1.0 - frameLeft - rightX;
-    metricHeight = FClamp(panelHeight*0.058, 38.0, 52.0)*layoutScale/panelHeight;
+    metricHeight = GetRecapMetricsHeight(C, (rightWidth - 2.0*insetX)*panelWidth)/panelHeight;
     summaryHeight = FMax(FClamp(panelHeight*0.23, 150.0, 184.0)*layoutScale/panelHeight,
-        headerHeight + 2.0*insetY + labelHeight + metricHeight + actionHeight + 3.0*gapY + 30.0*layoutScale/panelHeight);
+        headerHeight + 2.0*insetY + labelHeight + metricHeight + actionHeight + 3.0*gapY
+        + FMax(30.0*layoutScale, RecapLineHeight + 4.0)/panelHeight);
     summaryHeight = FMin(0.65, summaryHeight);
     serverHeight = summaryHeight;
     if (layoutScale < 1.0) {
@@ -350,12 +353,18 @@ private function LayoutTrophies(
     width = TrophyFrame.WinWidth - 2.0*inset/panelWidth;
     listTop = TrophyFrame.WinTop + (TrophyFrame.HeaderHeight + inset)/panelHeight;
     buttonTop = TrophyFrame.WinTop + TrophyFrame.WinHeight - inset/panelHeight - actionHeight;
-    detailHeight = FClamp(panelHeight*0.10, 68.0, 80.0)/panelHeight;
-    detailTop = buttonTop - gapY - detailHeight;
+    detailInsetX = FClamp(inset*0.6, 5.0, 10.0)/panelWidth;
+    detailInsetY = detailInsetX*panelWidth/panelHeight;
+    detailTop = buttonTop - gapY;
     if (TrophyActionFeedback.bVisible) {
         detailTop -= 1.5*labelHeight;
         TrophyActionFeedback.SetPosition(x, buttonTop - 1.5*labelHeight, width, 1.5*labelHeight);
     }
+    // Keep room for one card row, with scrolling available for unusually long descriptions.
+    detailHeight = FMin(FMax(0.0, detailTop - 2.0*gapY - listTop - 48.0/panelHeight),
+        FMax(68.0, Max(4, TrophyDetails.MyScrollText.ItemCount)*TrophyDetails.MyScrollText.ItemHeight + 2.0)
+        /panelHeight + 2.0*detailInsetY);
+    detailTop -= detailHeight;
     listHeight = FMax(0.0, detailTop - gapY - listTop);
     TrophyList.SetPosition(x - TrophyList.HorzBorder*0.5/panelWidth,
         listTop - TrophyList.VertBorder*0.5/panelHeight,
@@ -370,11 +379,9 @@ private function LayoutTrophies(
     }
     TrophyList.SetGridSize(columns, rows);
 
-    detailInsetX = FClamp(inset*0.6, 5.0, 10.0)/panelWidth;
-    detailInsetY = detailInsetX*panelWidth/panelHeight;
     TrophyDetailsBackground.SetPosition(x, detailTop, width, detailHeight);
     TrophyDetails.SetPosition(x + detailInsetX, detailTop + detailInsetY,
-        width - 2.0*detailInsetX, detailHeight - 2.0*detailInsetY);
+        width - 2.0*detailInsetX, FMax(0.0, detailHeight - 2.0*detailInsetY));
 
     buttonWidth = width;
     if (TrophyActionButton.bVisible) {
@@ -479,6 +486,47 @@ private function LayoutCurrentTrial(
     MedalProgressLabel.SetPosition(x + labelWidth, y, width - labelWidth - targetWidth, labelHeight);
 }
 
+private function float GetRecapMetricsHeight(Canvas C, float availableWidth)
+{
+    local GUIFont menuFont;
+    local Font oldFont;
+    local float cardWidth, textWidth;
+
+    bStackRecapChanges = false;
+    menuFont = Controller.GetMenuFont("UT2SmallFont");
+    if (menuFont == none) {
+        return 38.0;
+    }
+
+    cardWidth = (availableWidth - 12.0)/3.0;
+    oldFont = C.Font;
+    C.Font = menuFont.GetFont(Controller.ResX);
+    C.StrLen("Ag", textWidth, RecapLineHeight);
+    textWidth = cardWidth - 2.0*FClamp(cardWidth*0.08, 3.0, 8.0);
+    bStackRecapChanges = !RecapChangeFits(C, RecapStandingValue, RecapRankDelta, textWidth)
+        || !RecapChangeFits(C, RecapRatingValue, RecapRatingDelta, textWidth)
+        || !RecapChangeFits(C, RecapMedalsValue, RecapMedalDelta, textWidth);
+    C.Font = oldFont;
+    if (bStackRecapChanges) {
+        return 14.0 + 3.0*RecapLineHeight;
+    }
+
+    return 11.0 + 2.0*RecapLineHeight;
+}
+
+private function bool RecapChangeFits(Canvas C, string value, string change, float width)
+{
+    local float valueWidth, changeWidth, textHeight;
+
+    if (change == "") {
+        return true;
+    }
+
+    C.StrLen(value, valueWidth, textHeight);
+    C.StrLen(change, changeWidth, textHeight);
+    return valueWidth + 5.0 + changeWidth <= width;
+}
+
 private function bool DrawRecapMetrics(Canvas C)
 {
     local float x, y, width, height, gap;
@@ -529,7 +577,7 @@ private function DrawRecapMetric(
     string change,
     int direction)
 {
-    local float changeWidth, textHeight, inset;
+    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth;
 
     C.DrawColor = class'Canvas'.static.MakeColor(16, 45, 66, 255);
     C.SetPos(x, y);
@@ -542,8 +590,8 @@ private function DrawRecapMetric(
     C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
     C.SetPos(x + inset, y + 4.0);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, width - 2.0*inset));
-    C.StrLen(value, changeWidth, textHeight);
-    changeWidth = 0.0;
+    valueY = y + 4.0 + RecapLineHeight + 3.0;
+    valueWidth = width - 2.0*inset;
     if (change != "") {
         C.StrLen(change, changeWidth, textHeight);
         if (direction > 0) {
@@ -551,13 +599,18 @@ private function DrawRecapMetric(
         } else {
             C.DrawColor = class'Canvas'.static.MakeColor(239, 156, 156, 255);
         }
-        C.SetPos(x + width - inset - changeWidth, y + height - textHeight - 5.0);
-        C.DrawTextClipped(change);
-        changeWidth += 5.0;
+        if (bStackRecapChanges) {
+            changeY = valueY + RecapLineHeight + 3.0;
+        } else {
+            changeY = valueY;
+            valueWidth -= changeWidth + 5.0;
+        }
+        C.SetPos(FMax(x + inset, x + width - inset - changeWidth), changeY);
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, width - 2.0*inset));
     }
     C.DrawColor = class'Canvas'.static.MakeColor(234, 244, 252, 255);
-    C.SetPos(x + inset, y + height - textHeight - 5.0);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, width - 2.0*inset - changeWidth));
+    C.SetPos(x + inset, valueY);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, valueWidth));
 }
 
 private function ReceiveBriefing()
