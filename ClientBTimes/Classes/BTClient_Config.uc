@@ -154,7 +154,7 @@ final function float GetHUDScale(PlayerController player, float areaScale)
     local float gameScale;
 
     gameScale = 1.0;
-    if (player != none && player.myHUD != none && player.myHUD.HUDScale > 0.0) {
+    if (player.myHUD.HUDScale > 0.0) {
         gameScale = player.myHUD.HUDScale;
     }
 

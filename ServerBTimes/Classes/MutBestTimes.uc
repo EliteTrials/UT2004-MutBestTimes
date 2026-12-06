@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 580;
+const BTServerBuildRevision             = 586;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -38,8 +38,7 @@ const regularNum = 0;
 
 struct KeepScoreSE                                                              // structure to hold data of a leaving player, removed when a new round or map starts.
 {                                                                               // usefull for people who disconnect and end up losing their stats.
-    var string
-        ClientID;
+    var int PlayerId;
 
     var int
         Score,                                                                  // the score this player had.
@@ -141,7 +140,7 @@ var enum ERecordTeam
 var string CurrentMapName;
 var private BTServer_MapInventory MapInventory;
 var int UsedSlot;
-var private float LastServerTravelTime;
+var private float LastTimeSecondsProcessedTime;
 
 var const noexport string RecordsDataFileName;
 
@@ -4488,23 +4487,17 @@ function ServerTraveling( string URL, bool bItems )
     local Controller c;
 
     FullLog( "*** ServerTraveling ***" );
-    if( UsedSlot != -1 )
-    {
-        RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastServerTravelTime)/60.0 / 60.0;
+    if (UsedSlot != -1) {
+        RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastTimeSecondsProcessedTime) / 60.0 / 60.0;
     }
 
-    for( c = Level.ControllerList; c != none; c = c.NextController )
-    {
-        if( PlayerController(c) != none && c.bIsPlayer )
-        {
-            if (CheckPointHandler != none) {
-                CheckPointHandler.SavePlayerCheckpoint(c);
-            }
-            ProcessPlayerLogout( c );
+    for (c = Level.ControllerList; c != none; c = c.NextController) {
+        if (c.IsA('PlayerController') && c.bIsPlayer) {
+            ProcessPlayerLogout(PlayerController(c));
         }
     }
 
-    LastServerTravelTime = Level.TimeSeconds;
+    LastTimeSecondsProcessedTime = Level.TimeSeconds;
 
     // Map is switching, save everything!
     SaveAll(true, true);
@@ -5921,98 +5914,186 @@ final function ResembleFlag( CTFFlag flag )
     resemblance.SetCollisionSize( flag.CollisionRadius, flag.CollisionHeight );
 }
 
-final function ProcessPlayerLogout( Controller player )
+private function UpdatePlayerCountry( PlayerController player, int playerIndex )
 {
-    local int playerSlot;
-    local int i;
-    local float timeSpent;
+    local string ipStr;
 
-    // Use find by hash, because the PlayerReplicationInfos are destroyed on ServerTravel!
-    playerSlot = FindPlayerSlot( PlayerController(player).GetPlayerIDHash() );
-    if( playerSlot == -1 )
+    ipStr = class'BTUtils'.static.ParseIp( player.GetPlayerNetworkAddress() );
+    if( PDat.Player[playerIndex].LastIpAddress != ipStr || PDat.Player[playerIndex].IpCountry == "" )
     {
-        FullLog( "A player with no account, has left the server!! This shouldn't happen!" );
+        QueryPlayerCountry( playerIndex, ipStr );
+    }
+}
+
+// A POST login means a connection has been established and that the player's guid has been retrieved.
+final function NotifyPostLogin(PlayerController player, string playerGuid)
+{
+    local int playerId, playerIndex;
+    local int loginDate;
+    local BTClient_ClientReplication client;
+
+    client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
+    if (client == none) {
+        // Invalid client.
+        Warn("Invalid client for login player" @ player.GetHumanReadableName());
         return;
     }
-    -- playerSlot;
 
-    timeSpent = ((Level.TimeSeconds - LastServerTravelTime - PDat.Player[playerSlot]._LastLoginTime) / 60) / 60;
-    PDat.Player[playerSlot].PlayHours += timeSpent;
-    PDat.Player[playerSlot].LastKnownRank = PDat.Player[playerSlot].PLARank-1;
-    PDat.Player[playerSlot].LastKnownPoints = PDat.Player[playerSlot].PLPoints[0]; // 0 = all time
-    PDat.Player[playerSlot]._LastLoginTime = LastServerTravelTime;
+    FullLog("Initializing login for player" @ player.GetHumanReadableName());
+    if (client.bBriefingSpawnPending) {
+        class'BTTrialBriefing'.static.HoldSpawn(player);
+    }
 
-    if( PDat.HasItem( playerSlot, "exp_bonus_1", i ) )
-    {
-        PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) + timeSpent);
-        if( float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) >= 4.00f )
-        {
-            PDatManager.SilentRemoveItem( playerSlot, "exp_bonus_1" );
+    loginDate = GetCurrentTimestamp();
+
+    playerId = FindPlayerSlot(playerGuid);
+    if (playerId == -1) {
+        playerId = PDat.CreatePlayer(playerGuid, loginDate);
+    }
+
+    playerIndex = playerId - 1;
+
+    // Ensure these are initialized as soon as possible.
+    client.myPlayerSlot = playerIndex;
+    client.PlayerId = playerId;
+
+    PDat.Player[playerIndex]._LastLoginTime = Level.TimeSeconds;
+    PDat.Player[playerIndex].LastPlayedAt = loginDate;
+    ++ PDat.Player[playerIndex].Played; // spam login? oh w/e
+
+    RestorePlayerSession(player, playerId); // or create
+    ProcessPlayerLogin(player, playerIndex);
+
+    InitClientReplication(player, client);
+
+    PDatManager.MarkDirty();
+}
+
+private function ProcessPlayerLogin(PlayerController player, int playerIndex)
+{
+    local string ipStr;
+
+    // Update record names, character etc
+    UpdatePlayerStand(player, playerIndex, false);
+
+    // Make a country query if the ip address has changed
+    if (Level.NetMode != NM_Standalone && Class'BTHttpIpToCountry'.default.bEnabled) {
+        ipStr = class'BTUtils'.static.ParseIp(player.GetPlayerNetworkAddress());
+        if (PDat.Player[playerIndex].LastIpAddress != ipStr ||
+            PDat.Player[playerIndex].IpCountry == "") {
+            QueryPlayerCountry(playerIndex, ipStr);
         }
     }
 
-    if( PDat.HasItem( playerSlot, "exp_bonus_2", i ) )
+    // Process these in login instead of logout, so the player can see them
+    // Server love
+    if( PDat.Player[playerIndex].PlayHours >= 10.00 )
     {
-        PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) + timeSpent);
-        if( float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) >= 24.00f )
+        PDatManager.ProgressAchievementByID( playerIndex, 'playtime_0' );
+        if( PDat.Player[playerIndex].PlayHours >= 1000.00 )
         {
-            PDatManager.SilentRemoveItem( playerSlot, "exp_bonus_2" );
+            PDatManager.ProgressAchievementByID( playerIndex, 'playtime_1' );
+        }
+    }
+}
+
+// Called for every player on logout or when the map is being reset (revoted)
+private function ProcessPlayerLogout( PlayerController player )
+{
+    local int i;
+    local float timeSpent;
+    local int playerIndex;
+    local BTClient_ClientReplication client;
+
+    client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
+    if (client == none) {
+        // Maybe left before the client was properly initialized. (server travel?)
+        return;
+    }
+
+    if (!Level.bLevelChange) {
+        if (GhostManager != none) {
+            GhostManager.KillGhostFor( player );
+            // Kill all the level ghosts if this meant that the level is now empty of players.
+            GhostManager.RemoveEmptyLevelGhosts(client.PlayingLevel, player);
+        }
+        if (RecentRecordsManager != none) {
+            RecentRecordsManager.RemoveSubscriber(client);
+            client.OnRecentRecordsSubscription = none;
         }
     }
 
-    if( PDat.HasItem( playerSlot, "cur_bonus_1", i ) )
+    if (CheckPointHandler != none) {
+        CheckPointHandler.SavePlayerCheckpoint(player, true);
+        CheckPointHandler.ClearPractice(player);
+        CheckPointHandler.ClearStaleStart(player);
+    }
+
+    // Use find by hash, because the PlayerReplicationInfos are destroyed on ServerTravel!
+    playerIndex = client.myPlayerSlot;
+    if( playerIndex == -1 )
     {
-        PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) + timeSpent);
-        if( float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) >= 24.00f )
+        // Maybe left before the client was properly initialized. (server travel?)
+        return;
+    }
+
+    timeSpent = (Level.TimeSeconds - PDat.Player[playerIndex]._LastLoginTime) / 60.0 / 60.0;
+    PDat.Player[playerIndex]._LastLoginTime = Level.TimeSeconds;
+
+    PDat.Player[playerIndex].PlayHours += timeSpent;
+    PDat.Player[playerIndex].LastKnownRank = PDat.Player[playerIndex].PLARank-1;
+    PDat.Player[playerIndex].LastKnownPoints = PDat.Player[playerIndex].PLPoints[0]; // 0 = all time
+
+    if( PDat.HasItem( playerIndex, "exp_bonus_1", i ) )
+    {
+        PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) + timeSpent);
+        if( float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) >= 4.00f )
         {
-            PDatManager.SilentRemoveItem( playerSlot, "cur_bonus_1" );
+            PDatManager.SilentRemoveItem( playerIndex, "exp_bonus_1" );
         }
     }
 
-    if( PDat.HasItem( playerSlot, "drop_bonus_1", i ) )
+    if( PDat.HasItem( playerIndex, "exp_bonus_2", i ) )
     {
-        PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) + timeSpent);
-        if( float(PDat.Player[playerSlot].Inventory.BoughtItems[i].RawData) >= 24.00f )
+        PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) + timeSpent);
+        if( float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) >= 24.00f )
         {
-            PDatManager.SilentRemoveItem( playerSlot, "drop_bonus_1" );
+            PDatManager.SilentRemoveItem( playerIndex, "exp_bonus_2" );
         }
     }
 
-    if( GhostManager != none )
+    if( PDat.HasItem( playerIndex, "cur_bonus_1", i ) )
     {
-        GhostManager.KillGhostFor( player );
+        PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) + timeSpent);
+        if( float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) >= 24.00f )
+        {
+            PDatManager.SilentRemoveItem( playerIndex, "cur_bonus_1" );
+        }
+    }
+
+    if( PDat.HasItem( playerIndex, "drop_bonus_1", i ) )
+    {
+        PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData = string(float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) + timeSpent);
+        if( float(PDat.Player[playerIndex].Inventory.BoughtItems[i].RawData) >= 24.00f )
+        {
+            PDatManager.SilentRemoveItem( playerIndex, "drop_bonus_1" );
+        }
     }
 }
 
 function NotifyLogout( Controller Exiting )
 {
     local int i;
-    local BTClient_ClientReplication client;
 
-    if (CheckPointHandler != none && Exiting != none && PlayerController(Exiting) != none) {
-        CheckPointHandler.SavePlayerCheckpoint(Exiting, true);
-        CheckPointHandler.ClearPractice(Exiting);
-        CheckPointHandler.ClearStaleStart(Exiting);
-
-        CheckPointHandler.FlushSavedCheckpoints();
-    }
-    if (Exiting != none && !Level.bLevelChange && (GhostManager != none || RecentRecordsManager != none)) {
-        client = class'BTClient_ClientReplication'.static.GetCRI(Exiting.PlayerReplicationInfo);
-        if (client != none) {
-            if (GhostManager != none) {
-                GhostManager.RemoveEmptyLevelGhosts(client.PlayingLevel, Exiting);
-            }
-            if (RecentRecordsManager != none) {
-                RecentRecordsManager.RemoveSubscriber(client);
-                client.OnRecentRecordsSubscription = none;
-            }
-        }
-    }
     super.NotifyLogout( exiting );
+
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
         && Exiting.bIsPlayer && !Exiting.PlayerReplicationInfo.bBot )
     {
-        ProcessPlayerLogout( Exiting );
+        if (Exiting.IsA('PlayerController')) {
+            ProcessPlayerLogout(PlayerController(Exiting));
+        }
+
         // Because GameInfo does not broadcast a left game message for spectators.
         if( Exiting.PlayerReplicationInfo.bOnlySpectator && Level.NetMode != NM_Standalone )
         {
@@ -6053,27 +6134,27 @@ function ModifyLogin(out string Portal, out string Options)
     Level.Game.bWelcomePending = true;
 }
 
-private function RetrieveScore( PlayerController Other, string ClientID )
+private function RestorePlayerSession(PlayerController other, int playerId)
 {
     local int i, j;
 
     j = KeepScoreTable.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( KeepScoreTable[i].ClientID == ClientID )
+        if( KeepScoreTable[i].PlayerId == playerId )
         {
             //FullLog("Loaded"@Other.PlayerReplicationInfo.PlayerName$"'s score from slot "@i);
             if( AssaultGame == none
                 || (ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None
                     && ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound == KeepScoreTable[i].LeftOnRound) )
             {
-                Other.PlayerReplicationInfo.Score = KeepScoreTable[i].Score;
+                other.PlayerReplicationInfo.Score = KeepScoreTable[i].Score;
                 if( AssaultGame != none )
                 {
                     if( !bKeyMap && !bGroupMap )
                     {
-                        ASPlayerReplicationInfo(Other.PlayerReplicationInfo).DisabledObjectivesCount = KeepScoreTable[i].Objectives;
-                        ASPlayerReplicationInfo(Other.PlayerReplicationInfo).DisabledFinalObjective = KeepScoreTable[i].FinalObjectives;
+                        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = KeepScoreTable[i].Objectives;
+                        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = KeepScoreTable[i].FinalObjectives;
                     }
                 }
             }
@@ -6083,8 +6164,8 @@ private function RetrieveScore( PlayerController Other, string ClientID )
     }
 
     KeepScoreTable.Length = j+1;
-    KeepScoreTable[j].ClientID = ClientID;
-    KeepScoreTable[j].ClientFlesh = Other;
+    KeepScoreTable[j].PlayerId = playerId;
+    KeepScoreTable[j].ClientFlesh = other;
 }
 
 final function FullLog( coerce string Print )
@@ -6134,11 +6215,11 @@ final function int FastFindPlayerSlot( PlayerController PC )
 
 // Update player account Name and character
 // bUpdateScoreboard only set this to true after the BTClient_ClientReplication is initialized!
-final function UpdatePlayerStand( PlayerController PC, int playerIndex, Optional bool bUpdateScoreboard )
+final function UpdatePlayerStand( PlayerController player, int playerIndex, Optional bool bUpdateScoreboard )
 {
     local string s;
 
-    if( PC == None || PC.PlayerReplicationInfo == None || MessagingSpectator(PC) != None )
+    if( player == None || player.PlayerReplicationInfo == None || MessagingSpectator(player) != None )
         return;
 
     if( playerIndex >= PDat.Player.Length || playerIndex < 0 )
@@ -6147,24 +6228,24 @@ final function UpdatePlayerStand( PlayerController PC, int playerIndex, Optional
         return;
     }
 
-    PDat.Player[playerIndex].PLCHAR = PC.PlayerReplicationInfo.CharacterName;
+    PDat.Player[playerIndex].PLCHAR = player.PlayerReplicationInfo.CharacterName;
     // Try find the colored name
-    s = Class'UTComp_PRIMock'.static.GetColoredName(PC.PlayerReplicationInfo);
+    s = Class'UTComp_PRIMock'.static.GetColoredName(player.PlayerReplicationInfo);
     if( s != "" && InStr( s, Chr( 0x1B ) ) != -1 )
     {
         PDat.Player[playerIndex].PLNAME = s$Class'HUD'.Default.WhiteColor;
         if( bUpdateScoreboard )
-            UpdateScoreboard( PC );
+            UpdateScoreboard( player );
 
         return;
     }
 
     // Prevents the colored name from being overwritten
-    if( %PDat.Player[playerIndex].PLNAME != %PC.PlayerReplicationInfo.PlayerName )
+    if( %PDat.Player[playerIndex].PLNAME != %player.PlayerReplicationInfo.PlayerName )
     {
-        PDat.Player[playerIndex].PLNAME = PC.PlayerReplicationInfo.PlayerName$Class'HUD'.Default.WhiteColor;
+        PDat.Player[playerIndex].PLNAME = player.PlayerReplicationInfo.PlayerName$Class'HUD'.Default.WhiteColor;
         if( bUpdateScoreboard )
-            UpdateScoreboard( PC );
+            UpdateScoreboard( player );
     }
 }
 
@@ -6192,7 +6273,7 @@ function InternalOnCountryCodeReceived( BTHttpIpToCountry sender, string country
     }
 }
 
-private function UpdateScoreboard( PlayerController PC )
+private function UpdateScoreboard( PlayerController player )
 {
     local BTClient_ClientReplication myCR;
 
@@ -6201,7 +6282,8 @@ private function UpdateScoreboard( PlayerController PC )
         return;
     }
 
-    myCR = GetRep( PC );
+    myCR = GetRep( player );
+    // UpdateScoreboard can be called during initialization, before the CR becomes available.
     if( myCR == none || myCR.myPlayerSlot == -1 )
         return;
 
@@ -6507,44 +6589,6 @@ final function BroadcastSound( sound Snd, optional Actor.ESoundSlot soundSlot )
             PlayerController(C).ClientPlaySound( Snd, true, 1.0, soundSlot );
 }
 
-private function UpdatePlayerCountry( PlayerController client, int playerIndex )
-{
-    local string ipStr;
-
-    ipStr = class'BTUtils'.static.ParseIp( client.GetPlayerNetworkAddress() );
-    if( PDat.Player[playerIndex].LastIpAddress != ipStr || PDat.Player[playerIndex].IpCountry == "" )
-    {
-        QueryPlayerCountry( playerIndex, ipStr );
-    }
-}
-
-final function NotifyPostLogin( PlayerController client, string guid )
-{
-    local int playerSlot;
-    local int loginDate;
-
-    loginDate = GetCurrentTimestamp();
-
-    playerSlot = FindPlayerSlot( guid );
-    if( playerSlot == -1 )
-        playerSlot = PDat.CreatePlayer(guid, loginDate);
-
-    -- playerSlot; // Real slot!
-
-    // Update names, character etc
-    UpdatePlayerStand( client, playerSlot, false );
-    if (Level.NetMode != NM_Standalone && Class'BTHttpIpToCountry'.default.bEnabled) {
-        UpdatePlayerCountry( client, playerSlot );
-    }
-
-    PDat.Player[playerSlot]._LastLoginTime = Level.TimeSeconds;
-    PDat.Player[playerSlot].LastPlayedAt = loginDate;
-    ++ PDat.Player[playerSlot].Played;
-
-    RetrieveScore( client, guid );
-    InitClientReplication( client, playerSlot );
-}
-
 final function BroadcastLocalMessage( Controller instigator, class<BTClient_LocalMessage> messageClass, string message, optional int switch )
 {
     local Controller C;
@@ -6605,92 +6649,68 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     return recordIndex >= 0;
 }
 
-private function InitClientReplication( PlayerController PC, int playerIndex )
+private function InitClientReplication( PlayerController player, BTClient_ClientReplication client )
 {
-    local BTClient_ClientReplication CRI;
-    local BTClient_VRI voteRI;
-    local int previousPlayerId;
+    local int playerIndex;
 
-    FullLog( "initializing replication for:" @ PC.GetHumanReadableName() );
+    playerIndex = client.myPlayerSlot; // initialized before this call!
 
-    CRI = GetRep( PC );
-    if( CRI == None )
-    {
-        Warn( "Found no CRI for login" @ PC.GetHumanReadableName() );
-        return;
-    }
-
-    CRI.myPlayerSlot = playerIndex;
-    previousPlayerId = CRI.PlayerId;
-    CRI.PlayerId = playerIndex + 1;
-    voteRI = BTClient_VRI(PC.VoteReplicationInfo);
-    if (voteRI != none && previousPlayerId != CRI.PlayerId) {
-        voteRI.NotifyMapVoteIdentityChanged(CRI);
-    }
     if (CheckPointHandler != none) {
-        CheckPointHandler.InitializeClient(CRI, PC.Pawn);
+        CheckPointHandler.InitializeClient(client, player.Pawn);
     }
+
     if( !bSoloMap )
     {
-        CRI.ClientMatchStarting( Level.TimeSeconds );
+        client.ClientMatchStarting( Level.TimeSeconds );
     }
 
-    // Server love
-    if( PDat.Player[playerIndex].PlayHours >= 10.00 )
-    {
-        PDatManager.ProgressAchievementByID( playerIndex, 'playtime_0' );
-        if( PDat.Player[playerIndex].PlayHours >= 1000.00 )
-        {
-            PDatManager.ProgressAchievementByID( playerIndex, 'playtime_1' );
-        }
-    }
-
-    CRI.Title = PDat.Player[playerIndex].Title;
-    CRI.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerIndex, CRI.Title);
-    CRI.CountryCode = PDat.Player[playerIndex].IpCountry;
-    CRI.BTLevel = PDat.GetLevel( playerIndex, CRI.BTExperience );
+    client.Title = PDat.Player[playerIndex].Title;
+    client.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerIndex, client.Title);
+    client.CountryCode = PDat.Player[playerIndex].IpCountry;
+    client.BTLevel = PDat.GetLevel( playerIndex, client.BTExperience );
     // Currency
-    CRI.BTPoints = PDat.Player[playerIndex].LevelData.BTPoints;
+    client.BTPoints = PDat.Player[playerIndex].LevelData.BTPoints;
     // Achievement points
-    CRI.APoints = PDat.Player[playerIndex].PLAchiev;
+    client.APoints = PDat.Player[playerIndex].PLAchiev;
     // Overalltop rank
-    CRI.Rank = PDat.Player[playerIndex].PLARank;
-    CRI.bIsPremiumMember = PDat.Player[playerIndex].bHasPremium;
-    if( CRI.bIsPremiumMember && Level.NetMode != NM_Standalone )
+    client.Rank = PDat.Player[playerIndex].PLARank;
+    client.bIsPremiumMember = PDat.Player[playerIndex].bHasPremium;
+    if( client.bIsPremiumMember && Level.NetMode != NM_Standalone )
     {
-        BroadcastLocalMessage( PC, class'BTClient_PremLocalMessage', "Premium player %PLAYER% has entered the game" );
+        BroadcastLocalMessage( player, class'BTClient_PremLocalMessage', "Premium player %PLAYER% has entered the game" );
     }
 
-    if (CRI.PlayingLevel != none)
+    if (client.PlayingLevel != none)
     {
-        ReplicateLevelState(CRI, CRI.PlayingLevel);
+        ReplicateLevelState(client, client.PlayingLevel);
     }
     else if( MRI.MapLevel != none )
     {
-        ReplicateLevelState( CRI, MRI.MapLevel );
+        ReplicateLevelState( client, MRI.MapLevel );
     }
 
     if( Store != none )
     {
         if( ModeIsTrials() && PDat.Player[playerIndex].bPendingTeamReward )
         {
-            Store.RewardTeamPlayer( self, CRI );
+            Store.RewardTeamPlayer( self, client );
             PDat.Player[playerIndex].bPendingTeamReward = false;
             PDat.Player[playerIndex].TeamPointsContribution = 0;
         }
         PDatManager.ClearVaultedEquipment(playerIndex);
-        Store.ModifyPlayer( PC, PDat, CRI );
+        // Apply passive items
+        Store.ModifyPlayer( player, PDat, client );
     }
-    class'BTTrialBriefing'.static.CaptureLoginRecap(self, CRI, RecentRecordsManager);
-    if (CRI.BriefingRecap.LostLeads >= 5) {
+    class'BTTrialBriefing'.static.CaptureLoginRecap(self, client, RecentRecordsManager);
+    if (client.BriefingRecap.LostLeads >= 5) {
         PDatManager.ProgressAchievementByID(playerIndex, 'records_1');
     }
 
-    if (PC.PlayerReplicationInfo.bOnlySpectator) {
-        CRI.bBriefingSpawnPending = false;
-    } else if (CRI.bBriefingSpawnPending) {
-        CRI.bOpenTrialBriefing = true;
-        CRI.NetUpdateTime = Level.TimeSeconds - 1.0;
+    if (player.PlayerReplicationInfo.bOnlySpectator) {
+        client.bBriefingSpawnPending = false;
+    } else if (client.bBriefingSpawnPending) {
+        client.bOpenTrialBriefing = true;
+        client.NetUpdateTime = Level.TimeSeconds - 1.0;
     }
 }
 
@@ -6956,6 +6976,7 @@ final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap
 
     SaveRecords();
     SavePlayers();
+
     if (RecentRecordsManager != none) {
         RecentRecordsManager.Save(true);
     }

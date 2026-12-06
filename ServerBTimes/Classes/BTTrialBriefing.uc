@@ -109,9 +109,8 @@ static final function HoldSpawn(PlayerController player)
 {
     local Pawn pendingPawn;
 
-    if (!player.PlayerReplicationInfo.bOutOfLives) {
-        player.PlayerReplicationInfo.bOutOfLives = true;
-    }
+    player.PlayerReplicationInfo.bOutOfLives = true;
+
     pendingPawn = player.Pawn;
     if (pendingPawn != none) {
         HidePendingPawn(pendingPawn);
@@ -236,26 +235,26 @@ static final function CaptureLoginRecap(
     BTRecentRecordsDataManager recentRecords)
 {
     local BTClient_ClientReplication.sBriefingRecap recap;
-    local int playerSlot, i, medalTotal, holderIndex;
+    local int playerIndex, i, medalTotal, holderIndex;
     local array<BTServer_RecentRecordsData.sLostRecord> lostRecords;
     local string line;
 
-    playerSlot = client.myPlayerSlot;
-    recap.bHasBaseline = BT.PDat.Player[playerSlot].Played > 1;
+    playerIndex = client.myPlayerSlot;
+    recap.bHasBaseline = BT.PDat.Player[playerIndex].Played > 1;
     if (recap.bHasBaseline) {
-        if (BT.PDat.Player[playerSlot].PLARank > 0 && BT.PDat.Player[playerSlot].LastKnownRank >= 0
-            && BT.PDat.Player[playerSlot].LastKnownPoints > 0.0) {
-            recap.RatingChange = BT.PDat.Player[playerSlot].PLPoints[0] - BT.PDat.Player[playerSlot].LastKnownPoints;
-            recap.RankChange = (BT.PDat.Player[playerSlot].LastKnownRank + 1) - BT.PDat.Player[playerSlot].PLARank;
+        if (BT.PDat.Player[playerIndex].PLARank > 0 && BT.PDat.Player[playerIndex].LastKnownRank >= 0
+            && BT.PDat.Player[playerIndex].LastKnownPoints > 0.0) {
+            recap.RatingChange = BT.PDat.Player[playerIndex].PLPoints[0] - BT.PDat.Player[playerIndex].LastKnownPoints;
+            recap.RankChange = (BT.PDat.Player[playerIndex].LastKnownRank + 1) - BT.PDat.Player[playerIndex].PLARank;
         }
-        if (BT.PDat.Player[playerSlot].LastBriefingPersonalBests > 0) {
-            recap.PersonalBests = Max(0, BT.PDat.Player[playerSlot].PersonalBestsSet
-                - (BT.PDat.Player[playerSlot].LastBriefingPersonalBests - 1));
+        if (BT.PDat.Player[playerIndex].LastBriefingPersonalBests > 0) {
+            recap.PersonalBests = Max(0, BT.PDat.Player[playerIndex].PersonalBestsSet
+                - (BT.PDat.Player[playerIndex].LastBriefingPersonalBests - 1));
         }
     }
 
     if (recentRecords != none) {
-        recap.LostLeads = recentRecords.ConsumeLostRecords(playerSlot + 1, lostRecords);
+        recap.LostLeads = recentRecords.ConsumeLostRecords(playerIndex + 1, lostRecords);
         for (i = 0; i < lostRecords.Length; ++i) {
             line = lostRecords[i].MapName;
             holderIndex = lostRecords[i].NewHolderId - 1;
@@ -271,14 +270,14 @@ static final function CaptureLoginRecap(
         }
     }
 
-    medalTotal = BT.Medals.GetPlayerMedalTotal(playerSlot);
-    if (BT.PDat.Player[playerSlot].LastBriefingMedals > 0) {
-        recap.MedalChange = medalTotal - (BT.PDat.Player[playerSlot].LastBriefingMedals - 1);
+    medalTotal = BT.Medals.GetPlayerMedalTotal(playerIndex);
+    if (BT.PDat.Player[playerIndex].LastBriefingMedals > 0) {
+        recap.MedalChange = medalTotal - (BT.PDat.Player[playerIndex].LastBriefingMedals - 1);
     }
     recap.Medals = medalTotal;
-    BT.PDat.Player[playerSlot].LastBriefingMedals = medalTotal + 1;
+    BT.PDat.Player[playerIndex].LastBriefingMedals = medalTotal + 1;
     client.BriefingRecap = recap;
-    BT.PDat.Player[playerSlot].LastBriefingPersonalBests = BT.PDat.Player[playerSlot].PersonalBestsSet + 1;
+    BT.PDat.Player[playerIndex].LastBriefingPersonalBests = BT.PDat.Player[playerIndex].PersonalBestsSet + 1;
 }
 
 static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication client)

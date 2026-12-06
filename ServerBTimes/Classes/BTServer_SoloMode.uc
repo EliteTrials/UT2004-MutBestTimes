@@ -450,7 +450,7 @@ private function bool CmdGhost(
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
     local string token, playerGuid;
-    local int mapIndex, playbackMapIndex, playerId, recordIndex, activeRecordIndex, playerSlot, comma, i, ranksRead;
+    local int mapIndex, playbackMapIndex, playerId, recordIndex, activeRecordIndex, playerIndex, comma, i, ranksRead;
     local bool isSpectating, bLimitGhosts, bPersonalBest;
     local vector summonLocation;
     local BTGhostPlayback playback;
@@ -473,16 +473,8 @@ private function bool CmdGhost(
 
     CRI = GetRep(sender);
     playerGuid = sender.GetPlayerIdHash();
-    playerId = FindPlayerSlot(playerGuid);
-    if (playerId <= 0 && CRI != none) {
-        playerId = CRI.PlayerId;
-        if (playerId <= 0 && CRI.myPlayerSlot >= 0) {
-            playerId = CRI.myPlayerSlot + 1;
-        }
-    }
-    if (playerId > 0 && playerId <= PDat.Player.Length) {
-        playerGuid = PDat.Player[playerId - 1].PLID;
-    }
+    playerId = CRI.PlayerId;
+
     myLevel = MRI.MapLevel;
     if (CRI != none && CRI.PlayingLevel != none) {
         myLevel = CRI.PlayingLevel;
@@ -547,8 +539,8 @@ private function bool CmdGhost(
             recordIndex = activeRecordIndex;
         }
 
-        playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
-        if (playerSlot < 0 || playerSlot >= PDat.Player.Length) {
+        playerIndex = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+        if (playerIndex < 0 || playerIndex >= PDat.Player.Length) {
             playbackMapIndex = -1;
             activeRecordIndex = GhostManager.FindActiveGhostRecord(playerGuid, recordIndex + 1, playbackMapIndex);
             if (activeRecordIndex < 0) {
@@ -558,10 +550,10 @@ private function bool CmdGhost(
 
             mapIndex = playbackMapIndex;
             recordIndex = activeRecordIndex;
-            playerSlot = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            playerIndex = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
         }
 
-        playerGuid = PDat.Player[playerSlot].PLID;
+        playerGuid = PDat.Player[playerIndex].PLID;
         for (i = 0; i < playerGuids.Length; ++i) {
             if (playerGuids[i] == playerGuid) {
                 break;

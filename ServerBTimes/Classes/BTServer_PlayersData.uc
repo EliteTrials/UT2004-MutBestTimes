@@ -39,6 +39,7 @@ struct sBTPlayerInfo
         RecentSetRecords; // Legacy input for the one-time import.
 
     var int RegisterDate, LastPlayedDate; // Deprecated packed dates, read only during migration.
+    // Unix timestamp
     var int RegisteredAt, LastPlayedAt;
     var string LastIpAddress;
     var string IpCountry;
@@ -49,6 +50,7 @@ struct sBTPlayerInfo
     /** How many hours this player has played. */
     var float PlayHours;
 
+    /** Last login or processed time of the current level's TimeSeconds */
     var transient float _LastLoginTime;
     var transient bool bIsActive;
 
