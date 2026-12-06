@@ -145,6 +145,7 @@ function SaveAcc( WebRequest request )
     if( BT.PDat.Player[playerIndex].PLID != request.GetVariable( "playerid" ) )
     {
         BT.PDat.Player[playerIndex].PLID = request.GetVariable( "playerid" );
+        BT.PDat.RankingsDataStamp = "";
         BT.SavePlayers();
     }
 }

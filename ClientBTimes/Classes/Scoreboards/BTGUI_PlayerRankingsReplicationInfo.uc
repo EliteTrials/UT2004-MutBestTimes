@@ -19,6 +19,8 @@ var() array<sPlayerRank> PlayerRanks;
 var() const byte RanksId;
 var transient bool bPagePending, bAllRanksReceived;
 var transient int TotalRankedPlayers, TotalPlayers;
+var transient int SnapshotRevision, ServerPageRevision;
+var transient bool bStreamingRanks;
 
 replication
 {
@@ -43,6 +45,7 @@ simulated event PostNetBeginPlay()
 delegate OnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo source );
 delegate OnPlayerRankUpdated( int index, BTGUI_PlayerRankingsReplicationInfo source );
 delegate OnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll );
+delegate OnPlayerRanksCleared(BTGUI_PlayerRankingsReplicationInfo source);
 
 simulated function QueryNextPlayerRanks(int rowCount)
 {
@@ -54,12 +57,14 @@ simulated function ClientCleanPlayerRanks()
 {
     PlayerRanks.Length = 0;
     bAllRanksReceived = false;
+    OnPlayerRanksCleared(self);
 }
 
-simulated function ClientSetPlayerRankTotal(int rankedTotal, int playerTotal)
+simulated function ClientSetPlayerRankTotal(int rankedTotal, int playerTotal, int revision)
 {
     TotalRankedPlayers = rankedTotal;
     TotalPlayers = playerTotal;
+    SnapshotRevision = revision;
 }
 
 simulated function ClientDonePlayerRanks( optional bool bAll )

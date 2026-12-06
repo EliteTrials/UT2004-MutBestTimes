@@ -344,7 +344,7 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
         replay.PlayerId = GhostPlayerId;
         replay.CountryCode = ghost.ReplayCountryCode;
         replay.SoloRank = ghost.ReplayRank;
-        replay.Rank = BT.PDat.Player[playerIndex].PLARank;
+        replay.Rank = BT.GetOverallPlayerRank(playerIndex);
         replay.Title = BT.PDat.Player[playerIndex].Title;
         replay.BTLevel = BT.PDat.GetLevel(playerIndex, replay.BTExperience);
         replay.PersonalTime = ghost.ReplayRecordTime;

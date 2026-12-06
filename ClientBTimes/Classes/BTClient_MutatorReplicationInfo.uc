@@ -44,6 +44,7 @@ var BTClient_LevelReplication BaseLevel, MapLevel;
 var int RecordsCount;
 var int MaxRecords;
 var int PlayersCount, RankedPlayersCount;
+var int PlayerRankingsRevision;
 
 replication
 {
@@ -63,6 +64,9 @@ replication
 
     reliable if( bNetDirty && bCompetitiveMode )
         TeamTime, Teams;
+
+    reliable if (Role == ROLE_Authority && bNetDirty)
+        PlayerRankingsRevision;
 }
 
 /** Queries the server for the all time, quarterly or daily player ranks. */

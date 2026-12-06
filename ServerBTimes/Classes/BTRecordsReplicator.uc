@@ -1,3 +1,4 @@
+// Copyright 2014-2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTRecordsReplicator extends Info;
 
 const RFLAG_HAS_PERSONAL_TIME = 0x10;
@@ -7,6 +8,7 @@ var private BTGUI_RecordRankingsReplicationInfo Client;
 
 var private BTServer_RecordsData RecordsSource;
 var private BTServer_PlayersData PlayersSource;
+var private BTRanks Ranks;
 
 var private int CurrentIndex;
 var private int NumItemsToSkip, NumItemsToReplicate, MaxItemsToReplicate;
@@ -26,6 +28,7 @@ final function Initialize( BTGUI_RecordRankingsReplicationInfo recordsPRI, int q
     BT = MutBestTimes(Owner);
     RecordsSource = BT.RDat;
     PlayersSource = BT.PDat;
+    Ranks = BT.Ranks;
     Client = recordsPRI;
 
     colonIndex = InStr( query, ":" );
@@ -175,10 +178,19 @@ private function string GetMapRatingStatus(int recordCount)
     if (recordCount < required) {
         return "Rating and medals unlock at" @ required @ "records.";
     }
-    if (RecordsSource.Rec[SourceIndex].PSRL[0].Points == 0) {
+    if (GetMapRecordPoints(SourceIndex, 0) == 0.0) {
         return "Rating is pending recalculation.";
     }
     return "";
+}
+
+private function float GetMapRecordPoints(int mapIndex, int recordIndex)
+{
+    if (Ranks != none) {
+        return Ranks.GetPointsForTime(mapIndex, RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRT);
+    }
+
+    return RecordsSource.Rec[mapIndex].PSRL[recordIndex].Points;
 }
 
 state SendMapRecords extends SendRecords
@@ -201,7 +213,7 @@ state SendMapRecords extends SendRecords
             GetMapRatingStatus(numItems));
         SetPageSize(numItems);
         if (numItems > 0 && RecordsSource.IsRankedMap(SourceIndex)) {
-            HighestAcquiredPoints = RecordsSource.Rec[SourceIndex].PSRL[0].Points;
+            HighestAcquiredPoints = GetMapRecordPoints(SourceIndex, 0);
         }
         return true;
     }
@@ -219,7 +231,7 @@ state SendMapRecords extends SendRecords
         recordRank.Name         = PlayersSource.Player[playerIndex].PLName;
 
         if( HighestAcquiredPoints == 0 ) recordRank.Points = -MaxInt;
-        else recordRank.Points = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Points;///HighestAcquiredPoints*10.00;
+        else recordRank.Points = GetMapRecordPoints(SourceIndex, rankIndex);
 
         recordRank.Time         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRT;
         recordRank.Date         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].RecordedAt;
@@ -265,15 +277,17 @@ state SendPlayerRecords extends SendRecords
         local int playerIndex, mapIndex, recordIndex;
         local BTGUI_RecordRankingsReplicationInfo.sRecordRank recordRank;
 
-        mapIndex = PlayersSource.Player[SourceIndex].RankedRecords[index] >> 16;
-        recordIndex = PlayersSource.Player[SourceIndex].RankedRecords[index] & 0x0000FFFF;
+        if (Ranks == none || !Ranks.ResolveRankedRecord(SourceIndex, index, mapIndex, recordIndex)
+            || !RecordsSource.IsRankedMap(mapIndex)) {
+            return;
+        }
         playerIndex = SourceIndex;
 
         // HACK: Use PlayerId as RankId
         recordRank.PlayerId     = playerIndex + 1;
         recordRank.RankId       = recordIndex + 1;
         recordRank.Name         = RecordsSource.Rec[mapIndex].TMN;
-        recordRank.Points       = RecordsSource.Rec[mapIndex].PSRL[recordIndex].Points;///RecordsSource.Rec[mapIndex].PSRL[0].Points*10.00;
+        recordRank.Points       = GetMapRecordPoints(mapIndex, recordIndex);
         recordRank.Time         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRT;
         recordRank.Date         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
         recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags);

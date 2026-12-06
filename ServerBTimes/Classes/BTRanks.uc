@@ -1,4 +1,6 @@
-class BTRanks extends Info;
+// Copyright 2014-2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTRanks extends Info
+    dependson(BTServer_RankingsDataCache);
 
 const MAX_MAP_RECORDS = 15;
 const MAX_RANKED_RECORDS = 15;
@@ -13,245 +15,360 @@ var private MutBestTimes BT;
 var protected BTServer_PlayersData PDat;
 var protected BTServer_RecordsData RDat;
 
-// Flat score lookup used while building the ranked-record lists.
-var private transient array<int> ScoreOffsets;
-var private transient array<float> RecordScores;
+const MaxWorkSteps = 96;
+const MaxPlayerPublicationsPerTick = 12;
+
+struct RankedRecord
+{
+    var int MapIndex, Slot, Day;
+    var float Points, Time;
+    var bool bRanked, bLeading;
+};
+
+struct MapCalibration
+{
+    var float Mean, StdDev, MedianScore, LeadTime;
+    var bool bRanked;
+    var int NextSlot; // Zero when no full-map scan is queued.
+};
+
+struct PlayerUpdate
+{
+    var int Count[3], Leads[3];
+    var float Points[3];
+};
+
+var private transient array<RankedRecord> RecordCache;
+var private transient array<int> FreeRecordHandles;
+var private transient int RecordHandlesUsed;
+var private transient array<MapCalibration> Calibrations;
+var private transient array<int> PendingMaps, PendingPlayers;
+var private transient array<bool> PlayerQueued;
+var private transient int PlayerCursor, PlayerHead, RefreshCursor;
+var private transient int Today, FirstOfYear, NextYear, FirstOfMonth, NextMonth;
+var private transient int InactivityDays;
+var private transient PlayerUpdate Totals;
+var private transient bool bPublishPending, bRankingsCacheDirty, bRankingsCacheBlocked;
+var private transient int PublishedPlayerCount;
+var private transient Controller RankUpdateCursor;
 
 event PostBeginPlay()
 {
-	BT = MutBestTimes(Owner);
-	PDat = BT.PDat;
-	RDat = BT.RDat;
+    BT = MutBestTimes(Owner);
+    PDat = BT.PDat;
+    RDat = BT.RDat;
+    Disable('Tick');
 }
 
-// Cache the personal and ranked record references for each player.
-final function CacheRecords()
+private function CacheRecords(bool bRecalculate)
 {
-    local int mapIndex, mapCount;
+    local int mapIndex, rankedRecords;
+    local bool bUseSavedPoints;
 
     BT.MRI.RecordsCount = 0;
     BT.MedalTarget.BeginCache();
-    mapCount = RDat.Rec.Length;
-    ScoreOffsets.Length = mapCount;
-    for (mapIndex = 0; mapIndex < mapCount; ++mapIndex) {
-        if (RDat.Rec[mapIndex].bMapIsActive || BT.bDebugMode) {
-            CacheRecord(mapIndex);
+    Calibrations.Length = RDat.Rec.Length;
+    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+        if (RDat.IsRankedMap(mapIndex)) {
+            rankedRecords += RDat.Rec[mapIndex].PSRL.Length;
         }
     }
-    BT.MedalTarget.CacheMapParents();
-    ScoreOffsets.Length = 0;
-    RecordScores.Length = 0;
-}
-
-private function CacheRecord(int mapIndex)
-{
-    local int recordReference, recordIndex, recordCount, playerIndex, playerCount, scoreOffset;
-    local bool bRanked;
-    local float totalTime, points;
-
-    playerCount = PDat.Player.Length;
-    recordCount = RDat.Rec[mapIndex].PSRL.Length;
-    bRanked = RDat.IsRankedMap(mapIndex);
-    if (bRanked) {
-        ++BT.MRI.RecordsCount;
-        scoreOffset = RecordScores.Length;
-        ScoreOffsets[mapIndex] = scoreOffset;
-        RecordScores.Length = scoreOffset + recordCount;
-    }
-
-    for (recordIndex = 0; recordIndex < recordCount; ++recordIndex) {
-        totalTime += RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
-        playerIndex = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
-        if (playerIndex < 0 || playerIndex >= playerCount) {
+    RecordCache.Length = rankedRecords;
+    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+        if (!RDat.Rec[mapIndex].bMapIsActive && !BT.bDebugMode) {
             continue;
         }
+        UpdateCalibration(mapIndex, RDat.Rec[mapIndex].PSRL);
+        bUseSavedPoints = !bRecalculate && !RDat.HasPendingRankPoints(mapIndex);
+        BT.MRI.RecordsCount += int(Calibrations[mapIndex].bRanked);
+        CacheMapRows(mapIndex, RDat.Rec[mapIndex].PSRL, bUseSavedPoints);
+        RDat.SetPendingRankPoints(mapIndex, false);
+    }
+    BT.MedalTarget.CacheMapParents();
+}
 
-        recordReference = (mapIndex << 16) | (recordIndex & 0x0000FFFF);
-        PDat.Player[playerIndex].Records[PDat.Player[playerIndex].Records.Length] = recordReference;
-        if (bRanked) {
-            points = RDat.Rec[mapIndex].PSRL[recordIndex].Points;
-            RecordScores[scoreOffset + recordIndex] = points;
-            InsertRankedRecord(PDat.Player[playerIndex].RankedRecords, recordReference, points);
+private function CacheMapRows(int mapIndex, out array<BTServer_RecordsData.sSoloRecord> records, bool bUseSavedPoints)
+{
+    local int slot, playerIndex;
+    local float totalTime;
+
+    for (slot = 0; slot < records.Length; ++slot) {
+        totalTime += records[slot].SRT;
+        playerIndex = records[slot].PLs - 1;
+        if (playerIndex >= 0 && playerIndex < PDat.Player.Length) {
+            PDat.AppendCachedRecord(playerIndex, mapIndex, slot);
+            records[slot].RankCacheId = 0;
+            RefreshRecord(mapIndex, slot, records[slot], false, bUseSavedPoints);
         }
     }
+
     BT.MedalTarget.UpdateMapTimeSum(mapIndex, totalTime);
 }
 
-private function InsertRankedRecord(out array<int> rankedRecords, int recordReference, float recordPoints)
+// Order stable handles by descending score, with a reproducible tie order.
+private function int FindRecordPosition(int playerIndex, int handle)
 {
-    local int first, last, index, otherReference;
-    local float otherPoints;
+    local int first, last, middle, other;
+    local float points;
 
-    if (rankedRecords.Length == 0) {
-        rankedRecords[0] = recordReference;
+    points = RecordCache[handle - 1].Points;
+    last = PDat.Player[playerIndex].RankedRecords.Length;
+    while (first < last) {
+        middle = (first + last)/2;
+        other = PDat.Player[playerIndex].RankedRecords[middle];
+        if (RecordCache[other - 1].Points > points || (RecordCache[other - 1].Points == points && other < handle)) {
+            first = middle + 1;
+        } else {
+            last = middle;
+        }
+    }
+
+    return first;
+}
+
+private function RemoveRankedHandle(int playerIndex, int handle)
+{
+    local int position;
+
+    position = FindRecordPosition(playerIndex, handle);
+    if (position < PDat.Player[playerIndex].RankedRecords.Length
+        && PDat.Player[playerIndex].RankedRecords[position] == handle) {
+        PDat.Player[playerIndex].RankedRecords.Remove(position, 1);
+    }
+}
+
+private function RefreshRecord(
+    int mapIndex,
+    int slot,
+    out BTServer_RecordsData.sSoloRecord record,
+    bool bQueuePlayer,
+    optional bool bUseSavedPoints)
+{
+    local int playerIndex, handle, position, freeCount;
+    local RankedRecord previous, current;
+
+    current.Time = record.SRT;
+    current.bRanked = Calibrations[mapIndex].bRanked;
+    if (current.bRanked) {
+        if (bUseSavedPoints) {
+            current.Points = record.Points;
+        } else {
+            current.Points = GetPointsForTime(mapIndex, current.Time);
+        }
+    }
+    record.Points = current.Points;
+    playerIndex = record.PLs - 1;
+    if (playerIndex < 0 || playerIndex >= PDat.Player.Length) {
         return;
     }
 
-    last = rankedRecords.Length - 1;
-    while (first <= last) {
-        index = (first + last)/2;
-        otherReference = rankedRecords[index];
-        otherPoints = RecordScores[ScoreOffsets[otherReference >>> 16] + (otherReference & 0x0000FFFF)];
-        if (recordPoints < otherPoints) {
-            first = index + 1;
-        } else if (recordPoints > otherPoints) {
-            last = index - 1;
-        } else {
-            break;
+    handle = record.RankCacheId;
+    if (handle == 0) {
+        if (!current.bRanked) {
+            return;
         }
+        freeCount = FreeRecordHandles.Length;
+        if (freeCount > 0) {
+            handle = FreeRecordHandles[freeCount - 1];
+            FreeRecordHandles.Length = freeCount - 1;
+        } else {
+            ++RecordHandlesUsed;
+            handle = RecordHandlesUsed;
+            if (handle > RecordCache.Length) {
+                RecordCache.Length = RecordCache.Length + 256;
+            }
+        }
+        record.RankCacheId = handle;
     }
-    index += int(recordPoints < otherPoints);
-    rankedRecords.Insert(index, 1);
-    rankedRecords[index] = recordReference;
+
+    current.MapIndex = mapIndex;
+    current.Slot = slot;
+    current.Day = class'BTUnixTime'.static.GetUnixDay(record.RecordedAt);
+    current.bLeading = current.bRanked && current.Time == Calibrations[mapIndex].LeadTime;
+    previous = RecordCache[handle - 1];
+    if (previous.bRanked && (!current.bRanked || previous.Points != current.Points)) {
+        RemoveRankedHandle(playerIndex, handle);
+    }
+    RecordCache[handle - 1] = current;
+    if (current.bRanked && (!previous.bRanked || previous.Points != current.Points)) {
+        position = FindRecordPosition(playerIndex, handle);
+        PDat.Player[playerIndex].RankedRecords.Insert(position, 1);
+        PDat.Player[playerIndex].RankedRecords[position] = handle;
+    }
+    if (bQueuePlayer && (previous.bRanked != current.bRanked || previous.Points != current.Points
+        || previous.Day != current.Day || previous.bLeading != current.bLeading)) {
+        QueuePlayer(playerIndex);
+    }
 }
 
-private function CachePlayers()
+final function bool ResolveRankedRecord(int playerIndex, int index, out int mapIndex, out int slot)
 {
-    local int i;
-    local int today, firstOfYear, nextYear, firstOfMonth, nextMonth, month, year, day, timestamp;
+    local int handle;
+
+    if (index < 0 || index >= PDat.Player[playerIndex].RankedRecords.Length) {
+        return false;
+    }
+    handle = PDat.Player[playerIndex].RankedRecords[index];
+    mapIndex = RecordCache[handle - 1].MapIndex;
+    slot = RecordCache[handle - 1].Slot;
+    if (slot < RDat.Rec[mapIndex].PSRL.Length && RDat.Rec[mapIndex].PSRL[slot].RankCacheId == handle) {
+        return true;
+    }
+
+    return FindRecordHandle(RDat.Rec[mapIndex].PSRL, handle, slot);
+}
+
+private function bool FindRecordHandle(out array<BTServer_RecordsData.sSoloRecord> records, int handle, out int slot)
+{
+    local int first, last, middle;
+    local float time;
+
+    // Only the list position is mutable. Find the time range and verify the handle within ties.
+    time = RecordCache[handle - 1].Time;
+    last = records.Length;
+    while (first < last) {
+        middle = (first + last)/2;
+        if (records[middle].SRT < time) {
+            first = middle + 1;
+        } else {
+            last = middle;
+        }
+    }
+    for (slot = first; slot < records.Length && records[slot].SRT == time; ++slot) {
+        if (records[slot].RankCacheId == handle) {
+            RecordCache[handle - 1].Slot = slot;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+private function bool UpdateDateWindows()
+{
+    local int timestamp, day, month, year, currentDay;
+    local bool bChanged;
 
     timestamp = BT.GetCurrentTimestamp();
+    currentDay = class'BTUnixTime'.static.GetUnixDay(timestamp);
+    if (currentDay == Today && InactivityDays == BT.DaysCountToConsiderPlayerInactive) {
+        return false;
+    }
     class'BTUnixTime'.static.ToDate(timestamp, year, month, day);
-    today = class'BTUnixTime'.static.GetUnixDay(timestamp);
-    firstOfYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, 1, 1));
-    nextYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year + 1, 1, 1));
-    firstOfMonth = today - day + 1;
-    year += int(month == 12);
-    month = month % 12 + 1;
-    nextMonth = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, month, 1));
-    if (nextYear == 0) {
-        nextYear = class'BTUnixTime'.static.GetUnixDay(-1) + 1;
+    bChanged = FirstOfMonth != currentDay - day + 1 || InactivityDays != 0 || BT.DaysCountToConsiderPlayerInactive != 0;
+    InactivityDays = BT.DaysCountToConsiderPlayerInactive;
+    Today = currentDay;
+    FirstOfMonth = currentDay - day + 1;
+    FirstOfYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, 1, 1));
+    NextYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year + 1, 1, 1));
+    if (NextYear == 0) {
+        NextYear = class'BTUnixTime'.static.GetUnixDay(-1) + 1;
     }
-    if (nextMonth == 0) {
-        nextMonth = nextYear;
+    NextMonth = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year + int(month == 12), month % 12 + 1, 1));
+    if (NextMonth == 0) {
+        NextMonth = NextYear;
     }
 
-    PDat.TotalActivePlayersCount = 0;
-    for( i = 0; i < PDat.Player.Length; ++ i )
-    {
-        // Skip inactive players.
-        if( BT.DaysCountToConsiderPlayerInactive != 0 )
-        {
-            // Skips most players that are inactive, as this is the most common case.
-            if( PDat.Player[i].LastPlayedAt == 0 )
-                continue;
+    return bChanged;
+}
 
-            if (today - class'BTUnixTime'.static.GetUnixDay(PDat.Player[i].LastPlayedAt) > BT.DaysCountToConsiderPlayerInactive)
-                continue;
-        }
+private function bool IsActivePlayer(int playerIndex)
+{
+    return InactivityDays == 0 || (PDat.Player[playerIndex].LastPlayedAt != 0
+        && Today - class'BTUnixTime'.static.GetUnixDay(PDat.Player[playerIndex].LastPlayedAt) <= InactivityDays);
+}
 
-        PDat.Player[i].bIsActive = true;
-        CachePlayer(i, PDat.Player[i].RankedRecords, firstOfYear, nextYear, firstOfMonth, nextMonth);
-        ++ PDat.TotalActivePlayersCount;
-        if (PDat.Player[i].PLRankedRecords[0] >= MIN_PLAYER_RECORDS) {
-            OverallTopList.Items[OverallTopList.Items.Length] = i;
+private function AccumulateRecord(int handle, out PlayerUpdate update)
+{
+    local RankedRecord record;
+
+    record = RecordCache[handle - 1];
+    if (update.Count[0] < MAX_RANKED_RECORDS) {
+        update.Points[0] += record.Points;
+    }
+    ++update.Count[0];
+    update.Leads[0] += int(record.bLeading);
+    if (record.Day >= FirstOfYear && record.Day < NextYear) {
+        if (update.Count[1] < MAX_RANKED_RECORDS) {
+            update.Points[1] += record.Points;
         }
-        if (PDat.Player[i].PLRankedRecords[1] > 0) {
-            QuarterlyTopList.Items[QuarterlyTopList.Items.Length] = i;
-        }
-        if (PDat.Player[i].PLRankedRecords[2] > 0) {
-            DailyTopList.Items[DailyTopList.Items.Length] = i;
+        ++update.Count[1];
+        update.Leads[1] += int(record.bLeading);
+        if (record.Day >= FirstOfMonth && record.Day < NextMonth) {
+            if (update.Count[2] < MAX_RANKED_RECORDS) {
+                update.Points[2] += record.Points;
+            }
+            ++update.Count[2];
+            update.Leads[2] += int(record.bLeading);
         }
     }
 }
 
-private function CachePlayer(
-    int playerIndex,
-    out array<int> rankedRecords,
-    int firstOfYear,
-    int nextYear,
-    int firstOfMonth,
-    int nextMonth)
+private function ApplyPlayerTotals(int playerIndex, PlayerUpdate update, bool bActive, bool bLive)
 {
-	local int mapIndex, recordIndex;
-    local int i, recordDay;
-    local float meanRating;
+    local int table, minimum, oldRank;
+    local float score;
+    local bool bQualified;
+    local BTRanksList list;
 
-    PDat.Player[playerIndex].PLPoints[0] = 0;
-    PDat.Player[playerIndex].PLPoints[1] = 0;
-    PDat.Player[playerIndex].PLPoints[2] = 0;
-    PDat.Player[playerIndex].PLRankedRecords[0] = 0;
-    PDat.Player[playerIndex].PLRankedRecords[1] = 0;
-    PDat.Player[playerIndex].PLRankedRecords[2] = 0;
-    PDat.Player[playerIndex].PLTopRecords[0] = 0;
-    PDat.Player[playerIndex].PLTopRecords[1] = 0;
-    PDat.Player[playerIndex].PLTopRecords[2] = 0;
+    PDat.TotalActivePlayersCount += int(bActive) - int(PDat.Player[playerIndex].bIsActive);
+    PDat.Player[playerIndex].bIsActive = bActive;
+    for (table = 0; table < 3; ++table) {
+        list = GetList(table);
+        minimum = 1;
+        if (table == 0) {
+            minimum = MIN_PLAYER_RECORDS;
+        }
+        bQualified = bActive && update.Count[table] >= minimum;
+        score = 0.0;
+        if (bQualified) {
+            score = update.Points[table]/Min(update.Count[table], MIN_PLAYER_RECORDS);
+        }
 
-    for( i = 0; i < rankedRecords.Length; ++ i )
-    {
-        mapIndex = rankedRecords[i] >> 16;
-        recordIndex = rankedRecords[i] & 0x0000FFFF;
-
-        // All time
-        CachePlayerRecord( playerIndex, mapIndex, recordIndex, 0, i < MAX_RANKED_RECORDS );
-        recordDay = class'BTUnixTime'.static.GetUnixDay(RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt);
-        if (recordDay >= firstOfYear && recordDay < nextYear)
-        {
-            CachePlayerRecord( playerIndex, mapIndex, recordIndex, 1, PDat.Player[playerIndex].PLRankedRecords[1] < MAX_RANKED_RECORDS );
-            if (recordDay >= firstOfMonth && recordDay < nextMonth)
-            {
-            	CachePlayerRecord( playerIndex, mapIndex, recordIndex, 2, PDat.Player[playerIndex].PLRankedRecords[2] < MAX_RANKED_RECORDS );
+        if (bLive) {
+            oldRank = list.GetRank(playerIndex);
+            if ((oldRank != 0 || bQualified) && ((oldRank != 0) != bQualified
+                || PDat.Player[playerIndex].PLPoints[table] != score
+                || PDat.Player[playerIndex].PLRankedRecords[table] != update.Count[table]
+                || PDat.Player[playerIndex].PLTopRecords[table] != update.Leads[table])) {
+                bPublishPending = true;
+            }
+            if (oldRank > 0 && (!bQualified || PDat.Player[playerIndex].PLPoints[table] != score)) {
+                list.Items.Remove(oldRank - 1, 1);
+                oldRank = 0;
+            }
+        }
+        PDat.Player[playerIndex].PLPoints[table] = score;
+        PDat.Player[playerIndex].PLRankedRecords[table] = update.Count[table];
+        PDat.Player[playerIndex].PLTopRecords[table] = update.Leads[table];
+        if (bQualified) {
+            if (bLive && oldRank == 0) {
+                list.InsertPlayer(playerIndex, score);
+            } else if (!bLive) {
+                list.Items[list.Items.Length] = playerIndex;
             }
         }
     }
-
-    if( PDat.Player[playerIndex].RankedRecords.Length == 0 )
-        return;
-
-    for( i = 0; i < 3; ++ i )
-    {
-        if( (i == 0 && PDat.Player[playerIndex].PLRankedRecords[i] < MIN_PLAYER_RECORDS)
-            || (i > 0 && PDat.Player[playerIndex].PLRankedRecords[i] < 1) )
-        {
-            PDat.Player[playerIndex].PLPoints[i] = 0.0;
-            continue;
-        }
-
-        meanRating = (PDat.Player[playerIndex].PLPoints[i] / Min( PDat.Player[playerIndex].PLRankedRecords[i], MIN_PLAYER_RECORDS ));
-		PDat.Player[playerIndex].PLPoints[i] = meanRating;
-    }
 }
 
-private function CachePlayerRecord( int playerIndex, int mapIndex, int recordIndex, int listIndex, optional bool bAddPoints )
+final function BTRanksList GetList(int table)
 {
-	if( bAddPoints )
-	{
-    	PDat.Player[playerIndex].PLPoints[listIndex] += RDat.Rec[mapIndex].PSRL[recordIndex].Points;
+    switch (table) {
+        case 0: return OverallTopList;
+        case 1: return QuarterlyTopList;
+        case 2: return DailyTopList;
     }
 
-	++ PDat.Player[playerIndex].PLRankedRecords[listIndex];
-    // If the personal best time equals that of the #1 ranked time then it counts as Top Record,
-    // - i.e. tied times with the best player are considered #1 as well!
-    if( RDat.Rec[mapIndex].PSRL[recordIndex].SRT == RDat.Rec[mapIndex].PSRL[0].SRT )
-    {
-        ++ PDat.Player[playerIndex].PLTopRecords[listIndex];
+    return none;
+}
+
+final function int GetOverallRank(int playerIndex)
+{
+    if (OverallTopList != none) {
+        return OverallTopList.GetRank(playerIndex);
     }
-}
 
-private function CacheRecordPoints()
-{
-	local int i;
-
-	for( i = 0; i < RDat.Rec.Length; ++ i )
-	{
-        if( !RDat.IsRankedMap( i ) )
-        {
-            ResetRecordCache( i );
-            continue;
-        }
-
-		CalcRecordPoints( i );
-	}
-}
-
-private function ResetRecordCache( int mapIndex )
-{
-	local int i;
-
-	for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
-	{
-		RDat.Rec[mapIndex].PSRL[i].Points = 0.0;
-	}
+    return 0;
 }
 
 // Return the slot for either the first matching map record or an empty bucket.
@@ -305,24 +422,165 @@ private function CacheActiveMaps()
     RDat.bCachVerified = true;
 }
 
-final function CalcTopLists()
+private function int GetCachePeriodStart()
 {
-    if( !RDat.bCachVerified )
-    {
+    if (InactivityDays != 0) {
+        return Today;
+    }
+
+    return FirstOfMonth;
+}
+
+private function bool MatchesCacheSources(BTServer_RankingsDataCache cache)
+{
+    return cache != none && cache.SavedDataVersion == class'BTServer_RankingsDataCache'.static.GetDataVersion()
+        && PDat.RankingsDataStamp != "" && cache.PlayersStamp == PDat.RankingsDataStamp
+        && RDat.RankingsDataStamp != "" && cache.RecordsStamp == RDat.RankingsDataStamp
+        && cache.PlayersDataVersion == PDat.SavedDataVersion && cache.RecordsDataVersion == RDat.DataVersion
+        && cache.RecordPointsVersion == RDat.SavedPointsVersion;
+}
+
+private function bool MatchesRankedMaps(out array<int> rankedMaps)
+{
+    local int mapIndex, rankedIndex;
+
+    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+        if (RDat.IsRankedMap(mapIndex)) {
+            if (rankedIndex >= rankedMaps.Length || rankedMaps[rankedIndex] != mapIndex
+                || RDat.HasPendingRankPoints(mapIndex)) {
+                return false;
+            }
+            ++rankedIndex;
+        }
+    }
+
+    return rankedIndex == rankedMaps.Length;
+}
+
+private function bool MatchesCachePeriod(BTServer_RankingsDataCache cache)
+{
+    return cache.InactivityDays == InactivityDays && cache.PeriodStart == GetCachePeriodStart();
+}
+
+private function bool RestoreRankings(BTServer_RankingsDataCache cache)
+{
+    local int playerIndex, table;
+    local BTServer_RankingsDataCache.PlayerSummary summary;
+
+    if (!MatchesCachePeriod(cache) || cache.Players.Length != PDat.Player.Length
+        || !cache.HasValidOrder(cache.OverallPlayers, 0) || !cache.HasValidOrder(cache.YearlyPlayers, 1)
+        || !cache.HasValidOrder(cache.MonthlyPlayers, 2)) {
+        return false;
+    }
+
+    for (playerIndex = 0; playerIndex < cache.Players.Length; ++playerIndex) {
+        summary = cache.Players[playerIndex];
+        PDat.Player[playerIndex].bIsActive = summary.bActive;
+        PDat.TotalActivePlayersCount += int(summary.bActive);
+        for (table = 0; table < 3; ++table) {
+            PDat.Player[playerIndex].PLPoints[table] = summary.Points[table];
+            PDat.Player[playerIndex].PLRankedRecords[table] = summary.RecordCounts[table];
+            PDat.Player[playerIndex].PLTopRecords[table] = summary.LeadCounts[table];
+        }
+    }
+
+    OverallTopList.Items = cache.OverallPlayers;
+    QuarterlyTopList.Items = cache.YearlyPlayers;
+    DailyTopList.Items = cache.MonthlyPlayers;
+    OverallTopList.InitializeScores(PDat);
+    QuarterlyTopList.InitializeScores(PDat);
+    DailyTopList.InitializeScores(PDat);
+    return true;
+}
+
+final function SaveRankingsCache(BTServer_RankingsDataCache cache)
+{
+    local int playerIndex, table, mapIndex, nextRankedMap;
+    local string packageName;
+    local BTServer_RankingsDataCache.PlayerSummary summary;
+
+    // Leave unfinished work for the next map's normal ranking rebuild.
+    if (BT.bDebugMode || bRankingsCacheBlocked || IsUpdating()
+        || PDat.RankingsDataStamp == "" || RDat.RankingsDataStamp == "") {
+        return;
+    }
+    if (!bRankingsCacheDirty && MatchesCacheSources(cache)
+        && MatchesCachePeriod(cache) && MatchesRankedMaps(cache.RankedMaps)) {
+        return;
+    }
+
+    packageName = class'BTServer_RankingsDataCache'.static.GetPackageName();
+    if (cache == none) {
+        cache = Level.Game.CreateDataObject(class'BTServer_RankingsDataCache', packageName, packageName);
+        if (cache == none) {
+            return;
+        }
+    }
+
+    cache.SavedDataVersion = class'BTServer_RankingsDataCache'.static.GetDataVersion();
+    cache.Revision = Max(1, cache.Revision + 1);
+    cache.PlayersStamp = PDat.RankingsDataStamp;
+    cache.RecordsStamp = RDat.RankingsDataStamp;
+    cache.PlayersDataVersion = PDat.SavedDataVersion;
+    cache.RecordsDataVersion = RDat.DataVersion;
+    cache.RecordPointsVersion = RDat.SavedPointsVersion;
+    cache.InactivityDays = InactivityDays;
+    cache.PeriodStart = GetCachePeriodStart();
+    cache.RankedMaps.Length = BT.MRI.RecordsCount;
+    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+        if (RDat.IsRankedMap(mapIndex)) {
+            cache.RankedMaps[nextRankedMap++] = mapIndex;
+        }
+    }
+    cache.RankedMaps.Length = nextRankedMap;
+
+    cache.Players.Length = PDat.Player.Length;
+    for (playerIndex = 0; playerIndex < cache.Players.Length; ++playerIndex) {
+        summary.bActive = PDat.Player[playerIndex].bIsActive;
+        for (table = 0; table < 3; ++table) {
+            summary.Points[table] = PDat.Player[playerIndex].PLPoints[table];
+            summary.RecordCounts[table] = PDat.Player[playerIndex].PLRankedRecords[table];
+            summary.LeadCounts[table] = PDat.Player[playerIndex].PLTopRecords[table];
+        }
+        cache.Players[playerIndex] = summary;
+    }
+    cache.OverallPlayers = OverallTopList.Items;
+    cache.YearlyPlayers = QuarterlyTopList.Items;
+    cache.MonthlyPlayers = DailyTopList.Items;
+    if (Level.Game.SavePackage(packageName)) {
+        bRankingsCacheDirty = false;
+    }
+}
+
+final function BlockRankingsCacheSave()
+{
+    // Bulk replacement and removal of map indices need a fresh ranking pass on the next map.
+    bRankingsCacheBlocked = true;
+}
+
+final function CalcTopLists(optional BTServer_RankingsDataCache cache)
+{
+    local int playerIndex, i;
+    local PlayerUpdate update, empty;
+    local bool bRecalculate, bMatchingSources, bMatchingMaps;
+
+    if (!RDat.bCachVerified) {
         CacheActiveMaps();
     }
-
-    if( PDat.bCachedData )
-    {
+    if (PDat.bCachedData) {
         PDat.InvalidateCache();
-        PDat.bCachedData = false;
     }
-
-    if( BT.bDebugMode || RDat.StatsNeedUpdate() )
-    {
-    	CacheRecordPoints();
+    RecordCache.Length = 0;
+    RecordHandlesUsed = 0;
+    FreeRecordHandles.Length = 0;
+    Calibrations.Length = 0;
+    PDat.TotalActivePlayersCount = 0;
+    bMatchingSources = MatchesCacheSources(cache);
+    if (bMatchingSources) {
+        bMatchingMaps = MatchesRankedMaps(cache.RankedMaps);
     }
-    CacheRecords();
+    bRecalculate = RDat.StatsNeedUpdate();
+    CacheRecords(bRecalculate || BT.bDebugMode || (bMatchingSources && !bMatchingMaps));
 
     OverallTopList = new class'BTRanksList';
     OverallTopList.RanksTable = 0;
@@ -331,79 +589,303 @@ final function CalcTopLists()
     DailyTopList = new class'BTRanksList';
     DailyTopList.RanksTable = 2;
 
-    CachePlayers();
-    PDat.bCachedData = true;
-
-    OverallTopList.Sort( BT );
-    BT.MRI.RankedPlayersCount = OverallTopList.Items.Length;
-    QuarterlyTopList.Sort( BT );
-    DailyTopList.Sort( BT );
-}
-
-private function LogTimes( int mapIndex, out array<float> times )
-{
-	local int i;
-
-	times.Length = RDat.Rec[mapIndex].PSRL.Length;
-	for( i = 0; i < times.Length; ++ i )
-	{
-		times[i] = loge( loge( RDat.Rec[mapIndex].PSRL[i].SRT ) );
-	}
-}
-
-private static function float Mean( out array<float> values )
-{
-    local int i, j;
-    local float mean;
-
-    j = Min( values.length, MAX_MAP_RECORDS );
-    for( i = 0; i < j; ++ i )
-    {
-        mean += values[i];
+    Today = -1;
+    UpdateDateWindows();
+    bRankingsCacheDirty = !bMatchingMaps || bRecalculate || BT.bDebugMode || !RestoreRankings(cache);
+    if (bRankingsCacheDirty) {
+        for (playerIndex = 0; playerIndex < PDat.Player.Length; ++playerIndex) {
+            if (!IsActivePlayer(playerIndex)) {
+                continue;
+            }
+            update = empty;
+            for (i = 0; i < PDat.Player[playerIndex].RankedRecords.Length; ++i) {
+                AccumulateRecord(PDat.Player[playerIndex].RankedRecords[i], update);
+            }
+            ApplyPlayerTotals(playerIndex, update, true, false);
+        }
+        OverallTopList.Sort(BT);
+        QuarterlyTopList.Sort(BT);
+        DailyTopList.Sort(BT);
+    } else {
+        Log("Restored rankings cache revision" @ cache.Revision, 'BestTimes');
     }
-    return mean/j;
+
+    PDat.bCachedData = true;
+    BT.MRI.RankedPlayersCount = OverallTopList.Items.Length;
+    PublishedPlayerCount = PDat.Player.Length;
+    ++BT.MRI.PlayerRankingsRevision;
+    SetTimer(5.0, true);
 }
 
-private static function float Std( out array<float> values, float meanValue )
+private static function float LogRecordTime(float time)
 {
-	local int i, j;
-	local float variance;
-
-    j = Min( values.length, MAX_MAP_RECORDS );
-	for( i = 0; i < j; ++ i )
-	{
-		variance += Square( values[i] - meanValue );
-	}
-	return Sqrt( variance/float(j - 1) );
+    return Loge(Loge(FMax(time, 1.000001)));
 }
 
-final function CalcRecordPoints( int mapIndex )
+private function bool UpdateCalibration(int mapIndex, out array<BTServer_RecordsData.sSoloRecord> records)
 {
-	local int i;
-	local array<float> times;
-	local float timeMean, timeStd, timeMedian;
+    local int i, count;
+    local float sample[15], variance, middle;
+    local MapCalibration previous, current;
 
-	LogTimes( mapIndex, times );
-    if (times.Length == 0) {
+    if (mapIndex >= Calibrations.Length) {
+        Calibrations.Length = mapIndex + 1;
+    }
+    previous = Calibrations[mapIndex];
+    current.NextSlot = previous.NextSlot;
+    current.bRanked = RDat.IsRankedMap(mapIndex);
+    count = Min(records.Length, MAX_MAP_RECORDS);
+    if (count > 0) {
+        current.LeadTime = records[0].SRT;
+        for (i = 0; i < count; ++i) {
+            sample[i] = LogRecordTime(records[i].SRT);
+            current.Mean += sample[i];
+        }
+        current.Mean /= count;
+        for (i = 0; i < count; ++i) {
+            variance += Square(sample[i] - current.Mean);
+        }
+        current.StdDev = FMax(Sqrt(variance/float(Max(1, count - 1))), 0.000001);
+        middle = (count - 1)*0.5;
+        current.MedianScore = (-100.0*((sample[int(middle)] - current.Mean)/current.StdDev)
+            - 100.0*((sample[int(middle + 0.5)] - current.Mean)/current.StdDev))*0.5;
+        RDat.Rec[mapIndex].AverageRecordTime = Exp(Exp(current.Mean));
+        RDat.Rec[mapIndex].Rating = 1000.0 + FMax(current.Mean - current.MedianScore, -1000.0);
+    } else {
         RDat.Rec[mapIndex].AverageRecordTime = 0.0;
         RDat.Rec[mapIndex].Rating = 0.0;
-        return;
     }
-	timeMean = Mean( times );
-	timeStd = FMax( Std( times, timeMean ), 0.000001 );
-	for( i = 0; i < times.Length; ++ i )
-	{
-		times[i] = -100.0*((times[i] - timeMean)/timeStd);
-	}
+    Calibrations[mapIndex] = current;
 
-    timeMedian = (Min( times.Length, MAX_MAP_RECORDS ) - 1)/2.0;
-    timeMedian = (times[int(timeMedian)] + times[int(timeMedian + 0.5)])/2.0;
-    for( i = 0; i < times.Length; ++ i )
-    {
-        RDat.Rec[mapIndex].PSRL[i].Points = 1000.00 + FMax( times[i] - timeMedian, -1000.0);
+    return previous.bRanked != current.bRanked || (current.bRanked && (previous.Mean != current.Mean
+        || previous.StdDev != current.StdDev || previous.MedianScore != current.MedianScore
+        || previous.LeadTime != current.LeadTime));
+}
+
+// Use the current calibration for map queries while its cached points are updated in slices.
+final function float GetPointsForTime(int mapIndex, float time)
+{
+    if (mapIndex >= Calibrations.Length || Calibrations[mapIndex].StdDev == 0.0) {
+        return 0.0;
     }
-    RDat.Rec[mapIndex].AverageRecordTime = Exp( Exp( timeMean ) );
-    RDat.Rec[mapIndex].Rating = 1000.00 + FMax( timeMean - timeMedian, -1000.0);
+
+    return 1000.0 + FMax(-100.0*((LogRecordTime(time) - Calibrations[mapIndex].Mean)
+        /Calibrations[mapIndex].StdDev) - Calibrations[mapIndex].MedianScore, -1000.0);
+}
+
+final function RecordChanged(int mapIndex, int slot, int previousSlot)
+{
+    InvalidateMapScores(mapIndex, previousSlot, slot);
+    RefreshRecord(mapIndex, slot, RDat.Rec[mapIndex].PSRL[slot], true);
+}
+
+final function RecordDeleted(int mapIndex, int slot, int playerIndex, int handle)
+{
+    if (handle > 0) {
+        if (RecordCache[handle - 1].bRanked) {
+            RemoveRankedHandle(playerIndex, handle);
+            RecordCache[handle - 1].bRanked = false;
+            QueuePlayer(playerIndex);
+        }
+        FreeRecordHandles[FreeRecordHandles.Length] = handle;
+    }
+    InvalidateMapScores(mapIndex, slot, -1);
+}
+
+final function MapRecordsImported(int mapIndex)
+{
+    local bool bWasRanked;
+
+    bWasRanked = mapIndex < Calibrations.Length && Calibrations[mapIndex].bRanked;
+    if (bWasRanked || RDat.Rec[mapIndex].bMapIsActive) {
+        UpdateCalibration(mapIndex, RDat.Rec[mapIndex].PSRL);
+        BT.MRI.RecordsCount += int(Calibrations[mapIndex].bRanked) - int(bWasRanked);
+        QueueMapScan(mapIndex);
+    }
+}
+
+private function QueueMapScan(int mapIndex)
+{
+    if (Calibrations[mapIndex].NextSlot == 0) {
+        PendingMaps[PendingMaps.Length] = mapIndex;
+    }
+    Calibrations[mapIndex].NextSlot = 1;
+    // A save can happen before the scan finishes. Rebuild this map's points on the next load.
+    RDat.SetPendingRankPoints(mapIndex, true);
+    Enable('Tick');
+}
+
+private function InvalidateMapScores(int mapIndex, int oldSlot, int newSlot)
+{
+    local bool bWasRanked, bRecalibrated;
+    local int changedSlot, scanned;
+
+    changedSlot = Max(oldSlot, newSlot);
+    if (oldSlot >= 0 && newSlot >= 0) {
+        changedSlot = Min(oldSlot, newSlot);
+    }
+    bWasRanked = mapIndex < Calibrations.Length && Calibrations[mapIndex].bRanked;
+    if (mapIndex >= Calibrations.Length || changedSlot < MAX_MAP_RECORDS || bWasRanked != RDat.IsRankedMap(mapIndex)) {
+        bRecalibrated = UpdateCalibration(mapIndex, RDat.Rec[mapIndex].PSRL);
+    }
+    BT.MRI.RecordsCount += int(Calibrations[mapIndex].bRanked) - int(bWasRanked);
+    scanned = Calibrations[mapIndex].NextSlot - 1;
+    if (bRecalibrated) {
+        QueueMapScan(mapIndex);
+    } else if (scanned >= 0) {
+        // The changed row is updated directly. Preserve the already scanned prefix.
+        scanned -= int(oldSlot >= 0 && oldSlot < scanned);
+        scanned += int(newSlot >= 0 && newSlot <= scanned);
+        Calibrations[mapIndex].NextSlot = scanned + 1;
+    }
+}
+
+final function PlayerLoggedIn(int playerIndex)
+{
+    if (PDat.Player.Length != PublishedPlayerCount) {
+        bPublishPending = true;
+    }
+    if (!PDat.Player[playerIndex].bIsActive) {
+        QueuePlayer(playerIndex);
+    }
+}
+
+private function QueuePlayer(int playerIndex)
+{
+    if (playerIndex >= PlayerQueued.Length) {
+        PlayerQueued.Length = playerIndex + 1;
+    }
+    if (!PlayerQueued[playerIndex]) {
+        PlayerQueued[playerIndex] = true;
+        PendingPlayers[PendingPlayers.Length] = playerIndex;
+    } else if (PendingPlayers[PlayerHead] == playerIndex) {
+        PlayerCursor = 0;
+    }
+    Enable('Tick');
+}
+
+event Timer()
+{
+    if (UpdateDateWindows()) {
+        RefreshCursor = 1;
+        PlayerCursor = 0;
+        Enable('Tick');
+    }
+}
+
+final function bool IsUpdating()
+{
+    return PendingMaps.Length != 0 || PendingPlayers.Length != 0 || RefreshCursor != 0 || bPublishPending;
+}
+
+private function int ProcessMapRecords(int mapIndex, out array<BTServer_RecordsData.sSoloRecord> records, int budget)
+{
+    local int first, slot, end;
+
+    first = Calibrations[mapIndex].NextSlot - 1;
+    end = Min(records.Length, first + budget);
+    for (slot = first; slot < end; ++slot) {
+        RefreshRecord(mapIndex, slot, records[slot], true);
+    }
+    Calibrations[mapIndex].NextSlot = end + 1;
+    if (end == records.Length) {
+        Calibrations[mapIndex].NextSlot = 0;
+        PendingMaps.Length = PendingMaps.Length - 1;
+        RDat.SetPendingRankPoints(mapIndex, false);
+    }
+
+    return Max(1, end - first);
+}
+
+private function bool ProcessPlayer()
+{
+    local int playerIndex;
+    local PlayerUpdate empty;
+    local bool bActive;
+
+    playerIndex = PendingPlayers[PlayerHead];
+    if (PlayerCursor == 0) {
+        Totals = empty;
+    }
+    if (PlayerCursor < PDat.Player[playerIndex].RankedRecords.Length) {
+        AccumulateRecord(PDat.Player[playerIndex].RankedRecords[PlayerCursor], Totals);
+        ++PlayerCursor;
+        return false;
+    }
+    bActive = IsActivePlayer(playerIndex);
+    if (!bActive) {
+        Totals = empty;
+    }
+    ApplyPlayerTotals(playerIndex, Totals, bActive, true);
+    PlayerQueued[playerIndex] = false;
+    PlayerCursor = 0;
+    ++PlayerHead;
+    if (PlayerHead == PendingPlayers.Length) {
+        PendingPlayers.Length = 0;
+        PlayerHead = 0;
+    }
+
+    return true;
+}
+
+private function PublishRankings()
+{
+    BT.MRI.PlayersCount = PDat.TotalActivePlayersCount;
+    BT.MRI.RankedPlayersCount = OverallTopList.Items.Length;
+    if (bPublishPending || PublishedPlayerCount != PDat.Player.Length) {
+        PublishedPlayerCount = PDat.Player.Length;
+        ++BT.MRI.PlayerRankingsRevision;
+        bPublishPending = false;
+        RankUpdateCursor = Level.ControllerList;
+    }
+}
+
+private function RefreshConnectedRank()
+{
+    local BTClient_ClientReplication client;
+
+    if (PlayerController(RankUpdateCursor) != none) {
+        client = BT.GetRep(PlayerController(RankUpdateCursor));
+        if (client != none && client.PlayerId > 0 && client.PlayerId <= PDat.Player.Length) {
+            client.Rank = GetOverallRank(client.PlayerId - 1);
+            if (client.bOpenTrialBriefing) {
+                client.InvalidateTrialBriefing();
+            }
+        }
+    }
+    RankUpdateCursor = RankUpdateCursor.NextController;
+}
+
+event Tick(float deltaTime)
+{
+    local int steps, publications, mapIndex;
+
+    // Also cap list edits separately: one publication can shift up to three ordered arrays.
+    while (steps < MaxWorkSteps && publications < MaxPlayerPublicationsPerTick) {
+        if (PendingMaps.Length != 0) {
+            mapIndex = PendingMaps[PendingMaps.Length - 1];
+            steps += ProcessMapRecords(mapIndex, RDat.Rec[mapIndex].PSRL, MaxWorkSteps - steps);
+            continue;
+        } else if (PendingPlayers.Length != 0) {
+            publications += int(ProcessPlayer());
+        } else if (RefreshCursor != 0 && RefreshCursor <= PDat.Player.Length) {
+            QueuePlayer(RefreshCursor - 1);
+            ++RefreshCursor;
+        } else if (RefreshCursor != 0 || bPublishPending || steps == 0) {
+            RefreshCursor = 0;
+            PublishRankings();
+            if (RankUpdateCursor == none) {
+                Disable('Tick');
+                return;
+            }
+        } else if (RankUpdateCursor != none) {
+            RefreshConnectedRank();
+        } else {
+            Disable('Tick');
+            return;
+        }
+        ++steps;
+    }
 }
 
 final function int GetMaxMapRecords()

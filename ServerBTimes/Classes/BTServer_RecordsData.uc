@@ -20,6 +20,7 @@ const MEDALS_VERSION = 0;
 
 const MIN_MAP_RECORDS = 5;
 const MAPFLAG_MEDALS_INITIALIZED = 0x01;
+const MAPFLAG_RANK_POINTS_PENDING = 0x02;
 
 const RFLAG_CP = 0x01;
 // ONLY USED DURING REPLICATION
@@ -76,6 +77,9 @@ struct sSoloRecord
      * These should be stored and mapped to a map and player specific .uvx file that preserves older solo records.
      */
     var int PreviousRecordId;
+
+    // One-based handle into BTRanks. It moves with the record when its time changes.
+    var transient int RankCacheId;
 };
 
 /**
@@ -167,6 +171,8 @@ var array<sBTRecordInfo> Rec "Maps";
 var int DataVersion "SavedDataVersion";
 var string SavedSignature;
 var int SavedPointsVersion;
+// Cleared when ranking inputs change and renewed when this data is saved.
+var string RankingsDataStamp;
 var int SavedAchievementsVersion;
 var int SavedMedalsVersion;
 // Saved with the medal flags so player totals and their source records travel together.
@@ -255,6 +261,7 @@ final function bool ConvertData()
     }
 
     isDirty = ConvertRecords();
+    RankingsDataStamp = "";
     DataVersion = VERSION;
     return isDirty;
 }
@@ -355,6 +362,20 @@ private function bool ConvertRecords()
     return true;
 }
 
+final function bool HasPendingRankPoints(int mapIndex)
+{
+    return (Rec[mapIndex].RecordFlags & MAPFLAG_RANK_POINTS_PENDING) != 0;
+}
+
+final function SetPendingRankPoints(int mapIndex, bool bPending)
+{
+    if (bPending) {
+        Rec[mapIndex].RecordFlags = Rec[mapIndex].RecordFlags | MAPFLAG_RANK_POINTS_PENDING;
+    } else {
+        Rec[mapIndex].RecordFlags = Rec[mapIndex].RecordFlags & ~MAPFLAG_RANK_POINTS_PENDING;
+    }
+}
+
 final function bool StatsNeedUpdate()
 {
     local bool needsUpdate;
@@ -372,7 +393,11 @@ final function bool StatsNeedUpdate()
  * The mapping of player slots is assumed to be identical to that of the current PlayersData instance!
  * The importing RecordsData is also assumed to be unique and thus not derived from the current RecordsData. (i.e. it has to be a save from a pre-reset)
  */
-final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData other, optional bool onlyMergeTime )
+final function MergeDataFrom(
+    BTServer_PlayersData PDat,
+    BTServer_RecordsData other,
+    optional bool onlyMergeTime,
+    optional BTRanks liveRanks )
 {
     local int i, mapIdx;
     local int j, recIdx;
@@ -450,6 +475,11 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
             Rec[mapIdx] = other.Rec[i];
             Log( "Registering new record" @ other.Rec[i].TMN, 'MutBestTimes' );
         }
+        RankingsDataStamp = "";
+        SetPendingRankPoints(mapIdx, true);
+        if (liveRanks != none) {
+            liveRanks.MapRecordsImported(mapIdx);
+        }
     }
 }
 
@@ -472,6 +502,7 @@ final function DeleteMapRecord(int mapIndex)
     local int i, j, sublevelIndex;
 
     Rec.Remove(mapIndex, 1);
+    RankingsDataStamp = "";
     for (i = 0; i < Rec.Length; ++i) {
         for (j = Rec[i].SubLevels.Length - 1; j >= 0; --j) {
             sublevelIndex = Rec[i].SubLevels[j];

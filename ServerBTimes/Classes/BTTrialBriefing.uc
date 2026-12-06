@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTTrialBriefing extends Object
     config(MutBestTimes)
     dependson(BTServer_RecentRecordsData);
@@ -235,17 +236,18 @@ static final function CaptureLoginRecap(
     BTRecentRecordsDataManager recentRecords)
 {
     local BTClient_ClientReplication.sBriefingRecap recap;
-    local int playerIndex, i, medalTotal, holderIndex;
+    local int playerIndex, i, medalTotal, holderIndex, overallRank;
     local array<BTServer_RecentRecordsData.sLostRecord> lostRecords;
     local string line;
 
     playerIndex = client.PlayerIndex;
+    overallRank = BT.GetOverallPlayerRank(playerIndex);
     recap.bHasBaseline = BT.PDat.Player[playerIndex].Played > 1;
     if (recap.bHasBaseline) {
-        if (BT.PDat.Player[playerIndex].PLARank > 0 && BT.PDat.Player[playerIndex].LastKnownRank >= 0
+        if (overallRank > 0 && BT.PDat.Player[playerIndex].LastKnownRank >= 0
             && BT.PDat.Player[playerIndex].LastKnownPoints > 0.0) {
             recap.RatingChange = BT.PDat.Player[playerIndex].PLPoints[0] - BT.PDat.Player[playerIndex].LastKnownPoints;
-            recap.RankChange = (BT.PDat.Player[playerIndex].LastKnownRank + 1) - BT.PDat.Player[playerIndex].PLARank;
+            recap.RankChange = (BT.PDat.Player[playerIndex].LastKnownRank + 1) - overallRank;
         }
         if (BT.PDat.Player[playerIndex].LastBriefingPersonalBests > 0) {
             recap.PersonalBests = Max(0, BT.PDat.Player[playerIndex].PersonalBestsSet
@@ -320,7 +322,7 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
     briefing.Recap.MedalChange += briefing.Recap.Medals - client.BriefingRecap.Medals;
     lostMaps = briefing.Recap.LostMaps;
     briefing.Recap.LostMaps = "";
-    briefing.Rank = BT.PDat.Player[playerIndex].PLARank;
+    briefing.Rank = BT.GetOverallPlayerRank(playerIndex);
     briefing.Rating = BT.PDat.Player[playerIndex].PLPoints[0];
     briefing.RankedRecords = BT.PDat.Player[playerIndex].PLRankedRecords[0];
     if (BT.Ranks != none) {

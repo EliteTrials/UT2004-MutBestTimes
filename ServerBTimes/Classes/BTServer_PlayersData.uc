@@ -27,7 +27,7 @@ struct sBTPlayerInfo
         PLAP,
         PLAchiev;                                                               // Achievement points
 
-    /** Last known rank(PLARank) since leaving. */
+    /** Zero-based all-time rank at the last saved visit. */
     var int LastKnownRank;
 
     /** Last known ranking score since leaving. */
@@ -53,8 +53,6 @@ struct sBTPlayerInfo
     var transient float _LastLoginTime;
     var transient bool bIsActive;
 
-    /** Index(+1) to their All Time, Quarterly and Daily rank! */
-    var transient int PLARank, PLQRank, PLDRank;
     var transient float PLPoints[3];
     var transient int PLPersonalRecords[3];
     var transient int PLTopRecords[3];
@@ -62,6 +60,7 @@ struct sBTPlayerInfo
 
     // bitmasked indexes to all maps that the player has a record on, including its personal time index which is shifted to the right.
     var transient array<int> Records;
+    // One-based handles into BTRanks, ordered by record points.
     var transient array<int> RankedRecords;
 
     // a.k.a AchievementStatus
@@ -131,6 +130,8 @@ struct sBTPlayerInfo
 
 var array<sBTPlayerInfo> Player;
 var int SavedDataVersion;
+// Cleared when ranking inputs change and renewed when this data is saved.
+var string RankingsDataStamp;
 var string SavedSignature;
 
 var int TotalCurrencySpent;
@@ -176,6 +177,7 @@ final function bool ConvertData()
         Player[i].LastPlayedDate = 0;
     }
 
+    RankingsDataStamp = "";
     SavedDataVersion = VERSION;
     return true;
 }
@@ -187,9 +189,6 @@ final function InvalidateCache()
     for( i = 0; i < Player.Length; ++ i )
     {
         Player[i].bIsActive = false;
-        Player[i].PLARank = 0;
-        Player[i].PLQRank = 0;
-        Player[i].PLDRank = 0;
         Player[i].PLPoints[0] = 0;
         Player[i].PLPoints[1] = 0;
         Player[i].PLPoints[2] = 0;
@@ -583,6 +582,7 @@ final function int CreatePlayer(string playerGuid, int loginDate)
     Player.Length = j+1;
     Player[j].PLID = playerGuid;
     Player[j].RegisteredAt = loginDate;
+    RankingsDataStamp = "";
     return j+1;
 }
 

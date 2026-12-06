@@ -7,6 +7,7 @@ var automated BTGUI_ComboBox RankingsCombo;
 var automated BTGUI_PlayerRankingsMultiColumnListBox RankingsListBox;
 var private automated BTGUI_Footer Footer;
 var private BTGUI_PlayerRankingsReplicationInfo ActiveRanks;
+var private float NextRankRefreshAt;
 
 delegate OnQueryPlayerRecords(coerce string playerId);
 
@@ -19,6 +20,7 @@ function Disconnect(BTClient_ClientReplication CRI)
         if (CRI.Rankings[i] != none) {
             CRI.Rankings[i].OnPlayerRankReceived = none;
             CRI.Rankings[i].OnPlayerRanksDone = none;
+            CRI.Rankings[i].OnPlayerRanksCleared = none;
         }
     }
 }
@@ -90,6 +92,7 @@ function RepReady(BTGUI_ScoreboardReplicationInfo source)
 
     ranksRep.OnPlayerRankReceived = InternalOnPlayerRankReceived;
     ranksRep.OnPlayerRanksDone = InternalOnPlayerRanksDone;
+    ranksRep.OnPlayerRanksCleared = InternalOnPlayerRanksCleared;
     RankingsListBox.SwitchRankings(ranksRep.RanksId, ranksRep);
     BindRankingsListActions();
     ActiveRanks = ranksRep;
@@ -147,6 +150,14 @@ protected function InternalOnPlayerRankReceived(int index, BTGUI_PlayerRankingsR
     if (source == ActiveRanks) {
         RankingsListBox.List.AddedItem(index);
         UpdatePlayerRanksStatus(source);
+    }
+}
+
+private function InternalOnPlayerRanksCleared(BTGUI_PlayerRankingsReplicationInfo source)
+{
+    if (source == ActiveRanks) {
+        RankingsListBox.List.Clear();
+        RankingsListBox.List.SetTopItem(0);
     }
 }
 
@@ -241,7 +252,15 @@ function bool InternalOnPreDrawLayout(Canvas C)
 
     bHandled = super.InternalOnPreDrawLayout(C);
     LayoutStatusFooter(RankingsListBox, Footer);
-    if (ActiveRanks != none && !ActiveRanks.bPagePending && !ActiveRanks.bAllRanksReceived) {
+    if (bVisible && Controller.ActivePage == PageOwner && ActiveRanks != none
+        && !ActiveRanks.bPagePending && ActiveRanks.CRI != none
+        && ActiveRanks.CRI.Level.TimeSeconds >= NextRankRefreshAt
+        && ActiveRanks.CRI.MRI != none && ActiveRanks.SnapshotRevision < ActiveRanks.CRI.MRI.PlayerRankingsRevision) {
+        NextRankRefreshAt = ActiveRanks.CRI.Level.TimeSeconds + 1.0;
+        ActiveRanks.bPagePending = true;
+        RankingsCombo.DisableMe();
+        ActiveRanks.CRI.ServerRequestPlayerRanks(0, ActiveRanks.RanksId, Max(1, RankingsListBox.List.ItemsPerPage + 1));
+    } else if (ActiveRanks != none && !ActiveRanks.bPagePending && !ActiveRanks.bAllRanksReceived) {
         visibleRows = RankingsListBox.List.ItemsPerPage;
         if (visibleRows > 0) {
             // Keep one extra row so the list can scroll to the end of the loaded results.

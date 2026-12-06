@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 638;
+const BTServerBuildRevision             = 640;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -104,6 +104,7 @@ var() globalconfig int                              GhostPlaybackFPS;
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
 var private BTRecentRecordsDataManager RecentRecordsManager;
+var private BTServer_RankingsDataCache RankingsDataCache;
 
 var BTServer_PlayersData                            PDat;
 var BTPlayersDataManager                            PDatManager;
@@ -1111,7 +1112,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
         return;
     }
 
-    stats.OverallRank = PDat.Player[playerIndex].PLARank;
+    stats.OverallRank = GetOverallPlayerRank(playerIndex);
     stats.RankedPlayersCount = MRI.RankedPlayersCount;
     stats.Rating = PDat.Player[playerIndex].PLPoints[0];
     stats.RankedRecords = PDat.Player[playerIndex].PLRankedRecords[0];
@@ -1179,13 +1180,11 @@ final function InternalOnRequestPlayerRanks(
         CRI.Rankings[ranksId] = Spawn( repClass, requester );
     }
 
-    if (firstRank == -1 || CRI.Rankings[ranksId] == none)
+    if (firstRank == -1 || CRI.Rankings[ranksId] == none || CRI.Rankings[ranksId].bStreamingRanks)
         return;
 
     replicator = Spawn( class'BTStatsReplicator', self );
-    if (replicator != none) {
-        replicator.Initialize(CRI, firstRank, ranksId, rowCount);
-    }
+    replicator.Initialize(CRI, firstRank, ranksId, rowCount);
 }
 
 final function InternalOnRequestRecordRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, string query )
@@ -1903,7 +1902,7 @@ event PostBeginPlay()
     {
         Ranks = Spawn( class'BTRanks', self );
         MRI.PlayerRatingMinRecords = Ranks.GetMinPlayerRecords();
-        Ranks.CalcTopLists();
+        Ranks.CalcTopLists(RankingsDataCache);
         if (bUpdateWebOnNextMap || (bGenerateBTWebsite && RecentRecordsManager != none
             && RecentRecordsManager.NeedsWebsiteUpdate())) {
             FullLog("Writing WebBTimes.html");
@@ -2070,16 +2069,22 @@ final function QueryPlayerRecords( int playerIndex, out array<string> records )
     local int i;
     local int mapIndex, recordIndex;
 
+    if (Ranks == none) {
+        return;
+    }
+
     for( i = 0; i < Min( PDat.Player[playerIndex].RankedRecords.Length, 15 ); ++ i )
     {
-        mapIndex = PDat.Player[playerIndex].RankedRecords[i] >> 16;
-        recordIndex = PDat.Player[playerIndex].RankedRecords[i] & 0x0000FFFF;
+        if (!Ranks.ResolveRankedRecord(playerIndex, i, mapIndex, recordIndex) || !RDat.IsRankedMap(mapIndex)) {
+            continue;
+        }
 
         records[records.Length] = "Rank"
             @ recordIndex+1
             @ "-"
             @ Class'BTClient_Interaction'.default.TimePrimaryColor
-            $ RDat.Rec[mapIndex].PSRL[recordIndex].Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00
+            $ (Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
+                /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[0].SRT))*10.0)
             @ TimeToStr(RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
             @ cWhite$"-"
             @ Eval( RDat.Rec[mapIndex].bIgnoreStats, cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
@@ -3421,6 +3426,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                     RDat.Rec[i].TMN = "RTR-" $ Mid( RDat.Rec[i].TMN, 3 );
                 }
             }
+            RDat.RankingsDataStamp = "";
             Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all regular records" );
             if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
                 BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
@@ -3792,6 +3798,9 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     Medals.RemoveMapFromTotals(mapIndex);
     RDat.DeleteMapRecord(mapIndex);
+    if (Ranks != none) {
+        Ranks.BlockRankingsCacheSave();
+    }
     RDatManager.MarkDirty();
 
     bPinsChanged = PDat.RemoveMedalTargetMapId(mapIndex + 1);
@@ -3809,10 +3818,9 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 }
 
 // Note: mapIndex and playerIndex are assumed valid.
-// FIXME: Cached RankedRecords and such may possibly be no longer valid after a record has been deleted.
 final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
 {
-    local int recordIndex;
+    local int recordIndex, rankCacheId;
     local string playerGuid, mapName;
     local bool hasGhost;
 
@@ -3832,7 +3840,14 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     PDat.RemoveCachedRecord(playerIndex, mapIndex);
     ++MedalTarget.Revision;
     Medals.RemoveFromTotal(playerIndex, RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
+    rankCacheId = RDat.Rec[mapIndex].PSRL[recordIndex].RankCacheId;
     RDat.Rec[mapIndex].PSRL.Remove( recordIndex, 1 );
+    if (Ranks != none) {
+        Ranks.RecordDeleted(mapIndex, recordIndex, playerIndex, rankCacheId);
+    } else {
+        RDat.SetPendingRankPoints(mapIndex, true);
+    }
+    RDat.RankingsDataStamp = "";
     RDatManager.MarkDirty();
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
@@ -3850,7 +3865,6 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     {
         if( recordIndex < Ranks.GetMaxMapRecords() )
         {
-            Ranks.CalcRecordPoints( mapIndex );
             // Update all our clients state of this map's records.
             UpdateLevelReplicationState( mapIndex );
         }
@@ -4116,6 +4130,10 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             Medals.RemoveMapFromTotals(UsedSlot);
             RDat.SetMedalsInitialized(UsedSlot, false);
             RDat.Rec[UsedSlot].PSRL.Length = 0;
+            RDat.RankingsDataStamp = "";
+            if (Ranks != none) {
+                Ranks.BlockRankingsCacheSave();
+            }
             MedalTarget.Rebuild();
             RDat.Rec[UsedSlot].TMGhostDisabled = false;
             RDatManager.MarkDirty();
@@ -4519,7 +4537,7 @@ function ServerTraveling( string URL, bool bItems )
     LastTimeSecondsProcessedTime = Level.TimeSeconds;
 
     // Map is switching, save everything!
-    SaveAll(true, true);
+    SaveAll(true, true, true);
     LockData();
     Free();
 
@@ -4700,6 +4718,10 @@ private function SetSoloRecordTime( PlayerController player, int mapIndex, int r
 {
     RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
+    RDat.RankingsDataStamp = "";
+    if (Ranks == none) {
+        RDat.SetPendingRankPoints(mapIndex, true);
+    }
 
     // Send webservers that a record has been set.
     if( Notify != none )
@@ -5314,7 +5336,7 @@ final private function bool SubmitPlayerTime(
 {
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
-    local int checkpoints, checkpointRespawns, previousRank;
+    local int checkpoints, checkpointRespawns, previousRank, previousSlot;
     local int playerId, playerRecordIndex, storeTeamIndex, playerIndex;
     local byte oldMedals, recordMedals, newMedals;
     local float previousRecordTime, finishDiff;
@@ -5449,11 +5471,20 @@ final private function bool SubmitPlayerTime(
         }
 
         // Remove and insert record into its new index.
+        previousSlot = playerRecordIndex;
         RDat.Rec[mapIndex].PSRL.Remove( playerRecordIndex, 1 );
         playerRecordIndex = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
         RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
         SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
+        if (Ranks != none) {
+            if (bFirstRecord) {
+                previousSlot = -1;
+            }
+            Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
+            newSoloRecord.Points = Ranks.GetPointsForTime(mapIndex, playTime);
+            client.SoloRank = playerRecordIndex + 1;
+        }
         MedalTarget.UpdateMapTimeSum(mapIndex, playTime - previousRecordTime);
         if (bFirstRecord) {
             PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
@@ -5481,16 +5512,6 @@ final private function bool SubmitPlayerTime(
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
             GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime);
-        }
-
-        if( Ranks != none )
-        {
-            // Re-calculate the points, because points are time and position based, all RECORDS must be calculated.
-            Ranks.CalcRecordPoints( mapIndex );
-            // Update our local copy to include the freshly calculated points.
-            newSoloRecord.Points = RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points;
-
-            client.SoloRank = playerRecordIndex + 1;
         }
 
         if (newSoloRecord.Points >= 1000.00) {
@@ -5977,7 +5998,14 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
     client.PlayerId = playerId;
 
     PDat.Player[playerIndex]._LastLoginTime = Level.TimeSeconds;
+    if (class'BTUnixTime'.static.GetUnixDay(PDat.Player[playerIndex].LastPlayedAt)
+        != class'BTUnixTime'.static.GetUnixDay(loginDate)) {
+        PDat.RankingsDataStamp = "";
+    }
     PDat.Player[playerIndex].LastPlayedAt = loginDate;
+    if (Ranks != none) {
+        Ranks.PlayerLoggedIn(playerIndex);
+    }
     ++ PDat.Player[playerIndex].Played; // spam login? oh w/e
 
     RestorePlayerSession(player, playerId); // or create
@@ -6060,7 +6088,7 @@ private function ProcessPlayerLogout( PlayerController player )
     PDat.Player[playerIndex]._LastLoginTime = Level.TimeSeconds;
 
     PDat.Player[playerIndex].PlayHours += timeSpent;
-    PDat.Player[playerIndex].LastKnownRank = PDat.Player[playerIndex].PLARank-1;
+    PDat.Player[playerIndex].LastKnownRank = GetOverallPlayerRank(playerIndex) - 1;
     PDat.Player[playerIndex].LastKnownPoints = PDat.Player[playerIndex].PLPoints[0]; // 0 = all time
 
     if( PDat.HasItem( playerIndex, "exp_bonus_1", i ) )
@@ -6715,6 +6743,15 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     return recordIndex >= 0;
 }
 
+final function int GetOverallPlayerRank(int playerIndex)
+{
+    if (Ranks != none) {
+        return Ranks.GetOverallRank(playerIndex);
+    }
+
+    return 0;
+}
+
 private function InitClientReplication( PlayerController player, BTClient_ClientReplication client )
 {
     local int playerIndex;
@@ -6739,7 +6776,7 @@ private function InitClientReplication( PlayerController player, BTClient_Client
     // Achievement points
     client.APoints = PDat.Player[playerIndex].PLAchiev;
     // Overalltop rank
-    client.Rank = PDat.Player[playerIndex].PLARank;
+    client.Rank = GetOverallPlayerRank(playerIndex);
     client.bIsPremiumMember = PDat.Player[playerIndex].bHasPremium;
     if( client.bIsPremiumMember && Level.NetMode != NM_Standalone )
     {
@@ -6997,11 +7034,18 @@ private function AddRecentRecord(
 
 private function LoadData()
 {
+    local string cachePackage;
+
     PDatManager = Spawn( class'BTPlayersDataManager', self );
     PDat = PDatManager.Init();
 
     RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
+
+    if (bShowRankings) {
+        cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName();
+        RankingsDataCache = Level.Game.LoadDataObject(class'BTServer_RankingsDataCache', cachePackage, cachePackage);
+    }
 
     RecentRecordsManager = Spawn(class'BTRecentRecordsDataManager', self);
     if (RecentRecordsManager != none) {
@@ -7036,18 +7080,28 @@ private function LockData()
     }
 }
 
-final function SaveRecords()
+final function bool SaveRecords()
 {
-    RDatManager.Save();
+    if (RDat.RankingsDataStamp == "") {
+        RDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
+    }
+
+    return RDatManager.Save();
 }
 
-final function SavePlayers()
+final function bool SavePlayers()
 {
-    PDatManager.Save();
+    if (PDat.RankingsDataStamp == "") {
+        PDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
+    }
+
+    return PDatManager.Save();
 }
 
-final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap)
+final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap, optional bool bServerTravel)
 {
+    local bool bSavedRecords, bSavedPlayers;
+
     if (CheckPointHandler != none) {
         CheckPointHandler.FlushSavedCheckpoints(bDrainRecordings);
     }
@@ -7056,9 +7110,12 @@ final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap
         GhostManager.Saver.FlushSaveQueue(bLeavingMap);
     }
 
-    SaveRecords();
-    SavePlayers();
+    bSavedRecords = SaveRecords();
+    bSavedPlayers = SavePlayers();
 
+    if (bServerTravel && bSavedRecords && bSavedPlayers && Ranks != none) {
+        Ranks.SaveRankingsCache(RankingsDataCache);
+    }
     if (RecentRecordsManager != none) {
         RecentRecordsManager.Save(true);
     }
@@ -7080,7 +7137,7 @@ private function bool MergeRecordsData( string uvxFileName )
         return false;
     }
 
-    RDat.MergeDataFrom( PDat, sourceRDat, false );
+    RDat.MergeDataFrom( PDat, sourceRDat, false, Ranks );
     MedalTarget.Rebuild();
     Medals.InitializeMedals(true);
     RDatManager.MarkDirty();
@@ -7139,7 +7196,13 @@ private function bool ImportRecordData( string MapName )
     }
     else
     {
-        RDat.Rec[RDat.Rec.Length] = tempRecObj.Record;
+        mapIdx = RDat.Rec.Length;
+        RDat.Rec[mapIdx] = tempRecObj.Record;
+    }
+    RDat.RankingsDataStamp = "";
+    RDat.SetPendingRankPoints(mapIdx, true);
+    if (Ranks != none) {
+        Ranks.BlockRankingsCacheSave();
     }
     MedalTarget.Rebuild();
     Medals.InitializeMedals(true);
