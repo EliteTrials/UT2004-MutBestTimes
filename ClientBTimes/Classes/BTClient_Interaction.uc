@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 789;
+const BTClientBuildRevision = 804;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1285,14 +1285,14 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
     local Pawn viewedPawn;
     local vector crosshair;
     local float duration, secondDuration, opacity, readiness, resolutionScale, hudScale, scale;
-    local float x, y, pitch, lowerY, upperY, markerX, markerWidth, markerHeight, markerY;
+    local float x, y, pitch, lowerY, upperY, markerX, markerWidth, markerHeight, markerY, splitSlide;
     local float oldX, oldY, oldYL;
     local Color oldColor, tint;
     local byte oldStyle, jumpCount;
     local bool bOldCenter;
 
-    viewedPawn = Pawn(player.ViewTarget);
-    if (!SpeedMeter.GetJumpTiming(viewedPawn, BTConfig, duration, opacity, readiness, jumpCount, secondDuration)) {
+    viewedPawn = class'BTClient_SpeedMeter'.static.GetMovementPawn(player);
+    if (!SpeedMeter.GetJumpTiming(viewedPawn, BTConfig, duration, opacity, readiness, jumpCount, secondDuration, splitSlide)) {
         return;
     }
 
@@ -1339,7 +1339,7 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
         markerHeight = FMax(1.0, Round(scale));
         markerY = y - markerHeight*0.5;
         if (jumpCount == 2) {
-            markerY -= 1.5*scale;
+            markerY -= 1.5*scale*splitSlide;
         }
 
         C.DrawColor = tint;
@@ -1347,13 +1347,14 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
         C.SetPos(markerX, markerY);
         C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
         if (jumpCount == 2) {
+            C.DrawColor.A = byte(180.0*opacity*splitSlide);
             C.SetPos(markerX, markerY + 3.0*scale);
             C.DrawTile(Texture'Engine.WhiteTexture', markerWidth, markerHeight, 0, 0, 1, 1);
         }
         markerX += markerWidth + 4.0*scale;
         if (jumpCount == 2) {
-            markerX += DrawMovementTimingText(C, FormatTimeCompact(secondDuration, true, true), markerX,
-                y, hudScale, 2.0*scale, tint, opacity) + 8.0*scale;
+            markerX += (DrawMovementTimingText(C, FormatTimeCompact(secondDuration, true, true), markerX,
+                y, hudScale, 2.0*scale, tint, opacity*splitSlide) + 8.0*scale)*splitSlide;
         }
         DrawMovementTimingText(C, FormatTimeCompact(duration, true, true), markerX,
             y, hudScale, 2.0*scale, tint, opacity);
@@ -3744,6 +3745,9 @@ private function RenderHUDElements(Canvas C, float statusHUDScale, Font statusFo
     C.Font = oldFont;
 
     viewedPawn = Pawn(ViewportOwner.Actor.ViewTarget);
+    if (SpeedMeter != none) {
+        viewedPawn = class'BTClient_SpeedMeter'.static.GetMovementPawn(ViewportOwner.Actor);
+    }
     if (viewedPawn != none) {
         movementHUDScale = BTConfig.GetHUDScale(ViewportOwner.Actor, BTConfig.MovementHUDScale);
         if (BTConfig.bDisplayFireRate) {
@@ -4544,6 +4548,30 @@ static final function DrawMenuRecordTimeText(
     DrawRecordTimeTextInternal(
         C, X, Y, text, textColor, clipWidth, ResolutionScale, bBold, bKeepSubpixelPosition, true, 1.0
     );
+}
+
+static final function DrawMenuRecordTimeDelta(Canvas C, float timeEndX, float right, float y, float height, float delta)
+{
+    local float x, availableWidth, textWidth, textHeight;
+    local string text;
+    local Color tint;
+
+    x = Round(timeEndX + 4.0);
+    availableWidth = FMin(C.ClipX, right) - x;
+    if (delta == 0.0 || availableWidth <= 0.0) {
+        return;
+    }
+
+    text = Eval(delta < 0.0, "(-", "(+") $ FormatTimeCompact(Abs(delta), true) $ ")";
+    MenuRecordTimeTextSize(C, text, textWidth, textHeight);
+    if (textWidth <= availableWidth) {
+        if (delta < 0.0) {
+            tint = class'BTStaticUtils'.default.RecordDeltaFasterColor;
+        } else {
+            tint = class'BTStaticUtils'.default.RecordDeltaSlowerColor;
+        }
+        DrawMenuRecordTimeText(C, x, y + (height - textHeight)*0.5, text, tint, availableWidth);
+    }
 }
 
 private static final function DrawRecordTimeTextInternal(

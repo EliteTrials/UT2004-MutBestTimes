@@ -242,6 +242,7 @@ private final function DrawPlayer(
     local Color subtitleColor;
     local string subtitle, badges, personalTime, groupName;
     local float x, top, nameX, nameWidth, subtitleWidth, timeWidth, timeXl, timeYl, badgeWidth, unused;
+    local float medalX, medalWidth, medalHeight;
     local int objectives;
 
     x = PlayerPanel.X;
@@ -317,6 +318,17 @@ private final function DrawPlayer(
             );
         } else {
             DrawLabel(C, timeX + compactInset, top + LineHeight, timeWidth, personalTime, class'BTStaticUtils'.default.PersonalBestColor);
+            C.StrLen(personalTime, timeXl, timeYl);
+        }
+        if (CRI.PersonalMedalMask != 0) {
+            medalHeight = LineHeight;
+            medalX = timeX + compactInset + timeXl + compactInset;
+            medalWidth = FMin(pingX - compactInset - medalX,
+                class'BTStaticUtils'.static.GetCompactMedalWidth(CRI.PersonalMedalMask, medalHeight));
+            if (medalWidth >= medalHeight) {
+                class'BTStaticUtils'.static.DrawRecordMedals(C, CRI.PersonalMedalMask, medalX,
+                    top + LineHeight, medalWidth, medalHeight, class'HUD'.default.WhiteColor, 0, true);
+            }
         }
     }
 

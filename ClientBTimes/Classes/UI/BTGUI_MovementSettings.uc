@@ -145,8 +145,8 @@ defaultproperties
         WinLeft=0.014
         WinWidth=0.467
         WinHeight=0.050
-        Caption="Show Landing Distance"
-        Hint="Show cumulative horizontal distance at the end of each flight."
+        Caption="Show Landing Metrics"
+        Hint="Show horizontal distance and airtime when you land."
         bAutoSizeCaption=true
         OnChange=InternalOnChange
     End Object

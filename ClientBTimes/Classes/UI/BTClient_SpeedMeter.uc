@@ -2,6 +2,7 @@
 class BTClient_SpeedMeter extends Object;
 
 const TileOverlapPadding = 1.15;
+const TileSlideTime = 0.12;
 
 const ActionSampleDelay = 0.065;
 const DeltaHoldTime = 0.65;
@@ -37,13 +38,13 @@ struct MovementMeasurement
 {
     var ESpeedAction Action;
     var int Value;
-    var float RecordedAt;
+    var float RecordedAt, AirTime;
 };
 
 struct MeasurementTile
 {
     var string Text;
-    var float Width, TextHeight, Opacity;
+    var float Width, TextHeight, Opacity, SlideProgress;
 };
 
 var private transient ESpeedAction PendingAction;
@@ -51,9 +52,31 @@ var private transient float PendingSpeed, SampleAt;
 var private transient array<MovementMeasurement> SpeedDeltas, LandingMetrics;
 
 var private transient bool bTrackingFlight, bFlightHasJump;
-var private transient float FlightTime, FlightDistance, DoubleJumpSplit;
+var private transient float FlightTime, FlightDistance, DoubleJumpSplit, DoubleJumpAt;
 var private transient float LandedAt, GroundedSince;
 var private transient float PeakRiseSpeed, DoubleJumpProgress;
+
+static final function Pawn GetMovementPawn(PlayerController player)
+{
+    local Pawn target;
+    local Vehicle vehicle, vehicleBase;
+
+    target = Pawn(player.ViewTarget);
+    vehicle = Vehicle(player.Pawn);
+    if (player.ViewTarget == none || player.ViewTarget == player
+        || (vehicle != none && target == vehicle.Driver && target != none)) {
+        target = player.Pawn;
+    }
+
+    if (Vehicle(target) != none) {
+        vehicleBase = target.GetVehicleBase();
+        if (vehicleBase != none) {
+            return vehicleBase;
+        }
+    }
+
+    return target;
+}
 
 final function Update(
     PlayerController player,
@@ -64,6 +87,7 @@ final function Update(
     local Pawn pawn;
     local xPawn movementPawn;
     local BTClient_Ghost ghost;
+    local SVehicle wheeledVehicle;
     local Actor.EPhysics currentPhysics;
     local byte jumpSerial, jumpKind, dodgeSerial, dodgeBit;
     local float spectatorDodgeAt;
@@ -75,7 +99,7 @@ final function Update(
     local ESpeedAction action;
     local bool bLocal, bReplayReset;
 
-    pawn = Pawn(player.ViewTarget);
+    pawn = GetMovementPawn(player);
     bLocal = pawn != none && pawn == player.Pawn;
     ghost = BTClient_Ghost(pawn);
     DoubleJumpProgress = -1.0;
@@ -103,6 +127,15 @@ final function Update(
     velocity = pawn.Velocity;
     displacement = pawn.Location - PreviousLocation;
     currentPhysics = pawn.Physics;
+    // Wheeled vehicles stay in Karma physics both on the ground and in the air.
+    wheeledVehicle = SVehicle(pawn);
+    if (currentPhysics == PHYS_Karma && wheeledVehicle != none && wheeledVehicle.Wheels.Length > 0) {
+        if (wheeledVehicle.bVehicleOnGround) {
+            currentPhysics = PHYS_Walking;
+        } else {
+            currentPhysics = PHYS_Falling;
+        }
+    }
     if (ghost != none) {
         if (ghost.ReplayPhysics != PHYS_None) {
             currentPhysics = ghost.ReplayPhysics;
@@ -115,14 +148,14 @@ final function Update(
     bWasGrounded = PreviousPhysics == PHYS_Walking || PreviousPhysics == PHYS_Spider;
     bTrackVertical = !config.bDisplaySpeed && config.bDisplaySpeedZUnit;
     bTrackDeltas = config.bDisplaySpeedDeltas && (config.bDisplaySpeed || config.bDisplaySpeedZUnit);
-    if (bLocal) {
+    movementPawn = xPawn(pawn);
+    if (bLocal && movementPawn != none) {
         bDodging = player.DoubleClickDir == DCLICK_Active;
-    } else if (ghost == none && source != none && source.SpectatorDodgeTiming.SourcePawn == pawn
+    } else if (movementPawn != none && ghost == none && source != none && source.SpectatorDodgeTiming.SourcePawn == pawn
         && source.SpectatorDodgeTiming.EventDirection != 0 && source.SpectatorDodgeTiming.Delta >= 0.0) {
         spectatorDodgeAt = source.SpectatorDodgeTiming.EventAt;
         bPerformedDodge = spectatorDodgeAt != LastSpectatorDodgeAt && (now - spectatorDodgeAt)/dilation < 0.25;
     }
-    movementPawn = xPawn(pawn);
     if (movementPawn != none) {
         multiJumps = movementPawn.MultiJumpRemaining;
         dodgeDirection = movementPawn.CurrentDir;
@@ -174,7 +207,7 @@ final function Update(
             if (bWasGrounded && velocity.Z > 60.0) {
                 action = SA_Jump;
             } else if (PreviousPhysics == PHYS_Falling && velocity.Z > PreviousVelocity.Z + 60.0) {
-                if (bLocal && multiJumps < PreviousMultiJumps) {
+                if (bLocal && movementPawn != none && multiJumps < PreviousMultiJumps) {
                     action = SA_DoubleJump;
                 } else if (ghost == none && movementPawn != none && !bLocal
                     && ObservedDoubleJumps < movementPawn.MaxMultiJump && Abs(PreviousVelocity.Z) < 160.0
@@ -311,12 +344,13 @@ private function UpdateFlight(
         bFlightHasJump = true;
         if (action == SA_DoubleJump) {
             DoubleJumpSplit = FlightTime;
+            DoubleJumpAt = now;
         }
     }
     if (bGrounded) {
         bTrackingFlight = false;
         if (bRecordDistance) {
-            AppendMeasurement(LandingMetrics, SA_Landing, Round(FlightDistance), now);
+            AppendMeasurement(LandingMetrics, SA_Landing, Round(FlightDistance), now, FlightTime);
         }
         LandedAt = now;
     }
@@ -343,7 +377,8 @@ private static function AppendMeasurement(
     out array<MovementMeasurement> measurements,
     ESpeedAction action,
     int value,
-    float now)
+    float now,
+    optional float airTime)
 {
     local int index;
 
@@ -355,6 +390,7 @@ private static function AppendMeasurement(
     measurements[index].Action = action;
     measurements[index].Value = value;
     measurements[index].RecordedAt = now;
+    measurements[index].AirTime = airTime;
 }
 
 private static function float GetSpeed(vector velocity, bool bVertical)
@@ -374,7 +410,8 @@ final function bool GetJumpTiming(
     out float opacity,
     out float readiness,
     out byte jumpCount,
-    out float secondDuration)
+    out float secondDuration,
+    out float splitSlide)
 {
     if (viewedPawn == none || viewedPawn != SamplePawn || viewedPawn.Health <= 0) {
         return false;
@@ -396,6 +433,8 @@ final function bool GetJumpTiming(
         if (DoubleJumpSplit >= 0.0) {
             secondDuration = FMax(0.0, duration - DoubleJumpSplit);
             duration = DoubleJumpSplit;
+            splitSlide = GetTileSlideProgress((viewedPawn.Level.TimeSeconds - DoubleJumpAt)
+                /FMax(0.01, viewedPawn.Level.TimeDilation));
             jumpCount = 2;
         }
     }
@@ -575,6 +614,14 @@ final function DrawLandingMetrics(
     C.bCenter = bOldCenter;
 }
 
+private static function float GetTileSlideProgress(float elapsed)
+{
+    local float remaining;
+
+    remaining = 1.0 - FClamp(elapsed/TileSlideTime, 0.0, 1.0);
+    return 1.0 - remaining*remaining*remaining;
+}
+
 private function MeasureTiles(
     Canvas C,
     out array<MovementMeasurement> measurements,
@@ -595,7 +642,7 @@ private function MeasureTiles(
     }
     now = SamplePawn.Level.TimeSeconds;
     dilation = FMax(0.01, SamplePawn.Level.TimeDilation);
-    // Keep the most recent tiles if all live measurements cannot fit the viewport.
+    // Each new tile opens its own space, so another arrival can start mid-slide.
     for (i = measurements.Length - 1; i >= 0; --i) {
         elapsed = (now - measurements[i].RecordedAt)/dilation;
         tiles[i].Opacity = FClamp(1.0 - (elapsed - holdTime)/DeltaFadeTime, 0.0, 1.0);
@@ -616,14 +663,18 @@ private function MeasureTiles(
         }
         if (measurements[i].Action == SA_LandToJump) {
             tiles[i].Text = class'BTClient_Interaction'.static.FormatTimeCompact(value*0.001, true, true) $ "s";
+        } else if (!bDelta && measurements[i].Action == SA_Landing) {
+            tiles[i].Text @= "|" @ class'BTClient_Interaction'.static.FormatTimeCompact(measurements[i].AirTime, true, true) $ "s";
         }
         C.TextSize(tiles[i].Text, textWidth, tiles[i].TextHeight);
         width = iconSize + gap + textWidth + 2.0*padding;
         if (width > availableWidth) {
             break;
         }
+        tiles[i].SlideProgress = GetTileSlideProgress(elapsed);
+        tiles[i].Opacity *= tiles[i].SlideProgress;
         tiles[i].Width = width;
-        availableWidth -= width - padding*TileOverlapPadding;
+        availableWidth -= (width - padding*TileOverlapPadding)*tiles[i].SlideProgress;
     }
 }
 
@@ -663,7 +714,7 @@ private static function DrawTiles(
         C.DrawColor = tint;
         C.SetPos(Round(x + padding + iconSize + gap), Round(y + (height - tiles[i].TextHeight)*0.5));
         C.DrawTextClipped(tiles[i].Text);
-        x += tiles[i].Width - padding*TileOverlapPadding;
+        x += (tiles[i].Width - padding*TileOverlapPadding)*tiles[i].SlideProgress;
     }
 }
 

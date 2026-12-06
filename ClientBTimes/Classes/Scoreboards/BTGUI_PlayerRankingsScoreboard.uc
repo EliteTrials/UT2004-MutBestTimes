@@ -122,8 +122,8 @@ private function UpdatePlayerRanksStatus(BTGUI_PlayerRankingsReplicationInfo sou
     local string status, emptyReason;
 
     resultCount = source.PlayerRanks.Length;
-    if (source.TotalPlayers >= 0) {
-        status = resultCount @ "/" @ source.TotalPlayers @ "players";
+    if (source.TotalRankedPlayers >= 0) {
+        status = resultCount @ "/" @ source.TotalRankedPlayers @ "ranked players (" $ source.TotalPlayers @ "total)";
     } else {
         status = "Loading ranked players...";
     }

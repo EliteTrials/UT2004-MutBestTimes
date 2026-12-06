@@ -84,6 +84,10 @@ delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
 
 delegate OnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry);
 delegate OnGetLocalMapSublevels(BTClient_VRI.MapVoteItem hubEntry, out array<BTClient_VRI.MapVoteItem> sublevels);
+delegate string OnPlayLocalRecentMap(string mapName)
+{
+    return "Local map selection is unavailable.";
+}
 
 delegate string OnSelectTrialLevel(
     BTClient_ClientReplication CRI,

@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 627;
+const BTServerBuildRevision             = 636;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -1252,6 +1252,39 @@ final function bool IsTrialLevelLocked(
     return true;
 }
 
+private function string InternalOnPlayLocalRecentMap(string mapName)
+{
+    local int mapIndex;
+    local string firstMap, mapFile;
+
+    if (Level.NetMode != NM_Standalone || Level.bLevelChange || Level.NextURL != "") {
+        return "A map change is underway.";
+    }
+
+    mapIndex = RDat.FindRecord(mapName);
+    if (mapIndex >= 0 && MedalTarget != none) {
+        mapName = RDat.Rec[MedalTarget.TravelMapIndex(mapIndex)].TMN;
+    }
+    if (mapName == "") {
+        return "This map is unavailable.";
+    }
+
+    firstMap = Level.GetMapName(mapName, "", 0);
+    mapFile = firstMap;
+    while (mapFile != "") {
+        if (mapFile ~= mapName || mapFile ~= (mapName $ ".ut2")) {
+            Level.ServerTravel(mapName, false);
+            return "";
+        }
+        mapFile = Level.GetMapName(mapName, mapFile, 1);
+        if (mapFile ~= firstMap) {
+            break;
+        }
+    }
+
+    return "Map not installed: " $ mapName;
+}
+
 private function InternalOnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry)
 {
     local int mapIndex, i, sublevelIndex;
@@ -1747,6 +1780,7 @@ event PreBeginPlay()
     if (Level.NetMode == NM_Standalone) {
         MRI.OnGetLocalMapStats = InternalOnGetLocalMapStats;
         MRI.OnGetLocalMapSublevels = InternalOnGetLocalMapSublevels;
+        MRI.OnPlayLocalRecentMap = InternalOnPlayLocalRecentMap;
     }
 
     // Dangerous code
@@ -5188,7 +5222,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
         for( i = 0; i < GroupMembers.Length; ++ i )
         {
             CR = GetRep( PlayerController(GroupMembers[i]) );
-            if (SubmitPlayerTime( PlayerController(GroupMembers[i]), CR, myLevel, playTime, xp, hasNewRecord )) {
+            if (SubmitPlayerTime( PlayerController(GroupMembers[i]), CR, myLevel, playTime, xp, hasNewRecord, previousLeadTime )) {
                 CurMode.ProcessPlayerRecord( PlayerController(GroupMembers[i]), CR, myLevel, playTime );
                 isDirty = true;
             }
@@ -5205,7 +5239,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
     }
     else
     {
-        if( SubmitPlayerTime( PC, CR, myLevel, playTime,, hasNewRecord ) )
+        if( SubmitPlayerTime( PC, CR, myLevel, playTime,, hasNewRecord, previousLeadTime ) )
         {
             CurMode.ProcessPlayerRecord( PC, CR, myLevel, playTime );
             isDirty = true;
@@ -5288,7 +5322,8 @@ final private function bool SubmitPlayerTime(
     BTClient_LevelReplication myLevel,
     float playTime,
     optional int xp,
-    optional out byte bNewTopRecord )
+    optional out byte bNewTopRecord,
+    optional float previousLeadTime )
 {
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
@@ -5307,6 +5342,9 @@ final private function bool SubmitPlayerTime(
     FullLog( "Processing record for player" @ player.GetHumanReadableName() @ playTime @ myLevel.GetFullName( CurrentMapName ) );
 
     mapIndex = myLevel.MapIndex;
+    if (previousLeadTime <= 0.0 && RDat.Rec[mapIndex].PSRL.Length > 0) {
+        previousLeadTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+    }
     completion.LevelName = myLevel.GetLevelName();
     completion.FinishTime = playTime;
     if (CheckPointHandler != none) {
@@ -5438,7 +5476,7 @@ final private function bool SubmitPlayerTime(
         newMedals = byte(recordMedals & ~oldMedals);
         completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
         if (RecentRecordsManager != none) {
-            AddRecentRecord(mapIndex, PLi, playerIndex, completion.Rank, playTime);
+            AddRecentRecord(mapIndex, PLi, playerIndex, completion.Rank, playTime, previousLeadTime, previousRecordTime);
         }
         if (previousRank > 0) {
             completion.RankGain = previousRank - completion.Rank;
@@ -5451,6 +5489,7 @@ final private function bool SubmitPlayerTime(
             completion.Medal = GetCompletionMedal(mapIndex, playTime);
         }
         ++PDat.Player[playerIndex].PersonalBestsSet;
+        client.PersonalMedalMask = recordMedals;
         client.ClientSetPersonalTime( playTime );
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
@@ -5611,7 +5650,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     for( i = 0; i < contributors.Length; ++ i )
     {
         CR = GetRep( contributors[i].Player );
-        if (SubmitPlayerTime( contributors[i].Player, CR, myLevel, playTime,, inNewTopRecord ))
+        if (SubmitPlayerTime( contributors[i].Player, CR, myLevel, playTime,, inNewTopRecord, previousLeadTime ))
         {
             isDirty = true;
             CurMode.ProcessPlayerRecord( contributors[i].Player, CR, myLevel, playTime );
@@ -6685,6 +6724,7 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     }
 
     CRI.PersonalLevelRecords = records;
+    CRI.PersonalMedalMask = records.PersonalBest.MedalMask;
     CRI.NetUpdateTime = Level.TimeSeconds - 1.0;
     CRI.SoloRank = recordIndex + 1;
     if (CRI.PersonalTime != personalTime) {
@@ -6943,16 +6983,32 @@ final function float GetAverageRecordTime(int recordSlot)
     return mean / i;
 }
 
-private function AddRecentRecord(int mapIndex, int recordIndex, int playerIndex, int rank, float playTime)
+private function AddRecentRecord(
+    int mapIndex,
+    int recordIndex,
+    int playerIndex,
+    int rank,
+    float playTime,
+    float previousLeadTime,
+    float previousPersonalTime)
 {
     local BTClient_ClientReplication.sRecentRecordRow row;
+    local float comparisonTime;
 
     row.Rank = rank;
     row.MapName = RDat.Rec[mapIndex].TMN;
     row.RecordTime = playTime;
+    comparisonTime = previousPersonalTime;
+    if (rank == 1) {
+        comparisonTime = previousLeadTime;
+    }
+    if (comparisonTime > playTime) {
+        row.TimeDelta = playTime - comparisonTime;
+    }
     row.PlayerName = PDat.Player[playerIndex].PLName;
     row.CountryCode = PDat.Player[playerIndex].IpCountry;
-    row.Tier = RDat.Rec[mapIndex].MapTier;
+    row.Flags = RDat.Rec[mapIndex].PSRL[recordIndex].Flags;
+    row.Rating = RDat.Rec[mapIndex].PSRL[recordIndex].Points;
     row.RecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     RecentRecordsManager.AddRecord(row, playerIndex + 1);
 }

@@ -23,7 +23,21 @@ struct HolderFlagEntry
     var Texture Flag;
 };
 
+struct MapIconRegion
+{
+    var float X, Y, Width, Height;
+};
+
+struct MapRowIconRegions
+{
+    var int Row, ItemIndex;
+    var MapIconRegion Trophy, Medals, PersonalBest, Checkpoint, Country;
+};
+
 var private transient array<HolderFlagEntry> HolderFlags;
+// Use the last drawn bounds so tooltips follow the same clipping and spacing as the icons.
+var private transient array<MapRowIconRegions> VisibleIconRegions;
+var private GUIToolTip MapIconToolTip;
 var private array<BTClient_VRI.MapVoteItem> LocalMaps;
 var private array<MapVoteRow> Rows;
 var private array<ExpandedHub> ExpandedHubs;
@@ -35,6 +49,94 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
+    SetTooltip(MapIconToolTip);
+}
+
+private static function SetIconRegion(out MapIconRegion region, float x, float y, float width, float height)
+{
+    region.X = x;
+    region.Y = y;
+    region.Width = width;
+    region.Height = height;
+}
+
+private static function bool ContainsIconPoint(MapIconRegion region, float x, float y)
+{
+    return x >= region.X && x < region.X + region.Width && y >= region.Y && y < region.Y + region.Height;
+}
+
+private function string GetHoveredMapIconHint()
+{
+    local int row, visibleRow, itemIndex;
+    local float x, y;
+    local MapRowIconRegions regions;
+    local BTClient_VRI.MapVoteItem mapEntry;
+
+    if (!IsInClientBounds() || ItemsPerPage <= 0) {
+        return "";
+    }
+
+    row = CalculateIndex(true);
+    visibleRow = row - Top;
+    if (row < 0 || row >= SortData.Length || visibleRow < 0 || visibleRow >= VisibleIconRegions.Length) {
+        return "";
+    }
+    regions = VisibleIconRegions[visibleRow];
+    itemIndex = SortData[row].SortItem;
+    if (regions.Row != row || regions.ItemIndex != itemIndex) {
+        return "";
+    }
+
+    x = Controller.MouseX;
+    y = Controller.MouseY;
+    if (ContainsIconPoint(regions.Trophy, x, y)) {
+        return "Daily trophy challenge for this map";
+    }
+    if (ContainsIconPoint(regions.Checkpoint, x, y)) {
+        return "Time set using a checkpoint";
+    }
+    if (ContainsIconPoint(regions.PersonalBest, x, y) && GetMapEntry(itemIndex, mapEntry)) {
+        return Eval(mapEntry.SublevelCount > 0, "You have a personal best on this map or one of its trials",
+            "You have a personal best here");
+    }
+    if (ContainsIconPoint(regions.Medals, x, y) && GetMapEntry(itemIndex, mapEntry)) {
+        return class'BTStaticUtils'.static.GetRecordMedalHint(mapEntry.MedalMask, true);
+    }
+    if (ContainsIconPoint(regions.Country, x, y) && GetMapEntry(itemIndex, mapEntry)) {
+        return "Country: " $ mapEntry.HolderCountryCode;
+    }
+
+    return "";
+}
+
+private function GUIToolTip BeginMapIconTooltip()
+{
+    local string iconHint;
+
+    iconHint = GetHoveredMapIconHint();
+    if (iconHint == "") {
+        return none;
+    }
+
+    SetToolTipText(iconHint);
+    return ToolTip.EnterArea();
+}
+
+private function bool UpdateMapIconTooltip(GUIComponent sender)
+{
+    local string iconHint;
+
+    iconHint = GetHoveredMapIconHint();
+    if (iconHint == "") {
+        if (Controller.MouseOver == ToolTip) {
+            ToolTip.LeaveArea();
+        }
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != iconHint) {
+        SetToolTipText(iconHint);
+        Controller.MouseOver = ToolTip.EnterArea();
+    }
+
+    return false;
 }
 
 function float InternalGetItemHeight( Canvas C )
@@ -160,15 +262,23 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt, mapName, sequenceTxt;
     local eMenuState oldState;
     local BTClient_VRI.MapVoteItem mapEntry;
-    local int decimalPos, itemIndex;
+    local int decimalPos, itemIndex, visibleRow;
+    local MapRowIconRegions iconRegions;
     local Texture trophyIcon, holderFlag;
     local Color tierTint, oldTierColor;
     local bool bSublevel;
 
     itemIndex = SortData[i].SortItem;
+    visibleRow = i - Top;
+    if (visibleRow >= VisibleIconRegions.Length) {
+        VisibleIconRegions.Length = visibleRow + 1;
+    }
     if (!GetMapEntry(itemIndex, mapEntry) || mapEntry.MapName == "") {
+        VisibleIconRegions[visibleRow].ItemIndex = -1;
         return;
     }
+    iconRegions.Row = i;
+    iconRegions.ItemIndex = itemIndex;
 
     bSublevel = Rows[itemIndex].Sublevel >= 0;
     mapName = mapEntry.MapName;
@@ -248,7 +358,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         CellWidth -= trophySize + 6.0;
         C.Style = 5;
         C.DrawColor = #0xFFFFFFFF;
-        C.SetPos(CellLeft + CellWidth + 2.0, Y + (H - trophySize)*0.5);
+        SetIconRegion(iconRegions.Trophy, CellLeft + CellWidth + 2.0, Y + (H - trophySize)*0.5, trophySize, trophySize);
+        C.SetPos(iconRegions.Trophy.X, iconRegions.Trophy.Y);
         C.DrawTile(trophyIcon, trophySize, trophySize, 0, 0, trophyIcon.USize, trophyIcon.VSize);
         C.Style = 1;
     }
@@ -265,7 +376,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.FontColors[0] = GetColumnColor( 2 );
     DrawMapTime(C, DrawStyle, CellLeft, Y, CellWidth, H, timeTxt,
         (mapEntry.Flags & class'BTClient_VRI'.default.MVF_PersonalBest) != 0,
-        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_Checkpoint) != 0, mapEntry.MedalMask);
+        (mapEntry.Flags & class'BTClient_VRI'.default.MVF_Checkpoint) != 0, mapEntry.MedalMask, iconRegions);
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
@@ -277,7 +388,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         if (holderFlag != none && CellWidth > flagWidth + 18.0) {
             C.Style = 5;
             C.DrawColor = class'HUD'.default.WhiteColor;
-            C.SetPos(CellLeft, Y + (H - flagHeight)*0.5);
+            SetIconRegion(iconRegions.Country, CellLeft, Y + (H - flagHeight)*0.5, flagWidth, flagHeight);
+            C.SetPos(iconRegions.Country.X, iconRegions.Country.Y);
             C.DrawTile(holderFlag, flagWidth, flagHeight, 0, 0, 128, 96);
             C.Style = 1;
             CellLeft += flagWidth + 5.0;
@@ -321,6 +433,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
     MenuState = oldState;
+    VisibleIconRegions[visibleRow] = iconRegions;
 }
 
 private function DrawHubDisclosure(
@@ -365,7 +478,8 @@ private function DrawMapTime(
     string timeText,
     bool bHasPersonalBest,
     bool bCheckpoint,
-    byte medalMask)
+    byte medalMask,
+    out MapRowIconRegions iconRegions)
 {
     local float textWidth, textHeight, availableWidth, iconSize, checkpointX, medalWidth;
     local Color timeColor;
@@ -381,8 +495,9 @@ private function DrawMapTime(
             FMin(W*0.40, W - textWidth - 6.0 - 20.0*(int(bHasPersonalBest) + int(bCheckpoint))));
         if (medalWidth >= 10.0) {
             W -= medalWidth + 4.0;
+            SetIconRegion(iconRegions.Medals, X + W + 2.0, Y + 2.0, medalWidth, H - 4.0);
             class'BTStaticUtils'.static.DrawRecordMedals(
-                C, medalMask, X + W + 2.0, Y + 2.0, medalWidth, H - 4.0,
+                C, medalMask, iconRegions.Medals.X, iconRegions.Medals.Y, medalWidth, H - 4.0,
                 class'HUD'.default.WhiteColor, 0, true);
         }
     }
@@ -411,14 +526,16 @@ private function DrawMapTime(
     }
 
     if (bCheckpoint && iconSize > 0.0) {
-        C.SetPos(checkpointX, Y + (H - iconSize)*0.5);
+        SetIconRegion(iconRegions.Checkpoint, checkpointX, Y + (H - iconSize)*0.5, iconSize, iconSize);
+        C.SetPos(iconRegions.Checkpoint.X, iconRegions.Checkpoint.Y);
         C.DrawColor = timeColor;
         C.Style = 5;
         C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
         C.Style = 1;
     }
     if (bHasPersonalBest && iconSize > 0.0) {
-        C.SetPos(X + W - iconSize - 4.0, Y + (H - iconSize)*0.5);
+        SetIconRegion(iconRegions.PersonalBest, X + W - iconSize - 4.0, Y + (H - iconSize)*0.5, iconSize, iconSize);
+        C.SetPos(iconRegions.PersonalBest.X, iconRegions.PersonalBest.Y);
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.Style = 5;
         C.DrawTile(Texture'PersonalRecordIcon', iconSize, iconSize, 0, 0, 64, 64);
@@ -639,6 +756,7 @@ final function bool UpdateOnlineList(
 function Clear()
 {
     Rows.Length = 0;
+    VisibleIconRegions.Length = 0;
     LoadedSourceCount = 0;
     super.Clear();
 }
@@ -716,6 +834,7 @@ private function RebuildVisibleRows()
     local BTClient_VRI.MapVoteItem mapEntry;
 
     Rows.Length = 0;
+    VisibleIconRegions.Length = 0;
     super(GUIMultiColumnList).Clear();
     for (i = 0; i < MapVoteData.Length; ++i) {
         mapIndex = MapVoteData[i];
@@ -928,4 +1047,11 @@ defaultproperties
 
     GetItemHeight=InternalGetItemHeight
     OnClick=InternalOnClick
+
+    Begin Object Class=GUIToolTip Name=oMapIconToolTip
+        bMultiLine=true
+    End Object
+    MapIconToolTip=oMapIconToolTip
+    OnBeginTooltip=BeginMapIconTooltip
+    OnHover=UpdateMapIconTooltip
 }

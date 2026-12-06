@@ -25,9 +25,9 @@ final function SetTopOnly(bool bEnabled)
 {
     bTopOnly = bEnabled;
     InitColumnPerc[0] = default.InitColumnPerc[0];
-    InitColumnPerc[1] = default.InitColumnPerc[1];
+    InitColumnPerc[2] = default.InitColumnPerc[2];
     if (bTopOnly) {
-        InitColumnPerc[1] += InitColumnPerc[0];
+        InitColumnPerc[2] += InitColumnPerc[0];
         InitColumnPerc[0] = 0.0;
     }
     bInit = true;
@@ -215,17 +215,23 @@ private function DrawRecordRow(
     if (!bTopOnly) {
         DrawTextCell(C, 0, y, height, string(row.Rank), timeColor);
     }
-    DrawTextCell(C, 1, y, height, row.MapName, class'HUD'.default.WhiteColor);
+    DrawTextCell(C, 1, y, height, class'BTStaticUtils'.static.FormatMapRating(row.Rating), #0xBBD3E7FF);
+    DrawTextCell(C, 2, y, height, row.MapName, class'HUD'.default.WhiteColor);
 
-    GetCellLeftWidth(2, cellX, cellWidth);
+    GetCellLeftWidth(3, cellX, cellWidth);
     if (cellWidth > 12.0) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(row.RecordTime);
         class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight);
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(C, cellX + 6.0,
             y + (height - timeHeight)*0.5, timeText, timeColor, cellWidth - 12.0);
+        // Older positive deltas measured the gap to the lead rather than an improvement.
+        if (row.TimeDelta < 0.0) {
+            class'BTClient_Interaction'.static.DrawMenuRecordTimeDelta(C, cellX + 6.0 + timeWidth,
+                cellX + cellWidth - 6.0, y, height, row.TimeDelta);
+        }
     }
 
-    GetCellLeftWidth(3, cellX, cellWidth);
+    GetCellLeftWidth(4, cellX, cellWidth);
     cellX += 6.0;
     cellWidth -= 12.0;
     if (row.CountryCode != "" && cellWidth > 40.0) {
@@ -251,7 +257,6 @@ private function DrawRecordRow(
         C.ClipX = oldClipX;
     }
 
-    DrawTextCell(C, 4, y, height, class'BTStaticUtils'.static.FormatMapRating(row.Tier), #0xBBD3E7FF);
     DrawTextCell(C, 5, y, height, VisibleRecords[item].DateText, #0xBBD3E7FF);
 }
 
@@ -268,17 +273,17 @@ defaultproperties
     ExpandLastColumn=true
 
     ColumnHeadings(0)="#"
-    ColumnHeadings(1)="Map Name"
-    ColumnHeadings(2)="Time"
-    ColumnHeadings(3)="Set By"
-    ColumnHeadings(4)="Map Rating"
+    ColumnHeadings(1)="Rating"
+    ColumnHeadings(2)="Map"
+    ColumnHeadings(3)="Time"
+    ColumnHeadings(4)="Set By"
     ColumnHeadings(5)="Date"
-    InitColumnPerc(0)=0.060
-    InitColumnPerc(1)=0.240
-    InitColumnPerc(2)=0.140
-    InitColumnPerc(3)=0.200
-    InitColumnPerc(4)=0.120
-    InitColumnPerc(5)=0.240
+    InitColumnPerc(0)=0.080
+    InitColumnPerc(1)=0.120
+    InitColumnPerc(2)=0.315
+    InitColumnPerc(3)=0.100
+    InitColumnPerc(4)=0.175
+    InitColumnPerc(5)=0.210
     OnPreDraw=UpdateRecentDateText
     OnDrawItem=DrawRecordRow
     GetItemHeight=MeasureRow

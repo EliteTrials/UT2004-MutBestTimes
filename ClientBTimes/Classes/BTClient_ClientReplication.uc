@@ -166,9 +166,9 @@ const RecentRecordLimit = 50;
 
 struct sRecentRecordRow
 {
-    var int Sequence, Rank;
+    var int Sequence, Rank, Flags;
     var string MapName, PlayerName, CountryCode;
-    var float RecordTime, Tier;
+    var float RecordTime, TimeDelta, Rating;
     var int Date; // Deprecated packed date, read only during migration.
     var int RecordedAt;
 };
@@ -305,6 +305,7 @@ var transient sRunTimer RunTimer;
 var private transient float RunTimerClockOffset, RunTimerClockRequestAt, NextRunTimerClockSync;
 var private transient bool bRunTimerClockSynced;
 var float PersonalTime; // Best time for this player
+var byte PersonalMedalMask;
 
 struct sSpectatorFireTiming
 {
@@ -428,7 +429,7 @@ replication
 
     /**should only be replicated to spectators!*/
     reliable if( bNetDirty )
-        PersonalTime, Rank, SoloRank,
+        PersonalTime, PersonalMedalMask, Rank, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
         PreferedColor, bIsPremiumMember, Title, PersonalTitleEffectColor, EventTeamIndex,
         PlayingLevel,

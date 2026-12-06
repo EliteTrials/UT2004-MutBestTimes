@@ -108,7 +108,7 @@ private function string GetHoveredRecordIconHint()
             class'BTStaticUtils'.static.GetCompactMedalWidth(medals, FMax(0.0, ItemHeight - 4)));
         iconLeft = iconRight - medalWidth;
         if (Controller.MouseX >= iconLeft && Controller.MouseX <= iconRight) {
-            return GetRecordMedalHint(medals);
+            return class'BTStaticUtils'.static.GetRecordMedalHint(medals);
         }
         iconRight -= medalWidth;
     }
@@ -140,42 +140,6 @@ private function string GetHoveredRecordIconHint()
         }
     }
 
-    return "";
-}
-
-private function string GetRecordMedalHint(int mask)
-{
-    local int i;
-    local string hint, medalName;
-
-    for (i = 0; i < 8; ++i) {
-        if ((mask & (1 << i)) == 0) {
-            continue;
-        }
-
-        switch (i) {
-            case 0: medalName = "Sapphire"; break;
-            case 1: medalName = "Iron"; break;
-            case 2: medalName = "Copper"; break;
-            case 3: medalName = "Bronze"; break;
-            case 4: medalName = "Silver"; break;
-            case 5: medalName = "Gold"; break;
-            case 6: medalName = "Dev"; break;
-            case 7: medalName = "Fastest record on this map"; break;
-        }
-
-        if (i < 7) {
-            medalName = medalName@"medal";
-        }
-        if (hint != "") {
-            hint $= ", ";
-        }
-        hint $= medalName;
-    }
-
-    if (hint != "") {
-        return "Record awards: "$hint;
-    }
     return "";
 }
 
@@ -221,12 +185,12 @@ event InitializeColumns(Canvas C)
 
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
-    local float CellLeft, CellWidth, deltaTime, deltaWidth, timeWidth, reservedIconWidth;
+    local float CellLeft, CellWidth, deltaTime, timeWidth, reservedIconWidth;
     local float oldClipX, medalWidth;
     local GUIStyles DrawStyle;
-    local float xl, yl, deltaX, deltaTextWidth, deltaTextHeight;
-    local string timeText, deltaText;
-    local Color timeColor, deltaColor;
+    local float xl, yl;
+    local string timeText;
+    local Color timeColor;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local int sortItem, medals;
 
@@ -379,29 +343,15 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         );
     }
 
-    deltaX = Round(CellLeft + xl + 4.0);
-    deltaWidth = FMin(C.ClipX, CellLeft + timeWidth) - deltaX;
-    if (recordsPRI.RecordsSource == "Map" && deltaWidth > 0.0) {
+    if (recordsPRI.RecordsSource == "Map" && timeWidth > xl + 4.0) {
         if (sortItem > 0 && (RecordDisplayConfig.bShowRecordDeltas || recordsPRI.RecordRanks[sortItem].PlayerId == CRI.PlayerId)) {
-            deltaTime = recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time;
-            if (deltaTime > 0) {
-                deltaText = "(+"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
-                deltaColor = class'BTStaticUtils'.default.RecordDeltaSlowerColor;
-            }
+            deltaTime = FMax(0.0, recordsPRI.RecordRanks[sortItem].Time - recordsPRI.RecordRanks[0].Time);
         } else if (sortItem == 0 && recordsPRI.RecordRanks.Length > 1) {
-            deltaTime = recordsPRI.RecordRanks[1].Time - recordsPRI.RecordRanks[0].Time;
-            if (deltaTime > 0) {
-                deltaText = "(-"$class'BTClient_Interaction'.static.FormatTimeCompact(deltaTime, true)$")";
-                deltaColor = class'BTStaticUtils'.default.RecordDeltaFasterColor;
-            }
+            deltaTime = FMin(0.0, recordsPRI.RecordRanks[0].Time - recordsPRI.RecordRanks[1].Time);
         }
 
-        if (deltaText != "") {
-            class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, deltaText, deltaTextWidth, deltaTextHeight);
-            if (deltaTextWidth <= deltaWidth) {
-                class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-                    C, deltaX, Y + (H - deltaTextHeight)*0.5, deltaText, deltaColor, deltaWidth);
-            }
+        if (deltaTime != 0.0) {
+            class'BTClient_Interaction'.static.DrawMenuRecordTimeDelta(C, CellLeft + xl, CellLeft + timeWidth, Y, H, deltaTime);
         }
     }
 

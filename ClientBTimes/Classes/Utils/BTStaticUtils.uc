@@ -478,6 +478,32 @@ static final function string GetRecordMedalName(int tier)
     return "";
 }
 
+static final function string GetRecordMedalHint(int mask, optional bool bPersonal)
+{
+    local int tier;
+    local string awards;
+
+    for (tier = 1; tier <= 8; ++tier) {
+        if ((mask & (1 << (tier - 1))) == 0) {
+            continue;
+        }
+        if (awards != "") {
+            awards $= ", ";
+        }
+        if (tier == 8) {
+            awards $= "Fastest record on this map";
+        } else {
+            awards $= GetRecordMedalName(tier) @ "medal";
+        }
+    }
+
+    if (awards != "") {
+        return Eval(bPersonal, "Your record awards: ", "Record awards: ") $ awards;
+    }
+
+    return "";
+}
+
 private static function Texture GetRecordMedalIcon(int index)
 {
     if (index == 8) {

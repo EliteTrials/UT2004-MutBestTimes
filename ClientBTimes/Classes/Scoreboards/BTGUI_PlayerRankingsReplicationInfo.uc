@@ -18,7 +18,7 @@ var() array<sPlayerRank> PlayerRanks;
 
 var() const byte RanksId;
 var transient bool bPagePending, bAllRanksReceived;
-var transient int TotalPlayers;
+var transient int TotalRankedPlayers, TotalPlayers;
 
 replication
 {
@@ -56,9 +56,10 @@ simulated function ClientCleanPlayerRanks()
     bAllRanksReceived = false;
 }
 
-simulated function ClientSetPlayerRankTotal(int total)
+simulated function ClientSetPlayerRankTotal(int rankedTotal, int playerTotal)
 {
-    TotalPlayers = total;
+    TotalRankedPlayers = rankedTotal;
+    TotalPlayers = playerTotal;
 }
 
 simulated function ClientDonePlayerRanks( optional bool bAll )
@@ -83,5 +84,5 @@ simulated function ClientUpdatePlayerRank( sPlayerRank playerRank, byte index )
 defaultproperties
 {
 	RanksId=0
-    TotalPlayers=-1
+    TotalRankedPlayers=-1
 }

@@ -16,6 +16,7 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
     TopOnly.MyCheckBox.Style = myController.GetStyle("BTCheckBox", TopOnly.MyCheckBox.FontScale);
     RecordsList = BTGUI_RecentRecordsList(RecordsListBox.List);
     if (RecordsListBox.ContextMenu != none) {
+        RecordsListBox.ContextMenu.OnOpen = InternalOnOpenContext;
         RecordsListBox.ContextMenu.OnSelect = InternalOnContext;
     }
     if (RecordsList != none) {
@@ -64,9 +65,25 @@ private function InternalOnTopOnlyChanged(GUIComponent sender)
     UpdateStatus();
 }
 
+private function bool InternalOnOpenContext(GUIContextMenu sender)
+{
+    local PlayerController player;
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    player = PlayerOwner();
+    if (player == none || RecordsList == none || !RecordsList.GetSelectedRecord(row)) {
+        return false;
+    }
+
+    sender.ContextItems[0] = Eval(player.Level.NetMode == NM_Standalone, "Play Map", "Vote for this Map");
+    return true;
+}
+
 private function InternalOnContext(GUIContextMenu sender, int clickIndex)
 {
     local BTClient_ClientReplication.sRecentRecordRow row;
+    local PlayerController player;
+    local string status;
 
     if (RecordsList == none || !RecordsList.GetSelectedRecord(row)) {
         return;
@@ -74,8 +91,19 @@ private function InternalOnContext(GUIContextMenu sender, int clickIndex)
 
     switch (clickIndex) {
         case 0:
-            if (PlayerOwner() != none) {
-                PlayerOwner().ConsoleCommand("VoteMap" @ row.MapName);
+            player = PlayerOwner();
+            if (player == none) {
+                break;
+            }
+            if (player.Level.NetMode != NM_Standalone) {
+                player.ConsoleCommand("VoteMap" @ row.MapName);
+            } else if (Client != none && Client.MRI != none) {
+                status = Client.MRI.OnPlayLocalRecentMap(row.MapName);
+                if (status == "") {
+                    Controller.CloseAll(false, true);
+                } else {
+                    Footer.SetText(status);
+                }
             }
             break;
         case 1:

@@ -39,7 +39,7 @@ final function Initialize(BTClient_ClientReplication CRI, int firstRank, byte qu
     }
 
     numItems = RanksList.Items.Length;
-    Client.ClientSetPlayerRankTotal(numItems);
+    Client.ClientSetPlayerRankTotal(numItems, PlayersSource.Player.Length);
     NumItemsToSkip = Min(firstRank, numItems);
     NumItemsToReplicate = Min(numItems - NumItemsToSkip, Clamp(rowCount, 1, BT.MaxRankedPlayers));
     bLastPage = NumItemsToSkip + NumItemsToReplicate >= numItems;
