@@ -103,25 +103,25 @@ function PostRestartRound()
     KillAllPawns( true );
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
     local BTChallenges.sChallenge chall;
 
-    super.PlayerCompletedMap( player, playerSlot, playSeconds );
+    super.PlayerCompletedMap( player, playerIndex, playSeconds );
     if( InStr( Locs(Level.Author), "haydon" ) != -1 || InStr( Locs(Level.Author), "eliot" ) != -1 )
     {
-        PDatManager.ProgressAchievementByType( playerSlot, 'FinishQuality', 1 );
+        PDatManager.ProgressAchievementByType( playerIndex, 'FinishQuality', 1 );
     }
 
     // Complete any map 200 times
-    PDatManager.ProgressAchievementByType( playerSlot, 'Finish', 1 );
+    PDatManager.ProgressAchievementByType( playerIndex, 'Finish', 1 );
     ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
     if( ChallengesManager.IsTodaysChallenge( CurrentMapName ) )
     {
         chall = ChallengesManager.DailyChallenge;
         chall.Title = Repl( chall.Title, "%MAPNAME%", CurrentMapName );
         chall.ID = Repl( chall.ID, "%MAPNAME%", CurrentMapName );
-        PlayerEarnedTrophy( playerSlot, chall );
+        PlayerEarnedTrophy( playerIndex, chall );
     }
 }
 

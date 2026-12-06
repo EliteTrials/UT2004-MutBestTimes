@@ -397,7 +397,7 @@ var /**bNetOwner*/ BTClient_Config Options;
 
 //==============================================================================
 // SERVERSIDE VARIABLES
-var int myPlayerSlot;               // Cached slot of the PDat.Player list for this player
+var int PlayerIndex;               // Cached slot of the PDat.Player list for this player
 var bool bReceivedRankings;
 var bool bAutoPress;
 var bool bPermitBoosting;
@@ -645,7 +645,7 @@ private final simulated function bool InsertRecentRecord(out array<sRecentRecord
 
 final function ServerRequestMedalTarget(int requestId, int page, byte tier, byte difficulty, bool bPinned)
 {
-    if (myPlayerSlot >= 0 && Level.TimeSeconds >= NextMedalTargetQuery) {
+    if (PlayerIndex >= 0 && Level.TimeSeconds >= NextMedalTargetQuery) {
         NextMedalTargetQuery = Level.TimeSeconds + 0.35;
         OnRequestMedalTarget(self, requestId, page, tier, difficulty, bPinned);
     }
@@ -653,7 +653,7 @@ final function ServerRequestMedalTarget(int requestId, int page, byte tier, byte
 
 final function ServerMedalTargetAction(int requestId, int mapIndex, string mapName, byte action)
 {
-    if (myPlayerSlot < 0 || Level.TimeSeconds < NextMedalTargetAction || action > 2) {
+    if (PlayerIndex < 0 || Level.TimeSeconds < NextMedalTargetAction || action > 2) {
         ClientMedalTargetActionResult(requestId, "Please try again.");
         return;
     }
@@ -1331,7 +1331,7 @@ final simulated function ClientReceiveCompetitorStats(sCompetitorStats stats)
 
 final function ServerRequestTrialBriefing()
 {
-    if (myPlayerSlot >= 0 && Level.TimeSeconds >= NextBriefingRequest) {
+    if (PlayerIndex >= 0 && Level.TimeSeconds >= NextBriefingRequest) {
         NextBriefingRequest = Level.TimeSeconds + 1.0;
         bSentTrialBriefing = true;
         OnRequestTrialBriefing(self);
@@ -1378,7 +1378,7 @@ final function ServerPlayBriefingTrial(int requestId, optional string trophyMap)
     if (requestId <= 0) {
         return;
     }
-    if (myPlayerSlot < 0 || Level.TimeSeconds < NextBriefingAction) {
+    if (PlayerIndex < 0 || Level.TimeSeconds < NextBriefingAction) {
         ClientBriefingActionResult(requestId, "Please try again.");
         return;
     }
@@ -1823,7 +1823,7 @@ simulated function ServerToggleItem( string id )
 
 final function ServerSetItemEquipped(string id, bool bEquip)
 {
-    if (PlayerController(Owner) != none && myPlayerSlot >= 0) {
+    if (PlayerController(Owner) != none && PlayerIndex >= 0) {
         OnSetPlayerItemEquipped(self, id, bEquip);
     }
 }
@@ -2112,7 +2112,7 @@ defaultproperties
 
     LastDropChanceTime=-60
     LastObjectiveCompletedTime=-10
-    myPlayerSlot=-1
+    PlayerIndex=-1
     EventTeamIndex=-1
     PersonalTitleEffectColor=(R=255,G=255,B=255,A=255)
     bSkipActorPropertyReplication=false

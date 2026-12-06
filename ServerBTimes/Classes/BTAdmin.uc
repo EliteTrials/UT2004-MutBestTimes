@@ -109,42 +109,42 @@ event Query( WebRequest request, WebResponse response )
 
 function SaveRec( WebRequest request )
 {
-    local int recSlot;
+    local int mapIndex;
     local string mapName;
     local bool bdisabled;
 
     mapName = Mid( Left( request.URI, InStr( request.URI, ".rec" ) ), 1 );
 
-    recSlot = BT.RDat.FindRecord( mapName );
-    if( recSlot == -1 )
+    mapIndex = BT.RDat.FindRecord( mapName );
+    if( mapIndex == -1 )
     {
         return;
     }
 
     bdisabled = request.GetVariable( "ghostdisabled" ) ~= "true";
-    if( BT.RDat.Rec[recSlot].TMGhostDisabled != bdisabled )
+    if( BT.RDat.Rec[mapIndex].TMGhostDisabled != bdisabled )
     {
-        BT.RDat.Rec[recSlot].TMGhostDisabled = bdisabled;
+        BT.RDat.Rec[mapIndex].TMGhostDisabled = bdisabled;
         BT.SaveRecords();
     }
 }
 
 function SaveAcc( WebRequest request )
 {
-    local int accSlot;
+    local int playerIndex;
     local string playerID;
 
     playerID = Mid( Left( request.URI, InStr( request.URI, ".acc" ) ), 1 );
 
-    accSlot = BT.PDat.FindPlayerByID( playerID );
-    if( accSlot == -1 )
+    playerIndex = BT.PDat.FindPlayerByID( playerID );
+    if( playerIndex == -1 )
     {
         return;
     }
 
-    if( BT.PDat.Player[accSlot].PLID != request.GetVariable( "playerid" ) )
+    if( BT.PDat.Player[playerIndex].PLID != request.GetVariable( "playerid" ) )
     {
-        BT.PDat.Player[accSlot].PLID = request.GetVariable( "playerid" );
+        BT.PDat.Player[playerIndex].PLID = request.GetVariable( "playerid" );
         BT.SavePlayers();
     }
 }
@@ -169,52 +169,52 @@ static final preoperator string %( string A )
 
 function GenerateAcc( WebRequest request, WebResponse response )
 {
-    local int accSlot;
+    local int playerIndex;
     local string playerName, playerID;
 
     playerID = Mid( Left( request.URI, InStr( request.URI, ".acc" ) ), 1 );
 
-    accSlot = BT.PDat.FindPlayerByID( playerID );
-    if( accSlot == -1 )
+    playerIndex = BT.PDat.FindPlayerByID( playerID );
+    if( playerIndex == -1 )
     {
         response.SendText( "Couldn't find account for this player!" );
         return;
     }
 
-    playerName = %BT.PDat.Player[accSlot].PLNAME;
+    playerName = %BT.PDat.Player[playerIndex].PLNAME;
     response.SendText( "<h1>Player:" @ playerName $ "</h1>" );
 
     response.SendText( "<table><tr><th>Option</th><th>Value</th></tr>" );
     response.SendText( CreateTextBox( response, "Player GUID", "playerid", playerID ) );
-    //response.SendText( CreateCheckBox( response, "Ghost Disabled?", "ghostdisabled", BT.RDat.Rec[recSlot].TMGhostDisabled ) );
+    //response.SendText( CreateCheckBox( response, "Ghost Disabled?", "ghostdisabled", BT.RDat.Rec[mapIndex].TMGhostDisabled ) );
     response.SendText( "</table>" );
 }
 
 function GenerateRec( WebRequest request, WebResponse response )
 {
-    local int i, recSlot;
+    local int i, recordIndex;
     local string mapName;
 
     mapName = Mid( Left( request.URI, InStr( request.URI, ".rec" ) ), 1 );
     response.SendText( "<h1>Map:" @ mapName $ "</h1>" );
 
-    recSlot = BT.RDat.FindRecord( mapName );
-    if( recSlot == -1 )
+    recordIndex = BT.RDat.FindRecord( mapName );
+    if( recordIndex == -1 )
     {
         response.SendText( "Couldn't find record for this map!" );
         return;
     }
 
     response.SendText( "<table><tr><th>Option</th><th>Value</th></tr>" );
-    response.SendText( CreateCheckBox( response, "Ghost Disabled?", "ghostdisabled", BT.RDat.Rec[recSlot].TMGhostDisabled ) );
+    response.SendText( CreateCheckBox( response, "Ghost Disabled?", "ghostdisabled", BT.RDat.Rec[recordIndex].TMGhostDisabled ) );
     response.SendText( "</table>" );
 
-    if( BT.RDat.Rec[recSlot].PSRL.Length > 0 )
+    if( BT.RDat.Rec[recordIndex].PSRL.Length > 0 )
     {
         response.SendText( "<table><tr><th>Records</th></tr>" );
-        for( i = 0; i < BT.RDat.Rec[recSlot].PSRL.Length; ++ i )
+        for( i = 0; i < BT.RDat.Rec[recordIndex].PSRL.Length; ++ i )
         {
-            response.SendText( "<tr><td>" $ %BT.PDat.Player[BT.RDat.Rec[recSlot].PSRL[i].PLs].PLName $ "</tr></td>" );
+            response.SendText( "<tr><td>" $ %BT.PDat.Player[BT.RDat.Rec[recordIndex].PSRL[i].PLs].PLName $ "</tr></td>" );
         }
         response.SendText( "</table>" );
     }
@@ -242,18 +242,18 @@ function string CreateTextBox( WebResponse response, string title, string name, 
 
 function Perform( WebResponse response, string method, string mapName )
 {
-    local int recSlot;
+    local int mapIndex;
 
-    recSlot = BT.RDat.FindRecord( mapName );
-    if( recSlot != -1 )
+    mapIndex = BT.RDat.FindRecord( mapName );
+    if( mapIndex != -1 )
     {
-        if( recSlot == BT.UsedSlot )
+        if( mapIndex == BT.UsedSlot )
         {
             response.SendText( "<p>Sorry" @ mapName @ " is currently being played!</p>" );
             return;
         }
-        BT.DeleteRecordBySlot( recSlot );
-        response.SendText( "<p>Successfully deleted the record for" @ mapName $ "</p>" );
+        BT.DeleteRecordBySlot( mapIndex );
+        response.SendText( "<p>Successfully deleted the map index for" @ mapName $ "</p>" );
     }
     else
     {

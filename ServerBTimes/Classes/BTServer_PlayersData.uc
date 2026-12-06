@@ -322,16 +322,16 @@ final function SilentRemoveItem( MutBestTimes BT, int playerIndex, string itemId
 
 final function RemoveItem( MutBestTimes BT, BTClient_ClientReplication CRI, string itemId )
 {
-    local int i, playerSlot;
+    local int i, playerIndex;
 
-    playerSlot = CRI.myPlayerSlot;
-    if( playerSlot == -1 )
+    playerIndex = CRI.PlayerIndex;
+    if( playerIndex == -1 )
         return;
 
-    if( HasItem( playerSlot, itemId, i ) )
+    if( HasItem( playerIndex, itemId, i ) )
     {
-        BT.Store.ItemRemoved( playerSlot, itemId );
-        Player[playerSlot].Inventory.BoughtItems.Remove( i, 1 );
+        BT.Store.ItemRemoved( playerIndex, itemId );
+        Player[playerIndex].Inventory.BoughtItems.Remove( i, 1 );
         CRI.ClientNotifyItemRemoved( itemId );
     }
 }
@@ -389,9 +389,9 @@ final function AddExperienceList( MutBestTimes BT, array<BTStructs.sPlayerRefere
 
     for( i = 0; i < playerRefs.Length; ++ i )
     {
-        if( playerRefs[i].PlayerSlot > 0 )
+        if( playerRefs[i].PlayerIndex >= 0 )
         {
-            AddExperience( BT, playerRefs[i].PlayerSlot-1, experience );
+            AddExperience( BT, playerRefs[i].PlayerIndex, experience );
         }
     }
 }
@@ -557,6 +557,7 @@ final function int CountCompletedAchievements( MutBestTimes BT, int playerIndex 
     return numAchievements;
 }
 
+// Returns the PlayerIndex for the player with given guid, -1 if none.
 final function int FindPlayerByID( string playerGuid )
 {
     local int i;

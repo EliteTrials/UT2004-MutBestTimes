@@ -242,9 +242,9 @@ final function SendMapAchievements(BTServer_PlayersData players, BTClient_Client
 
     for (i = 0; i < MapAchievements.Length; ++i) {
         achievement = MapAchievements[i].State;
-        achievementSlot = players.FindAchievementStatusByID(client.myPlayerSlot, MapAchievements[i].ID);
+        achievementSlot = players.FindAchievementStatusByID(client.PlayerIndex, MapAchievements[i].ID);
         if (achievementSlot >= 0) {
-            achievement.Progress = Min(players.Player[client.myPlayerSlot].Achievements[achievementSlot].Progress, achievement.Count);
+            achievement.Progress = Min(players.Player[client.PlayerIndex].Achievements[achievementSlot].Progress, achievement.Count);
         }
         client.ClientReceiveBriefingAchievement(achievement);
     }

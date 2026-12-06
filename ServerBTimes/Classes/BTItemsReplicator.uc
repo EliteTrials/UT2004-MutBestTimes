@@ -79,8 +79,8 @@ final private function SendRepData( int index )
     local byte flags;
 
     flags = byte(int(BT.Store.Items[index].Access) | ((BT.Store.Items[index].Rarity & 0x07) << 4));
-    if (CR.myPlayerSlot >= 0 && CR.myPlayerSlot < BT.PDat.Player.Length
-        && BT.PDat.HasItem(CR.myPlayerSlot, BT.Store.Items[index].ID)) {
+    if (CR.PlayerIndex >= 0 && CR.PlayerIndex < BT.PDat.Player.Length
+        && BT.PDat.HasItem(CR.PlayerIndex, BT.Store.Items[index].ID)) {
         flags = flags | 0x80;
     }
     CR.ClientSendItem(

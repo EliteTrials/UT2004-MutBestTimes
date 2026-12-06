@@ -735,7 +735,7 @@ function ModePlayerKilled( Controller player )
 function WageFailed( BTClient_ClientReplication wager, int wagedPoints )
 {
     SendErrorMessage( PlayerController(wager.Owner), "You failed your wage!" );
-    PDat.GiveCurrencyPoints( Outer, wager.myPlayerSlot, -wagedPoints, true );
+    PDat.GiveCurrencyPoints( Outer, wager.PlayerIndex, -wagedPoints, true );
     if( wager.BTPoints < wagedPoints )
     {
         ActivateWager( PlayerController(wager.Owner), 0 );
@@ -745,7 +745,7 @@ function WageFailed( BTClient_ClientReplication wager, int wagedPoints )
 function WageSuccess( BTClient_ClientReplication wager, int wagedPoints )
 {
     SendSucceedMessage( PlayerController(wager.Owner), "You succeeded your wage!" );
-    PDat.GiveCurrencyPoints( Outer, wager.myPlayerSlot, wagedPoints*3, true );
+    PDat.GiveCurrencyPoints( Outer, wager.PlayerIndex, wagedPoints*3, true );
     wager.BTWage = 0;
     wager.AmountToWage = 0;
     wager.bWantsToWage = false;
@@ -807,18 +807,18 @@ function ActivateWager( PlayerController sender, coerce int wagerAmount )
     LRI.bWantsToWage = true;
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
-    super.PlayerCompletedMap( player, playerSlot, playSeconds );
+    super.PlayerCompletedMap( player, playerIndex, playSeconds );
 
     if( bGroupMap )
     {
         // Complete a Group map
-        ProcessGroupFinishAchievement( playerSlot );
-        if( PDat.FindAchievementStatusByID( playerSlot, 'records_5' ) == -1 && CountRecordsNum( groupNum, playerSlot ) >= 4 )
+        ProcessGroupFinishAchievement( playerIndex );
+        if( PDat.FindAchievementStatusByID( playerIndex, 'records_5' ) == -1 && CountRecordsNum( groupNum, playerIndex ) >= 4 )
         {
             // Group gamer
-            PDatManager.ProgressAchievementByID( playerSlot, 'records_5' );
+            PDatManager.ProgressAchievementByID( playerIndex, 'records_5' );
         }
         return;
     }
@@ -829,22 +829,22 @@ function PlayerCompletedMap( PlayerController player, int playerSlot, float play
     }
 
     if (AchievementsManager.MapCompletionAchievementType != '') {
-        PDatManager.ProgressAchievementByType(playerSlot, AchievementsManager.MapCompletionAchievementType, 1);
+        PDatManager.ProgressAchievementByType(playerIndex, AchievementsManager.MapCompletionAchievementType, 1);
     }
 
     // Complete a Solo map
-    PDatManager.ProgressAchievementByType( playerSlot, 'FinishSolo', 1 );
+    PDatManager.ProgressAchievementByType( playerIndex, 'FinishSolo', 1 );
 
     if( Level.Hour >= 0 && Level.Hour <= 6 )
     {
-        PDatManager.ProgressAchievementByID( playerSlot, 'mode_3_night' );
+        PDatManager.ProgressAchievementByID( playerIndex, 'mode_3_night' );
     }
 
     // Has 50 or more records.
-    if( PDat.FindAchievementStatusByID( playerSlot, 'records_3' ) == -1 && CountRecordsNum( soloNum, playerSlot ) >= 50 )
+    if( PDat.FindAchievementStatusByID( playerIndex, 'records_3' ) == -1 && CountRecordsNum( soloNum, playerIndex ) >= 50 )
     {
         // Solo gamer
-        PDatManager.ProgressAchievementByID( playerSlot, 'records_3' );
+        PDatManager.ProgressAchievementByID( playerIndex, 'records_3' );
     }
 }
 

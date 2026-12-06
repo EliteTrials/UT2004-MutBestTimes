@@ -61,10 +61,10 @@ event Timer()
         StartBuild();
     }
 
-    count = Target.GetPersonalRecordCount(Client.myPlayerSlot);
+    count = Target.GetPersonalRecordCount(Client.PlayerIndex);
     limit = Min(count, Cursor + QUERY_BUDGET);
     while (Cursor < limit) {
-        if (Target.BuildTarget(Client.myPlayerSlot, Cursor, row)
+        if (Target.BuildTarget(Client.PlayerIndex, Cursor, row)
             && (TargetTier == 0 || row.TargetTier == TargetTier)
             && (Difficulty == 0 || row.Difficulty == Difficulty)
             && (!bPinnedOnly || row.bPinned)) {

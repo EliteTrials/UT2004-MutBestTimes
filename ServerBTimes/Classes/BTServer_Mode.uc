@@ -78,13 +78,13 @@ function PlayerMadeRecord( PlayerController player, int rankSlot, int rankUps )
 {
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
     local name outTargetAchievementId;
 
     if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playSeconds) )
     {
-        PDatManager.ProgressAchievementByID( playerSlot, outTargetAchievementId );
+        PDatManager.ProgressAchievementByID( playerIndex, outTargetAchievementId );
     }
 }
 
@@ -244,7 +244,7 @@ private function InternalOnMapLike( PlayerController player )
     local BTClient_ClientReplication CRI;
 
     CRI = GetRep( player );
-    if( RDat.PlayerLikeMap( UsedSlot, CRI.myPlayerSlot ) )
+    if( RDat.PlayerLikeMap( UsedSlot, CRI.PlayerIndex ) )
     {
         SendSucceedMessage( player, "You have liked this map! New map rating:" @ RDat.GetMapRating( UsedSlot ) );
     }
@@ -255,7 +255,7 @@ private function InternalOnMapDislike( PlayerController player )
     local BTClient_ClientReplication CRI;
 
     CRI = GetRep( player );
-    if( RDat.PlayerDislikeMap( UsedSlot, CRI.myPlayerSlot ) )
+    if( RDat.PlayerDislikeMap( UsedSlot, CRI.PlayerIndex ) )
     {
         SendSucceedMessage( player, "You have disliked this map! New map rating:" @ RDat.GetMapRating( UsedSlot ) );
     }
@@ -308,7 +308,7 @@ function PlayerActivateMedalItem( PlayerController player )
         return;
     }
 
-    if (PDat.HasEquippedItemOfType(Outer, Rep.myPlayerSlot, "Medal", outItemIndex))
+    if (PDat.HasEquippedItemOfType(Outer, Rep.PlayerIndex, "Medal", outItemIndex))
     {
         Rep.LastFlexTime = Level.TimeSeconds;
         Store.ActivateItem(player.Pawn, outItemIndex);

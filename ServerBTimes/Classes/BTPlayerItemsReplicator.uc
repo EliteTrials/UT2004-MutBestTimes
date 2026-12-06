@@ -21,9 +21,9 @@ final function Initialize( BTClient_ClientReplication client, string selector )
     BT = MutBestTimes(Owner);
     CR = client;
 
-    NumItems = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems.Length;
+    NumItems = BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems.Length;
     for (i = 0; i < NumItems; ++i) {
-        if (BT.Store.FindItemByID(BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[i].ID) >= 0) {
+        if (BT.Store.FindItemByID(BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[i].ID) >= 0) {
             ++total;
         }
     }
@@ -43,7 +43,7 @@ final private function SendPlayerItem( int index )
     local BTClient_ClientReplication.sPlayerItemClient item;
     local int itemIndex;
 
-    item.Id = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].ID;
+    item.Id = BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[index].ID;
 
     itemIndex = BT.Store.FindItemByID( item.Id );
     if (itemIndex == -1) // Can happen if a player has an item that is longer available in the store.
@@ -52,7 +52,7 @@ final private function SendPlayerItem( int index )
     }
 
     item.bEnabled = BT.Store.Items[itemIndex].Access != Vaulted
-        && BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].bEnabled;
+        && BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[index].bEnabled;
     BT.Store.GetPlayerItemMetadata(itemIndex, item);
     CR.ClientSendPlayerItem(item);
 }

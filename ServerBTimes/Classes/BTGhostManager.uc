@@ -404,10 +404,7 @@ private function BTGhostPlayback CreateGhostPlayback(
 
     playerId = data.PlayerId;
     if (playerId == 0) {
-        playerId = BT.FindPlayerSlot(data.PLID);
-    }
-    if (playerId > BT.PDat.Player.Length) {
-        playerId = -1;
+        playerId = BT.FindPlayerId(data.PLID);
     }
 
     playback = Spawn( GhostPlaybackClass, Owner );
@@ -486,7 +483,7 @@ final function BTGhostData GetGhostData(
     }
 
     if (playerId == 0) {
-        playerId = BT.FindPlayerSlot(playerGuid);
+        playerId = BT.FindPlayerId(playerGuid);
     }
     if (mapId == 0) {
         mapId = BT.RDat.FindRecord(mapName) + 1;
@@ -512,7 +509,7 @@ final function int FindActiveGhostRecord(string playerGuid, int requestedRank, o
     local BTGhostPlayback playback;
 
     mapIndex = -1;
-    playerId = BT.FindPlayerSlot(playerGuid);
+    playerId = BT.FindPlayerId(playerGuid);
     if (playerId <= 0) {
         return -1;
     }
@@ -576,7 +573,7 @@ final function bool DeleteGhostsPackage(string mapName, string playerGuid)
 }
 
 // Note: CustomGhosts array doesn't require updates because such ghosts are non spectatable!
-final function UpdateGhostsName( int playerSlot, string newName )
+final function UpdateGhostsName( int playerIndex, string newName )
 {
     local int i;
 
@@ -584,7 +581,7 @@ final function UpdateGhostsName( int playerSlot, string newName )
     for( i = 0; i < Ghosts.Length; ++ i )
     {
         // Ghost owner??
-        if( Ghosts[i].GhostPlayerId-1 != playerSlot )
+        if( Ghosts[i].GhostPlayerId-1 != playerIndex )
         {
             continue;
         }
@@ -838,9 +835,9 @@ final function bool FindClosestGhostMarker(
 
     nearestGhost.GetRelativeFrame(nearestFrame, location, viewRotation);
     nearestGhost.GhostData.GetMoveData(nearestFrame, move);
-    velocity = move.V;
-    acceleration = move.A;
-    health = move.H;
+    velocity = move.Velocity;
+    acceleration = move.Acceleration;
+    health = move.Health;
     physics = nearestGhost.GetFramePhysics(nearestFrame);
     elapsedTime = nearestGhost.GhostData.GetMoveTime(nearestFrame);
 

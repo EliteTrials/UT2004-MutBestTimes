@@ -46,13 +46,13 @@ struct sGhostMoveDataType
 
 struct sGhostFrameDataType
 {
-    var Vector P, V, A;
-    var Rotator R;
-    var int H;
+    var Vector Location, Velocity, Acceleration;
+    var Rotator Rotation;
+    var int Health;
 };
 
 // The ordinal is part of the on-disk format. Add new types at the end.
-enum MoveDeltaFrameType
+enum EMoveDeltaFrameType
 {
     FT_Spawn,
     FT_Move,
@@ -160,7 +160,7 @@ final function vector GetStartLocation()
     }
 
     GetMoveData(0, move);
-    return move.P;
+    return move.Location;
 }
 
 final function GetFrame(int frameIndex, out vector location, out rotator rotation, vector spawnOffset)
@@ -168,8 +168,8 @@ final function GetFrame(int frameIndex, out vector location, out rotator rotatio
     local sGhostFrameDataType move;
 
     GetMoveData(frameIndex, move);
-    location = move.P + spawnOffset;
-    rotation = move.R;
+    location = move.Location + spawnOffset;
+    rotation = move.Rotation;
 }
 
 final function int GetMoveCount()
@@ -187,19 +187,19 @@ final function GetMoveData(int frameIndex, out sGhostFrameDataType move)
 
     if (DataVersion >= IndexedMoveVersion) {
         indexedMove = Moves[frameIndex];
-        move.P = indexedMove.P;
-        move.V = VelocityFrames[indexedMove.ChannelIndices.Pitch];
-        move.A = AccelerationFrames[indexedMove.ChannelIndices.Yaw];
-        move.R = RotationFrames[indexedMove.ChannelIndices.Roll];
-        move.H = indexedMove.H;
+        move.Location = indexedMove.P;
+        move.Velocity = VelocityFrames[indexedMove.ChannelIndices.Pitch];
+        move.Acceleration = AccelerationFrames[indexedMove.ChannelIndices.Yaw];
+        move.Rotation = RotationFrames[indexedMove.ChannelIndices.Roll];
+        move.Health = indexedMove.H;
         return;
     }
 
-    move.P = MO[frameIndex].P;
-    move.V = MO[frameIndex].V;
-    move.A = MO[frameIndex].A;
-    move.R = DecodeLegacyRotation(MO[frameIndex].R);
-    move.H = MO[frameIndex].H;
+    move.Location = MO[frameIndex].P;
+    move.Velocity = MO[frameIndex].V;
+    move.Acceleration = MO[frameIndex].A;
+    move.Rotation = DecodeLegacyRotation(MO[frameIndex].R);
+    move.Health = MO[frameIndex].H;
 }
 
 final function bool GetDeltaMoveData(out sGhostFrameDataType move)
@@ -210,11 +210,11 @@ final function bool GetDeltaMoveData(out sGhostFrameDataType move)
         return false;
     }
 
-    move.P = DeltaMove.P;
-    move.V = VelocityFrames[DeltaMove.ChannelIndices.Pitch];
-    move.A = AccelerationFrames[DeltaMove.ChannelIndices.Yaw];
-    move.R = RotationFrames[DeltaMove.ChannelIndices.Roll];
-    move.H = DeltaMove.H;
+    move.Location = DeltaMove.P;
+    move.Velocity = VelocityFrames[DeltaMove.ChannelIndices.Pitch];
+    move.Acceleration = AccelerationFrames[DeltaMove.ChannelIndices.Yaw];
+    move.Rotation = RotationFrames[DeltaMove.ChannelIndices.Roll];
+    move.Health = DeltaMove.H;
     return true;
 }
 
@@ -267,7 +267,7 @@ final function int GetEventCount()
 final function bool GetEvent(
     int eventIndex,
     out float timeStamp,
-    out MoveDeltaFrameType type,
+    out EMoveDeltaFrameType type,
     out int index)
 {
     local int packed;
@@ -277,7 +277,7 @@ final function bool GetEvent(
     }
     packed = Timeline.PackedIndices[eventIndex];
     timeStamp = Timeline.Deltas[eventIndex];
-    type = MoveDeltaFrameType((packed >>> 24) & 255);
+    type = EMoveDeltaFrameType((packed >>> 24) & 255);
     index = packed & EventIndexMask;
     return true;
 }
@@ -340,14 +340,14 @@ private function CacheTimeline()
 {
     local int i, frameIndex, nextFrame, eventCount, packed;
     local float previousTime;
-    local MoveDeltaFrameType type;
+    local EMoveDeltaFrameType type;
 
     StateEventIndices.Length = 0;
     MoveTimes.Length = Moves.Length;
     eventCount = GetEventCount();
     for (i = 0; i < eventCount; ++i) {
         packed = Timeline.PackedIndices[i];
-        type = MoveDeltaFrameType(packed >>> 24);
+        type = EMoveDeltaFrameType(packed >>> 24);
         if (type != FT_Move) {
             if (type == FT_Spawn || type == FT_Died || type == FT_HealthChange || type == FT_PhysicsChange
                 || type == FT_EnterVehicle || type == FT_ExitVehicle || type == FT_SwitchWeapon || type == FT_BehindView) {
@@ -393,7 +393,7 @@ final function int FindMoveAtTime(float timeStamp)
     return low;
 }
 
-final function bool AppendEvent(float timeStamp, MoveDeltaFrameType type, optional int index)
+final function bool AppendEvent(float timeStamp, EMoveDeltaFrameType type, optional int index)
 {
     local int eventIndex;
 
@@ -465,7 +465,7 @@ private function int FindClassPath(out array<string> classPaths, string classPat
 final function AppendJump(float timeStamp, float timing, optional bool bDoubleJump, optional bool bEdgeJump)
 {
     local int index;
-    local MoveDeltaFrameType type;
+    local EMoveDeltaFrameType type;
 
     type = FT_Jump;
     if (bDoubleJump) {
@@ -544,7 +544,7 @@ final function TrimTimeline(int frameCount)
     for (eventIndex = GetEventCount() - 1; eventIndex >= 0; --eventIndex) {
         packed = Timeline.PackedIndices[eventIndex];
         index = packed & EventIndexMask;
-        switch (MoveDeltaFrameType(packed >>> 24)) {
+        switch (EMoveDeltaFrameType(packed >>> 24)) {
             case FT_Move:
                 if (index < frameCount) {
                     Timeline.Deltas.Length = eventIndex + 1;
@@ -602,33 +602,33 @@ static final function AppendCompressedMove(
         rotationFrames.Length = bufferLength;
     }
 
-    indexedMove.P = frame.P;
-    indexedMove.H = frame.H;
+    indexedMove.P = frame.Location;
+    indexedMove.H = frame.Health;
     if (moveIndex > 0) {
         previousMove = moves[moveIndex - 1];
     }
 
-    if (moveIndex > 0 && SameVector(frame.V, velocityFrames[previousMove.ChannelIndices.Pitch])) {
+    if (moveIndex > 0 && SameVector(frame.Velocity, velocityFrames[previousMove.ChannelIndices.Pitch])) {
         indexedMove.ChannelIndices.Pitch = previousMove.ChannelIndices.Pitch;
     } else {
         indexedMove.ChannelIndices.Pitch = velocityCount;
-        velocityFrames[velocityCount] = frame.V;
+        velocityFrames[velocityCount] = frame.Velocity;
         ++velocityCount;
     }
 
-    if (moveIndex > 0 && SameVector(frame.A, accelerationFrames[previousMove.ChannelIndices.Yaw])) {
+    if (moveIndex > 0 && SameVector(frame.Acceleration, accelerationFrames[previousMove.ChannelIndices.Yaw])) {
         indexedMove.ChannelIndices.Yaw = previousMove.ChannelIndices.Yaw;
     } else {
         indexedMove.ChannelIndices.Yaw = accelerationCount;
-        accelerationFrames[accelerationCount] = frame.A;
+        accelerationFrames[accelerationCount] = frame.Acceleration;
         ++accelerationCount;
     }
 
-    if (moveIndex > 0 && SameRotator(frame.R, rotationFrames[previousMove.ChannelIndices.Roll])) {
+    if (moveIndex > 0 && SameRotator(frame.Rotation, rotationFrames[previousMove.ChannelIndices.Roll])) {
         indexedMove.ChannelIndices.Roll = previousMove.ChannelIndices.Roll;
     } else {
         indexedMove.ChannelIndices.Roll = rotationCount;
-        rotationFrames[rotationCount] = frame.R;
+        rotationFrames[rotationCount] = frame.Rotation;
         ++rotationCount;
     }
 

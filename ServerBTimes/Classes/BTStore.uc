@@ -123,7 +123,7 @@ final function int FindPlayerTeam( BTClient_ClientReplication CRI )
 
     for( i = 0; i < Teams.Length; ++ i )
     {
-        if( PDat.IsUsingItemById( CRI.myPlayerSlot, Teams[i].ItemID ) )
+        if( PDat.IsUsingItemById( CRI.PlayerIndex, Teams[i].ItemID ) )
         {
             return i;
         }
@@ -137,7 +137,7 @@ final function bool AddPointsForTeam( MutBestTimes BT, BTClient_ClientReplicatio
     MRI.Teams[teamIndex].Points = Teams[teamIndex].Points;
     SaveConfig();
 
-    PDat.Player[CRI.myPlayerSlot].TeamPointsContribution += points;
+    PDat.Player[CRI.PlayerIndex].TeamPointsContribution += points;
     if( Teams[teamIndex].Points >= TeamPointsGoal )
     {
         TeamWon( BT, teamIndex );
@@ -188,25 +188,25 @@ final function TeamWon( MutBestTimes BT, int teamIndex )
         if( CRI == none )
             continue;
 
-        if( !PDat.Player[CRI.myPlayerSlot].bPendingTeamReward )
+        if( !PDat.Player[CRI.PlayerIndex].bPendingTeamReward )
             continue;
 
         CRI.EventTeamIndex = -1;
         RewardTeamPlayer( BT, CRI );
-        PDat.Player[CRI.myPlayerSlot].bPendingTeamReward = false;
-        PDat.Player[CRI.myPlayerSlot].TeamPointsContribution = 0;
+        PDat.Player[CRI.PlayerIndex].bPendingTeamReward = false;
+        PDat.Player[CRI.PlayerIndex].TeamPointsContribution = 0.0;
     }
 }
 
 final function RewardTeamPlayer( MutBestTimes BT, BTClient_ClientReplication CRI )
 {
-    local int playerSlot;
+    local int playerIndex;
     local float rewardScaling;
 
-    playerSlot = CRI.myPlayerSlot;
-    rewardScaling = PDat.Player[playerSlot].TeamPointsContribution / 10F;
-    PDat.GiveCurrencyPoints( BT, playerSlot, 100*rewardScaling, true );
-    PDat.AddExperience( BT, playerSlot, 200*rewardScaling );
+    playerIndex = CRI.PlayerIndex;
+    rewardScaling = PDat.Player[playerIndex].TeamPointsContribution / 10F;
+    PDat.GiveCurrencyPoints( BT, playerIndex, 100.0*rewardScaling, true );
+    PDat.AddExperience( BT, playerIndex, 200.0*rewardScaling );
     BTServer_TrialMode(CurMode).PerformItemDrop( PlayerController(CRI.Owner), FMin( 15.00*rewardScaling, 99.00 ) );
 }
 
@@ -241,7 +241,7 @@ final function bool HasATeamItem( BTClient_ClientReplication CRI )
 
     for( i = 0; i < Teams.Length; ++ i )
     {
-        if( PDat.HasItem( CRI.myPlayerSlot, Teams[i].ItemID ) )
+        if( PDat.HasItem( CRI.PlayerIndex, Teams[i].ItemID ) )
         {
             return true;
         }
@@ -552,13 +552,13 @@ final function GetPlayerItemMetadata(
 }
 
 /** Called when an item is activated/deactivated either through the store or via a programmatic function. */
-final function ItemToggled( int playerSlot, string itemID, bool status )
+final function ItemToggled( int playerIndex, string itemID, bool status )
 {
     local PlayerController PC;
     local BTClient_ClientReplication CRI;
     local int outTeamIndex;
 
-    PC = FindPCByPlayerSlot( playerSlot, CRI );
+    PC = FindControllerByPlayerIndex( playerIndex, CRI );
     if( PC != none )
     {
         switch( itemID )
@@ -580,7 +580,7 @@ final function ItemToggled( int playerSlot, string itemID, bool status )
                 }
 
                 // Give existing supporters their banner reward!
-                if( status && PDat.HasItem( playerSlot, Teams[outTeamIndex].ItemID ) && !PDat.HasItem( playerSlot, Teams[outTeamIndex].BannerItemID ) )
+                if( status && PDat.HasItem( playerIndex, Teams[outTeamIndex].ItemID ) && !PDat.HasItem( playerIndex, Teams[outTeamIndex].BannerItemID ) )
                 {
                     PDatManager.GiveItem( CRI, Teams[outTeamIndex].BannerItemID );
                 }
@@ -592,13 +592,13 @@ final function ItemToggled( int playerSlot, string itemID, bool status )
 }
 
 /** Called when an item is removed from a player either through selling or removal by an admin. */
-final function ItemRemoved( int playerSlot, string itemID )
+final function ItemRemoved( int playerIndex, string itemID )
 {
     switch( itemID )
     {
         case "perk_press_assistance":
             // Stimulate as if the item got toggled off.
-            ItemToggled( playerSlot, itemID, false ); // FIXME: Dangerous code.
+            ItemToggled( playerIndex, itemID, false ); // FIXME: Dangerous code.
             break;
     }
 }
@@ -671,22 +671,22 @@ private final function ApplyOwnedItems( Actor other, BTServer_PlayersData data, 
     local int i, j, itemSlot, curType;
     local bool bIsKnown;
     local array<string> addedTypes;
-    local int playerSlot;
+    local int playerIndex;
 
     // data.BT.FullLog( "ApplyOwnedItems(" @ other @ CRI @ target @ ")" );
-    playerSlot = CRI.myPlayerSlot;
-    if( playerSlot == -1 ) // Replication not yet ready!
+    playerIndex = CRI.PlayerIndex;
+    if( playerIndex == -1 ) // Replication not yet ready!
         return;
 
-    j = data.Player[playerSlot].Inventory.BoughtItems.Length;
+    j = data.Player[playerIndex].Inventory.BoughtItems.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( !data.Player[playerSlot].Inventory.BoughtItems[i].bEnabled )
+        if( !data.Player[playerIndex].Inventory.BoughtItems[i].bEnabled )
         {
             continue;
         }
 
-        itemSlot = FindItemByID( data.Player[playerSlot].Inventory.BoughtItems[i].ID );
+        itemSlot = FindItemByID( data.Player[playerIndex].Inventory.BoughtItems[i].ID );
         if( itemSlot == -1 || Items[itemSlot].Access == Vaulted || Items[itemSlot].ApplyOn != target )
         {
             continue;
@@ -780,15 +780,15 @@ private final function ApplyVariablesOn( Actor other, array<string> variables )
 
 final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplication CRI, int index, out string msg )
 {
-    local int playerSlot;
+    local int playerIndex;
 
     if (Items[index].Access == Vaulted) {
         msg = Items[index].Name @ "has been vaulted and can no longer be bought.";
         return false;
     }
 
-    playerSlot = CRI.myPlayerSlot;
-    if( PDat.HasItem( playerSlot, Items[index].Id ) )
+    playerIndex = CRI.PlayerIndex;
+    if( PDat.HasItem( playerIndex, Items[index].Id ) )
     {
         msg = "You do already own" @ Items[index].Name;
         return false;
@@ -806,7 +806,7 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
     switch( Items[index].Access )
     {
         case Buy:
-            if( !PDat.HasCurrencyPoints( playerSlot, Items[index].Cost ) )
+            if( !PDat.HasCurrencyPoints( playerIndex, Items[index].Cost ) )
             {
                 msg = "You do not have enough Liandri Credits to buy" @ Items[index].Name;
                 return false;
@@ -822,7 +822,7 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
             break;
 
         case Premium:
-            if( !PDat.Player[playerSlot].bHasPremium )
+            if( !PDat.Player[playerIndex].bHasPremium )
             {
                 msg = "Sorry" @ Items[index].Name @ "is only for admins and premium players!";
                 return false;

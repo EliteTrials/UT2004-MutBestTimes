@@ -11,6 +11,7 @@ var BTGhostController   Controller;
 var string              GhostName;
 var string              GhostChar;
 var int                 GhostPlayerId;
+var int                 GhostPlayerIndex;
 var BTGhostData         GhostData;
 var bool                GhostDisabled;
 var bool                bPersonalBest, bWatchReplay, bControlsWatchView;
@@ -91,9 +92,9 @@ private function AddMarkers()
         for (i = 0; i < moveCount; ++i)
         {
             GhostData.GetMoveData(i, move);
-            if ((marker == none && VSize(firstMove.P - move.P) >= MinimumFrameDistance)
-                || (marker != none && VSize(marker.Location - SpawnOffset - move.P) >= MinimumFrameDistance)) {
-                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
+            if ((marker == none && VSize(firstMove.Location - move.Location) >= MinimumFrameDistance)
+                || (marker != none && VSize(marker.Location - SpawnOffset - move.Location) >= MinimumFrameDistance)) {
+                marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = i;
                     marker.MoveTimeIndex = GhostData.GetMoveTime(i) / PlayFPS();
@@ -104,8 +105,8 @@ private function AddMarkers()
         if (GhostData.GetEventCount() > 0 && (marker == none || marker.MoveIndex != moveCount - 1)) {
             GhostData.GetMoveData(moveCount - 2, firstMove);
             GhostData.GetMoveData(moveCount - 1, move);
-            if (VSize(firstMove.P - move.P) > 1.0) {
-                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
+            if (VSize(firstMove.Location - move.Location) > 1.0) {
+                marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
                     marker.MoveTimeIndex = GhostData.GetMoveTime(moveCount - 1) / PlayFPS();
@@ -113,8 +114,8 @@ private function AddMarkers()
             }
         } else if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
             GhostData.GetMoveData(moveCount - 1, firstMove);
-            if (VSize(firstMove.P - move.P) > 1.0) {
-                marker = Spawn(GhostMarkerClass, self,, move.P + SpawnOffset, move.R);
+            if (VSize(firstMove.Location - move.Location) > 1.0) {
+                marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
                     marker.MoveTimeIndex = GhostData.PlayerRecordTime / PlayFPS();
@@ -212,7 +213,7 @@ final function int FindClosestMarkerFrame(vector location, out float distance)
                 continue;
             }
             GhostData.GetMoveData(i, move);
-            if (move.H <= 0) {
+            if (move.Health <= 0) {
                 continue;
             }
 
@@ -258,11 +259,11 @@ private function ConsiderFrame(int i, vector location, out int nearestFrame, out
     local BTGhostData.sGhostFrameDataType move;
 
     GhostData.GetMoveData(i, move);
-    if (move.H <= 0) {
+    if (move.Health <= 0) {
         return;
     }
 
-    delta = move.P + SpawnOffset - location;
+    delta = move.Location + SpawnOffset - location;
     candidateDistance = delta Dot delta;
     if (nearestFrame < 0 || candidateDistance < distance) {
         nearestFrame = i;
@@ -279,7 +280,7 @@ final function GetRelativeFrame(int frameIndex, out vector location, out rotator
 final function EPhysics GetFramePhysics(int frameIndex)
 {
     local BTGhostData.sGhostFrameDataType move;
-    local BTGhostData.MoveDeltaFrameType eventType;
+    local BTGhostData.EMoveDeltaFrameType eventType;
     local int stateIndex, stateValue;
     local float eventTime;
 
@@ -297,7 +298,7 @@ final function EPhysics GetFramePhysics(int frameIndex)
     }
 
     GhostData.GetMoveData(frameIndex, move);
-    if (Abs(move.V.Z) > 1.0 || Abs(move.A.Z) > 1.0) {
+    if (Abs(move.Velocity.Z) > 1.0 || Abs(move.Acceleration.Z) > 1.0) {
         return PHYS_Falling;
     }
 
@@ -598,25 +599,25 @@ private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset,
         p.ReplayPhysics = PHYS_None;
     }
     if (bLegacy || !bTimelineHasHealth) {
-        p.Health = move.H;
+        p.Health = move.Health;
         if (bLegacy || !bTimelineHasPresence) {
             p.bHidden = p.Health <= 0;
         }
     }
 
-    rot = move.R;
+    rot = move.Rotation;
     rot.Pitch = 0; // Pawns don't use pitch!
-    loc = move.P + spawnOffset;
-    if (!p.Move(loc - p.Location)) {
+    loc = move.Location + spawnOffset;
+    if (!p.Move(loc - p.Location) && p.ReplayVehicleClass == "") {
         p.SetLocation(loc);
     }
     p.SetRotation(rot);
-    p.SetViewRotation(move.R);
-    p.Velocity = move.V;
+    p.SetViewRotation(move.Rotation);
+    p.Velocity = move.Velocity;
     if ((bLegacy || !bTimelineHasPhysics) && p.Velocity.Z > 0 && p.Physics == PHYS_Walking) {
         p.SetPhysics(PHYS_Falling);
     }
-    p.Acceleration = move.A;
+    p.Acceleration = move.Acceleration;
     p.NetUpdateTime = p.Level.TimeSeconds - 1.0;
 }
 
@@ -628,7 +629,7 @@ private function float GetTimelineDuration()
 private function bool PlayTimeline(BTClient_Ghost p, int eventCount, float elapsed)
 {
     local float eventTime;
-    local BTGhostData.MoveDeltaFrameType eventType;
+    local BTGhostData.EMoveDeltaFrameType eventType;
     local int stateValue;
 
     if (bRestoreTimeline) {
@@ -680,7 +681,7 @@ private function RestoreTimelineState(BTClient_Ghost p, float timeStamp)
 {
     local int stateIndex, stateValue;
     local float eventTime;
-    local BTGhostData.MoveDeltaFrameType eventType;
+    local BTGhostData.EMoveDeltaFrameType eventType;
     local bool bHasPresence, bHasPhysics, bHasHealth, bHasWeapon, bHasVehicle, bHasCamera;
 
     p.ResetReplayState();
@@ -766,7 +767,7 @@ private function ClearTimelineState()
     bTimelineHasPhysics = false;
 }
 
-private function bool IsValidTimelinePayload(BTGhostData.MoveDeltaFrameType eventType, int stateValue)
+private function bool IsValidTimelinePayload(BTGhostData.EMoveDeltaFrameType eventType, int stateValue)
 {
     local int direction;
 
@@ -810,9 +811,9 @@ private function bool IsValidTimelinePayload(BTGhostData.MoveDeltaFrameType even
     return false;
 }
 
-private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.MoveDeltaFrameType eventType, int stateValue)
+private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFrameType eventType, int stateValue)
 {
-    local BTGhostData.MoveDeltaFrameType nextType;
+    local BTGhostData.EMoveDeltaFrameType nextType;
     local float nextTime;
     local int nextValue;
 

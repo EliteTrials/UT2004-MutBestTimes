@@ -208,9 +208,9 @@ private function BackfillMap(int mapIndex, optional int submittingRecord, option
         newMedals = AwardMedals(mapIndex, i, rank, averageTime);
         if (bNotify && i != submittingRecord && newMedals != 0) {
             client = none;
-            if (BT.FindPCByPlayerSlot(RDat.Rec[mapIndex].PSRL[i].PLs - 1, client) != none && client != none) {
+            if (BT.FindControllerByPlayerIndex(RDat.Rec[mapIndex].PSRL[i].PLs - 1, client) != none && client != none) {
                 client.ClientShowRecordMedals(GetDisplayMask(RDat, mapIndex, i), byte(newMedals),
-                    GetPlayerMedalTotal(client.myPlayerSlot));
+                    GetPlayerMedalTotal(client.PlayerIndex));
             }
         }
     }

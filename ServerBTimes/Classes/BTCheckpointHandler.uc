@@ -226,9 +226,7 @@ private function SetPersonalCheckpointCommand(PlayerController player)
 
 private function ProgressPersonalCheckpointAchievement(BTClient_ClientReplication client)
 {
-    if (client.myPlayerSlot >= 0) {
-        BT.PDatManager.ProgressAchievementByID(client.myPlayerSlot, 'clientspawn_1');
-    }
+    BT.PDatManager.ProgressAchievementByID(client.PlayerIndex, 'clientspawn_1');
 }
 
 final function bool IsClientSpawnPlayer( Pawn other )
@@ -372,11 +370,11 @@ private function string GetPlayerLevelName(BTClient_ClientReplication client)
 
 private function string GetPlayerGuid(BTClient_ClientReplication client)
 {
-    if (client == none || client.myPlayerSlot < 0 || client.myPlayerSlot >= BT.PDat.Player.Length) {
+    if (client == none || client.PlayerIndex < 0 || client.PlayerIndex >= BT.PDat.Player.Length) {
         return "";
     }
 
-    return BT.PDat.Player[client.myPlayerSlot].PLID;
+    return BT.PDat.Player[client.PlayerIndex].PLID;
 }
 
 private function bool LoadStorage(optional bool bCreate)
@@ -932,7 +930,7 @@ private function bool CaptureCheckpoint(
     NotifyCheckpointStateChanged(client, checkpointInfo);
 
     if (source != none && !IsCheckpointPractice(player)) {
-        BT.PDatManager.ProgressAchievementByType(client.myPlayerSlot, 'CheckpointUses', 1);
+        BT.PDatManager.ProgressAchievementByType(client.PlayerIndex, 'CheckpointUses', 1);
     }
 
     return true;
@@ -1612,7 +1610,7 @@ private function int ReattachRoundCheckpoint(BTClient_ClientReplication client)
 {
     local PlayerController player;
     local string guid;
-    local int i, playerSlot;
+    local int i;
 
     if (SupportsCheckpointHistory()) {
         return -1;
@@ -1622,13 +1620,6 @@ private function int ReattachRoundCheckpoint(BTClient_ClientReplication client)
         return -1;
     }
     guid = GetPlayerGuid(client);
-    if (guid == "" && client.myPlayerSlot < 0) {
-        // FindPlayerStart can run before the login callback initializes the client slot.
-        playerSlot = BT.FindPlayerSlot(player.GetPlayerIDHash());
-        if (playerSlot > 0) {
-            guid = BT.PDat.Player[playerSlot - 1].PLID;
-        }
-    }
     if (guid == "") {
         return -1;
     }
@@ -1660,7 +1651,7 @@ private function SaveActiveCheckpoint(Controller player, int index)
     if (frameCount <= 0) {
         CancelPendingGhostDraft(savedIndex, false);
         RetireGhostDraft(savedIndex);
-    } else if (!QueueGhostDraft(player, savedIndex, client.myPlayerSlot, frameCount)
+    } else if (!QueueGhostDraft(player, savedIndex, client.PlayerIndex, frameCount)
         && (Storage.SavedRuns[savedIndex].DraftPackageName != "" || FindPendingGhostDraft(savedIndex) >= 0)) {
         return;
     }
@@ -1906,7 +1897,7 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
         return true;
     }
 
-    playerId = BT.FindPlayerSlot(Storage.SavedRuns[savedIndex].PlayerGuid);
+    playerId = BT.FindPlayerId(Storage.SavedRuns[savedIndex].PlayerGuid);
     mapId = BT.RDat.FindRecord(Storage.SavedRuns[savedIndex].LevelName) + 1;
     if (playerId <= 0 || mapId <= 0) {
         DiscardPlayerRecording(player);

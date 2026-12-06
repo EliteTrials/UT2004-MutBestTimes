@@ -1633,14 +1633,13 @@ exec function UpdateToggleKey()
     OldKey = Key;
 }
 
-final function ObjectsInitialized( BTClient_MutatorReplicationInfo mutRep )
+final function ClientInitialized( BTClient_MutatorReplicationInfo mutRep )
 {
     local Pickup Key;
 
     // Process reset keys before other local interactions without replacing their player binds.
     SetFocus();
 
-    MRI = mutRep;
     myHUD = ViewportOwner.Actor.myHUD;
     if (myHUD != none && myHUD.IsA('HUD_Assault')) {
         // Don't mess with config variables, commented out.
@@ -1652,23 +1651,21 @@ final function ObjectsInitialized( BTClient_MutatorReplicationInfo mutRep )
         }
     }
 
-    if( MRI != None )
+    MRI = mutRep;
+    if( MRI.bKeyMap )
     {
-        if( MRI.bKeyMap )
+        foreach ViewportOwner.Actor.AllActors( class'Pickup', Key )
         {
-            foreach ViewportOwner.Actor.AllActors( class'Pickup', Key )
-            {
-                if( Key.IsA('LCAKeyPickup') )
-                    KeyPickupsList[KeyPickupsList.Length] = Key;
-            }
+            if( Key.IsA('LCAKeyPickup') )
+                KeyPickupsList[KeyPickupsList.Length] = Key;
         }
+    }
 
-        if( MRI.bSoloMap )
-        {
-            // Hide the existing assault "Objective completed" message, as we have replaced this with our own record message.
-            class'Message_Awards'.default.bComplexString = false;
-            class'Message_Awards'.default.PosY = -1.0;
-        }
+    if( MRI.bSoloMap )
+    {
+        // Hide the existing assault "Objective completed" message, as we have replaced this with our own record message.
+        class'Message_Awards'.default.bComplexString = false;
+        class'Message_Awards'.default.PosY = -1.0;
     }
 }
 

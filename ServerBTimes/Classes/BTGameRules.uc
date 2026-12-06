@@ -98,16 +98,6 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     }
 }
 
-private final function bool FindRoundEnd()
-{
-    local Trigger_ASRoundEnd TRoundEnd;
-
-    foreach AllActors( Class'Trigger_ASRoundEnd', TRoundEnd )
-        return true;
-
-    return false;
-}
-
 function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> damageType, vector HitLocation )
 {
     local Controller C;
@@ -204,7 +194,7 @@ final function RespawnPlayer( Pawn other )
 
 function ScoreKill(Controller Killer, Controller Killed)
 {
-    local int playerSlot;
+    local int playerIndex;
     local int expReward;
     local Controller C;
     local BTClient_ClientReplication CRI;
@@ -229,20 +219,20 @@ function ScoreKill(Controller Killer, Controller Killed)
                 if( PlayerController(C) != none && C.PlayerReplicationInfo != none &&
                     !C.PlayerReplicationInfo.bIsSpectator )
                 {
-                    playerSlot = BT.FastFindPlayerSlot( PlayerController(C) )-1;
-                    if( playerSlot != -1 )
+                    playerIndex = BT.FastFindPlayerIndex( PlayerController(C) );
+                    if( playerIndex != -1 )
                     {
-                        BT.PDat.AddExperience( BT, playerSlot, expReward );
+                        BT.PDat.AddExperience( BT, playerIndex, expReward );
                     }
                 }
             }
         }
         else
         {
-            playerSlot = BT.FastFindPlayerSlot( PlayerController(Killer) )-1;
-            if( playerSlot != -1 )
+            playerIndex = BT.FastFindPlayerIndex( PlayerController(Killer) );
+            if( playerIndex != -1 )
             {
-                BT.PDat.AddExperience( BT, playerSlot, expReward );
+                BT.PDat.AddExperience( BT, playerIndex, expReward );
             }
         }
     }
@@ -252,7 +242,6 @@ function ScoreKill(Controller Killer, Controller Killed)
 
 function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn instigatedBy, vector HitLocation, out vector Momentum, class<DamageType> DamageType )
 {
-    local int i, j;
     local BTClient_ClientReplication CRI;
 
     // Environmental damage can arrive without a pawn instigator (for example, a falling volume).
@@ -305,26 +294,7 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
 
             if( DamageType == Class'XWeapons.DamTypeShockBeam' || DamageType == Class'Onslaught.DamTypeONSGrenade')
             {
-                // Scan all hits and remove all clones.
-                j = Injureds.Length;
-                for( i = 0; i < j; ++ i )
-                {
-                    if( Injureds[i] == injured.Controller )
-                    {
-                        Injureds.Remove( i, 1 );
-                        LastHitsBy.Remove( i, 1 );
-                        -- j;
-                        -- i;
-                    }
-                }
-
-                j = LastHitsBy.Length;
-                LastHitsBy.Length = j + 1;
-                LastHitsBy[j] = instigatedBy.Controller;
-
-                j = Injureds.Length;
-                Injureds.Length = j + 1;
-                Injureds[j] = injured.Controller;
+                TrackContributions(injured, instigatedBy);
             }
         }
     }
@@ -368,4 +338,40 @@ private function bool IsValidPlayerStart( PlayerStart s )
 {
     // Despite configured with bEnabled=false, something is enabling them at run-time, so ensure that no player can spawn on any these two!
     return BTServer_CheckPointNavigation(s) == none;
+}
+
+private final function bool FindRoundEnd()
+{
+    local Trigger_ASRoundEnd TRoundEnd;
+
+    foreach AllActors( Class'Trigger_ASRoundEnd', TRoundEnd )
+        return true;
+
+    return false;
+}
+
+private function TrackContributions(Pawn injured, Pawn instigatedBy)
+{
+    local int i, j;
+
+    // Scan all hits and remove all clones.
+    j = Injureds.Length;
+    for( i = 0; i < j; ++ i )
+    {
+        if( Injureds[i] == injured.Controller )
+        {
+            Injureds.Remove( i, 1 );
+            LastHitsBy.Remove( i, 1 );
+            -- j;
+            -- i;
+        }
+    }
+
+    j = LastHitsBy.Length;
+    LastHitsBy.Length = j + 1;
+    LastHitsBy[j] = instigatedBy.Controller;
+
+    j = Injureds.Length;
+    Injureds.Length = j + 1;
+    Injureds[j] = injured.Controller;
 }

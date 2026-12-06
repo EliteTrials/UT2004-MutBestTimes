@@ -130,7 +130,7 @@ event int Main(string Parms)
                 }
                 for (j = 0; j < moveCounts[i]; ++j) {
                     ghostData[i].GetMoveData(j, frame);
-                    legacyChecksum += frame.P.X + frame.V.X + frame.A.X + frame.R.Yaw + frame.H;
+                    legacyChecksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X + frame.Rotation.Yaw + frame.Health;
                 }
             }
         }
@@ -158,7 +158,7 @@ event int Main(string Parms)
                 }
                 for (j = 0; j < moveCounts[i]; ++j) {
                     ghostData[i].GetMoveData(j, frame);
-                    v6Checksum += frame.P.X + frame.V.X + frame.A.X + frame.R.Yaw + frame.H;
+                    v6Checksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X + frame.Rotation.Yaw + frame.Health;
                 }
             }
         }

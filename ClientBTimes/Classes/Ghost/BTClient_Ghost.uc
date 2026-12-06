@@ -814,6 +814,7 @@ defaultproperties
     bIgnoreTerminalVelocity=true
     bIgnoreForces=true
     bIgnoreOutOfWorld=true
+    bIgnoreVehicles=true
     bSimulateGravity=true
     bNoVelocityUpdate=true
     bCanWalkOffLedges=true

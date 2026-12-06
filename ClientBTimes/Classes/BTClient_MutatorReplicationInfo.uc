@@ -136,14 +136,14 @@ simulated function InitializeClient()
     PC = Level.GetLocalPlayerController();
     if( PC != none && PC.Player != none && PC.PlayerReplicationInfo != none )
     {
-        Inter = BTClient_Interaction(PC.Player.InteractionMaster.AddInteraction( string(Class'BTClient_Interaction'), PC.Player ));
-        Inter.ObjectsInitialized( self );
-
         if( CR == none )
         {
             CR = Class'BTClient_ClientReplication'.static.GetCRI(PC.PlayerReplicationInfo);
             CR.MRI = self;
         }
+
+        Inter = BTClient_Interaction(PC.Player.InteractionMaster.AddInteraction( string(Class'BTClient_Interaction'), PC.Player ));
+        Inter.ClientInitialized( self );
 
         bHasInitialized = true;
         SetTimer( 0, false );

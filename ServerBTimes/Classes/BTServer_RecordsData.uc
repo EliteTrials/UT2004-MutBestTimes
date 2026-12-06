@@ -395,6 +395,7 @@ final function MergeDataFrom( BTServer_PlayersData PDat, BTServer_RecordsData ot
     }
 }
 
+// TODO: Rename to CreateMapIndex
 final function int CreateRecord(string mapName, int registeredAt)
 {
     local int i;
@@ -406,6 +407,7 @@ final function int CreateRecord(string mapName, int registeredAt)
     return i;
 }
 
+// TODO: Rename to DeleteMapIndex
 final function DeleteMapRecord(int mapIndex)
 {
     local int i, j, sublevelIndex;
@@ -423,6 +425,8 @@ final function DeleteMapRecord(int mapIndex)
     }
 }
 
+// Returns the map index for the given map name, -1 if none.
+// TODO: Rename to FindMapIndex
 final function int FindRecord( string mapName )
 {
     local int i;
@@ -439,8 +443,7 @@ final function int FindRecord( string mapName )
 
 final function bool HasMapPersonalBest(int mapIndex, int playerId)
 {
-    return playerId > 0
-        && (FindRecordSlot(mapIndex, playerId) >= 0 || HasSubLevelPersonalBest(mapIndex, playerId));
+    return FindRecordSlot(mapIndex, playerId) >= 0 || HasSubLevelPersonalBest(mapIndex, playerId);
 }
 
 private function bool HasSubLevelPersonalBest(int mapIndex, int playerId)
@@ -449,8 +452,7 @@ private function bool HasSubLevelPersonalBest(int mapIndex, int playerId)
 
     for (i = 0; i < Rec[mapIndex].SubLevels.Length; ++i) {
         levelIndex = Rec[mapIndex].SubLevels[i];
-        if (levelIndex >= 0 && levelIndex < Rec.Length && levelIndex != mapIndex
-            && FindRecordSlot(levelIndex, playerId) >= 0) {
+        if (FindRecordSlot(levelIndex, playerId) >= 0) {
             return true;
         }
     }
@@ -508,6 +510,7 @@ final function PopulateMapVoteStats(
     }
 }
 
+// TODO: Rename to FindMapIndexByPartialName
 final function int FindRecordMatch( string mapName )
 {
     local int i;
@@ -527,7 +530,7 @@ final function int FindRecordMatch( string mapName )
     return -1;
 }
 
-// Basically FindRecordByPlayerId
+// TODO: Rename to FindMapRecordIndex
 final function int FindRecordSlot( int mapIndex, int playerId )
 {
     local int i, j;
@@ -547,6 +550,7 @@ final function int FindRecordSlot( int mapIndex, int playerId )
     return -1;
 }
 
+// TODO: Rename to FindMapIndexByPlayerIndex
 final function int FindRecordByPlayerIndex( int mapIndex, int playerIndex )
 {
     local int i;

@@ -182,11 +182,11 @@ private function CaptureMove(float timeStamp, Pawn body)
 {
     local BTGhostData.sGhostFrameDataType frame;
 
-    frame.H = body.Health;
-    frame.P = body.Location;
-    frame.V = body.Velocity;
-    frame.A = body.Acceleration;
-    frame.R = Player.Rotation;
+    frame.Health = body.Health;
+    frame.Location = body.Location;
+    frame.Velocity = body.Velocity;
+    frame.Acceleration = body.Acceleration;
+    frame.Rotation = Player.Rotation;
     if (!Timeline.AppendEvent(timeStamp, FT_Move, FrameIndex)) {
         return;
     }

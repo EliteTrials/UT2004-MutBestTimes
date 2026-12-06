@@ -46,17 +46,17 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
     }
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
-    super.PlayerCompletedMap( player, playerSlot, playSeconds );
+    super.PlayerCompletedMap( player, playerIndex, playSeconds );
 
     // Completed a regular map.
-    PDatManager.ProgressAchievementByID( playerSlot, 'mode_2' );
+    PDatManager.ProgressAchievementByID( playerIndex, 'mode_2' );
     // Has 10 or more regular records.
-    if( PDat.FindAchievementStatusByID( playerSlot, 'records_4' ) == -1 && CountRecordsNum( regularNum, playerSlot ) >= 10 )
+    if( PDat.FindAchievementStatusByID( playerIndex, 'records_4' ) == -1 && CountRecordsNum( regularNum, playerIndex ) >= 10 )
     {
         // Regular gamer.
-        PDatManager.ProgressAchievementByID( playerSlot, 'records_4' );
+        PDatManager.ProgressAchievementByID( playerIndex, 'records_4' );
     }
 }
 

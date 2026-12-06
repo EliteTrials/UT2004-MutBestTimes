@@ -86,32 +86,32 @@ function NotifyUpdate()
 }
 
 /** Notify that a record was set/updated. */
-function NotifyRecordSet( int mapIndex, int playerSlot, float newTime )
+function NotifyRecordSet( int mapIndex, int playerId, float newTime )
 {
     SetCode( RSetCode );
     AddParam( TrialMode, CurMode.ModePrefix );                      // STR, GTR, RTR
     AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
     AddParam( TrialMapTime, newTime );                              // in float i.e. 61323.74
-    //class'HttpUtil'.static.ReplaceChar( PDat.Player[playerSlot-1].PLNAME, "&", "&amp;");
-    AddParam( TrialPlayerName, Eval( bStripNameColors, %PDat.Player[playerSlot-1].PLNAME, PDat.Player[playerSlot-1].PLNAME ) );
-    AddParam( TrialPlayerGUID, PDat.Player[playerSlot-1].PLID );
+    //class'HttpUtil'.static.ReplaceChar( PDat.Player[playerId-1].PLNAME, "&", "&amp;");
+    AddParam( TrialPlayerName, Eval( bStripNameColors, %PDat.Player[playerId-1].PLNAME, PDat.Player[playerId-1].PLNAME ) );
+    AddParam( TrialPlayerGUID, PDat.Player[playerId-1].PLID );
     Send();
 }
 
 /** Notify that a record was completely deleted. Note:The record slot is actually re-created with empty data if it was deleted while the map was active. */
-function NotifyRecordDeleted( int recSlot )
+function NotifyRecordDeleted( int mapIndex )
 {
     SetCode( RDelCode );
-    AddParam( TrialMapName, RDat.Rec[recSlot].TMN );
+    AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
     Send();
 }
 
 /** Notify that a solo(not to be confused with all the records in a solo map!) record has been deleted. */
-function NotifySoloRecordDeleted( int recSlot, int soloSlot )
+function NotifySoloRecordDeleted( int mapIndex, int recordIndex )
 {
     SetCode( RDelCode );
-    AddParam( TrialMapName, RDat.Rec[recSlot].TMN );
-    AddParam( TrialPlayerGUID, PDat.Player[RDat.Rec[recSlot].PSRL[soloSlot].PLs-1].PLID );
+    AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
+    AddParam( TrialPlayerGUID, PDat.Player[RDat.Rec[mapIndex].PSRL[recordIndex].PLs-1].PLID );
     Send();
 }
 

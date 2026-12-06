@@ -288,9 +288,9 @@ final function Act(BTClient_ClientReplication client, int requestId, int mapInde
         if (recordIndex < 0) {
             status = "Set a personal best on this trial first.";
         } else if (action == 1) {
-            if (BT.PDat.ToggleMedalTargetPin(client.myPlayerSlot + 1, mapIndex + 1)) {
+            if (BT.PDat.ToggleMedalTargetPin(client.PlayerIndex + 1, mapIndex + 1)) {
                 BT.PDatManager.MarkDirty();
-                bPinned = BT.PDat.IsMedalTargetPinned(client.myPlayerSlot + 1, mapIndex + 1);
+                bPinned = BT.PDat.IsMedalTargetPinned(client.PlayerIndex + 1, mapIndex + 1);
                 query = FindClientQuery(client);
                 if (query != none) {
                     query.UpdatePinState(mapIndex, mapName, bPinned);

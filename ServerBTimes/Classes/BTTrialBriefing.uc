@@ -239,7 +239,7 @@ static final function CaptureLoginRecap(
     local array<BTServer_RecentRecordsData.sLostRecord> lostRecords;
     local string line;
 
-    playerIndex = client.myPlayerSlot;
+    playerIndex = client.PlayerIndex;
     recap.bHasBaseline = BT.PDat.Player[playerIndex].Played > 1;
     if (recap.bHasBaseline) {
         if (BT.PDat.Player[playerIndex].PLARank > 0 && BT.PDat.Player[playerIndex].LastKnownRank >= 0
@@ -286,11 +286,11 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
     local BTClient_ClientReplication.sDailyTrophy trophy;
     local BTChallenges challenges;
     local BTClient_LevelReplication improveLevel;
-    local int playerSlot, today, i, improveRecord;
+    local int playerIndex, today, i, improveRecord;
     local string lostMaps;
 
-    playerSlot = client.myPlayerSlot;
-    if (playerSlot < 0 || playerSlot >= BT.PDat.Player.Length) {
+    playerIndex = client.PlayerIndex;
+    if (playerIndex < 0 || playerIndex >= BT.PDat.Player.Length) {
         return;
     }
 
@@ -316,13 +316,13 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
     briefing.DailyTrophiesResetSeconds = 86400
         - (BT.Level.Hour*3600 + BT.Level.Minute*60 + BT.Level.Second);
     briefing.Recap = client.BriefingRecap;
-    briefing.Recap.Medals = BT.Medals.GetPlayerMedalTotal(playerSlot);
+    briefing.Recap.Medals = BT.Medals.GetPlayerMedalTotal(playerIndex);
     briefing.Recap.MedalChange += briefing.Recap.Medals - client.BriefingRecap.Medals;
     lostMaps = briefing.Recap.LostMaps;
     briefing.Recap.LostMaps = "";
-    briefing.Rank = BT.PDat.Player[playerSlot].PLARank;
-    briefing.Rating = BT.PDat.Player[playerSlot].PLPoints[0];
-    briefing.RankedRecords = BT.PDat.Player[playerSlot].PLRankedRecords[0];
+    briefing.Rank = BT.PDat.Player[playerIndex].PLARank;
+    briefing.Rating = BT.PDat.Player[playerIndex].PLPoints[0];
+    briefing.RankedRecords = BT.PDat.Player[playerIndex].PLRankedRecords[0];
     if (BT.Ranks != none) {
         briefing.RequiredRecords = BT.Ranks.GetMinPlayerRecords();
     }
@@ -342,7 +342,7 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
             trophy.MapName = challenges.TodayChallenges[i];
             trophy.Description = Repl(challenges.DailyChallenge.Description, "%MAPNAME%", trophy.MapName);
             trophy.Credits = challenges.DailyChallenge.Points;
-            trophy.bEarned = BT.PDat.HasTrophy(playerSlot,
+            trophy.bEarned = BT.PDat.HasTrophy(playerIndex,
                 Repl(challenges.DailyChallenge.ID, "%MAPNAME%", trophy.MapName));
             client.ClientReceiveDailyTrophy(trophy);
         }

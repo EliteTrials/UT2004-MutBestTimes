@@ -18,7 +18,7 @@ event Timer()
 
     if( client != None )
     {
-        playerIndex = MutBestTimes(Owner).FastFindPlayerSlot( Client )-1;
+        playerIndex = MutBestTimes(Owner).FastFindPlayerIndex( Client );
         if( playerIndex != -1 )
         {
             MutBestTimes(Owner).UpdatePlayerStand( Client, playerIndex, true );

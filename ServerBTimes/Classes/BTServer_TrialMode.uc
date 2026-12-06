@@ -208,10 +208,10 @@ function PerformItemDrop( PlayerController player, float bonus )
     if( chance >= FRand()*100 )
     {
         itemName = Store.Items[itemIndex].Name;
-        if( PDat.HasItem( LRI.myPlayerSlot, Store.Items[itemIndex].ID ) )
+        if( PDat.HasItem( LRI.PlayerIndex, Store.Items[itemIndex].ID ) )
         {
             resalcePrice = Store.GetResalePrice( itemIndex );
-            PDat.GiveCurrencyPoints( Outer, LRI.myPlayerSlot, resalcePrice );
+            PDat.GiveCurrencyPoints( Outer, LRI.PlayerIndex, resalcePrice );
             SendSucceedMessage( player, "You found" @ resalcePrice @ "LC" );
             s = "%PLAYER% found" @ resalcePrice @ "LC";
         }
@@ -235,7 +235,7 @@ function float GetItemDropChance( BTClient_ClientReplication LRI, int itemIndex,
     {
         dropChance += 0.05;
     }
-    if( PDat.HasItem( LRI.myPlayerSlot, "drop_bonus_1" ) )
+    if( PDat.HasItem( LRI.PlayerIndex, "drop_bonus_1" ) )
     {
         dropChance += 0.05;
     }
