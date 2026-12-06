@@ -221,6 +221,7 @@ private function UpdateButtons()
     if (bReady) {
         PinButton.Caption = Eval(Rows[selected].bPinned, "Unpin", "Pin Trial");
         PlayButton.Caption = Eval(Rows[selected].bHere || PlayerOwner().Level.NetMode == NM_Standalone, "Play", "Vote");
+        PlayButton.Style = Controller.GetStyle(Eval(PlayButton.Caption == "Play", "BTPlayButton", "BTButton"), PlayButton.FontScale);
     }
 }
 

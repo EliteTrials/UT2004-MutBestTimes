@@ -44,7 +44,8 @@ private function ReceiveBriefing(BTClient_ClientReplication briefingClient)
     }
 
     briefing = Client.TrialBriefing;
-    PlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play"));
+    PlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Play, Improve", "Play"));
+    PlayButton.Style = Controller.GetStyle(Eval(briefing.bImprove, "BTPlayButton", "BTButton"), PlayButton.FontScale);
     PlayButton.SetVisibility(briefing.WeeklyMap != "");
     RaceCheck.SetVisibility(briefing.WeeklyMap != "" && briefing.bCanRacePersonalBest);
     if (briefing.WeeklyMap != "") {

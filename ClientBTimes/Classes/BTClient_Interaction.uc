@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 727;
+const BTClientBuildRevision = 751;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1605,6 +1605,7 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CheckBox', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY2SectionHeaderTop', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Button', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_PlayButton', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_TabButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CloseButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ContextMenu', true );
@@ -4256,8 +4257,8 @@ private function float DrawHUDRecordRow(
 {
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
-    local float flagWidth, flagHeight, nameX, timeX, iconRight, iconSize, medalWidth, medalHeight;
-    local bool bShowGhostIcon, bShowCheckpointIcon;
+    local float flagWidth, flagHeight, nameX, timeX, iconRight, iconSize, medalWidth, medalHeight, ghostSize;
+    local bool bShowGhostIcon, bShowCheckpointIcon, bGhostInFlagSlot;
     local Color timeColor, nameColor;
 
     rankText = string(row.Rank);
@@ -4266,10 +4267,10 @@ private function float DrawHUDRecordRow(
     if (referenceTime > 0.0 && row.Rank > 1 && !bPersonalBest && row.RecordTime != referenceTime) {
         if (row.RecordTime < referenceTime) {
             timeText = "-" $ FormatTimeCompact(referenceTime - row.RecordTime);
-            timeColor = default.TimeCheckColor;
+            timeColor = class'BTStaticUtils'.default.RecordDeltaFasterColor;
         } else {
             timeText = "+" $ FormatTimeCompact(row.RecordTime - referenceTime);
-            timeColor = default.TimeNegativeColor;
+            timeColor = class'BTStaticUtils'.default.RecordDeltaSlowerColor;
         }
     } else {
         timeText = FormatTimeCompact(row.RecordTime);
@@ -4279,13 +4280,12 @@ private function float DrawHUDRecordRow(
     height = FMax(textHeight, timeHeight) + 8.0*scale;
     iconSize = FMax(textHeight, 12.0*scale);
     iconRight = x + width - 8.0*scale;
-    bShowGhostIcon = bGhost || (BTConfig.bShowRecordIcons && row.bHasGhost);
+    bGhostInFlagSlot = bGhost && !BTConfig.bShowRecordIcons;
+    bShowGhostIcon = BTConfig.bShowRecordIcons && (bGhost || row.bHasGhost);
     bShowCheckpointIcon = BTConfig.bShowRecordIcons && row.bCheckpointTime;
     timeX = iconRight - timeWidth;
-    if (BTConfig.bShowRecordIcons || bGhost) {
-        timeX -= iconSize + 11.0*scale;
-    }
     if (BTConfig.bShowRecordIcons) {
+        timeX -= iconSize + 11.0*scale;
         medalHeight = FMin(iconSize*0.78, height - 2.0*scale);
         medalWidth = medalHeight*3.75 + 2.0*scale;
         // Reserve a full stack and both indicators so every row shares the same time column.
@@ -4310,13 +4310,19 @@ private function float DrawHUDRecordRow(
     class'BTClient_CountryFlags'.static.GetCountryFlagSize(textHeight/scale, flagWidth, flagHeight);
     flagWidth *= scale;
     flagHeight *= scale;
-    if (!bPersonalBest && flag == none) {
-        flag = GetHUDRecordFlag(row.CountryCode);
-    }
-    if (!bPersonalBest && flag != none) {
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(nameX, y + (height - flagHeight)*0.5);
-        C.DrawTile(flag, flagWidth, flagHeight, 0, 0, 128, 96);
+    if (bGhostInFlagSlot) {
+        ghostSize = FMin(iconSize, flagWidth);
+        class'BTStaticUtils'.static.DrawRecordIndicators(
+            C, nameX + (flagWidth + ghostSize)*0.5, y + (height - ghostSize)*0.5, ghostSize, true, false);
+    } else if (!bPersonalBest) {
+        if (flag == none) {
+            flag = GetHUDRecordFlag(row.CountryCode);
+        }
+        if (flag != none) {
+            C.DrawColor = class'HUD'.default.WhiteColor;
+            C.SetPos(nameX, y + (height - flagHeight)*0.5);
+            C.DrawTile(flag, flagWidth, flagHeight, 0, 0, 128, 96);
+        }
     }
     nameX += flagWidth + 6.0*scale;
     playerName = class'BTStaticUtils'.static.FitMessageText(C, playerName, timeX - nameX - 6.0*scale,, bPersonalBest);

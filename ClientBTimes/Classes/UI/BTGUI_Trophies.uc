@@ -162,7 +162,8 @@ function InternalOnDrawTrophyItem(Canvas C, int Item, float X, float Y, float W,
         return;
     }
 
-    class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon, CRI.Trophies[Item].Title, X, Y, W, H, true, bSelected || bPending);
+    class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon,
+        class'BTStaticUtils'.static.TrophyCardTitle(CRI.Trophies[Item].Title), X, Y, W, H, true, bSelected || bPending);
 }
 
 function bool InternalOnDrawDetails(Canvas C)

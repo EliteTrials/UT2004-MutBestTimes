@@ -653,6 +653,7 @@ private function ReceiveBriefing()
     }
     CurrentTrialPreviewStatus.Caption = "No screenshot available";
     CurrentTrialPlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play"));
+    CurrentTrialPlayButton.Style = Controller.GetStyle(Eval(briefing.bImprove, "BTPlayButton", "BTButton"), CurrentTrialPlayButton.FontScale);
     PersonalBestLabel.Caption = "Personal Best";
     if (briefing.bImprove) {
         if (briefing.bHasImproveRecord) {
@@ -920,7 +921,7 @@ private function DrawBriefingItem(
         class'BTStaticUtils'.static.DrawTrophyCard(
             C,
             TrophyIcon,
-            TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName),
+            class'BTStaticUtils'.static.TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName),
             X,
             Y,
             W,
@@ -931,14 +932,6 @@ private function DrawBriefingItem(
             "EARNED",
             "READY");
     }
-}
-
-private function string TrophyCardTitle(string mapName)
-{
-    if (Left(Locs(mapName), 4) == "str-" || Left(Locs(mapName), 4) == "rtr-" || Left(Locs(mapName), 4) == "gtr-") {
-        return Mid(mapName, 4);
-    }
-    return mapName;
 }
 
 private function string SignedNumber(float value)
@@ -984,7 +977,8 @@ private function SelectBriefingItem(GUIComponent sender)
     trophy = Client.DailyTrophies[item - achievementCount];
     SelectedTrophyMap = trophy.MapName;
     TrophyList.SetHint(trophy.MapName);
-    TrophyDetails.MyScrollText.SetContent(trophy.MapName $ "|" $ Repl(trophy.Description, trophy.MapName, TrophyCardTitle(trophy.MapName)) $ "|"
+    TrophyDetails.MyScrollText.SetContent(trophy.MapName $ "|"
+        $ Repl(trophy.Description, trophy.MapName, class'BTStaticUtils'.static.TrophyCardTitle(trophy.MapName)) $ "|"
         $ Eval(trophy.bEarned, "Earned", "Ready") $ "    Reward  1 trophy + " $ trophy.Credits $ " LC");
 }
 

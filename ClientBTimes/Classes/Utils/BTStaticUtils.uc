@@ -4,8 +4,20 @@
 class BTStaticUtils extends Object;
 
 var const Color PersonalBestColor, RacingBestTimeColor;
+var const Color RecordDeltaFasterColor, RecordDeltaSlowerColor;
 var const Color RecordMedalColors[8];
 var localized string PersonalBestLabel, CompactPersonalBestLabel;
+
+static final function string TrophyCardTitle(string title)
+{
+    local int prefixEnd;
+
+    prefixEnd = InStr(title, "-");
+    if (prefixEnd > 0) {
+        return Mid(title, prefixEnd + 1);
+    }
+    return title;
+}
 
 static final function string GetRecordTimeSortKey(float time)
 {
@@ -452,8 +464,6 @@ final static function DrawTrophyCard(
     C.bCenter = oldCenter;
 }
 
-#include classes/BTColorHashUtil.uci
-
 static final function string GetRecordMedalName(int tier)
 {
     switch (tier) {
@@ -830,16 +840,23 @@ static final function DrawRecordIndicators(
     C.Style = 1;
 }
 
+#include classes/BTColorHashUtil.uci
+
 defaultproperties
 {
+    PersonalBestLabel="Personal Best"
+    CompactPersonalBestLabel="Pers. Best"
+
+    RecordDeltaFasterColor=(R=131,G=131,B=231,A=255)
+    RecordDeltaSlowerColor=(R=231,G=131,B=131,A=255)
+
     RecordMedalColors(1)=(R=48,G=122,B=245,A=255)
     RecordMedalColors(2)=(R=116,G=133,B=154,A=255)
     RecordMedalColors(3)=(R=226,G=114,B=72,A=255)
     RecordMedalColors(4)=(R=191,G=128,B=65,A=255)
     RecordMedalColors(5)=(R=192,G=216,B=236,A=255)
     RecordMedalColors(6)=(R=242,G=185,B=55,A=255)
-    PersonalBestLabel="Personal Best"
-    CompactPersonalBestLabel="Pers. Best"
+
     PersonalBestColor=(R=66,G=210,B=123,A=255)
     RacingBestTimeColor=(R=255,G=209,B=104,A=255)
 }

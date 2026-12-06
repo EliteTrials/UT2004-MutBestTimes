@@ -1177,7 +1177,8 @@ static final function DrawAchievementCard(
 
     C.Style = 1;
     C.DrawColor = #0xF4F7FAFF;
-    titleHeight = DrawAchievementText(C, achievement.Title, contentX, 12, titleWidth, titleLines, true);
+    titleHeight = DrawAchievementText(C, class'BTStaticUtils'.static.TrophyCardTitle(achievement.Title),
+        contentX, 12, titleWidth, titleLines, true);
     if (bPersonalTitle) {
         C.DrawColor = #0xFFD45CFF;
         C.SetPos(W - badgeWidth - 10, 8);

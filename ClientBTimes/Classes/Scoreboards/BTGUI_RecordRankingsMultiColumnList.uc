@@ -226,6 +226,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local GUIStyles DrawStyle;
     local float xl, yl;
     local string timeText, deltaText;
+    local Color timeColor;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local int sortItem, medals;
 
@@ -341,7 +342,10 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.ClipX = oldClipX;
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 3 );
+    timeColor = GetColumnColor(3);
+    if (bItemHasStar && !bItemIsClientSpawn) {
+        timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
+    }
     reservedIconWidth = 0;
     if (bItemHasPersonalTime) {
         reservedIconWidth += H + 2;
@@ -370,7 +374,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
             CellLeft,
             Y + (H - yl)*0.5,
             timeText,
-            GetColumnColor(3),
+            timeColor,
             timeWidth
         );
     }
@@ -387,7 +391,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
                         CellLeft + xl + 4,
                         Y + (H - yl)*0.5,
                         deltaText,
-                        #0xE78383FF,
+                        class'BTStaticUtils'.default.RecordDeltaSlowerColor,
                         deltaWidth
                     );
                 }
@@ -403,7 +407,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
                         CellLeft + xl + 4,
                         Y + (H - yl)*0.5,
                         deltaText,
-                        #0x8383E7FF,
+                        class'BTStaticUtils'.default.RecordDeltaFasterColor,
                         deltaWidth
                     );
                 }
