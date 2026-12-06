@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 804;
+const BTClientBuildRevision = 805;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -223,27 +223,6 @@ exec function PreferedColorDialog()
 exec function SetYOffsetScale( float newScale )
 {
     YOffsetScale = newScale;
-}
-
-exec function ShowBestTimes()
-{
-    local string FPage;
-
-    FPage = MRI.RankingPage;
-    if( FPage != "" )
-    {
-        if( InStr( FPage, "http://" ) != -1 )
-        {
-            ConsoleCommand( "EndFullScreen" );
-            ConsoleCommand( "open"@FPage );
-            return;
-        }
-
-        FPage = "http://"$FPage;
-        ConsoleCommand( "EndFullScreen" );
-        ConsoleCommand( "open"@FPage );
-    }
-    else SendConsoleMessage( "Sorry ShowBestTimes is not available on this server!" );
 }
 
 exec function edit_Trailer()
@@ -3500,9 +3479,6 @@ function PostRender( Canvas C )
 
                 S = MRI.PlayersBestTimes;
                 DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale);
-
-                S = MRI.PointsReward;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.15), "Score", S, true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale);
                 break;
 
             case RS_Failure:

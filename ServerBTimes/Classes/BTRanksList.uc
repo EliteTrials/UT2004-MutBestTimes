@@ -9,7 +9,7 @@ function Sort(MutBestTimes BT)
     local BTServer_PlayersData PDat;
 
     count = Items.Length;
-    if (count < 2) {
+    if (count == 0) {
         return;
     }
 
@@ -19,7 +19,7 @@ function Sort(MutBestTimes BT)
         points[i] = PDat.Player[Items[i]].PLPoints[RanksTable];
     }
 
-    for (i = 0; i < count - 1; ++i) {
+    for (i = 0; i < count; ++i) {
         bestIndex = i;
         for (candidate = i + 1; candidate < count; ++candidate) {
             if (points[candidate] > points[bestIndex]) {
@@ -28,9 +28,11 @@ function Sort(MutBestTimes BT)
         }
 
         playerIndex = Items[bestIndex];
-        Items[bestIndex] = Items[i];
-        Items[i] = playerIndex;
-        points[bestIndex] = points[i];
+        if (bestIndex != i) {
+            Items[bestIndex] = Items[i];
+            Items[i] = playerIndex;
+            points[bestIndex] = points[i];
+        }
 
         switch (RanksTable) {
             case 0:

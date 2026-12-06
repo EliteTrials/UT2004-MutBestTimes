@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 636;
+const BTServerBuildRevision             = 638;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -4125,7 +4125,6 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             {
                 MRI.PlayersBestTimes = "None";
                 UpdateEndMsg( "Record Erased!" );
-                MRI.PointsReward = "NULL";
             }
 
             UpdateLevelReplicationState( UsedSlot );
@@ -4601,7 +4600,6 @@ function MatchStarting()
         ++ RDat.Rec[UsedSlot].Played;
     }
 
-    MRI.ObjectiveTotalTime = 0;
     MRI.RecordState = RS_Active;
     UpdateEndMsg( "" );   // Erase
 
@@ -4718,19 +4716,8 @@ private function SetSoloRecordTime( PlayerController player, int mapIndex, int r
 
 final function ObjectiveCompleted( PlayerReplicationInfo PRI, float score )
 {
-    local BTClient_ClientReplication CR;
-
     if (PRI == none || (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(Controller(PRI.Owner)))) {
         return;
-    }
-
-    if( !bSoloMap )
-    {
-        CR = GetRep( Controller(PRI.Owner) );
-        if( CR != none )
-        {
-            MRI.ObjectiveTotalTime += Level.TimeSeconds - CR.RunTimer.StartedAt;
-        }
     }
 
     // Bot?
@@ -5328,9 +5315,9 @@ final private function bool SubmitPlayerTime(
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
     local int checkpoints, checkpointRespawns, previousRank;
-    local int i, playerId, PLi, l, playerIndex;
+    local int playerId, playerRecordIndex, storeTeamIndex, playerIndex;
     local byte oldMedals, recordMedals, newMedals;
-    local float previousRecordTime, score, finishDiff;
+    local float previousRecordTime, finishDiff;
     local int numObjectives;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
@@ -5372,19 +5359,19 @@ final private function bool SubmitPlayerTime(
     }
 
     bWasRanked = RDat.IsRankedMap(mapIndex);
-    PLi = RDat.FindRecordSlot( mapIndex, playerId );
-    bFirstRecord = PLi == -1;
+    playerRecordIndex = RDat.FindRecordSlot( mapIndex, playerId );
+    bFirstRecord = playerRecordIndex == -1;
     // Player was found!
-    if( PLi != -1 )
+    if( playerRecordIndex != -1 )
     {
-        previousRecordTime = RDat.Rec[mapIndex].PSRL[PLi].SRT;
-        oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
+        previousRecordTime = RDat.Rec[mapIndex].PSRL[playerRecordIndex].SRT;
+        oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
         finishDiff = previousRecordTime - playTime;
 
         // Player has improved his/her existing record's time.
         if (previousRecordTime > playTime)
         {
-            previousRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
+            previousRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
             PDat.AddExperience( self, playerIndex, EXP_ImprovedRecord + numObjectives );
             hasImprovised = true;
         }
@@ -5428,8 +5415,8 @@ final private function bool SubmitPlayerTime(
     // Player has set his/her first personal record.
     else
     {
-        PLi = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
-        RDat.Rec[mapIndex].PSRL[PLi].PLs = playerId;
+        playerRecordIndex = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
+        RDat.Rec[mapIndex].PSRL[playerRecordIndex].PLs = playerId;
         NotifyMapVoteProgressChanged(playerId);
         PDat.AddExperience( self, playerIndex, EXP_FirstRecord + numObjectives );
 
@@ -5446,7 +5433,7 @@ final private function bool SubmitPlayerTime(
     if( hasImprovised )
     {
         // Remove player's old time.
-        newSoloRecord = RDat.Rec[mapIndex].PSRL[PLi];
+        newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
         // This time has its own recording. The saver sets the flag after the package is written.
         newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
         newSoloRecord.RecordedAt = GetCurrentTimestamp();
@@ -5462,21 +5449,21 @@ final private function bool SubmitPlayerTime(
         }
 
         // Remove and insert record into its new index.
-        RDat.Rec[mapIndex].PSRL.Remove( PLi, 1 );
-        PLi = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
-        RDat.Rec[mapIndex].PSRL[PLi] = newSoloRecord;
+        RDat.Rec[mapIndex].PSRL.Remove( playerRecordIndex, 1 );
+        playerRecordIndex = RDat.OpenRecordSlot( RDat.Rec[mapIndex].PSRL, playTime );
+        RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
-        SetSoloRecordTime( player, mapIndex, PLi, playTime );
+        SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
         MedalTarget.UpdateMapTimeSum(mapIndex, playTime - previousRecordTime);
         if (bFirstRecord) {
-            PDat.AppendCachedRecord(playerIndex, mapIndex, PLi);
+            PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
         }
-        Medals.AwardPersonalBest(mapIndex, PLi, bWasRanked);
-        recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, PLi);
+        Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+        recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
         newMedals = byte(recordMedals & ~oldMedals);
-        completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, PLi);
+        completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
         if (RecentRecordsManager != none) {
-            AddRecentRecord(mapIndex, PLi, playerIndex, completion.Rank, playTime, previousLeadTime, previousRecordTime);
+            AddRecentRecord(mapIndex, playerRecordIndex, playerIndex, completion.Rank, playTime, previousLeadTime, previousRecordTime);
         }
         if (previousRank > 0) {
             completion.RankGain = previousRank - completion.Rank;
@@ -5501,20 +5488,25 @@ final private function bool SubmitPlayerTime(
             // Re-calculate the points, because points are time and position based, all RECORDS must be calculated.
             Ranks.CalcRecordPoints( mapIndex );
             // Update our local copy to include the freshly calculated points.
-            newSoloRecord.Points = RDat.Rec[mapIndex].PSRL[PLi].Points;
+            newSoloRecord.Points = RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points;
 
-            client.SoloRank = PLi + 1;
+            client.SoloRank = playerRecordIndex + 1;
         }
 
-        // FIXME: point units have changed.
-    	score = newSoloRecord.Points/RDat.Rec[mapIndex].PSRL[0].Points*10.00;
+        if (newSoloRecord.Points >= 1000.00) {
+            PDatManager.ProgressAchievementByID(playerIndex, 'points_0');
+            if (newSoloRecord.Points >= 1100.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_1');
+            if (newSoloRecord.Points >= 1200.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_2');
+            if (newSoloRecord.Points >= 1300.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_3');
+        }
+
         if( Store != none && Store.Teams.Length > 0 )
         {
-            l = Store.FindPlayerTeam( client );
-            if( l != -1 )
+            storeTeamIndex = Store.FindPlayerTeam( client );
+            if( storeTeamIndex != -1 )
             {
-                Store.AddPointsForTeam( self, client, l, 1*(numObjectives*PointsPerObjective) );
-                Level.Game.Broadcast( self, player.GetHumanReadableName() @ "scored" @ 1*(numObjectives*PointsPerObjective) @ "points for team" @ Store.Teams[l].Name );
+                Store.AddPointsForTeam( self, client, storeTeamIndex, 1*(numObjectives*PointsPerObjective) );
+                Level.Game.Broadcast( self, player.GetHumanReadableName() @ "scored" @ 1*(numObjectives*PointsPerObjective) @ "points for team" @ Store.Teams[storeTeamIndex].Name );
                 PDat.GiveCurrencyPoints( self, client.PlayerIndex, 2 );
             }
             else
@@ -5523,13 +5515,7 @@ final private function bool SubmitPlayerTime(
             }
         }
 
-        // Earn 20 points from one record.
-        if( score >= 20 )
-        {
-            PDatManager.ProgressAchievementByID( playerIndex, 'points_0' );
-        }
-
-        if( PLi == 0 ) // This is the best one of all...
+        if( playerRecordIndex == 0 ) // This is the best one of all...
         {
             bNewTopRecord = 1;
             completion.Outcome = LCO_NewRecord;
@@ -5548,7 +5534,7 @@ final private function bool SubmitPlayerTime(
                 else BroadcastAnnouncement( AnnouncementRecordHijacked );
 
                 // Check avoids to print a message if the record owner beated his own record!
-                wasHijacked = RDat.Rec[mapIndex].PSRL.Length > 1 && playerId != RDat.Rec[mapIndex].PSRL[1].PLs && PLi != i;
+                wasHijacked = RDat.Rec[mapIndex].PSRL.Length > 1 && playerId != RDat.Rec[mapIndex].PSRL[1].PLs;
                 if( wasHijacked )
                 {
                     BroadcastAnnouncement( AnnouncementRecordHijacked );
@@ -5589,13 +5575,10 @@ final private function bool SubmitPlayerTime(
             if( !bDontEndGameOnRecord )
             {
                 MRI.PlayersBestTimes = myLevel.TopRanks;
-                MRI.MapBestTime = myLevel.TopTime;
                 MRI.RecordState = RS_Succeed;
-                MRI.PointsReward = string(score);
                 UpdateEndMsg("Completed" @ completion.LevelName);
                 BroadcastFinishMessage(player, completion);
                 if (CheckPointHandler != none) {
-
                     CheckPointHandler.RemoveSavedCheckPoint(player, false, true);
                 }
                 return true;
@@ -5613,7 +5596,7 @@ final private function bool SubmitPlayerTime(
 
             if( client.BTWage > 0 )
             {
-                if( PLi+1 < RDat.Rec[mapIndex].PSRL.Length )
+                if( playerRecordIndex+1 < RDat.Rec[mapIndex].PSRL.Length )
                 {
                     BTServer_SoloMode(CurMode).WageSuccess( client, client.BTWage );
                 }
@@ -5627,7 +5610,6 @@ final private function bool SubmitPlayerTime(
 
     if( CheckPointHandler != none )
     {
-
         CheckPointHandler.RemoveSavedCheckPoint(player, false, true);
     }
     return hasImprovised;

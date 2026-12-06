@@ -8,9 +8,8 @@ class BTServer_PlayersData extends Object
 #exec obj load file="ClientBTimes@CLIENT_PACKAGE_VERSION@.u"
 
 // Data structure changelog:
-//      Version 1 30/11/2026:
-//          Added SavedDataVersion
-//      Version 2: Converted packed dates to Unix timestamps.
+//      Version 1 30/11/2026: Added SavedDataVersion
+//      Version 2 03/12/2026: Converted packed dates to Unix timestamps.
 const VERSION = 2;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 

@@ -6,14 +6,17 @@ class BTServer_RecordsData extends Object
 
 // Data structure changelog:
 //      Version 0:
-//          ...
+//      Version 5: Initialized awarded medals for all eligible records.
 //      Version 6: Converted packed and split dates to Unix timestamps.
 const VERSION = 6;
+const VERSION_MEDAL_BACKFILL = 5;
+const VERSION_UNIX_TIMESTAMPS = 6;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
-const MEDAL_BACKFILL_VERSION = 5;
+// Independent versions that effect data interpretation, but not data structure:
 const POINTS_VERSION = 2;
-const ACHIEVEMENTS_VERSION = 1;
+const ACHIEVEMENTS_VERSION = 0;
+const MEDALS_VERSION = 0;
 
 const MIN_MAP_RECORDS = 5;
 const MAPFLAG_MEDALS_INITIALIZED = 0x01;
@@ -94,15 +97,15 @@ struct long sBTRecordInfo
     var string TMN "MapName";
 
     /** Trial Map Time. */
-    var /**deprecated*/ float TMT "Time";
+    var deprecated float TMT "Time";
 
     /** (Regular) The index of the players that own this record. */
-    var /**deprecated*/ int PLs[4];
+    var deprecated int PLs[4];
 
     /** The amount of objectives each player did in this record.
      * Only the first index(0) is used in Solo and Group records.
      */
-    var /**deprecated*/ int Objs[4];
+    var deprecated int Objs[4];
 
     /** Amount of times this record was hijacked(beaten). */
     var int TMHijacks;
@@ -113,14 +116,14 @@ struct long sBTRecordInfo
     /** Amount of times people have completed this map. */
     var int TMFinish;
 
-    /** The Ghost is disabled on this map. */
-    var bool TMGhostDisabled;
-
     /** All individual records */
     var array<sSoloRecord> PSRL "Records";
 
     /** Whether to ignore any point rewards for this record. */
     var bool bIgnoreStats;
+
+    /** The Ghost is disabled on this map. */
+    var bool TMGhostDisabled;
 
     /** True if we have this map in our maps folder. */
     var transient bool bMapIsActive;
@@ -164,6 +167,8 @@ var array<sBTRecordInfo> Rec "Maps";
 var int DataVersion "SavedDataVersion";
 var string SavedSignature;
 var int SavedPointsVersion;
+var int SavedAchievementsVersion;
+var int SavedMedalsVersion;
 // Saved with the medal flags so player totals and their source records travel together.
 struct sPlayerMedalTotals
 {
@@ -219,19 +224,62 @@ final function bool Init(MutBestTimes mut)
 
 final function bool ConvertData()
 {
-    local int i, j, l;
-
-    if (DataVersion >= VERSION) {
-        return false;
-    }
+    local bool isDirty;
 
     if (SavedSignature == "") {
         SavedSignature = SIGNATURE;
     }
+
     if (SIGNATURE != SavedSignature) {
-        Warn("Data incompatible, Data signature mismatch.");
+        Warn("Data incompatible, the existing data signature does not match the current BestTime's signature.");
         return false;
     }
+
+    if (DataVersion > VERSION) {
+        Warn("Data incompatible, the existing data is newer than the current BestTimes's version.");
+        return isDirty;
+    }
+
+    if (SavedAchievementsVersion < ACHIEVEMENTS_VERSION) {
+        isDirty = ConvertAchievements() || isDirty;
+        SavedAchievementsVersion = ACHIEVEMENTS_VERSION;
+    }
+
+    if (SavedMedalsVersion < MEDALS_VERSION) {
+        isDirty = ConvertMedals() || isDirty;
+        SavedMedalsVersion = MEDALS_VERSION;
+    }
+
+    if (DataVersion == VERSION) {
+        return IsDirty;
+    }
+
+    isDirty = ConvertRecords();
+    DataVersion = VERSION;
+    return isDirty;
+}
+
+private function bool ConvertAchievements()
+{
+    if (SavedAchievementsVersion == 0) {
+        // ...
+    }
+
+    return false;
+}
+
+private function bool ConvertMedals()
+{
+    if (SavedMedalsVersion == 0) {
+        // ...
+    }
+
+    return false;
+}
+
+private function bool ConvertRecords()
+{
+    local int i, j, l;
 
     Log( "Updating the data format of records to version" @ VERSION @ "from version" @ DataVersion, 'MutBestTimes' );
     if( DataVersion == 0 )
@@ -265,7 +313,8 @@ final function bool ConvertData()
             }
         }
     }
-    if (DataVersion < MEDAL_BACKFILL_VERSION) {
+
+    if (DataVersion < VERSION_MEDAL_BACKFILL) {
         // Ranked maps are detected after load. Invalidate the caches so medals are backfilled then.
         bMedalTierTotalsInitialized = false;
         for (i = 0; i < Rec.Length; ++i) {
@@ -273,27 +322,36 @@ final function bool ConvertData()
         }
     }
 
-    for (i = 0; i < Rec.Length; ++i) {
-        Rec[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].RegisterDate);
-        Rec[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastPlayedDate);
-        Rec[i].LastRecordedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastRecordedDate);
-        Rec[i].RegisterDate = 0;
-        Rec[i].LastPlayedDate = 0;
-        Rec[i].LastRecordedDate = 0;
-        for (j = 0; j < Rec[i].PSRL.Length; ++j) {
-            if (Rec[i].PSRL[j].SRD[2] == 0) {
-                continue;
+    if (DataVersion < VERSION_UNIX_TIMESTAMPS) {
+        for (i = 0; i < Rec.Length; ++i) {
+            if (Rec[i].RegisteredAt == 0) {
+                Rec[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].RegisterDate);
             }
+            if (Rec[i].LastPlayedAt == 0) {
+                Rec[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastPlayedDate);
+            }
+            if (Rec[i].LastRecordedAt == 0) {
+                Rec[i].LastRecordedAt = class'BTUnixTime'.static.ImportPackedDate(Rec[i].LastRecordedDate);
+            }
+            Rec[i].RegisterDate = 0;
+            Rec[i].LastPlayedDate = 0;
+            Rec[i].LastRecordedDate = 0;
+            for (j = 0; j < Rec[i].PSRL.Length; ++j) {
+                if (Rec[i].PSRL[j].SRD[2] == 0) {
+                    continue;
+                }
 
-            Rec[i].PSRL[j].RecordedAt = class'BTUnixTime'.static.FromDate(
-                Rec[i].PSRL[j].SRD[2], Rec[i].PSRL[j].SRD[1], Rec[i].PSRL[j].SRD[0]);
-            Rec[i].PSRL[j].SRD[0] = 0;
-            Rec[i].PSRL[j].SRD[1] = 0;
-            Rec[i].PSRL[j].SRD[2] = 0;
+                if (Rec[i].PSRL[j].RecordedAt == 0) {
+                    Rec[i].PSRL[j].RecordedAt = class'BTUnixTime'.static.FromDate(
+                        Rec[i].PSRL[j].SRD[2], Rec[i].PSRL[j].SRD[1], Rec[i].PSRL[j].SRD[0]);
+                }
+                Rec[i].PSRL[j].SRD[0] = 0;
+                Rec[i].PSRL[j].SRD[1] = 0;
+                Rec[i].PSRL[j].SRD[2] = 0;
+            }
         }
     }
 
-    DataVersion = VERSION;
     return true;
 }
 
@@ -404,6 +462,7 @@ final function int CreateRecord(string mapName, int registeredAt)
     Rec.Length = i + 1;
     Rec[i].TMN = mapName;
     Rec[i].RegisteredAt = registeredAt;
+
     return i;
 }
 

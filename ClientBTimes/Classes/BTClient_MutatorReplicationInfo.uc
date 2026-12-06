@@ -5,15 +5,7 @@ class BTClient_MutatorReplicationInfo extends ReplicationInfo;
 
 var string
     PlayersBestTimes,
-    EndMsg,
-    PointsReward,
-    Credits,
-    RankingPage;
-
-var float
-    MapBestTime,
-    ObjectiveTotalTime,
-    MatchStartTime;
+    EndMsg;
 
 var bool
     bSoloMap,
@@ -23,6 +15,7 @@ var bool
     bCheckpointPlacementEnabled;
 
 /* Server and Client */
+var float MatchStartTime;
 var enum ERecordState
 {
     RS_Active,
@@ -30,15 +23,6 @@ var enum ERecordState
     RS_Failure,
     RS_QuickStart,
 } RecordState;
-
-/* Local, ClientReplication */
-var BTClient_ClientReplication CR;                                              // Client Only
-
-// Server side stats
-var int RecordsCount;
-var int MaxRecords;
-var int PlayersCount, RankedPlayersCount;
-var int MapRatingMinRecords, PlayerRatingMinRecords;
 
 var float TeamTime[2];
 
@@ -49,29 +33,36 @@ var struct sTeam{
     var int Voters;
 } Teams[3];
 
+var int MapRatingMinRecords, PlayerRatingMinRecords;
+
+/* Local, ClientReplication */
+var BTClient_ClientReplication CR;                                              // Client Only
+
 var BTClient_LevelReplication BaseLevel, MapLevel;
+
+// Server side stats
+var int RecordsCount;
+var int MaxRecords;
+var int PlayersCount, RankedPlayersCount;
 
 replication
 {
-    reliable if( Role == ROLE_Authority )
-        MatchStartTime, ObjectiveTotalTime,
+    reliable if( bNetDirty )
+        MatchStartTime,
         RecordState, EndMsg,
-        bCompetitiveMode, Teams;
+        bCompetitiveMode;
 
     reliable if( bNetDirty && EndMsg != "" )
-        PlayersBestTimes, MapBestTime,
-        PointsReward;
+        PlayersBestTimes;
 
     // Only replicated once
     reliable if( bNetInitial )
-        Credits, RankingPage,
         bSoloMap, bKeyMap, bCheckpointPlacementEnabled,
-        RecordsCount, MaxRecords,
-        PlayersCount, RankedPlayersCount, MapRatingMinRecords, PlayerRatingMinRecords,
+        MapRatingMinRecords, PlayerRatingMinRecords,
         BaseLevel, MapLevel;
 
     reliable if( bNetDirty && bCompetitiveMode )
-        TeamTime;
+        TeamTime, Teams;
 }
 
 /** Queries the server for the all time, quarterly or daily player ranks. */
@@ -171,5 +162,5 @@ final simulated function Color GetFadingColor( Color FadingColor )
 defaultproperties
 {
     RecordState=RS_Active
-    NetUpdateFrequency=2
+    NetUpdateFrequency=1.0
 }
