@@ -35,7 +35,7 @@ static function RenderComplexMessage(
 {
     local float cardX, cardY, cardWidth, cardHeight, iconPanelWidth;
     local float iconX, iconY, iconSize, textX, textWidth;
-    local float textHeight, pointWidth, progressRatio, progressY, statusY, ratingWidth;
+    local float textHeight, pointWidth, progressRatio, progressY, statusY, ratingLabelWidth;
     local float oldCurX, oldCurY;
     local byte oldStyle;
     local bool oldCenter;
@@ -43,7 +43,7 @@ static function RenderComplexMessage(
     local int rankChange;
     local Font oldFont;
     local float scale;
-    local string headerText, pointText, titleText, statusText, ratingText;
+    local string headerText, pointText, titleText, statusText;
     local Material achievementIcon;
     local BTClient_ClientReplication.sAchievementState achievement;
     local BTAchievementEventInfo eventInfo;
@@ -55,6 +55,12 @@ static function RenderComplexMessage(
         return;
     }
     achievement = eventInfo.AchievementEvent;
+    if (eventInfo.bRankingNotice && eventInfo.PreviousRank > 0 && eventInfo.CurrentRank > 0) {
+        rankChange = eventInfo.CurrentRank - eventInfo.PreviousRank;
+    }
+    if (eventInfo.bRankingNotice && eventInfo.ShownAt < 0.0 && (rankChange != 0 || eventInfo.RatingChange != 0)) {
+        eventInfo.ShownAt = eventInfo.Level.TimeSeconds;
+    }
 
     oldCurX = C.CurX;
     oldCurY = C.CurY;
@@ -173,19 +179,29 @@ static function RenderComplexMessage(
     C.DrawTextClipped(titleText);
 
     if (eventInfo.bRankingNotice && eventInfo.CurrentRank > 0) {
-        ratingText = "Rating" @ class'BTStaticUtils'.static.FormatRatingHundredths(eventInfo.Rating);
         C.DrawColor = C.MakeColor(193, 208, 222);
+        C.TextSize("Rating ", ratingLabelWidth, textHeight);
         C.SetPos(textX, cardY + 68*scale);
-        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, ratingText, textWidth));
+        C.DrawTextClipped("Rating");
         if (eventInfo.RatingChange != 0) {
-            C.TextSize(ratingText, ratingWidth, textHeight);
-            C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
+            deltaColor = class'BTStaticUtils'.default.PersonalBestColor;
             if (eventInfo.RatingChange < 0) {
-                C.DrawColor = class'BTClient_Interaction'.default.TimeNegativeColor;
+                deltaColor = class'BTClient_Interaction'.default.TimeNegativeColor;
             }
-            ratingText = class'BTStaticUtils'.static.FormatRatingHundredths(eventInfo.RatingChange, true);
-            C.SetPos(textX + ratingWidth + 8*scale, cardY + 68*scale);
-            C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, ratingText, textWidth - ratingWidth - 8*scale));
+            class'BTLevelCompletedMessage'.static.DrawProgressRating(
+                C,
+                textX + ratingLabelWidth,
+                cardY + 68*scale + textHeight*0.5,
+                eventInfo.Rating,
+                eventInfo.RatingChange,
+                eventInfo.Level.TimeSeconds - eventInfo.ShownAt,
+                0.85,
+                255,
+                scale,
+                deltaColor);
+        } else {
+            C.SetPos(textX + ratingLabelWidth, cardY + 68*scale);
+            C.DrawTextClipped(class'BTStaticUtils'.static.FormatRatingHundredths(eventInfo.Rating));
         }
     }
 
@@ -196,7 +212,6 @@ static function RenderComplexMessage(
             statusText = "#" $ class'BTClient_Interaction'.static.Decimal(eventInfo.CurrentRank);
         } else {
             statusText = "#" $ class'BTClient_Interaction'.static.Decimal(eventInfo.CurrentRank);
-            rankChange = eventInfo.CurrentRank - eventInfo.PreviousRank;
         }
     } else if (achievement.bEarned) {
         statusText = "Completed";
@@ -212,9 +227,6 @@ static function RenderComplexMessage(
         C.DrawColor = C.MakeColor(124, 233, 188);
     }
     if (rankChange != 0) {
-        if (eventInfo.ShownAt < 0.0) {
-            eventInfo.ShownAt = eventInfo.Level.TimeSeconds;
-        }
         if (rankChange > 0) {
             deltaColor = class'BTClient_Interaction'.default.TimeNegativeColor;
         }

@@ -285,6 +285,58 @@ static final function float DrawProgressCount(
     return height;
 }
 
+static final function float DrawProgressRating(
+    Canvas C,
+    float x,
+    float y,
+    int total,
+    int change,
+    float elapsed,
+    float duration,
+    byte opacity,
+    float scale,
+    optional Color deltaColor)
+{
+    local float progress, width, height, pulse, sinceSettled;
+    local int displayedTotal;
+    local string totalText, gainText;
+    local Color oldColor;
+    local byte oldStyle;
+
+    sinceSettled = elapsed - duration;
+    progress = FClamp(elapsed/duration, 0.0, 1.0);
+    displayedTotal = total - change + int(change*progress);
+    totalText = class'BTStaticUtils'.static.FormatRatingHundredths(displayedTotal);
+    gainText = class'BTStaticUtils'.static.FormatRatingHundredths(change, true);
+
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    C.Style = 5;
+    C.TextSize(totalText, width, height);
+    y -= height*0.5;
+
+    C.DrawColor = oldColor;
+    C.DrawColor.A = opacity;
+    C.SetPos(x, y);
+    C.DrawTextClipped(totalText);
+    if (sinceSettled >= 0.0) {
+        pulse = FClamp(1.0 - sinceSettled/0.28, 0.0, 1.0);
+        if (deltaColor.A == 0) {
+            deltaColor = class'BTStaticUtils'.default.PersonalBestColor;
+        }
+        C.DrawColor = deltaColor;
+        C.DrawColor.A = opacity;
+        C.DrawColor.R = Min(255, deltaColor.R + int(95.0*pulse));
+        C.DrawColor.B = Min(255, deltaColor.B + int(65.0*pulse));
+        C.SetPos(x + width + 6.0*scale, y);
+        C.DrawTextClipped(gainText);
+    }
+
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    return height;
+}
+
 // Taken from the canvas class. Changed to a different texture
 final static function DrawHorizontal( Canvas C, float Y, float width )
 {
