@@ -4,6 +4,9 @@
 class BTAchievementEventInfo extends Info;
 
 var BTClient_ClientReplication.sAchievementState AchievementEvent;
+var bool bRankingNotice;
+var int PreviousRank, CurrentRank, Rating, RatingChange;
+var float ShownAt;
 
 final simulated function PlayNotificationSound()
 {
@@ -16,8 +19,8 @@ final simulated function PlayNotificationSound()
 
     if (playerController.ViewTarget != none) {
         playerController.ViewTarget.PlayOwnedSound(
-            Class'BTClient_Config'.static.FindSavedData().AchievementSound,
-            SLOT_Interface,
+            Class'BTClient_Resources'.default.AchievementUnlockedSound,
+            SLOT_Talk,
             255,
             true
         );
@@ -27,4 +30,5 @@ final simulated function PlayNotificationSound()
 defaultproperties
 {
     LifeSpan=8.0
+    ShownAt=-1.0
 }

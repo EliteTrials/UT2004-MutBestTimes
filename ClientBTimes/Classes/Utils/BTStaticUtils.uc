@@ -31,6 +31,22 @@ static final function string GetRecordTimeSortKey(float time)
         $ Right("0000000000" $ string(fraction), 10);
 }
 
+static final function string FormatRatingHundredths(int value, optional bool bShowSign)
+{
+    local string sign;
+    local int absoluteValue, wholePart, fraction;
+
+    if (value < 0) {
+        sign = "-";
+    } else if (bShowSign && value > 0) {
+        sign = "+";
+    }
+    absoluteValue = Abs(value);
+    wholePart = absoluteValue/100;
+    fraction = absoluteValue - wholePart*100;
+    return sign $ wholePart $ "." $ Right("0" $ fraction, 2);
+}
+
 static final function string FormatMapRating(float rating)
 {
     local string ratingText;

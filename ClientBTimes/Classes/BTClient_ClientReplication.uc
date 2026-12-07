@@ -289,6 +289,7 @@ var(DEBUG) array<string> Text;
 var int PlayerId;
 // The rank position of this user, and the solo rank of this user
 var int Rank, SoloRank;
+var transient int RankingQualificationProgress, PublishedRating;
 var(DEBUG) string Title;
 var Color PersonalTitleEffectColor;
 
@@ -461,6 +462,9 @@ replication
     reliable if (Role == ROLE_Authority)
         ClientBeginTrialBriefing, ClientSetBriefingMessage, ClientSetBriefingLink, ClientSetBriefingLostMaps,
         ClientReceiveDailyTrophy, ClientReceiveBriefingAchievement, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
+
+    reliable if (Role == ROLE_Authority && bNetOwner)
+        ClientRankingUpdated;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
@@ -1189,11 +1193,15 @@ final simulated function ClientShowLevelCompletion(
     BTLevelCompletionEventInfo.sLevelCompletion completion,
     string playerName)
 {
+    local PlayerController player;
     local BTLevelCompletionEventInfo notice;
 
-    if (PlayerController(Owner) == none) {
+    player = PlayerController(Owner);
+    if (player == none) {
         return;
     }
+
+    player.ClientMessage(class'BTLevelCompletedMessage'.static.GetConsoleText(completion, playerName));
 
     notice = Spawn(class'BTLevelCompletionEventInfo', Owner);
     if (notice == none) {
@@ -1305,7 +1313,7 @@ private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals, in
     CompletionMedalImpactMask = 0;
     CompletionMedalsStartedAt = Level.TimeSeconds;
     CompletionMedalsUntil = Level.TimeSeconds + class'BTLevelCompletionEventInfo'.default.LifeSpan;
-    if (newMedals == 0 || !class'BTClient_Config'.static.FindSavedData().bDisplayNew) {
+    if (newMedals == 0 || !class'BTClient_Config'.static.FindSavedData().bPlaySetCue) {
         return;
     }
 
@@ -1586,9 +1594,6 @@ private simulated function QueueRewardNotice(Info eventInfo)
 {
     local sRewardNotice notice;
 
-    if (eventInfo == none) {
-        return;
-    }
     eventInfo.LifeSpan = 0;
     notice.EventInfo = eventInfo;
     RewardNotices[RewardNotices.Length] = notice;
@@ -1600,6 +1605,33 @@ simulated final function ClientTrophyEarned(string title)
 
     info = Spawn(Class'BTTrophyEventInfo', Owner);
     info.TrophyEvent.Title = title;
+    QueueRewardNotice(info);
+}
+
+simulated final function ClientRankingUpdated(
+    int previousRank,
+    int currentRank,
+    int progress,
+    int required,
+    optional int rating,
+    optional int ratingChange)
+{
+    local BTAchievementEventInfo info;
+
+    info = Spawn(class'BTAchievementEventInfo', Owner);
+    info.bRankingNotice = true;
+    info.PreviousRank = previousRank;
+    info.CurrentRank = currentRank;
+    info.Rating = rating;
+    info.RatingChange = ratingChange;
+    if (currentRank > 0 || previousRank > 0) {
+        info.AchievementEvent.Title = "All-time Rank";
+        info.AchievementEvent.bEarned = currentRank > 0 && (previousRank == 0 || currentRank < previousRank);
+    } else {
+        info.AchievementEvent.Title = "Rank Qualification";
+        info.AchievementEvent.Count = required;
+        info.AchievementEvent.Progress = progress;
+    }
     QueueRewardNotice(info);
 }
 

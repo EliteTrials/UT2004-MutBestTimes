@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 640;
+const BTServerBuildRevision             = 645;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -808,7 +808,7 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
     local PlayerController requester;
     local int playerIndex, achievementIndex;
 
-    if (CRI == none || PDat == none || PDatManager == none || AchievementsManager == none) {
+    if (CRI == none || AchievementsManager == none) {
         return;
     }
 
@@ -820,9 +820,10 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
 
     if (title == "") {
         PDat.Player[playerIndex].Title = "";
+        PDatManager.MarkDirty();
+
         CRI.Title = "";
         CRI.PersonalTitleEffectColor = class'HUD'.default.WhiteColor;
-        PDatManager.MarkDirty();
         SendSucceedMessage(requester, "Cleared your personal title.");
         return;
     }
@@ -835,35 +836,47 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
 
     title = AchievementsManager.Achievements[achievementIndex].Title;
     PDat.Player[playerIndex].Title = title;
-    CRI.Title = title;
-    CRI.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerIndex, title);
     PDatManager.MarkDirty();
+
+    CRI.Title = title;
+    CRI.PersonalTitleEffectColor = GetAchievementTitleEffectColor(achievementIndex);
     SendSucceedMessage(requester, "Your personal title is now" @ title);
 }
 
 private function Color GetPersonalTitleEffectColor(int playerIndex, string title)
 {
     local int achievementIndex;
-    local Color effectColor;
 
-    effectColor = class'HUD'.default.WhiteColor;
     if (AchievementsManager == none || playerIndex < 0) {
-        return effectColor;
+        return class'HUD'.default.WhiteColor;
     }
     if (title == "" || playerIndex >= PDat.Player.Length) {
-        return effectColor;
+        return class'HUD'.default.WhiteColor;
     }
 
     achievementIndex = AchievementsManager.FindAchievementByTitle(title);
-    if (achievementIndex != -1 && PDat.HasCompletedAchievement(self, playerIndex, achievementIndex)) {
-        effectColor = AchievementsManager.Achievements[achievementIndex].EffectColor;
+    if (achievementIndex == -1 || !PDat.HasCompletedAchievement(self, playerIndex, achievementIndex)) {
+        return class'HUD'.default.WhiteColor;
+    }
+
+    return GetAchievementTitleEffectColor(achievementIndex);
+}
+
+private function Color GetAchievementTitleEffectColor(int achievementIndex)
+{
+    local Color effectColor;
+
+    if (AchievementsManager == none || achievementIndex < 0 || achievementIndex >= AchievementsManager.Achievements.Length) {
+        return class'HUD'.default.WhiteColor;
+    }
+
+    effectColor = AchievementsManager.Achievements[achievementIndex].EffectColor;
+    if (effectColor.A == 0) {
+        effectColor = AchievementsManager.GetCategoryEffectColor(
+            AchievementsManager.Achievements[achievementIndex].CatID
+        );
         if (effectColor.A == 0) {
-            effectColor = AchievementsManager.GetCategoryEffectColor(
-                AchievementsManager.Achievements[achievementIndex].CatID
-            );
-            if (effectColor.A == 0) {
-                effectColor = class'HUD'.default.WhiteColor;
-            }
+            effectColor = class'HUD'.default.WhiteColor;
         }
     }
 
@@ -2560,6 +2573,9 @@ final private function bool ClientExecuted( PlayerController sender, string comm
             break;
 
         case "settitle":
+            SendErrorMessage( sender, "Deprecated; You can set a title from the Accolades menu!" );
+            break;
+
             Rep = GetRep( sender );
             if( Rep == none )
                 break;
@@ -2605,6 +2621,7 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
             PDat.Player[Rep.PlayerIndex].Title = s;
             PDatManager.MarkDirty();
+
             Rep.Title = s;
             Rep.PersonalTitleEffectColor = GetPersonalTitleEffectColor(Rep.PlayerIndex, s);
             SendSucceedMessage( sender, "Changed your title to" @ s );
@@ -3271,20 +3288,24 @@ private final function bool ConsumeKey( BTActivateKey handler, out string failur
                 return false;
             }
             PDatManager.GiveItem(Rep, Store.Items[itemStoreSlot].ID);
+            PDatManager.MarkDirty();
             break;
 
         case "curr":
             PDat.GiveCurrencyPoints( self, Rep.PlayerIndex, int(handler.Serial.Code), true );
+            PDatManager.MarkDirty();
             break;
 
         case "exp":
             PDat.AddExperience( self, Rep.PlayerIndex, int(handler.Serial.Code) );
+            PDatManager.MarkDirty();
             break;
 
         case "prem":
             PDat.Player[Rep.PlayerIndex].bHasPremium = true;
+            PDatManager.MarkDirty();
+
             Rep.bIsPremiumMember = true;
-            SaveAll();
             break;
 
         default:
@@ -3699,6 +3720,8 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 if( Rep != None )
                 {
                     PDat.DeleteAchievementsStatus( Rep.PlayerIndex );
+                    PDatManager.MarkDirty();
+
                     Rep.ClientInvalidateAchievementSummary();
                     Rep.ClientCleanText();
                     Rep.ClientSendText( "Your accolade progress has been reset!" );
@@ -3724,7 +3747,10 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                             @ PlayerController(C).GetHumanReadableName() $" premium!" );
 
                         Rep = GetRep( PlayerController(C) );
+
                         PDat.Player[Rep.PlayerIndex].bHasPremium = true;
+                        PDatManager.MarkDirty();
+
                         Rep.bIsPremiumMember = true;
 
                         if( PlayerController(C) != sender )
@@ -3756,6 +3782,8 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
                         Rep = GetRep( PlayerController(C) );
                         PDat.Player[Rep.PlayerIndex].bHasPremium = false;
+                        PDatManager.MarkDirty();
+
                         Rep.bIsPremiumMember = false;
 
                         if( PlayerController(C) != sender )
@@ -3824,7 +3852,7 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     local string playerGuid, mapName;
     local bool hasGhost;
 
-    recordIndex = RDat.FindRecordSlot( mapIndex, playerIndex + 1/*playerId*/ );
+    recordIndex = RDat.FindRecordByPlayerIndex( mapIndex, playerIndex );
     if( recordIndex == -1 )
     {
         return false;
@@ -3976,7 +4004,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 {
     local int i, j;
     local float newTier;
-    local int medalTier;
+    local int medalTier, previousRank, currentRank, progress, required;
     local byte medalMask;
     local string medalName;
     local BTClient_ClientReplication rep;
@@ -4090,6 +4118,45 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 class'HUD'.default.GoldColor
             );
             sender.ClientMessage( "Sent a test accolade progress event to your client." );
+            break;
+
+        case "testrankupdated":
+        case "testrankqualification":
+            rep = GetRep(sender);
+            if (rep == none || Ranks == none) {
+                sender.ClientMessage("Ranking previews require an active BestTimes ranking session.");
+                break;
+            }
+            required = Ranks.GetMinPlayerRecords();
+            if (command == "testrankupdated") {
+                previousRank = 42;
+                currentRank = 39;
+                if (params.Length == 2) {
+                    previousRank = int(params[0]);
+                    currentRank = int(params[1]);
+                }
+                if ((params.Length != 0 && params.Length != 2)
+                    || previousRank < 0 || currentRank < 0
+                    || (params.Length == 2 && (string(previousRank) != params[0] || string(currentRank) != params[1]))) {
+                    sender.ClientMessage("Usage: mutate testrankupdated [previousRank currentRank] (0 means unranked)");
+                    break;
+                }
+            } else {
+                progress = 1;
+                if (params.Length == 1) {
+                    progress = int(params[0]);
+                }
+                if (params.Length > 1 || progress < 0 || progress >= required
+                    || (params.Length == 1 && string(progress) != params[0])) {
+                    sender.ClientMessage("Usage: mutate testrankqualification [progress] (0 to " $ (required - 1) $ ")");
+                    break;
+                }
+            }
+            if (currentRank > 0 && previousRank > 0) {
+                rep.ClientRankingUpdated(previousRank, currentRank, progress, required, 165834, 1275);
+            } else {
+                rep.ClientRankingUpdated(previousRank, currentRank, progress, required, 165834);
+            }
             break;
 
         case "testtrophyearned":
@@ -5575,11 +5642,9 @@ final private function bool SubmitPlayerTime(
                         BroadcastAnnouncement( AnnouncementRecordImprovedClose );
                 }
 
-                if( RDat.Rec[mapIndex].TMFailures >= 50 )
-                {
-                    // Failure immunity
-                    PDatManager.ProgressAchievementByID( playerIndex, 'records_2' );
-                }
+                if( RDat.Rec[mapIndex].TMFailures >= 50 ) PDatManager.ProgressAchievementByID( playerIndex, 'records_2' );
+                if( RDat.Rec[mapIndex].TMFailures >= 250 ) PDatManager.ProgressAchievementByID( playerIndex, 'records_2_250' );
+                if( RDat.Rec[mapIndex].TMFailures >= 500 ) PDatManager.ProgressAchievementByID( playerIndex, 'records_2_500' );
             }
             else    // 1st time record
             {
@@ -6777,6 +6842,10 @@ private function InitClientReplication( PlayerController player, BTClient_Client
     client.APoints = PDat.Player[playerIndex].PLAchiev;
     // Overalltop rank
     client.Rank = GetOverallPlayerRank(playerIndex);
+    client.PublishedRating = Round(PDat.Player[playerIndex].PLPoints[0]*100.0);
+    if (Ranks != none) {
+        client.RankingQualificationProgress = Min(PDat.Player[playerIndex].PLRankedRecords[0], Ranks.GetMinPlayerRecords());
+    }
     client.bIsPremiumMember = PDat.Player[playerIndex].bHasPremium;
     if( client.bIsPremiumMember && Level.NetMode != NM_Standalone )
     {

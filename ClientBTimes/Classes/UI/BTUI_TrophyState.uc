@@ -81,25 +81,15 @@ static function RenderComplexMessage(
     earnedColor = C.MakeColor(124, 233, 188);
 
     C.Style = ERenderStyle.STY_Alpha;
-    C.DrawColor = borderColor;
-    C.DrawColor.A = 230;
-    C.SetPos(cardX, cardY);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth, cardHeight, 0, 0, 1, 1);
-
     C.DrawColor = panelColor;
     C.DrawColor.A = 244;
-    C.SetPos(cardX + scale, cardY + scale);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 2*scale, cardHeight - 2*scale, 0, 0, 1, 1);
+    C.SetPos(cardX, cardY);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth, cardHeight, 0, 0, 1, 1);
 
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.DrawColor.A = 26;
     C.SetPos(cardX + 3*scale, cardY + 3*scale);
     C.DrawTileClipped(Texture'BTScoreBoardBG', cardWidth - 6*scale, cardHeight - 6*scale, 0, 0, 256, 256);
-
-    C.DrawColor = borderColor;
-    C.DrawColor.A = 255;
-    C.SetPos(cardX + 2*scale, cardY + 2*scale);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - 4*scale, 3*scale, 0, 0, 1, 1);
 
     trophyIcon = default.TrophyDefaultIcon;
     if (trophyIcon != none) {
@@ -121,6 +111,9 @@ static function RenderComplexMessage(
     C.DrawColor = earnedColor;
     C.SetPos(textX, cardY + 72*scale);
     C.DrawTextClipped("MASTER TROPHY EARNED");
+
+    class'BTUI_AchievementState'.static.DrawRewardBorder(
+        C, cardX, cardY, cardWidth, cardHeight, scale, borderColor, trophyInfo.Level.TimeSeconds);
 
     XL = cardWidth;
     YL = cardHeight;

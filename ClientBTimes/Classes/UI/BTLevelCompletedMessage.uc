@@ -4,6 +4,54 @@ class BTLevelCompletedMessage extends Object
 
 var Color CheckpointRecapColor;
 
+static final function string GetConsoleText(
+    BTLevelCompletionEventInfo.sLevelCompletion completion,
+    string playerName)
+{
+    local string outcome, message, timeText;
+
+    switch (completion.Outcome) {
+        case LCO_NewRecord:
+            outcome = "Record set";
+            break;
+
+        case LCO_PersonalBest:
+            outcome = "Personal best";
+            break;
+
+        case LCO_PersonalTie:
+            outcome = "Personal best tied";
+            break;
+
+        case LCO_RecordTie:
+            outcome = "Record tied";
+            break;
+
+        case LCO_Checkpoint:
+            outcome = "Checkpoint";
+            break;
+
+        default:
+            outcome = "Completed";
+            break;
+    }
+
+    if (playerName != "") {
+        message = playerName $ " | ";
+    }
+    message = message $ completion.LevelName $ " | " $ outcome;
+
+    if (completion.FinishTime >= 0.0) {
+        timeText = class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime);
+        message = message $ " | " $ timeText;
+    }
+    if (completion.Rank > 0) {
+        message = message $ " (#" $ string(completion.Rank) $ ")";
+    }
+
+    return message;
+}
+
 static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo, float y, float scale)
 {
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
@@ -189,7 +237,8 @@ static final function float DrawProgressCount(
     byte opacity,
     float scale,
     optional string prefix,
-    optional bool bCentered)
+    optional bool bCentered,
+    optional Color deltaColor)
 {
     local float progress, width, gainWidth, height, pulse, sinceSettled;
     local int displayedTotal;
@@ -220,10 +269,13 @@ static final function float DrawProgressCount(
     C.DrawTextClipped(totalText);
     if (sinceSettled >= 0.0) {
         pulse = FClamp(1.0 - sinceSettled/0.28, 0.0, 1.0);
-        C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
+        if (deltaColor.A == 0) {
+            deltaColor = class'BTStaticUtils'.default.PersonalBestColor;
+        }
+        C.DrawColor = deltaColor;
         C.DrawColor.A = opacity;
-        C.DrawColor.R += byte(95.0*pulse);
-        C.DrawColor.B += byte(65.0*pulse);
+        C.DrawColor.R = Min(255, deltaColor.R + int(95.0*pulse));
+        C.DrawColor.B = Min(255, deltaColor.B + int(65.0*pulse));
         C.SetPos(x + width + 6.0*scale, y);
         C.DrawTextClipped(gainText);
     }

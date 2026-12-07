@@ -42,9 +42,9 @@ final function LoadBTConfig(BTClient_Config btConfig)
     cb_ShowZoneActors.Checked( btConfig.bShowZoneActors );
     cb_ShowGhostMarkerArrows.Checked(btConfig.bShowGhostMarkerArrows);
     cb_FadeTextColors.Checked( btConfig.bFadeTextColors );
-    cb_OIF.Checked( btConfig.bDisplayFail );
-    cb_OTied.Checked(btConfig.bDisplayTied);
-    cb_OIN.Checked( btConfig.bDisplayNew );
+    cb_OIF.Checked( btConfig.bPlayMissedCue );
+    cb_OTied.Checked(btConfig.bPlayTiedCue);
+    cb_OIN.Checked( btConfig.bPlaySetCue );
     cb_PT.Checked( btConfig.bBaseTimeLeftOnPersonal );
     cb_TimeCountDown.Checked(btConfig.bTimeCountDown);
     cb_PTS.Checked( btConfig.bPlayTickSounds );
@@ -64,9 +64,9 @@ final function SaveBTConfig(BTClient_Config btConfig)
     btConfig.bShowZoneActors = cb_ShowZoneActors.IsChecked();
     btConfig.bShowGhostMarkerArrows = cb_ShowGhostMarkerArrows.IsChecked();
     btConfig.bFadeTextColors = cb_FadeTextColors.IsChecked();
-    btConfig.bDisplayFail = cb_OIF.IsChecked();
-    btConfig.bDisplayTied = cb_OTied.IsChecked();
-    btConfig.bDisplayNew = cb_OIN.IsChecked();
+    btConfig.bPlayMissedCue = cb_OIF.IsChecked();
+    btConfig.bPlayTiedCue = cb_OTied.IsChecked();
+    btConfig.bPlaySetCue = cb_OIN.IsChecked();
     btConfig.bBaseTimeLeftOnPersonal = cb_PT.IsChecked();
     btConfig.bTimeCountDown = cb_TimeCountDown.IsChecked();
     btConfig.bPlayTickSounds = cb_PTS.IsChecked();

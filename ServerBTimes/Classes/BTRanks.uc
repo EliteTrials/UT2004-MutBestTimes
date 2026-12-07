@@ -17,6 +17,7 @@ var protected BTServer_RecordsData RDat;
 
 const MaxWorkSteps = 96;
 const MaxPlayerPublicationsPerTick = 12;
+const MaxRankingNoticesPerTick = 4;
 
 struct RankedRecord
 {
@@ -48,7 +49,7 @@ var private transient int PlayerCursor, PlayerHead, RefreshCursor;
 var private transient int Today, FirstOfYear, NextYear, FirstOfMonth, NextMonth;
 var private transient int InactivityDays;
 var private transient PlayerUpdate Totals;
-var private transient bool bPublishPending, bRankingsCacheDirty, bRankingsCacheBlocked;
+var private transient bool bPublishPending, bQualificationPending, bRankingsCacheDirty, bRankingsCacheBlocked;
 var private transient int PublishedPlayerCount;
 var private transient Controller RankUpdateCursor;
 
@@ -313,6 +314,10 @@ private function ApplyPlayerTotals(int playerIndex, PlayerUpdate update, bool bA
 
     PDat.TotalActivePlayersCount += int(bActive) - int(PDat.Player[playerIndex].bIsActive);
     PDat.Player[playerIndex].bIsActive = bActive;
+    if (bLive && update.Count[0] < MIN_PLAYER_RECORDS
+        && PDat.Player[playerIndex].PLRankedRecords[0] != update.Count[0]) {
+        bQualificationPending = true;
+    }
     for (table = 0; table < 3; ++table) {
         list = GetList(table);
         minimum = 1;
@@ -775,7 +780,7 @@ event Timer()
 
 final function bool IsUpdating()
 {
-    return PendingMaps.Length != 0 || PendingPlayers.Length != 0 || RefreshCursor != 0 || bPublishPending;
+    return PendingMaps.Length != 0 || PendingPlayers.Length != 0 || RefreshCursor != 0 || bPublishPending || bQualificationPending;
 }
 
 private function int ProcessMapRecords(int mapIndex, out array<BTServer_RecordsData.sSoloRecord> records, int budget)
@@ -837,31 +842,77 @@ private function PublishRankings()
         ++BT.MRI.PlayerRankingsRevision;
         bPublishPending = false;
         RankUpdateCursor = Level.ControllerList;
+    } else if (bQualificationPending) {
+        RankUpdateCursor = Level.ControllerList;
     }
+    bQualificationPending = false;
 }
 
-private function RefreshConnectedRank()
+private function bool RefreshConnectedRank()
 {
+    local PlayerController player;
     local BTClient_ClientReplication client;
+    local int previousRank, previousProgress, progress, previousRating, rating, ratingChange;
+    local string result;
 
-    if (PlayerController(RankUpdateCursor) != none) {
-        client = BT.GetRep(PlayerController(RankUpdateCursor));
-        if (client != none && client.PlayerId > 0 && client.PlayerId <= PDat.Player.Length) {
-            client.Rank = GetOverallRank(client.PlayerId - 1);
-            if (client.bOpenTrialBriefing) {
-                client.InvalidateTrialBriefing();
+    player = PlayerController(RankUpdateCursor);
+    RankUpdateCursor = RankUpdateCursor.NextController;
+    if (player == none || player.PlayerReplicationInfo == none) {
+        return false;
+    }
+
+    client = BT.GetRep(player);
+    if (client == none || client.PlayerId <= 0 || client.PlayerId > PDat.Player.Length) {
+        return false;
+    }
+
+    previousRank = client.Rank;
+    previousProgress = client.RankingQualificationProgress;
+    progress = Min(PDat.Player[client.PlayerId - 1].PLRankedRecords[0], MIN_PLAYER_RECORDS);
+    previousRating = client.PublishedRating;
+    rating = Round(PDat.Player[client.PlayerId - 1].PLPoints[0]*100.0);
+    client.PublishedRating = rating;
+    client.Rank = GetOverallRank(client.PlayerId - 1);
+    client.RankingQualificationProgress = progress;
+    if (client.bOpenTrialBriefing) {
+        client.InvalidateTrialBriefing();
+    }
+    if (previousRank == client.Rank && ((client.Rank > 0 && previousRating == rating) || (client.Rank == 0 && previousProgress == progress))) {
+        return false;
+    }
+
+    if (client.Rank == 0) {
+        if (previousRank == 0) {
+            result = "rank qualification" @ string(progress)$"/"$MIN_PLAYER_RECORDS;
+        } else {
+            result = "no longer ranked";
+        }
+    } else if (previousRank == 0) {
+        result = "qualified at all-time rank #" $ client.Rank;
+    } else if (previousRank != client.Rank) {
+        result = "all-time rank #" $ previousRank @ "to #" $ client.Rank;
+    }
+    if (client.Rank > 0 && previousRank > 0) {
+        ratingChange = rating - previousRating;
+        if (ratingChange != 0) {
+            if (result != "") {
+                result = result $ ", ";
             }
+            result = result $ "rating" @ class'BTStaticUtils'.static.FormatRatingHundredths(rating)
+                @ "(" $ class'BTStaticUtils'.static.FormatRatingHundredths(ratingChange, true) $ ")";
         }
     }
-    RankUpdateCursor = RankUpdateCursor.NextController;
+    client.ClientRankingUpdated(previousRank, client.Rank, progress, MIN_PLAYER_RECORDS, rating, ratingChange);
+    BT.NotifyPlayers(player, player.GetHumanReadableName() $ ": " $ result, "Ranking update: " $ result);
+    return true;
 }
 
 event Tick(float deltaTime)
 {
-    local int steps, publications, mapIndex;
+    local int steps, publications, notices, mapIndex;
 
     // Also cap list edits separately: one publication can shift up to three ordered arrays.
-    while (steps < MaxWorkSteps && publications < MaxPlayerPublicationsPerTick) {
+    while (steps < MaxWorkSteps && publications < MaxPlayerPublicationsPerTick && notices < MaxRankingNoticesPerTick) {
         if (PendingMaps.Length != 0) {
             mapIndex = PendingMaps[PendingMaps.Length - 1];
             steps += ProcessMapRecords(mapIndex, RDat.Rec[mapIndex].PSRL, MaxWorkSteps - steps);
@@ -871,7 +922,7 @@ event Tick(float deltaTime)
         } else if (RefreshCursor != 0 && RefreshCursor <= PDat.Player.Length) {
             QueuePlayer(RefreshCursor - 1);
             ++RefreshCursor;
-        } else if (RefreshCursor != 0 || bPublishPending || steps == 0) {
+        } else if (RefreshCursor != 0 || bPublishPending || bQualificationPending || steps == 0) {
             RefreshCursor = 0;
             PublishRankings();
             if (RankUpdateCursor == none) {
@@ -879,7 +930,7 @@ event Tick(float deltaTime)
                 return;
             }
         } else if (RankUpdateCursor != none) {
-            RefreshConnectedRank();
+            notices += int(RefreshConnectedRank());
         } else {
             Disable('Tick');
             return;

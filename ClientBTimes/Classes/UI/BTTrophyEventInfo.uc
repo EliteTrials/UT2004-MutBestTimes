@@ -16,8 +16,8 @@ final simulated function PlayNotificationSound()
 
     if (playerController.ViewTarget != none) {
         playerController.ViewTarget.PlayOwnedSound(
-            Class'BTClient_Config'.static.FindSavedData().TrophySound,
-            SLOT_Interface,
+            Class'BTClient_Resources'.default.TrophySound,
+            SLOT_Talk,
             255,
             true
         );

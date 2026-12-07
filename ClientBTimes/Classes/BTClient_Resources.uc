@@ -82,12 +82,21 @@ class BTClient_Resources extends Engine.Resource;
 #exec font import file="Resources/BTTimerFontBold29.bmp" name=BTTimerFontBold29
 #exec font import file="Resources/BTTimerFontBold37.bmp" name=BTTimerFontBold37
 
+var const Sound
+    TickSound,
+    LastTickSound,
+    FailSound,
+    TiedSound,
+    NewSound,
+    AchievementUnlockedSound,
+    TrophySound,
+    CheckpointSound;
+
 // Styling
 
 var const Color CheckpointDiscColor, MapCheckpointDiscColor;
 var const GUIFont RecordTimeFont;
 var const GUIFont RecordTimeBoldFont;
-var const Sound AchievementUnlockedSound;
 var const Sound RecordMedalImpactSound;
 var const TexPannerTriggered MedalGleamPanner;
 var const Material MedalGleamMaterials[9];
@@ -327,8 +336,19 @@ static final function TriggerMedalGleam(Actor triggerActor)
     }
 }
 
+#exec obj load file="MenuSounds.uax"
+
 defaultproperties
 {
+    TickSound=Sound'MenuSounds.select3'
+    LastTickSound=Sound'MenuSounds.denied1'
+    FailSound=Sound'Sounds.RecordFailed'
+    TiedSound=Sound'Sounds.RecordTied'
+    NewSound=Sound'Sounds.RecordMedalGold'
+    AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'
+    TrophySound=Sound'Sounds.TrophyEarned'
+    CheckpointSound=Sound'Sounds.CheckPoint'
+
     begin object name=oRecordTimeFont class=BTClient_TimerFont
     end object
 
@@ -358,7 +378,6 @@ defaultproperties
     MapCheckpointDiscColor=(R=255,G=209,B=104,A=255)
     RecordTimeFont=BTClient_TimerFont'oRecordTimeFont'
     RecordTimeBoldFont=BTClient_TimerFontBold'oRecordTimeBoldFont'
-    AchievementUnlockedSound=Sound'Sounds.AchievementUnlocked'
     RecordMedalImpactSound=Sound'WeaponSounds.ball_bounce_v3a'
     MedalStarMask=128
     RecordMedalSounds(0)=none

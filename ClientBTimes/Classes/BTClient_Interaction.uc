@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 805;
+const BTClientBuildRevision = 820;
 const BottomHUDStart = 0.825;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -2771,7 +2771,7 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
                 continue;
             }
 
-            if( CRI.Title == "" )
+            if( CRI.Title == "" || !CRI.bIsPremiumMember)
             {
                 continue;
             }
@@ -3120,10 +3120,15 @@ function PreRender( Canvas C )
     TimeCheckColor = GetFadingColor(default.TimeCheckColor);
 }
 
+const RewardNoticeEnterDuration = 0.32;
+const RewardNoticeExitDuration = 0.42;
+
 private function RenderRewardNotices(Canvas C, float scale)
 {
     local int i, visibleCount;
     local float now, y, width, height, lifetime, oldX, oldY;
+    local float remaining, entering, exiting, offset;
+    local Plane oldModulate;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY;
     local float noticeX, noticeY, noticeWidth, noticeHeight, bottomMargin, stackHeight;
     local Info eventInfo;
@@ -3174,7 +3179,7 @@ private function RenderRewardNotices(Canvas C, float scale)
     oldOrgY = C.OrgY;
     oldClipX = C.ClipX;
     oldClipY = C.ClipY;
-    C.SetOrigin(oldOrgX + noticeX, oldOrgY + noticeY);
+    oldModulate = C.ColorModulate;
     C.SetClip(noticeWidth, noticeHeight);
     y = FMax(0.0, noticeHeight - bottomMargin - stackHeight);
 
@@ -3182,13 +3187,10 @@ private function RenderRewardNotices(Canvas C, float scale)
         eventInfo = client.RewardNotices[i].EventInfo;
         achievement = BTAchievementEventInfo(eventInfo);
         trophy = BTTrophyEventInfo(eventInfo);
-        C.SetPos(0, y);
         if (achievement != none) {
             lifetime = class'BTUI_AchievementState'.default.Lifetime;
-            class'BTUI_AchievementState'.static.RenderComplexMessage(C, width, height,,,,, achievement);
         } else {
             lifetime = class'BTUI_TrophyState'.default.Lifetime;
-            class'BTUI_TrophyState'.static.RenderComplexMessage(C, width, height,,,,, trophy);
         }
         if (client.RewardNotices[i].ExpiresAt == 0) {
             client.RewardNotices[i].ExpiresAt = now + lifetime;
@@ -3198,9 +3200,23 @@ private function RenderRewardNotices(Canvas C, float scale)
                 trophy.PlayNotificationSound();
             }
         }
+        remaining = client.RewardNotices[i].ExpiresAt - now;
+        entering = FClamp((lifetime - remaining)/RewardNoticeEnterDuration, 0.0, 1.0);
+        exiting = 1.0 - FClamp(remaining/RewardNoticeExitDuration, 0.0, 1.0);
+        // Ease out on arrival and accelerate away on departure.
+        offset = noticeWidth*(Square(1.0 - entering) + Square(exiting));
+        C.ColorModulate.W = oldModulate.W*entering*(1.0 - exiting);
+        C.SetOrigin(oldOrgX + noticeX + offset, oldOrgY + noticeY);
+        C.SetPos(0, y);
+        if (achievement != none) {
+            class'BTUI_AchievementState'.static.RenderComplexMessage(C, width, height,,,,, achievement);
+        } else {
+            class'BTUI_TrophyState'.static.RenderComplexMessage(C, width, height,,,,, trophy);
+        }
         y += height + 8*scale;
     }
 
+    C.ColorModulate = oldModulate;
     C.SetOrigin(oldOrgX, oldOrgY);
     C.SetClip(oldClipX, oldClipY);
     C.SetPos(oldX, oldY);
@@ -3575,7 +3591,7 @@ private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication clien
             if (bFirstMedalImpact && localPlayer != none) {
                 class'BTClient_Resources'.static.TriggerMedalGleam(localPlayer);
             }
-            if (class'BTClient_Config'.static.FindSavedData().bDisplayNew) {
+            if (class'BTClient_Config'.static.FindSavedData().bPlaySetCue) {
                 if (localPlayer != none) {
                     for (i = 0; i < 8; ++i) {
                         if ((impactMask & (1 << i)) != 0) {
@@ -4273,9 +4289,9 @@ private function UpdateCountdownTickEvent()
     LastCountdownSoundTime = MRI.Level.TimeSeconds;
     bHasCountdownSoundTime = true;
     if (timeLeft < 0.21) {
-        viewTarget.PlayOwnedSound(BTConfig.LastTickSound, SLOT_Interact, 255);
+        viewTarget.PlayOwnedSound(Class'BTClient_Resources'.default.LastTickSound, SLOT_Interact, 255);
     } else {
-        viewTarget.PlayOwnedSound(BTConfig.TickSound, SLOT_Interact, 255);
+        viewTarget.PlayOwnedSound(Class'BTClient_Resources'.default.TickSound, SLOT_Interact, 255);
     }
 }
 

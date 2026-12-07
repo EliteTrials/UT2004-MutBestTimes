@@ -59,32 +59,26 @@ final simulated function PlayNotificationSound()
     options = class'BTClient_Config'.static.FindSavedData();
     switch (Completion.Outcome) {
         case LCO_Checkpoint:
-            cue = Sound'Sounds.CheckPoint';
+            cue = Class'BTClient_Resources'.default.CheckpointSound;
             break;
 
         case LCO_NewRecord:
         case LCO_PersonalBest:
-            if (options.bDisplayNew && Completion.NewMedals == 0) {
-                cue = options.NewSound;
-                if (cue == none) {
-                    cue = class'BTClient_Resources'.default.RecordMedalSounds[6];
-                }
+            if (options.bPlaySetCue && Completion.NewMedals == 0) {
+                cue = Class'BTClient_Resources'.default.NewSound;
             }
             break;
 
         case LCO_PersonalTie:
         case LCO_RecordTie:
-            if (options.bDisplayTied) {
-                cue = options.TiedSound;
-                if (cue == none) {
-                    cue = Sound'Sounds.RecordTied';
-                }
+            if (options.bPlayTiedCue) {
+                cue = Class'BTClient_Resources'.default.TiedSound;
             }
             break;
 
         default:
-            if (options.bDisplayFail) {
-                cue = options.FailSound;
+            if (options.bPlayMissedCue) {
+                cue = Class'BTClient_Resources'.default.FailSound;
             }
             break;
     }

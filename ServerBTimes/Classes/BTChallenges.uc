@@ -113,6 +113,6 @@ defaultproperties
 {
     ChallengesGeneratedTime=-1
 
-    DailyChallenge=(Title="%MAPNAME%",Description="Complete the map %MAPNAME% to receive a trophy!",ID="MAP_%MAPNAME%",Points=3)
+    DailyChallenge=(Title="%MAPNAME%",Description="Complete %MAPNAME% to earn a trophy!",ID="MAP_%MAPNAME%",Points=3)
     MaxDailyChallenges=10
 }

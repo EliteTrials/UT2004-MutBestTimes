@@ -145,28 +145,28 @@ private function string GetHoveredRecordIconHint()
 
 private function GUIToolTip BeginRecordIconTooltip()
 {
-    local string hint;
+    local string tooltipText;
 
-    hint = GetHoveredRecordIconHint();
-    if (hint == "") {
+    tooltipText = GetHoveredRecordIconHint();
+    if (tooltipText == "") {
         return none;
     }
 
-    SetToolTipText(hint);
+    SetToolTipText(tooltipText);
     return ToolTip.EnterArea();
 }
 
 private function bool UpdateRecordIconTooltip(GUIComponent sender)
 {
-    local string hint;
+    local string tooltipText;
 
-    hint = GetHoveredRecordIconHint();
-    if (hint == "") {
+    tooltipText = GetHoveredRecordIconHint();
+    if (tooltipText == "") {
         if (Controller.MouseOver == ToolTip) {
             ToolTip.LeaveArea();
         }
-    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != hint) {
-        SetToolTipText(hint);
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != tooltipText) {
+        SetToolTipText(tooltipText);
         Controller.MouseOver = ToolTip.EnterArea();
     }
 

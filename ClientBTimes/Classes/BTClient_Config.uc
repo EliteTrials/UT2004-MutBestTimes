@@ -30,9 +30,9 @@ var() globalconfig
     bool
     bShowZoneActors,
     bFadeTextColors,
-    bDisplayFail,
-    bDisplayTied,
-    bDisplayNew,
+    bPlayMissedCue,
+    bPlayTiedCue,
+    bPlaySetCue,
     bBaseTimeLeftOnPersonal,
     bTimeCountDown,
     bPlayTickSounds,
@@ -58,18 +58,6 @@ var() globalconfig
     bShowRecordDeltas,
     bShowPersonalBestNeighbors,
     bShowHUDRecordDeltas;
-
-#exec obj load file="MenuSounds.uax"
-
-var() globalconfig
-    sound
-    TickSound,
-    LastTickSound,
-    FailSound,
-    TiedSound,
-    NewSound,
-    AchievementSound,
-    TrophySound;
 
 var() globalconfig
     Interactions.EInputKey
@@ -117,26 +105,8 @@ private static function PatchSavedData( BTClient_Config cfg )
         cfg.CTable = default.CTable;
     }
 
-    // New achievement sound
-    if (cfg.SavedWithVersion < 1.3) {
-        cfg.AchievementSound = default.AchievementSound;
-    }
-
-    if (cfg.SavedWithVersion < 1.4) {
-        cfg.TrophySound = default.TrophySound;
-    }
-
-    if (cfg.SavedWithVersion < 1.5 && cfg.NewSound == Sound'GameSounds.UT2K3Fanfare03') {
-        cfg.NewSound = default.NewSound;
-    }
-
-    if (cfg.SavedWithVersion < 1.6 && cfg.FailSound == Sound'GameSounds.LadderClosed') {
-        cfg.FailSound = default.FailSound;
-    }
-
     if (cfg.SavedWithVersion < 1.7) {
-        cfg.bDisplayTied = default.bDisplayTied;
-        cfg.TiedSound = default.TiedSound;
+        cfg.bPlayTiedCue = default.bPlayTiedCue;
     }
 
     if (cfg.SavedWithVersion < 1.8 && cfg.BestTimesHUDScale == default.BestTimesHUDScale) {
@@ -201,18 +171,12 @@ final function ResetSavedData()
     StatusHUDScale                  = default.StatusHUDScale;
     ScoreboardHUDScale              = default.ScoreboardHUDScale;
     bPlayTickSounds                 = default.bPlayTickSounds;
-    TickSound                       = default.TickSound;
-    LastTickSound                   = default.LastTickSound;
     bShowZoneActors                 = default.bShowZoneActors;
     bShowGhostMarkerArrows          = default.bShowGhostMarkerArrows;
     bFadeTextColors                 = default.bFadeTextColors;
-    bDisplayFail                    = default.bDisplayFail;
-    bDisplayNew                     = default.bDisplayNew;
-    FailSound                       = default.FailSound;
-    bDisplayTied                    = default.bDisplayTied;
-    TiedSound                       = default.TiedSound;
-    NewSound                        = default.NewSound;
-    TrophySound                     = default.TrophySound;
+    bPlayMissedCue                    = default.bPlayMissedCue;
+    bPlaySetCue                     = default.bPlaySetCue;
+    bPlayTiedCue                    = default.bPlayTiedCue;
     bBaseTimeLeftOnPersonal         = default.bBaseTimeLeftOnpersonal;
     bTimeCountDown                  = default.bTimeCountDown;
     bDisplayFullTime                = default.bDisplayFullTime;
@@ -256,10 +220,6 @@ defaultproperties
     StatusHUDScale=1.0
     ScoreboardHUDScale=1.0
 
-    bPlayTickSounds=true
-    TickSound=Sound'MenuSounds.select3'
-    LastTickSound=Sound'MenuSounds.denied1'
-
     bBaseTimeLeftOnPersonal=true
     bTimeCountDown=true
     bShowZoneActors=False
@@ -280,17 +240,10 @@ defaultproperties
     bShowDodgeDirectionalArrows=true
     bDisplayPlayerExperience=false
 
-    bDisplayFail=true
-    FailSound=Sound'Sounds.RecordFailed'
-
-    bDisplayTied=true
-    TiedSound=Sound'Sounds.RecordTied'
-
-    bDisplayNew=true
-    NewSound=Sound'Sounds.RecordMedalGold'
-
-    AchievementSound=Sound'Sounds.AchievementUnlocked'
-    TrophySound=Sound'Sounds.TrophyEarned'
+    bPlayTickSounds=true
+    bPlayMissedCue=true
+    bPlayTiedCue=true
+    bPlaySetCue=true
 
     CTable=(B=18,G=12,R=12,A=200)
     CGoldText=(R=241,G=241,B=21,A=255)
