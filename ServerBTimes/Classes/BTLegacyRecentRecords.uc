@@ -14,7 +14,7 @@ static final function Import(
     local BTClient_ClientReplication.sRecentRecordRow row;
     local array<BTClient_ClientReplication.sRecentRecordRow> topRows;
 
-    if (manager == none || players == none || !manager.NeedsLegacyImport()) {
+    if (!manager.NeedsLegacyImport()) {
         return;
     }
 
@@ -42,7 +42,7 @@ static final function ImportLostRecords(BTRecentRecordsDataManager manager, BTSe
     local string text;
     local BTServer_RecentRecordsData.sLostRecord row, emptyRow;
 
-    if (manager == none || players == none || !manager.NeedsLegacyLostImport()) {
+    if (!manager.NeedsLegacyLostImport()) {
         return;
     }
 

@@ -754,6 +754,7 @@ function WageSuccess( BTClient_ClientReplication wager, int wagedPoints )
 function ActivateWager( PlayerController sender, coerce int wagerAmount )
 {
     local BTClient_ClientReplication LRI;
+    local BTClient_LevelReplication activeLevel;
 
     if( !bAllowWaging )
     {
@@ -761,16 +762,21 @@ function ActivateWager( PlayerController sender, coerce int wagerAmount )
         return;
     }
 
-    if( RDat.Rec[UsedSlot].PSRL.Length < 3 && !IsAdmin( sender.PlayerReplicationInfo ) )
-    {
-        SendErrorMessage( sender, "Waging is disabled on this map until 3 or more records are available!" );
-        return;
-    }
-
     LRI = GetRep(sender);
     if( LRI == none )
     {
         Log("LRI none when waging!!!");
+        return;
+    }
+
+    activeLevel = LRI.PlayingLevel;
+    if (activeLevel == none) {
+        activeLevel = MRI.MapLevel;
+    }
+
+    if( activeLevel == none || (RDat.Rec[activeLevel.MapIndex].PSRL.Length < 3 && !IsAdmin( sender.PlayerReplicationInfo )) )
+    {
+        SendErrorMessage( sender, "Waging is disabled on this map until 3 or more records are available!" );
         return;
     }
 

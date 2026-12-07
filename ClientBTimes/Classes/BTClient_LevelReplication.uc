@@ -57,6 +57,9 @@ var float PrimaryGhostNumMoves;
 
 var int MapIndex; // Index into RecordsData.Rec.
 
+var transient int ActivePlayerCount;
+var transient float ActiveStartTime;
+
 replication
 {
 	reliable if( bNetInitial )

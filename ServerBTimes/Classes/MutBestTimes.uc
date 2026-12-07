@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 645;
+const BTServerBuildRevision             = 651;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -139,9 +139,14 @@ var enum ERecordTeam
 } RecordByTeam;
 
 var string CurrentMapName;
-var private BTServer_MapInventory MapInventory;
-var int UsedSlot;
+
+// TODO: Remove and replace with MRI.MapLevel.MapIndex or MRI.MapIndex
+var int UsedSlot; // Current active map index into RDat.Rec[]
+
 var private float LastTimeSecondsProcessedTime;
+
+var private BTServer_MapInventory MapInventory;
+var private BTLevelActivityTracker LevelActivityTracker;
 
 var const noexport string RecordsDataFileName;
 
@@ -1116,7 +1121,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
     local BTClient_ClientReplication.sCompetitorStats stats;
     local int playerIndex;
 
-    if (CRI == none || PlayerController(CRI.Owner) == none || MRI == none) {
+    if (CRI == none || PlayerController(CRI.Owner) == none) {
         return;
     }
 
@@ -1423,6 +1428,10 @@ final function bool InternalOnPlayerChangeLevel( Controller other,
     {
         RDatManager.GetTopPlayerGuids(newLevel.MapIndex, playerGuids);
         GhostManager.SpawnGhosts(newLevel, playerGuids);
+    }
+
+    if (LevelActivityTracker != none) {
+        LevelActivityTracker.PlayerChangedLevel(CRI, newLevel);
     }
 
     return true;
@@ -1898,6 +1907,9 @@ event PostBeginPlay()
     super.PostBeginPlay();
     CheckPointHandler = Spawn(Class'BTCheckpointHandler', self);
     CurMode.ModePostBeginPlay();
+    if (MRI.MapLevel == none && MRI.BaseLevel != none) {
+        LevelActivityTracker = Spawn(class'BTLevelActivityTracker', self);
+    }
 
     if( NotifyClass.default.Host != "" )
     {
@@ -3806,6 +3818,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 // Note: Deletes all data belonging to @mapIndex, including its ghosts.
 final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 {
+    local BTClient_LevelReplication levelRep;
     local string mapName;
     local bool bPinsChanged;
 
@@ -3826,6 +3839,11 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     Medals.RemoveMapFromTotals(mapIndex);
     RDat.DeleteMapRecord(mapIndex);
+    for (levelRep = MRI.BaseLevel; levelRep != none; levelRep = levelRep.NextLevel) {
+        if (levelRep.MapIndex > mapIndex) {
+            --levelRep.MapIndex;
+        }
+    }
     if (Ranks != none) {
         Ranks.BlockRankingsCacheSave();
     }
@@ -3833,8 +3851,9 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     bPinsChanged = PDat.RemoveMedalTargetMapId(mapIndex + 1);
     MedalTarget.Rebuild();
-    if( UsedSlot > mapIndex )
+    if (UsedSlot > mapIndex) {
         -- UsedSlot;
+    }
 
     if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
         BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
@@ -3914,7 +3933,7 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
 
     rep = GetRep(sender);
-    if (rep == none || sender.PlayerReplicationInfo == none || MRI == none) {
+    if (rep == none || sender.PlayerReplicationInfo == none) {
         sender.ClientMessage("BestTimes is still loading.");
         return;
     }
@@ -4591,8 +4610,16 @@ function ServerTraveling( string URL, bool bItems )
     local Controller c;
 
     FullLog( "*** ServerTraveling ***" );
+
     if (UsedSlot != -1) {
         RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastTimeSecondsProcessedTime) / 60.0 / 60.0;
+    }
+
+    // Increment the play hours for any active sublevels as well.
+    if (LevelActivityTracker != none) {
+        LevelActivityTracker.FlushActive();
+        LevelActivityTracker.Destroy();
+        LevelActivityTracker = none;
     }
 
     for (c = Level.ControllerList; c != none; c = c.NextController) {
@@ -6123,6 +6150,10 @@ private function ProcessPlayerLogout( PlayerController player )
         return;
     }
 
+    if (client.PlayingLevel != none) {
+        client.PlayingLevel.PlayerLeaveLevel(client);
+    }
+
     if (!Level.bLevelChange) {
         if (GhostManager != none) {
             GhostManager.KillGhostFor( player );
@@ -7151,6 +7182,9 @@ private function LockData()
 
 final function bool SaveRecords()
 {
+    if (LevelActivityTracker != none && !Level.bLevelChange) {
+        LevelActivityTracker.FlushActive();
+    }
     if (RDat.RankingsDataStamp == "") {
         RDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
     }
