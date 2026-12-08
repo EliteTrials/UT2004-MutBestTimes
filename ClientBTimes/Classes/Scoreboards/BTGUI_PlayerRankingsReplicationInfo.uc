@@ -10,8 +10,7 @@ struct sPlayerRank
     var float Points;
 	var float PointsChange;
 
-    var int AP;
-    var int Hijacks; // Masked: Records/Stars
+    var int Stars, MedalCount;
 };
 
 var() array<sPlayerRank> PlayerRanks;

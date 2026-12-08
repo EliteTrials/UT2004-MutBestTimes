@@ -90,7 +90,7 @@ private function bool OpenRankingRules(GUIComponent sender)
     }
     message = mapRule @ playerRule
         $ "||Medals are awarded to eligible personal bests once a map ranks, including existing records."
-        $ "||Gold, Silver, Bronze, Copper and Iron go to ranks 1 through 5. Sapphire requires a time faster than the map average."
+        $ "||Gold through Sapphire use the 10th, 20th, 35th, 50th, 65th and 80th percentiles of other players' times. A cap based on the fastest few times keeps targets competitive."
         $ "||Tied times share a rank. Higher medals include the lower tiers, and earned medals carry forward when you improve."
         $ "||The #1 star marks a current best time, including ties.";
     if (Controller.OpenMenu("GUI2K4.GUI2K4QuestionPage")) {

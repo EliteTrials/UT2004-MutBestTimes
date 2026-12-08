@@ -37,25 +37,10 @@ event PreBeginPlay()
 final function InstallMarkers( optional bool replaceOld )
 {
     local BTGhostPlayback playback;
-    local BTClient_LevelReplication ghostLevel;
     local BTClient_GhostMarker marker;
-    local float sampleInterval;
 
     if( !BT.bAddGhostTimerPaths || !BT.bSoloMap )
         return;
-
-    ghostLevel = BT.GetObjectiveLevelByFullName( GhostMapName );
-    if( ghostLevel != none )
-    {
-        sampleInterval = PlayFPS();
-        if (GhostData.GetEventCount() > 0) {
-            ghostLevel.PrimaryGhostNumMoves = GetTimelineDuration() / sampleInterval;
-        } else if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
-            ghostLevel.PrimaryGhostNumMoves = GhostData.PlayerRecordTime / sampleInterval;
-        } else {
-            ghostLevel.PrimaryGhostNumMoves = ghostLevel.TopTime / sampleInterval;
-        }
-    }
 
     if( replaceOld )
     {
@@ -80,6 +65,7 @@ private function AddMarkers()
 {
     local int i;
     local int moveCount;
+    local float recordDuration;
     local BTClient_GhostMarker marker;
     local BTGhostData.sGhostFrameDataType firstMove, move;
 
@@ -88,6 +74,20 @@ private function AddMarkers()
     if (moveCount > MinimumRequiredGhostFrames && moveCount <= MaximumGhostFrames)
     {
         ResolveSpawnOffset();
+        if (GhostData.GetEventCount() > 0) {
+            recordDuration = GetTimelineDuration();
+        } else if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
+            recordDuration = GhostData.PlayerRecordTime;
+        } else if (MyLevel != none) {
+            recordDuration = MyLevel.TopTime;
+        }
+        if (recordDuration <= 0.0) {
+            recordDuration = GhostData.PlayerRecordTime;
+        }
+        if (recordDuration <= 0.0) {
+            return;
+        }
+
         GhostData.GetMoveData(0, firstMove);
         for (i = 0; i < moveCount; ++i)
         {
@@ -97,7 +97,7 @@ private function AddMarkers()
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = i;
-                    marker.MoveTimeIndex = GhostData.GetMoveTime(i) / PlayFPS();
+                    marker.MoveTimeIndex = FClamp(GhostData.GetMoveTime(i)/recordDuration, 0.0, 1.0);
                 }
             }
         }
@@ -109,7 +109,7 @@ private function AddMarkers()
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
-                    marker.MoveTimeIndex = GhostData.GetMoveTime(moveCount - 1) / PlayFPS();
+                    marker.MoveTimeIndex = FClamp(GhostData.GetMoveTime(moveCount - 1)/recordDuration, 0.0, 1.0);
                 }
             }
         } else if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
@@ -118,7 +118,7 @@ private function AddMarkers()
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
-                    marker.MoveTimeIndex = GhostData.PlayerRecordTime / PlayFPS();
+                    marker.MoveTimeIndex = 1.0;
                 }
             }
         }
@@ -133,11 +133,6 @@ private function ClearMarkers()
     if( !bOwnsMarkers )
     {
         return;
-    }
-
-    if( MyLevel != none )
-    {
-        MyLevel.PrimaryGhostNumMoves = 0;
     }
 
     foreach DynamicActors( class'BTClient_GhostMarker', marker )
@@ -514,7 +509,7 @@ private function PlayNextFrame()
     }
 
     p = BTClient_Ghost(Controller.Pawn);
-    if (p == none) {
+    if (p == none || !Controller.HasGhostPawn()) {
         p = BTClient_Ghost(Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset));
         if (p == none) {
             // Retry on a subsequent sample if the current position cannot spawn a ghost.
@@ -609,8 +604,14 @@ private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset,
     rot = move.Rotation;
     rot.Pitch = 0; // Pawns don't use pitch!
     loc = move.Location + spawnOffset;
-    if (!p.Move(loc - p.Location) && p.ReplayVehicleClass == "") {
+    if (p.ReplayVehicleClass == "") {
+        // Move() causes some issues with non vehicles :(
+        // It had better interpolation but on ocassional it gets stuck for 5 seconds against a wall, especially after teleporting.
         p.SetLocation(loc);
+    } else {
+        if (!p.Move(loc - p.Location)) {
+            p.SetLocation(loc);
+        }
     }
     p.SetRotation(rot);
     p.SetViewRotation(move.Rotation);

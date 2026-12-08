@@ -557,7 +557,7 @@ private function bool DrawRecapMetrics(Canvas C)
     oldStyle = C.Style;
     C.Font = menuFont.GetFont(Controller.ResX);
     C.Style = 5;
-    DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue, RecapRankDelta, RecapRankChange);
+    DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue, RecapRankDelta, RecapRankChange, true);
     DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue, RecapRatingDelta, RecapRatingDirection);
     DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue, RecapMedalDelta, RecapMedalChange);
     C.Font = oldFont;
@@ -575,23 +575,40 @@ private function DrawRecapMetric(
     string label,
     string value,
     string change,
-    int direction)
+    int direction,
+    optional bool bStanding)
 {
-    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth;
+    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth, labelWidth, textWidth;
+    local float labelY;
+    local bool bSingleLine;
 
-    C.DrawColor = class'Canvas'.static.MakeColor(16, 45, 66, 255);
+    C.DrawColor = class'Canvas'.static.MakeColor(27, 37, 47, 255);
+    if (bStanding) {
+        C.DrawColor = class'Canvas'.static.MakeColor(25, 60, 85, 255);
+    }
     C.SetPos(x, y);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
-    C.DrawColor = class'Canvas'.static.MakeColor(46, 104, 125, 255);
+    C.DrawColor = class'Canvas'.static.MakeColor(47, 70, 88, 255);
+    if (bStanding) {
+        C.DrawColor = class'Canvas'.static.MakeColor(40, 124, 155, 255);
+    }
     C.SetPos(x, y);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
 
     inset = FClamp(width*0.08, 3.0, 8.0);
-    C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
-    C.SetPos(x + inset, y + 4.0);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, width - 2.0*inset));
-    valueY = y + 4.0 + RecapLineHeight + 3.0;
     valueWidth = width - 2.0*inset;
+    C.StrLen(label, labelWidth, textHeight);
+    C.StrLen(value, textWidth, textHeight);
+    bSingleLine = change == "" && labelWidth + textWidth + 8.0 <= valueWidth;
+    labelY = y + 4.0;
+    valueY = labelY + RecapLineHeight + 3.0;
+    if (bSingleLine) {
+        labelY = y + (height - RecapLineHeight)*0.5;
+        valueY = labelY;
+    }
+    C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
+    C.SetPos(x + inset, labelY);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, valueWidth));
     if (change != "") {
         C.StrLen(change, changeWidth, textHeight);
         if (direction > 0) {
@@ -608,9 +625,14 @@ private function DrawRecapMetric(
         C.SetPos(FMax(x + inset, x + width - inset - changeWidth), changeY);
         C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, width - 2.0*inset));
     }
-    C.DrawColor = class'Canvas'.static.MakeColor(234, 244, 252, 255);
-    C.SetPos(x + inset, valueY);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, valueWidth));
+    C.DrawColor = class'Canvas'.static.MakeColor(195, 230, 251, 255);
+    if (bStanding && Left(value, 1) == "#") {
+        C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
+    }
+    value = class'BTStaticUtils'.static.FitMessageText(C, value, valueWidth);
+    C.StrLen(value, textWidth, textHeight);
+    C.SetPos(x + inset + FMax(0.0, valueWidth - textWidth), valueY);
+    C.DrawTextClipped(value);
 }
 
 private function ReceiveBriefing()
@@ -968,7 +990,8 @@ private function DrawBriefingItem(
             W,
             H,
             bSelected || bPending,
-            true);
+            true,
+            false);
     } else {
         trophyIndex = item - achievementCount;
         class'BTStaticUtils'.static.DrawTrophyCard(
@@ -983,7 +1006,9 @@ private function DrawBriefingItem(
             bSelected || bPending,
             bHasWeeklyTrial && achievementCount == 0,
             "EARNED",
-            "READY");
+            "READY",
+            Repl(Client.DailyTrophies[trophyIndex].Description, Client.DailyTrophies[trophyIndex].MapName,
+                class'BTStaticUtils'.static.TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName)));
     }
 }
 

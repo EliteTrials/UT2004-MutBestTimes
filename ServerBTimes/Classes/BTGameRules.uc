@@ -12,6 +12,26 @@ event PostBeginPlay()
     BT = MutBestTimes(Owner);
 }
 
+function bool OverridePickupQuery(Pawn Other, Pickup item, out byte bAllowPickup)
+{
+    if (!BT.HasMapAchievementTracker()) {
+        return super.OverridePickupQuery(Other, item, bAllowPickup);
+    }
+
+    if (super.OverridePickupQuery(Other, item, bAllowPickup)) {
+        BT.OnMapPickupQuery(Other, item, bAllowPickup == 1);
+        return true;
+    }
+
+    // Match GameInfo.PickupQuery's default check, then record only pickups it allows.
+    bAllowPickup = 1;
+    if (Other != none && Other.Inventory != none && Other.Inventory.HandlePickupQuery(item)) {
+        bAllowPickup = 0;
+    }
+    BT.OnMapPickupQuery(Other, item, bAllowPickup == 1);
+    return true;
+}
+
 function ScoreObjective( PlayerReplicationInfo scorer, int score )
 {
     local PlayerController LastHitBy;

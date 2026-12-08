@@ -37,24 +37,27 @@ struct sLevelPlayerRecord
 
 struct sPersonalLevelRecords
 {
-    var BTClient_LevelReplication RecordLevel;
+    var int MapIndex;
     var sLevelPlayerRecord Better;
     var sLevelPlayerRecord PersonalBest;
     var sLevelPlayerRecord Worse;
 };
 
+struct sLevelPlayerRecordRows
+{
+    var sLevelPlayerRecord Rows[18];
+};
+
 // Space for 3 top records shown at all times, if any.
 var const int TopRecordPlaces, TopRecordTieSlots;
 // Replicate each row directly so clearing any tie slot is visible to clients.
-var sLevelPlayerRecord TopRecords[18];
+var sLevelPlayerRecordRows TopRecords;
 
 // Retained for the level menu, countdown and round results.
 var string TopRanks;
 var float TopTime;
 
 var int NumRecords;
-var float PrimaryGhostNumMoves;
-
 var int MapIndex; // Index into RecordsData.Rec.
 
 var transient int ActivePlayerCount;
@@ -69,18 +72,17 @@ replication
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,
-		PrimaryGhostNumMoves,
         TopRecords;
 }
 
 final simulated function sLevelPlayerRecord GetTopRecord(int place, int tieIndex)
 {
-    return TopRecords[place*TopRecordTieSlots + tieIndex];
+    return TopRecords.Rows[place*TopRecordTieSlots + tieIndex];
 }
 
 final function SetTopRecord(int place, int tieIndex, sLevelPlayerRecord record)
 {
-    TopRecords[place*TopRecordTieSlots + tieIndex] = record;
+    TopRecords.Rows[place*TopRecordTieSlots + tieIndex] = record;
 }
 
 final function ClearTopRecords()
@@ -88,9 +90,15 @@ final function ClearTopRecords()
     local int row;
     local sLevelPlayerRecord emptyRecord;
 
-    for (row = 0; row < ArrayCount(TopRecords); ++row) {
-        TopRecords[row] = emptyRecord;
+    for (row = 0; row < ArrayCount(TopRecords.Rows); ++row) {
+        TopRecords.Rows[row] = emptyRecord;
     }
+}
+
+final function MarkTopRecordsDirty()
+{
+    // Reassigning the full fixed array makes UE2 mark this replicated property dirty.
+    TopRecords = TopRecords;
 }
 
 event PostBeginPlay()

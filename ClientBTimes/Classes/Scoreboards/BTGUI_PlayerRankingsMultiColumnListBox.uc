@@ -66,8 +66,7 @@ defaultproperties
     ColumnHeadings(1)="Player"
     ColumnHeadings(2)="Rating"
     ColumnHeadings(3)="Stars"
-    ColumnHeadings(4)="Records"
-    ColumnHeadings(5)="AP"
+    ColumnHeadings(4)="Medals"
 
     bDisplayHeader=true
 
@@ -77,7 +76,6 @@ defaultproperties
         HeadingIcons(2)=none
         HeadingIcons(3)=Texture'TopRecordIcon'
         HeadingIcons(4)=none
-        HeadingIcons(5)=none
     End Object
     Header=MyHeader
 

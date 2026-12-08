@@ -203,6 +203,7 @@ private function OpenPage(bool bLocker, optional string slotKey)
 {
     bShowingLocker = bLocker;
     BrowseSlotKey = slotKey;
+    ItemsListBox.List.bHotTrack = bLocker || slotKey != "";
     bRebuildingRows = true;
     ItemsListBox.List.SetIndex(-1);
     ItemsListBox.List.SetTopItem(0);
@@ -222,7 +223,7 @@ private function OpenPage(bool bLocker, optional string slotKey)
         ItemsSearchBox.WinLeft = 0.605;
         ItemsSearchBox.WinWidth = 0.38;
     }
-    UnequipButton.SetVisibility(!bLocker);
+    UnequipButton.SetVisibility(true);
     PreviewItemId = "";
     RebuildRows();
 }
@@ -343,15 +344,63 @@ private function int GetUnequipItem()
     return -1;
 }
 
-private function InternalOnListChange(GUIComponent sender)
+private function bool HasEquippedItems()
 {
-    if (bRebuildingRows || bRowsDirty || bShowingLocker) {
+    local int i;
+
+    if (CRI == none) {
+        return false;
+    }
+    for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+        if (CRI.PlayerItems[i].bEnabled) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private function UpdateUnequipButton()
+{
+    local int itemIndex;
+
+    if (bShowingLocker) {
+        UnequipButton.Caption = "Unequip All";
+        if (HasEquippedItems()) {
+            UnequipButton.EnableMe();
+        } else {
+            UnequipButton.DisableMe();
+        }
         return;
     }
+
+    if (BrowseSlotKey == "") {
+        itemIndex = GetSelectedItem();
+        if (itemIndex >= 0 && !class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access)) {
+            UnequipButton.Caption = Eval(CRI.PlayerItems[itemIndex].bEnabled, "Unequip", "Equip");
+            UnequipButton.EnableMe();
+        } else {
+            UnequipButton.Caption = "Equip";
+            UnequipButton.DisableMe();
+        }
+        return;
+    }
+
+    UnequipButton.Caption = "Unequip";
     if (GetUnequipItem() >= 0) {
         UnequipButton.EnableMe();
     } else {
         UnequipButton.DisableMe();
+    }
+}
+
+private function InternalOnListChange(GUIComponent sender)
+{
+    if (bRebuildingRows || bRowsDirty) {
+        return;
+    }
+    UpdateUnequipButton();
+    if (bShowingLocker) {
+        return;
     }
 
     ShowItemPreview(GetSelectedItem());
@@ -493,10 +542,13 @@ private function bool ActivateRow()
         OpenPage(false, SelectedSlotKey);
         return true;
     }
+    if (BrowseSlotKey == "") {
+        return true;
+    }
     return ChangeEquipment(GetSelectedItem(), true);
 }
 
-private function bool ChangeEquipment(int index, bool bEquip)
+private function bool ChangeEquipment(int index, bool bEquip, optional bool bStayOnPage)
 {
     if (bRowsDirty || CRI == none || index < 0 || index >= CRI.PlayerItems.Length) {
         return false;
@@ -509,7 +561,9 @@ private function bool ChangeEquipment(int index, bool bEquip)
 
     SelectedSlotKey = GetSlotKey(CRI.PlayerItems[index]);
     CRI.ServerSetItemEquipped(CRI.PlayerItems[index].Id, bEquip);
-    OpenPage(true);
+    if (!bStayOnPage) {
+        OpenPage(true);
+    }
     return true;
 }
 
@@ -611,17 +665,33 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
         card.StatusTint = #0x82E9BCFF;
     }
 
-    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H, bSelected || bPending, card);
+    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H,
+        bSelected || (bPending && (bShowingLocker || BrowseSlotKey != "")), card);
 }
 
 function bool InternalOnClick(GUIComponent sender)
 {
+    local int itemIndex;
+
     if (sender == LockerButton) {
         OpenPage(true);
     } else if (sender == AllItemsButton) {
         OpenPage(false);
     } else if (sender == UnequipButton) {
-        return ChangeEquipment(GetUnequipItem(), false);
+        if (bShowingLocker) {
+            if (CRI == none || !HasEquippedItems()) {
+                return false;
+            }
+            CRI.ServerUnequipAllPlayerItems();
+        } else if (BrowseSlotKey == "") {
+            itemIndex = GetSelectedItem();
+            if (itemIndex < 0 || class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access)) {
+                return false;
+            }
+            return ChangeEquipment(itemIndex, !CRI.PlayerItems[itemIndex].bEnabled, true);
+        } else {
+            return ChangeEquipment(GetUnequipItem(), false);
+        }
     } else if (sender == b_ColorDialog) {
         PlayerOwner().ConsoleCommand("PreferedColorDialog");
     } else {
@@ -732,11 +802,11 @@ defaultproperties
     AllItemsButton=oAllItemsButton
 
     Begin Object Class=GUIButton Name=oUnequipButton
-        Caption="Unequip"
+        Caption="Unequip All"
         StyleName="BTButton"
-        WinLeft=0.650
+        WinLeft=0.590
         WinTop=0.892
-        WinWidth=0.120
+        WinWidth=0.180
         WinHeight=0.043
         bBoundToParent=true
         bScaleToParent=true

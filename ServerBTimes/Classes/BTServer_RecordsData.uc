@@ -15,8 +15,8 @@ const SIGNATURE = "EliotVU"; // Change the signature if you bump the version uno
 
 // Independent versions that effect data interpretation, but not data structure:
 const POINTS_VERSION = 2;
-const ACHIEVEMENTS_VERSION = 0;
-const MEDALS_VERSION = 0;
+const ACHIEVEMENTS_VERSION = 4;
+const MEDALS_VERSION = 1;
 
 const MIN_MAP_RECORDS = 5;
 const MAPFLAG_MEDALS_INITIALIZED = 0x01;
@@ -175,6 +175,8 @@ var int SavedPointsVersion;
 var string RankingsDataStamp;
 var int SavedAchievementsVersion;
 var int SavedMedalsVersion;
+var transient BTServer_PlayersData PlayersData;
+var transient bool bWarnedOversizedRecordList;
 // Saved with the medal flags so player totals and their source records travel together.
 struct sPlayerMedalTotals
 {
@@ -182,7 +184,17 @@ struct sPlayerMedalTotals
 };
 var array<sPlayerMedalTotals> PlayerMedalTotals;
 var bool bMedalTierTotalsInitialized;
-var transient bool bCachVerified;
+var transient bool bCachVerified, bMedalAwardsReset;
+
+static final function int GetMedalsVersion()
+{
+    return MEDALS_VERSION;
+}
+
+static final function int ClearAwardedMedalFlags(int flags)
+{
+    return flags & ~RFLAG_MEDALS;
+}
 
 static final function int GetEarnedMedalMask(int flags)
 {
@@ -225,6 +237,8 @@ final function bool IsRankedMap(int mapIndex)
 
 final function bool Init(MutBestTimes mut)
 {
+    bMedalAwardsReset = false;
+    PlayersData = mut.PDat;
     return ConvertData();
 }
 
@@ -246,42 +260,58 @@ final function bool ConvertData()
         return isDirty;
     }
 
-    if (SavedAchievementsVersion < ACHIEVEMENTS_VERSION) {
-        isDirty = ConvertAchievements() || isDirty;
-        SavedAchievementsVersion = ACHIEVEMENTS_VERSION;
-    }
-
     if (SavedMedalsVersion < MEDALS_VERSION) {
-        isDirty = ConvertMedals() || isDirty;
-        SavedMedalsVersion = MEDALS_VERSION;
+        ResetMedalAwards();
+        isDirty = true;
     }
 
     if (DataVersion == VERSION) {
         return IsDirty;
     }
 
-    isDirty = ConvertRecords();
+    isDirty = ConvertRecords() || isDirty;
     RankingsDataStamp = "";
     DataVersion = VERSION;
     return isDirty;
 }
 
-private function bool ConvertAchievements()
+final function bool NeedsAchievementMigration()
 {
-    if (SavedAchievementsVersion == 0) {
-        // ...
-    }
-
-    return false;
+    return SavedSignature == SIGNATURE && DataVersion <= VERSION
+        && SavedAchievementsVersion < ACHIEVEMENTS_VERSION;
 }
 
-private function bool ConvertMedals()
+final function int GetSavedAchievementsVersion()
 {
-    if (SavedMedalsVersion == 0) {
-        // ...
-    }
+    return SavedAchievementsVersion;
+}
 
-    return false;
+final function CompleteAchievementMigration()
+{
+    SavedAchievementsVersion = ACHIEVEMENTS_VERSION;
+}
+
+private function ResetMedalAwards()
+{
+    local int mapIndex;
+
+    PlayerMedalTotals.Length = 0;
+    bMedalTierTotalsInitialized = false;
+    for (mapIndex = 0; mapIndex < Rec.Length; ++mapIndex) {
+        ResetMapMedalAwards(mapIndex);
+    }
+    SavedMedalsVersion = MEDALS_VERSION;
+    bMedalAwardsReset = true;
+}
+
+final function ResetMapMedalAwards(int mapIndex)
+{
+    local int i;
+
+    SetMedalsInitialized(mapIndex, false);
+    for (i = 0; i < Rec[mapIndex].PSRL.Length; ++i) {
+        Rec[mapIndex].PSRL[i].Flags = ClearAwardedMedalFlags(Rec[mapIndex].PSRL[i].Flags);
+    }
 }
 
 private function bool ConvertRecords()
@@ -630,6 +660,13 @@ final function int FindRecordSlot( int mapIndex, int playerId )
     }
 
     j = Rec[mapIndex].PSRL.Length;
+    if (j > PlayersData.Player.Length) {
+        if (!bWarnedOversizedRecordList) {
+            Warn("Personal record list for" @ Rec[mapIndex].TMN @ "exceeds registered player count:" @ j @ ">" @ PlayersData.Player.Length);
+            bWarnedOversizedRecordList = true;
+        }
+        j = PlayersData.Player.Length;
+    }
     for( i = 0; i < j; ++ i )
     {
         if( Rec[mapIndex].PSRL[i].PLs == playerId )

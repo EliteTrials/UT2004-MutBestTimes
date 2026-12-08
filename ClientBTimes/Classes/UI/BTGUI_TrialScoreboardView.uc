@@ -16,7 +16,7 @@ var private Font SecondaryHeaderFont;
 var private float SecondaryHeaderHeight;
 var private bool bShowNet, bShowHover;
 var private float PointerX, PointerY;
-var private const Color PanelColor, HeaderColor, RowColor, OddRowColor, LocalRowColor, HoverRowColor,
+var private const Color PanelColor, HeaderColor, PlayerColumnHeaderColor, RowColor, OddRowColor, LocalRowColor, HoverRowColor,
     AccentColor, LabelColor, DetailColor;
 
 final function Initialize(BTClient_TrialScoreBoard scoreboard)
@@ -187,7 +187,7 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
     pingX = x + w;
     timeWidth = w*0.31;
     if (bShowNet) {
-        pingX -= GetColumnWidth(C, "Ping", w*0.12, compactInset);
+        pingX -= GetColumnWidth(C, "999 ms", w*0.12, compactInset);
         timeWidth = w*0.19;
     }
     timeX = pingX - GetColumnWidth(C, "Pers. Best", timeWidth, compactInset);
@@ -199,7 +199,7 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
     DrawColumn(C, deathsX, y, timeX - deathsX, compactInset, "Deaths");
     DrawColumn(C, timeX, y, pingX - timeX, compactInset, "Time", "Personal Best", "Pers. Best");
     if (bShowNet) {
-        DrawColumn(C, pingX, y, x + w - pingX, compactInset, "Ping", "P/L");
+        DrawColumn(C, pingX, y, x + w - pingX, compactInset, "Ping", "P/L", "", true);
     }
     y += headers;
     PlayerRows = PlayerPanel;
@@ -240,10 +240,12 @@ private final function DrawPlayer(
     local BTClient_ClientReplication CRI;
     local ASPlayerReplicationInfo assaultPlayer;
     local Color subtitleColor;
-    local string subtitle, badges, personalTime, groupName;
-    local float x, top, nameX, nameWidth, subtitleWidth, timeWidth, timeXl, timeYl, badgeWidth, unused;
+    local string subtitle, badges, personalTime, groupName, personalTitle, subtitleTail;
+    local float x, top, nameX, nameWidth, subtitleWidth, subtitleMaxWidth, titleDrawnWidth;
+    local float timeWidth, timeXl, timeYl, badgeWidth, unused, titleTime;
     local float medalX, medalWidth, medalHeight;
     local int objectives;
+    local BTClient_ClientReplication.ETitleEffectType titleEffectType;
 
     x = PlayerPanel.X;
     top = y + VerticalInset;
@@ -256,9 +258,6 @@ private final function DrawPlayer(
         badges = class'GameInfo'.static.MakeColorCode(class'HUD'.default.RedColor) $ "[Admin]"
             $ class'GameInfo'.static.MakeColorCode(DetailColor);
     }
-    if (CRI != none && CRI.bIsPremiumMember) {
-        badges = badges @ "[Premium]";
-    }
     if (player.bReadyToPlay && !player.bIsSpectator) {
         badges = badges @ ("[" $ class'ScoreBoardDeathMatch'.default.ReadyText $ "]");
     }
@@ -266,11 +265,14 @@ private final function DrawPlayer(
     subtitleColor = DetailColor;
     subtitle = player.GetLocationName();
     if (CRI != none && CRI.Title != "") {
+        personalTitle = CRI.Title;
         subtitleColor = CRI.PersonalTitleEffectColor;
-        subtitle = CRI.Title;
+        titleEffectType = CRI.PersonalTitleEffectType;
     }
     groupName = GetPlayerGroupName(player);
-    if (groupName != "") {
+    if (personalTitle != "" && groupName != "") {
+        subtitleTail = " | " $ groupName;
+    } else if (groupName != "") {
         if (subtitle != "") {
             subtitle $= " | ";
         }
@@ -282,14 +284,33 @@ private final function DrawPlayer(
     if (badges != "") {
         C.StrLen(class'GameInfo'.static.StripColor(badges), badgeWidth, unused);
         badgeWidth = FMin(badgeWidth + 1, nameWidth*0.5);
-        if (subtitle != "") {
-            subtitle = class'BTStaticUtils'.static.FitMessageText(C, subtitle, nameWidth - badgeWidth - Inset);
-            C.StrLen(class'GameInfo'.static.StripColor(subtitle), subtitleWidth, unused);
-        }
     }
-    DrawLabel(C, nameX, top + LineHeight, nameWidth, subtitle, subtitleColor);
+    subtitleMaxWidth = nameWidth;
     if (badgeWidth > 0) {
-        if (subtitle != "") {
+        subtitleMaxWidth = FMax(0.0, nameWidth - badgeWidth - Inset);
+    }
+    if (personalTitle != "") {
+        if (CRI.Level != none) {
+            titleTime = CRI.Level.TimeSeconds;
+        }
+        subtitleWidth = DrawPersonalTitle(
+            C, nameX, top + LineHeight, subtitleMaxWidth, personalTitle,
+            subtitleColor, titleEffectType, titleTime);
+        if (subtitleTail != "" && subtitleWidth < subtitleMaxWidth) {
+            subtitleTail = class'BTStaticUtils'.static.FitMessageText(
+                C, subtitleTail, subtitleMaxWidth - subtitleWidth);
+            DrawLabel(C, nameX + subtitleWidth, top + LineHeight,
+                subtitleMaxWidth - subtitleWidth, subtitleTail, DetailColor);
+            C.StrLen(subtitleTail, titleDrawnWidth, unused);
+            subtitleWidth += titleDrawnWidth;
+        }
+    } else {
+        subtitle = class'BTStaticUtils'.static.FitMessageText(C, subtitle, subtitleMaxWidth);
+        C.StrLen(class'GameInfo'.static.StripColor(subtitle), subtitleWidth, unused);
+        DrawLabel(C, nameX, top + LineHeight, subtitleMaxWidth, subtitle, DetailColor);
+    }
+    if (badgeWidth > 0) {
+        if (subtitle != "" || personalTitle != "") {
             subtitleWidth += Inset;
         }
         DrawLabel(C, nameX + subtitleWidth, top + LineHeight, badgeWidth, badges, DetailColor);
@@ -333,7 +354,7 @@ private final function DrawPlayer(
     }
 
     if (bShowNet && !player.bBot) {
-        DrawRight(C, x + PlayerPanel.W - compactInset, top, string(Min(999, 4*player.Ping)), LabelColor);
+        DrawRight(C, x + PlayerPanel.W - compactInset, top, string(Min(999, 4*player.Ping)) @ "ms", LabelColor);
         if (player.PacketLoss > 0) {
             DrawRight(C, x + PlayerPanel.W - compactInset, top + LineHeight, string(player.PacketLoss), DetailColor);
         }
@@ -443,8 +464,15 @@ private final function float DrawPlayerName(
     float y,
     float width)
 {
-    local float flagWidth, flagHeight, flagGap;
+    local float flagWidth, flagHeight, flagGap, premiumWidth;
 
+    if (CRI != none && CRI.bIsPremiumMember) {
+        C.TextSize("*", premiumWidth, flagHeight);
+        DrawLabel(C, x, y, premiumWidth + 1.0, "*", class'BTClient_PremLocalMessage'.default.DrawColor);
+        flagGap = FMax(2.0, 3.0*Scale);
+        x += premiumWidth + flagGap;
+        width -= premiumWidth + flagGap;
+    }
     if (CRI != none && CRI.CountryCode != "") {
         if (CRI.CountryFlag == none) {
             CRI.CountryFlag = class'BTClient_CountryFlags'.static.LoadCountryFlag(CRI.CountryCode);
@@ -463,6 +491,70 @@ private final function float DrawPlayerName(
     return x;
 }
 
+private final function float DrawPersonalTitle(
+    Canvas C,
+    float x,
+    float y,
+    float width,
+    string title,
+    Color effectColor,
+    BTClient_ClientReplication.ETitleEffectType effectType,
+    float time)
+{
+    local float titleWidth, titleHeight, scrollGap, cycle, offset;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor;
+    local Font oldFont;
+
+    if (title == "" || width <= 0.0) {
+        return 0.0;
+    }
+
+    effectColor = class'BTStaticUtils'.static.ApplyTitleEffectColor(effectColor, effectType, time);
+    C.TextSize(title, titleWidth, titleHeight);
+    if (effectType == TET_Scroll && titleWidth > width) {
+        oldClipX = C.ClipX;
+        oldClipY = C.ClipY;
+        oldOrgX = C.OrgX;
+        oldOrgY = C.OrgY;
+        oldCurX = C.CurX;
+        oldCurY = C.CurY;
+        oldStyle = C.Style;
+        oldDrawColor = C.DrawColor;
+        oldFont = C.Font;
+        oldCenter = C.bCenter;
+
+        C.SetOrigin(int(x), int(y));
+        C.SetClip(width, LineHeight);
+        C.Style = 1;
+        C.bCenter = false;
+        C.DrawColor = effectColor;
+        scrollGap = FMax(16.0, LineHeight);
+        cycle = titleWidth + scrollGap;
+        offset = time*28.0 - float(int(time*28.0/cycle))*cycle;
+        C.SetPos(-offset, 0.0);
+        C.DrawTextClipped(title, false);
+        C.SetPos(titleWidth + scrollGap - offset, 0.0);
+        C.DrawTextClipped(title, false);
+
+        C.SetOrigin(oldOrgX, oldOrgY);
+        C.SetClip(oldClipX, oldClipY);
+        C.Style = oldStyle;
+        C.DrawColor = oldDrawColor;
+        C.Font = oldFont;
+        C.bCenter = oldCenter;
+        C.SetPos(oldCurX, oldCurY);
+        return width;
+    }
+
+    title = class'BTStaticUtils'.static.FitMessageText(C, title, width);
+    C.TextSize(title, titleWidth, titleHeight);
+    DrawLabel(C, x, y, width, title, effectColor);
+    return FMin(titleWidth, width);
+}
+
 private final function float GetColumnWidth(Canvas C, string label, float minWidth, float padding)
 {
     local float labelWidth, unused;
@@ -479,15 +571,20 @@ private final function DrawColumn(
     float padding,
     string title,
     optional string subtitle,
-    optional string shortSubtitle)
+    optional string shortSubtitle,
+    optional bool bRightAlign)
 {
     local float maxWidth, textWidth, unused;
     local Font oldFont;
 
     DrawBlock(C, x, y, w, 2*LineHeight + 2*VerticalInset, PanelColor);
-    DrawBlock(C, x, y, w - 2, LineHeight + VerticalInset, RowColor);
+    DrawBlock(C, x, y, w - 2, LineHeight + VerticalInset, PlayerColumnHeaderColor);
     maxWidth = w - 2*padding;
-    DrawLabel(C, x + padding, y + VerticalInset*0.5, maxWidth, title, LabelColor);
+    if (bRightAlign) {
+        DrawRight(C, x + w - padding, y + VerticalInset*0.5, title, LabelColor);
+    } else {
+        DrawLabel(C, x + padding, y + VerticalInset*0.5, maxWidth, title, LabelColor);
+    }
     oldFont = C.Font;
     C.Font = SecondaryHeaderFont;
     if (shortSubtitle != "") {
@@ -496,7 +593,16 @@ private final function DrawColumn(
             subtitle = shortSubtitle;
         }
     }
-    DrawLabel(C, x + padding, y + LineHeight + VerticalInset + (LineHeight - SecondaryHeaderHeight)*0.5, maxWidth, subtitle, DetailColor);
+    if (bRightAlign) {
+        DrawRight(
+            C,
+            x + w - padding,
+            y + LineHeight + VerticalInset + (LineHeight - SecondaryHeaderHeight)*0.5,
+            subtitle,
+            DetailColor);
+    } else {
+        DrawLabel(C, x + padding, y + LineHeight + VerticalInset + (LineHeight - SecondaryHeaderHeight)*0.5, maxWidth, subtitle, DetailColor);
+    }
     C.Font = oldFont;
 }
 
@@ -570,6 +676,7 @@ defaultproperties
 {
     PanelColor=(R=12,G=12,B=18,A=120)
     HeaderColor=(R=22,G=22,B=29,A=158)
+    PlayerColumnHeaderColor=(R=14,G=26,B=43,A=128)
     RowColor=(R=12,G=12,B=18,A=104)
     OddRowColor=(R=22,G=22,B=28,A=116)
     LocalRowColor=(R=37,G=37,B=43,A=146)

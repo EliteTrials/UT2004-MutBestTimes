@@ -11,6 +11,7 @@ var automated BTGUI_SectionPanel AchievementsBackground, CategoriesBackground;
 var automated GUIVertImageListBox   AchievementsListBox;
 var automated GUIEditBox SearchBox;
 var automated BTGUI_ComboBox StatusFilter;
+var automated BTGUI_PersonalTitlePicker TitlePicker;
 var automated GUIImage SummaryPanel;
 var automated GUIImage SummaryRecentPanel, SummaryProgressPanel;
 var automated GUIImage AccoladePointsPanel;
@@ -53,6 +54,7 @@ function ShowPanel( bool bShow )
         // TabPanel visibility propagation shows every child; restore the active view's visibility.
         SetSummaryView(bShowingSummary);
     }
+    TitlePicker.SetClient(CRI);
 
     if( !bShow || CRI == none )
     {
@@ -1095,7 +1097,8 @@ static final function DrawAchievementCard(
     float H,
     bool bSelected,
     optional bool bCompact,
-    optional bool bPersonalTitle)
+    optional bool bPersonalTitle,
+    optional Font summaryFont)
 {
     local int descriptionLines, titleLines;
     local float iconSize, contentX, contentWidth, titleWidth, titleHeight, footerTop;
@@ -1105,7 +1108,7 @@ static final function DrawAchievementCard(
     local byte oldStyle;
     local bool oldCenter;
     local Color oldDrawColor, borderColor;
-    local Font oldFont;
+    local Font oldFont, cardFont;
     local string pointsText, statusText;
 
     if (W <= 0 || H <= 0) {
@@ -1126,6 +1129,7 @@ static final function DrawAchievementCard(
     C.SetOrigin(int(X), int(Y));
     C.SetClip(W, H);
     C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    cardFont = C.Font;
     C.bCenter = false;
     C.Style = 1;
     C.SetPos(0, 0);
@@ -1187,7 +1191,18 @@ static final function DrawAchievementCard(
         C.SetPos(W - badgeWidth - 4, 9);
         C.DrawTextClipped("IN USE");
     }
-    if (!bCompact) {
+    if (bCompact) {
+        if (summaryFont != none) {
+            C.Font = summaryFont;
+        }
+        C.StrLen("T", pointsWidth, textHeight);
+        descriptionLines = Clamp(int((footerTop - titleHeight - 22.0)/(textHeight + 3.0)), 0, 2);
+        if (descriptionLines > 0) {
+            C.DrawColor = #0xAFC2D2FF;
+            DrawAchievementText(C, achievement.Description, contentX, titleHeight + 14.0, contentWidth, descriptionLines);
+        }
+        C.Font = cardFont;
+    } else {
         C.StrLen("T", pointsWidth, textHeight);
         descriptionLines = Clamp(int((footerTop - titleHeight - 28)/(textHeight + 3)), 0, 3);
         C.DrawColor = #0xAFBECCFF;
@@ -1267,11 +1282,22 @@ defaultproperties
     end object
     CategoriesBackground=oCategoriesBackground
 
+    Begin Object Class=BTGUI_PersonalTitlePicker Name=oTitlePicker
+        WinWidth=0.270
+        WinHeight=0.052
+        WinLeft=0.010
+        WinTop=0.070
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.90
+    End Object
+    TitlePicker=oTitlePicker
+
     begin object class=BTGUI_CategoryTreeListBox name=oCategoriesListBox
         WinWidth=0.270000
-        WinHeight=0.770000
+        WinHeight=0.700000
         WinLeft=0.010000
-        WinTop=0.070000
+        WinTop=0.140000
         OnClick=InternalOnCategoryClicked
     end object
     CategoriesListBox=oCategoriesListBox

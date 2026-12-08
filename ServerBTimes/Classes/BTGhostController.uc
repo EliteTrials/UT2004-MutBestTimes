@@ -38,25 +38,43 @@ function Pawn CreateGhostPawn(BTGhostData data, int frameIndex, vector spawnOffs
 {
     local Vector initialLocation;
     local Rotator initialRotation;
+    local Pawn spawnedPawn;
 
-    // Log( "Creating pawn for ghost" @ self );
-    if( Pawn != none )
-    {
-        Warn( "Tried to create a new pawn for ghost, but this Controller already posseses a pawn!" );
-        return Pawn;
+    if (GhostPawn != none && !GhostPawn.bDeleteMe) {
+        if (Pawn != none && Pawn != GhostPawn && !Pawn.bDeleteMe) {
+            Pawn.Destroy();
+        }
+        Pawn = GhostPawn;
+        if (GhostPawn.Controller != self) {
+            Possess(GhostPawn);
+        }
+        return GhostPawn;
     }
+
+    if (Pawn != none) {
+        if (!Pawn.bDeleteMe) {
+            Pawn.Destroy();
+        }
+        Pawn = none;
+    }
+
     data.GetFrame(frameIndex, initialLocation, initialRotation, spawnOffset);
-    Pawn = Spawn( default.PawnClass,,, initialLocation, initialRotation );
-    if( Pawn == none )
-    {
+    spawnedPawn = Spawn(default.PawnClass,,, initialLocation, initialRotation);
+    if (spawnedPawn == none) {
         Warn( "Couldn't spawn ghost at this location." );
         return none;
     }
 
-    // So we know whether the ghost's pawn was created with CreateGhostPawn or an external source.
-    GhostPawn = Pawn;
-    Possess( Pawn );
-    return Pawn;
+    // Keep ownership separate from the controller's mutable Pawn reference.
+    GhostPawn = spawnedPawn;
+    Pawn = spawnedPawn;
+    Possess(spawnedPawn);
+    return spawnedPawn;
+}
+
+final function bool HasGhostPawn()
+{
+    return GhostPawn != none && !GhostPawn.bDeleteMe && Pawn == GhostPawn;
 }
 
 function Possess( Pawn p )
@@ -66,9 +84,10 @@ function Possess( Pawn p )
     }
 
     // Ensure that any remotely created pawn gets the axe. e.g. GameInfo.RestartPlayer
-    if( GhostPawn != none && GhostPawn != p && p == Pawn )
-    {
-        p.Destroy();
+    if (GhostPawn != none && GhostPawn != p && p == Pawn) {
+        if (!p.bDeleteMe) {
+            p.Destroy();
+        }
         Pawn = GhostPawn;
         return;
     }
@@ -111,9 +130,11 @@ function PawnDied(Pawn P)
 
 event Destroyed()
 {
-    if( Pawn != none )
-    {
+    if (Pawn != none && !Pawn.bDeleteMe) {
         Pawn.Destroy();
+    }
+    if (GhostPawn != none && GhostPawn != Pawn && !GhostPawn.bDeleteMe) {
+        GhostPawn.Destroy();
     }
     if (GhostReplication != none) {
         GhostReplication.Destroy();

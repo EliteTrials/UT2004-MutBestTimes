@@ -63,7 +63,7 @@ private function bool OpenMedalTarget(GUIComponent sender)
 
 private function DrawSectionHeading(Canvas C, float X, float Y, float Width, string Caption)
 {
-    C.DrawColor = #0xFFD45CFF;
+    C.DrawColor = #0x9CCDE8FF;
     C.SetPos(X, Y);
     C.DrawTextClipped(Caption);
 
@@ -74,38 +74,38 @@ private function DrawSectionHeading(Canvas C, float X, float Y, float Width, str
 
 private function DrawStatCard(Canvas C, float X, float Y, float Width, float Height, string Caption, string Value, optional Material Icon)
 {
-    local float iconSize, valueX, valueY, oldClipX;
+    local float iconSize, valueRight, textWidth, textHeight, textY;
 
-    C.DrawColor = #0x071C30E8;
+    C.DrawColor = #0x1B252FFF;
     C.SetPos(X, Y);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, Height, 0, 0, 1, 1);
 
-    C.DrawColor = #0x2079A8FF;
+    C.DrawColor = #0x2F4658FF;
     C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, Height, 0, 0, 1, 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 1.0, 0, 0, 1, 1);
 
-    valueX = X + 10;
-    valueY = Y + 21;
+    valueRight = X + Width - 12.0;
     if (Icon != none) {
-        iconSize = Height - 4;
-        oldClipX = C.ClipX;
-        C.ClipX = FMin(oldClipX, X + Width - iconSize - 12);
-    }
-
-    C.DrawColor = #0xB8C8D8FF;
-    C.SetPos(X + 10, Y + 5);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, Caption, FMin(Width - 20, C.ClipX - C.CurX),, true));
-
-    C.DrawColor = #0xFFE17AFF;
-    C.SetPos(valueX, valueY);
-    C.DrawTextClipped(Value);
-
-    if (Icon != none) {
-        C.ClipX = oldClipX;
+        iconSize = FMin(32.0, Height - 8.0);
+        valueRight -= iconSize + 12.0;
+        C.DrawColor = #0x132D40FF;
+        C.SetPos(valueRight + 10.0, Y + 1.0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', iconSize + 14.0, Height - 2.0, 0, 0, 1, 1);
         C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(X + Width - iconSize - 4, Y + (Height - iconSize) * 0.5);
+        C.SetPos(X + Width - iconSize - 7.0, Y + (Height - iconSize)*0.5);
         C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
     }
+
+    C.TextSize(Value, textWidth, textHeight);
+    textY = Y + (Height - textHeight)*0.5;
+    C.DrawColor = #0xB8C8D8FF;
+    C.SetPos(X + 10.0, textY);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, Caption,
+        FMax(0.0, valueRight - textWidth - X - 20.0),, true));
+
+    C.DrawColor = #0xC3E6FBFF;
+    C.SetPos(valueRight - textWidth, textY);
+    C.DrawTextClipped(Value);
 }
 
 private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
@@ -124,7 +124,7 @@ private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
         rowX = X + (i % 2)*(columnWidth + 8);
         rowY = Y + (i / 2)*18;
         icon = class'BTClient_Resources'.default.MedalIcons[tier + 1];
-        C.DrawColor = #0x071C30E8;
+        C.DrawColor = #0x19222CFF;
         C.SetPos(rowX, rowY);
         C.DrawTileClipped(Texture'Engine.WhiteTexture', columnWidth, 16, 0, 0, 1, 1);
         C.DrawColor = class'HUD'.default.WhiteColor;
@@ -135,7 +135,7 @@ private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
         C.DrawTextClipped(MedalTierLabels[tier]);
         count = class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.MedalsByTier[tier]);
         C.TextSize(count, textWidth, textHeight);
-        C.DrawColor = #0xFFE17AFF;
+        C.DrawColor = #0xDCEBF5FF;
         C.SetPos(rowX + columnWidth - textWidth - 6, rowY + 2);
         C.DrawTextClipped(count);
     }
@@ -147,7 +147,7 @@ private function DrawServerRankBadge(Canvas C, float X, float Y, float Width, fl
     local int topPercent;
     local string rankText, percentText;
 
-    C.DrawColor = #0x0A2537F2;
+    C.DrawColor = #0x193C55FF;
     C.SetPos(X, Y);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, Height, 0, 0, 1, 1);
 

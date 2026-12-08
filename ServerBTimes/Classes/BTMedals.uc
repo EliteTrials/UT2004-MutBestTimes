@@ -1,5 +1,6 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTMedals extends Info;
+class BTMedals extends Info
+    dependson(BTServer_RecordsData);
 
 enum ERecordMedal
 {
@@ -13,6 +14,18 @@ enum ERecordMedal
     RM_Dev
 };
 
+struct MedalBenchmark
+{
+    var int First, Excluded, Count;
+    var float Pace;
+};
+
+struct MedalRule
+{
+    var float Percentile, PaceLimit;
+};
+
+var const MedalRule MedalRules[6];
 var private MutBestTimes BT;
 var private BTServer_RecordsData RDat;
 
@@ -76,6 +89,131 @@ final function int GetPlayerMedalTotal(int playerIndex)
         total += RDat.PlayerMedalTotals[playerIndex].Tiers[i];
     }
     return total;
+}
+
+final function int GetPlayerMedalTierTotal(int playerIndex, int tierIndex)
+{
+    if (playerIndex < 0 || playerIndex >= RDat.PlayerMedalTotals.Length
+        || tierIndex < 0 || tierIndex >= 7) {
+        return 0;
+    }
+    return RDat.PlayerMedalTotals[playerIndex].Tiers[tierIndex];
+}
+
+final function BackfillAchievementProgress()
+{
+    local int playerIndex, mapIndex, recordIndex, tierIndex, recordCount;
+    local int medalTotal, recordPlayerIndex;
+    local float topTime;
+
+    if (!RDat.bMedalTierTotalsInitialized || RDat.PlayerMedalTotals.Length < BT.PDat.Player.Length) {
+        RecountMedals();
+    }
+
+    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
+        medalTotal = GetPlayerMedalTotal(playerIndex);
+        BackfillMedalMilestone(playerIndex, 'medals_0', Min(medalTotal, 10));
+        BackfillMedalMilestone(playerIndex, 'medals_1', Min(medalTotal, 50));
+        BackfillMedalMilestone(playerIndex, 'medals_2', Min(medalTotal, 100));
+        BackfillMedalMilestone(playerIndex, 'medals_3', Min(medalTotal, 250));
+        BackfillMedalMilestone(playerIndex, 'medals_4', Min(medalTotal, 500));
+        BackfillMedalMilestone(playerIndex, 'medals_5', Min(medalTotal, 1000));
+
+        for (tierIndex = 0; tierIndex < 7; ++tierIndex) {
+            if (GetPlayerMedalTierTotal(playerIndex, tierIndex) > 0) {
+                AwardMedalKindAchievement(playerIndex, tierIndex);
+            }
+        }
+    }
+
+    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+        if (!RDat.IsRankedMap(mapIndex) || RDat.Rec[mapIndex].PSRL.Length == 0) {
+            continue;
+        }
+
+        topTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+        recordCount = RDat.Rec[mapIndex].PSRL.Length;
+        for (recordIndex = 0; recordIndex < recordCount
+            && RDat.Rec[mapIndex].PSRL[recordIndex].SRT == topTime; ++recordIndex) {
+            recordPlayerIndex = RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            if (BT.PDatManager != none && recordPlayerIndex >= 0
+                && recordPlayerIndex < BT.PDat.Player.Length) {
+                BT.PDatManager.ProgressAchievementByID(recordPlayerIndex, 'medal_star');
+            }
+        }
+    }
+}
+
+private function BackfillMedalMilestone(int playerIndex, name achievementId, int targetProgress)
+{
+    local int statusIndex, currentProgress;
+
+    statusIndex = BT.PDat.FindAchievementStatusByID(playerIndex, achievementId);
+    if (statusIndex >= 0) {
+        currentProgress = BT.PDat.Player[playerIndex].Achievements[statusIndex].Progress;
+        if (currentProgress < 0) {
+            return;
+        }
+    }
+
+    if (targetProgress > currentProgress) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, achievementId, targetProgress - currentProgress);
+    }
+}
+
+private function AwardNewMedalAchievements(int playerIndex, int newMedals)
+{
+    local int tierIndex, medalCount;
+
+    if (newMedals == 0 || BT.PDatManager == none) {
+        return;
+    }
+
+    medalCount = CountRecordMedals(newMedals);
+    if (medalCount > 0) {
+        BT.PDatManager.ProgressAchievementByType(playerIndex, 'MedalsEarned', medalCount);
+    }
+
+    for (tierIndex = 0; tierIndex < 7; ++tierIndex) {
+        if ((newMedals & (1 << tierIndex)) != 0) {
+            AwardMedalKindAchievement(playerIndex, tierIndex);
+        }
+    }
+}
+
+private function AwardMedalKindAchievement(int playerIndex, int tierIndex)
+{
+    local name achievementId;
+
+    if (BT.PDatManager == none) {
+        return;
+    }
+
+    switch (tierIndex) {
+        case 0: achievementId = 'medal_sapphire'; break;
+        case 1: achievementId = 'medal_iron'; break;
+        case 2: achievementId = 'medal_copper'; break;
+        case 3: achievementId = 'medal_bronze'; break;
+        case 4: achievementId = 'medal_silver'; break;
+        case 5: achievementId = 'medal_gold'; break;
+        case 6: achievementId = 'medal_dev'; break;
+    }
+
+    if (achievementId != '') {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, achievementId);
+    }
+}
+
+private function int CountRecordMedals(int mask)
+{
+    local int count;
+
+    mask = mask & 0x7F;
+    while (mask != 0) {
+        mask = mask & (mask - 1);
+        ++count;
+    }
+    return count;
 }
 
 private function UpdateTotals(int playerIndex, int mask, int delta)
@@ -148,9 +286,6 @@ final function RemoveFromTotal(int playerIndex, int flags)
 
 final function AwardPersonalBest(int mapIndex, int recordIndex, bool bWasRanked)
 {
-    local int rank;
-    local float averageTime;
-
     if (!RDat.IsRankedMap(mapIndex)) {
         return;
     }
@@ -160,11 +295,7 @@ final function AwardPersonalBest(int mapIndex, int recordIndex, bool bWasRanked)
         return;
     }
 
-    rank = GetTimeRank(RDat, mapIndex, recordIndex);
-    if (rank > 5) {
-        averageTime = BT.MedalTarget.GetMeanTime(mapIndex);
-    }
-    AwardMedals(mapIndex, recordIndex, rank, averageTime);
+    AwardMedals(mapIndex, recordIndex);
 }
 
 // Find the first position with exactly the same saved time.
@@ -185,27 +316,91 @@ static final function int GetTimeRank(BTServer_RecordsData records, int mapIndex
     return first + 1;
 }
 
-static final function int GetEligibleMedalMask(int rank, float time, float averageTime)
+private static function float PeerTime(
+    out array<BTServer_RecordsData.sSoloRecord> records,
+    MedalBenchmark benchmark,
+    int index)
 {
-    return (1 << GetRecordMedal(rank, time, averageTime)) - 1;
+    index += benchmark.First;
+    return records[index + int(benchmark.Excluded >= benchmark.First && benchmark.Excluded <= index)].SRT;
+}
+
+private static function BuildBenchmark(
+    out array<BTServer_RecordsData.sSoloRecord> records,
+    int recordIndex,
+    out MedalBenchmark benchmark)
+{
+    // Use the same comparison field before and after a PB replaces the old row.
+    benchmark.Excluded = recordIndex;
+    // Ignore zero-time placeholders in older records.
+    while (benchmark.First < records.Length && records[benchmark.First].SRT <= 0.0) {
+        ++benchmark.First;
+    }
+    benchmark.Count = records.Length - benchmark.First - int(recordIndex >= benchmark.First);
+    if (benchmark.Count > 0) {
+        benchmark.Pace = PeerTime(records, benchmark, Min(2, (benchmark.Count - 1)/2));
+    }
+}
+
+private static function float TierTime(
+    out array<BTServer_RecordsData.sSoloRecord> records,
+    MedalBenchmark benchmark,
+    int tier)
+{
+    local int lower;
+    local float position;
+    local MedalRule rule;
+
+    rule = default.MedalRules[tier - 1];
+    position = (benchmark.Count - 1)*rule.Percentile;
+    lower = int(position);
+    return FMin(Lerp(position - lower, PeerTime(records, benchmark, lower),
+        PeerTime(records, benchmark, Min(lower + 1, benchmark.Count - 1))), benchmark.Pace*rule.PaceLimit);
+}
+
+static final function float GetTargetTime(BTServer_RecordsData records, int mapIndex, int recordIndex, int tier)
+{
+    local MedalBenchmark benchmark;
+
+    if (!records.IsRankedMap(mapIndex) || tier < 1 || tier > ArrayCount(default.MedalRules)) {
+        return 0.0;
+    }
+    BuildBenchmark(records.Rec[mapIndex].PSRL, recordIndex, benchmark);
+    if (benchmark.Count <= 0) {
+        return 0.0;
+    }
+    return TierTime(records.Rec[mapIndex].PSRL, benchmark, tier);
+}
+
+final function byte GetMedalForTime(int mapIndex, int recordIndex, float time)
+{
+    local MedalBenchmark benchmark;
+    local int tier;
+
+    if (time <= 0.0 || !RDat.IsRankedMap(mapIndex)) {
+        return 0;
+    }
+    BuildBenchmark(RDat.Rec[mapIndex].PSRL, recordIndex, benchmark);
+    if (benchmark.Count <= 0) {
+        return 0;
+    }
+
+    for (tier = ArrayCount(default.MedalRules); tier > 0; --tier) {
+        if (time <= TierTime(RDat.Rec[mapIndex].PSRL, benchmark, tier)) {
+            return byte(tier);
+        }
+    }
+    return 0;
 }
 
 private function BackfillMap(int mapIndex, optional int submittingRecord, optional bool bNotify)
 {
-    local int i, rank, count, newMedals;
-    local float time, previousTime, averageTime;
+    local int i, count, newMedals;
     local BTClient_ClientReplication client;
 
     count = RDat.Rec[mapIndex].PSRL.Length;
-    averageTime = BT.MedalTarget.GetMeanTime(mapIndex);
     for (i = 0; i < count; ++i) {
-        time = RDat.Rec[mapIndex].PSRL[i].SRT;
-        if (i == 0 || time != previousTime) {
-            rank = i + 1;
-            previousTime = time;
-        }
-
-        newMedals = AwardMedals(mapIndex, i, rank, averageTime);
+        newMedals = AwardMedals(mapIndex, i);
         if (bNotify && i != submittingRecord && newMedals != 0) {
             client = none;
             if (BT.FindControllerByPlayerIndex(RDat.Rec[mapIndex].PSRL[i].PLs - 1, client) != none && client != none) {
@@ -218,7 +413,7 @@ private function BackfillMap(int mapIndex, optional int submittingRecord, option
     RDat.SetMedalsInitialized(mapIndex, true);
 }
 
-private function int AwardMedals(int mapIndex, int recordIndex, int rank, float averageTime)
+private function int AwardMedals(int mapIndex, int recordIndex)
 {
     local int eligibleMedals, newMedals, playerIndex;
 
@@ -227,34 +422,28 @@ private function int AwardMedals(int mapIndex, int recordIndex, int rank, float 
         return 0;
     }
 
-    eligibleMedals = GetEligibleMedalMask(rank, RDat.Rec[mapIndex].PSRL[recordIndex].SRT, averageTime);
+    eligibleMedals = (1 << int(GetMedalForTime(mapIndex, recordIndex, RDat.Rec[mapIndex].PSRL[recordIndex].SRT))) - 1;
     newMedals = eligibleMedals & ~class'BTServer_RecordsData'.static.GetEarnedMedalMask(RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
     if (newMedals != 0) {
         RDat.AddRecordMedals(mapIndex, recordIndex, newMedals);
         UpdateTotals(playerIndex, newMedals, 1);
+        AwardNewMedalAchievements(playerIndex, newMedals);
+    }
+    if (IsLeadingTime(RDat, mapIndex, RDat.Rec[mapIndex].PSRL[recordIndex].SRT)) {
+        if (BT.PDatManager != none) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'medal_star');
+        }
     }
     return newMedals;
 }
 
-final static function ERecordMedal GetRecordMedal(int rank, float recordTime, float avgTime)
+defaultproperties
 {
-    if (rank == 1)
-        return RM_Gold;
-
-    if (rank == 2)
-        return RM_Silver;
-
-    if (rank == 3)
-        return RM_Bronze;
-
-    if (rank == 4)
-        return RM_Copper;
-
-    if (rank == 5)
-        return RM_Iron;
-
-    if (recordTime < avgTime)
-        return RM_Sapphire;
-
-    return RM_None;
+    // Sapphire through Gold, capped against the front of the field.
+    MedalRules(0)=(Percentile=0.80,PaceLimit=1.80)
+    MedalRules(1)=(Percentile=0.65,PaceLimit=1.55)
+    MedalRules(2)=(Percentile=0.50,PaceLimit=1.36)
+    MedalRules(3)=(Percentile=0.35,PaceLimit=1.23)
+    MedalRules(4)=(Percentile=0.20,PaceLimit=1.13)
+    MedalRules(5)=(Percentile=0.10,PaceLimit=1.065)
 }

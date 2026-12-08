@@ -27,7 +27,7 @@ static simulated function ClientReceive(
     notice.Outcome = LCO_Checkpoint;
     notice.FinishTime = Switch*0.01;
     notice.bUsedCheckpoint = true;
-    client.ClientShowLevelCompletion(notice, "");
+    client.ClientShowLevelCompletion(notice, "", 0);
 }
 
 defaultproperties

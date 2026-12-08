@@ -424,7 +424,7 @@ private function RefreshLevelRecordData()
                 Levels[i].RecordCount = levelRep.NumRecords;
                 Levels[i].TopTime = levelRep.TopTime;
                 Levels[i].TopHolders = levelRep.TopRanks;
-                if (CRI.PersonalLevelRecords.RecordLevel == levelRep) {
+                if (CRI.PersonalLevelRecords.MapIndex == levelRep.MapIndex) {
                     Levels[i].PersonalRank = CRI.PersonalLevelRecords.PersonalBest.Rank;
                     Levels[i].PersonalTime = CRI.PersonalLevelRecords.PersonalBest.RecordTime;
                 }
@@ -1184,7 +1184,7 @@ private function DrawTimeCard(
     string title, float time, bool bHasTime, string note, bool bPersonalBest
 )
 {
-    local float valueY, timeWidth, timeHeight, resolutionScale;
+    local float valueY, timeWidth, timeHeight, resolutionScale, labelWidth, labelY, textHeight;
     local string timeText;
     local Color labelColor, timeColor;
 
@@ -1195,9 +1195,10 @@ private function DrawTimeCard(
         labelColor = class'BTStaticUtils'.default.PersonalBestColor;
         timeColor = labelColor;
     }
-    DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x0B2237FF);
-    DrawBlock(C, X, Y, W, 1, #0x2A526EFF);
-    DrawLine(C, X + 8, Y + 8, W - 16, title, labelColor, bPersonalBest);
+    labelY = Y + 8.0;
+    DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x1B252FFF);
+    DrawBlock(C, X, Y, W, 1, #0x2F4658FF);
+    DrawLine(C, X + 8, labelY, W - 16, title, labelColor, bPersonalBest);
     if (bHasTime) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(time);
         resolutionScale = 1.0;
@@ -1206,8 +1207,15 @@ private function DrawTimeCard(
             resolutionScale = 0.8;
             class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
         }
+        C.StrLen(title, labelWidth, textHeight);
+        timeWidth = FMin(timeWidth, W - 16.0);
+        if (labelWidth + timeWidth + 26.0 <= W) {
+            labelY += (labelHeight - timeHeight)*0.5;
+        } else {
+            labelY = valueY + (valueHeight - timeHeight)*0.5;
+        }
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-            C, X + 8, valueY + (valueHeight - timeHeight) * 0.5, timeText, timeColor, W - 16, resolutionScale);
+            C, X + W - 8.0 - timeWidth, labelY, timeText, timeColor, timeWidth, resolutionScale);
     } else {
         DrawLine(C, X + 8, valueY + (valueHeight - labelHeight) * 0.5, W - 16, "No time yet", #0x9FB6C8FF);
     }

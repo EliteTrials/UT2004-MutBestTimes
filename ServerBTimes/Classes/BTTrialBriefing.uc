@@ -311,7 +311,7 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
                 briefing.ImproveRank = class'BTMedals'.static.GetTimeRank(BT.RDat, improveLevel.MapIndex, improveRecord);
                 briefing.ImproveMedalMask = class'BTMedals'.static.GetDisplayMask(BT.RDat, improveLevel.MapIndex, improveRecord);
             }
-            briefing.ImproveTargetTime = GetTrialTarget(BT, client.PlayerId, improveLevel.MapIndex, improveRecord, briefing.ImproveMedal);
+            briefing.ImproveTargetTime = GetTrialTarget(BT, improveLevel.MapIndex, improveRecord, briefing.ImproveMedal);
         }
     }
     today = BT.Level.Year*10000 + BT.Level.Month*100 + BT.Level.Day;
@@ -357,7 +357,6 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
 
 private static final function float GetTrialTarget(
     MutBestTimes BT,
-    int playerId,
     int mapIndex,
     int recordIndex,
     out string medal)
@@ -370,7 +369,7 @@ private static final function float GetTrialTarget(
         personalTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
         mask = class'BTServer_RecordsData'.static.GetEarnedMedalMask(BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
     }
-    targetTime = BT.MedalTarget.GetNextTarget(mapIndex, playerId, personalTime, mask, tier);
+    targetTime = BT.MedalTarget.GetNextTarget(mapIndex, recordIndex, personalTime, mask, tier);
     medal = class'BTStaticUtils'.static.GetRecordMedalName(tier);
     return targetTime;
 }
@@ -416,7 +415,7 @@ private static final function FillWeeklyChallenge(
         briefing.PersonalTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
     }
 
-    briefing.TargetTime = GetTrialTarget(BT, client.PlayerId, mapIndex, recordIndex, briefing.TargetMedal);
+    briefing.TargetTime = GetTrialTarget(BT, mapIndex, recordIndex, briefing.TargetMedal);
 
     if (!BT.RDat.Rec[mapIndex].TMGhostDisabled) {
         for (i = 0; i < BT.RDat.Rec[mapIndex].PSRL.Length; ++i) {

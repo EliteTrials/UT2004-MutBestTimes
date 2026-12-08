@@ -2,7 +2,6 @@ class BTMedalTarget extends Info;
 
 var MutBestTimes BT;
 var private BTServer_RecordsData RecordsData;
-var private array<float> MapTimeSums;
 var private array<int> MapParents;
 var int Revision;
 
@@ -12,26 +11,11 @@ event PostBeginPlay()
     RecordsData = BT.RDat;
 }
 
-final function BeginCache()
-{
-    ++Revision;
-    MapTimeSums.Length = 0;
-    MapTimeSums.Length = RecordsData.Rec.Length;
-}
-
-final function UpdateMapTimeSum(int mapIndex, float delta)
-{
-    if (mapIndex >= MapTimeSums.Length) {
-        MapTimeSums.Length = RecordsData.Rec.Length;
-    }
-    MapTimeSums[mapIndex] += delta;
-}
-
 final function Rebuild()
 {
     local int i, j;
 
-    BeginCache();
+    ++Revision;
     for (i = 0; i < BT.PDat.Player.Length; ++i) {
         BT.PDat.Player[i].Records.Length = 0;
     }
@@ -40,7 +24,6 @@ final function Rebuild()
             continue;
         }
         for (j = 0; j < RecordsData.Rec[i].PSRL.Length; ++j) {
-            MapTimeSums[i] += RecordsData.Rec[i].PSRL[j].SRT;
             BT.PDat.AppendCachedRecord(RecordsData.Rec[i].PSRL[j].PLs - 1, i, j);
         }
     }
@@ -120,7 +103,7 @@ final function bool BuildTarget(
     }
     record = RecordsData.Rec[mapIndex].PSRL[recordIndex];
     row.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(record.Flags));
-    row.TargetTime = GetNextTarget(mapIndex, playerIndex + 1, record.SRT, row.MedalMask, row.TargetTier);
+    row.TargetTime = GetNextTarget(mapIndex, recordIndex, record.SRT, row.MedalMask, row.TargetTier);
     if (row.TargetTime <= 0.0) {
         return false;
     }
@@ -141,44 +124,18 @@ final function bool BuildTarget(
     return true;
 }
 
-final function float GetMeanTime(int mapIndex)
-{
-    if (RecordsData.Rec[mapIndex].PSRL.Length > 0 && mapIndex < MapTimeSums.Length) {
-        return MapTimeSums[mapIndex]/RecordsData.Rec[mapIndex].PSRL.Length;
-    }
-    return 0.0;
-}
-
 final function float GetNextTarget(
     int mapIndex,
-    int playerId,
+    int recordIndex,
     float personalTime,
     int medals,
     out byte tier)
 {
-    if (mapIndex < 0 || mapIndex >= MapTimeSums.Length) {
-        tier = 0;
-        return 0.0;
-    }
-    return CalculateNextTarget(RecordsData, mapIndex, playerId, personalTime, medals, MapTimeSums[mapIndex], tier);
-}
-
-// A candidate can tie the kth other time and receive that tier using competition rank.
-static final function float CalculateNextTarget(
-    BTServer_RecordsData records,
-    int mapIndex,
-    int playerId,
-    float personalTime,
-    int medals,
-    float timeSum,
-    out byte tier)
-{
-    local int i, competitors, rankLimit, ticks, count, projectedCount;
-    local float boundary, meanBoundary, maximum, wholeSeconds, candidate, otherSum;
-    local bool bStrict;
+    local int i, ticks, wholeSeconds;
+    local float boundary, maximum, candidate;
 
     tier = 0;
-    if (!records.IsRankedMap(mapIndex)) {
+    if (mapIndex < 0 || mapIndex >= RecordsData.Rec.Length || !RecordsData.IsRankedMap(mapIndex)) {
         return 0.0;
     }
     for (i = 6; i > 0; --i) {
@@ -189,47 +146,26 @@ static final function float CalculateNextTarget(
     if (i >= 6) {
         return 0.0;
     }
-    tier = byte(i + 1);
-    count = records.Rec[mapIndex].PSRL.Length;
-    // The first six slots are enough to find the qualifying time, excluding the player's current PB.
-    rankLimit = Min(5, 7 - tier);
-    for (i = 0; i < count; ++i) {
-        if (records.Rec[mapIndex].PSRL[i].PLs != playerId) {
-            ++competitors;
-            if (competitors == rankLimit) {
-                boundary = records.Rec[mapIndex].PSRL[i].SRT;
-                break;
-            }
-        }
-    }
-    if (boundary <= 0.0) {
-        boundary = personalTime;
-    }
-    if (tier == 1) {
-        // Sapphire can come from either the mean-time rule or inheritance from Iron.
-        otherSum = timeSum - personalTime;
-        projectedCount = count + int(personalTime <= 0.0);
-        meanBoundary = otherSum/(projectedCount - 1);
-        bStrict = true;
-    }
 
-    maximum = FMax(boundary, meanBoundary);
+    tier = byte(i + 1);
+    boundary = class'BTMedals'.static.GetTargetTime(RecordsData, mapIndex, recordIndex, tier);
+    maximum = boundary;
     if (personalTime > 0.0) {
         maximum = FMin(maximum, personalTime);
     }
 
-    // Show a target the player can actually hit at the precision of the displayed time.
+    // Round down to a displayed millisecond that still qualifies and improves the PB.
     wholeSeconds = int(maximum);
-    ticks = Round((maximum - wholeSeconds)*1000.0) + 1;
+    ticks = Round((maximum - wholeSeconds)*1000.0);
     candidate = wholeSeconds + float(ticks)/1000.0;
     while (candidate > 0.0) {
-        if ((personalTime <= 0.0 || candidate < personalTime)
-            && (candidate <= boundary || (bStrict && candidate < (otherSum + candidate)/projectedCount))) {
+        if (candidate <= boundary && (personalTime <= 0.0 || candidate < personalTime)) {
             return candidate;
         }
         --ticks;
         candidate = wholeSeconds + float(ticks)/1000.0;
     }
+    tier = 0;
     return 0.0;
 }
 

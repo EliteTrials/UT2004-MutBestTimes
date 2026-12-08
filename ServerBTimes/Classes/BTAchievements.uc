@@ -48,6 +48,9 @@ struct sAchievement
     /** The GUI color for the special effects. */
     var Color EffectColor;
 
+    /** Optional animated treatment for this achievement's personal title. */
+    var BTClient_ClientReplication.ETitleEffectType EffectType;
+
     /** Reward to be given on completion of this achievement. Add multiple rewards by splitting with a semicolon. */
     var string ItemRewardId;
 };
@@ -69,6 +72,22 @@ struct sMapTrigger
 };
 var() array<sMapTrigger> MapTriggers;
 var config array<sMapTrigger> CustomMapTriggers;
+
+/** Achievement goals completed by accepted map pickups. */
+struct sMapPickupAchievement
+{
+    var string MapTitle;
+    var name PickupActorName;
+    var name AchievementId;
+    /** Set to -1 when prior accepted pickups are unrestricted. */
+    var int MaxPriorPickups;
+    var int HealthMustExceed;
+    var bool bCheckBeforePickup;
+    var bool bCheckMaxZSinceRunStart;
+    var float MaxZSinceRunStart;
+};
+var() array<sMapPickupAchievement> MapPickupAchievements;
+var config array<sMapPickupAchievement> CustomMapPickupAchievements;
 
 struct sMapAchievement
 {
@@ -136,6 +155,14 @@ final static function BTAchievements Load()
             achievementsManager.MapTriggers[j + i] = achievementsManager.CustomMapTriggers[i];
         }
     }
+
+    j = achievementsManager.MapPickupAchievements.Length;
+    if (achievementsManager.CustomMapPickupAchievements.Length > 0) {
+        achievementsManager.MapPickupAchievements.insert(j, achievementsManager.CustomMapPickupAchievements.Length);
+        for (i = 0; i < achievementsManager.CustomMapPickupAchievements.Length; ++i) {
+            achievementsManager.MapPickupAchievements[j + i] = achievementsManager.CustomMapPickupAchievements[i];
+        }
+    }
     return achievementsManager;
 }
 
@@ -145,7 +172,8 @@ final function InitForMap(MutBestTimes BT, string mapTitle)
     local name eventId;
 
     for (i = 0; i < MapTriggers.Length; ++i) {
-        if (!CmpWithAsterik(MapTriggers[i].MapTitle, mapTitle)) {
+        if (!CmpWithAsterik(MapTriggers[i].MapTitle, mapTitle)
+            && !CmpWithAsterik(MapTriggers[i].MapTitle, BT.CurrentMapName)) {
             continue;
         }
 
@@ -209,6 +237,33 @@ final function RegisterMapAchievement(name achievementId)
     MapAchievements[MapAchievements.Length] = entry;
     if (achievement.CompletionType != '') {
         RegisterMapAchievementType(achievement.CompletionType);
+    }
+}
+
+final function PrepareMapPickupAchievements(MutBestTimes BT, string mapTitle)
+{
+    local int i;
+    local sMapPickupAchievement goal;
+    local BTServer_MapAchievementTracker tracker;
+
+    for (i = 0; i < MapPickupAchievements.Length; ++i) {
+        goal = MapPickupAchievements[i];
+        if (!CmpWithAsterik(goal.MapTitle, mapTitle)
+            && !CmpWithAsterik(goal.MapTitle, BT.CurrentMapName)) {
+            continue;
+        }
+        if (FindAchievementByID(goal.AchievementId) < 0) {
+            continue;
+        }
+
+        tracker = BT.GetOrCreateMapAchievementTracker();
+        if (tracker == none) {
+            continue;
+        }
+
+        tracker.AddPickupGoal(goal.PickupActorName, goal.AchievementId, goal.MaxPriorPickups,
+            goal.HealthMustExceed, goal.bCheckBeforePickup, goal.bCheckMaxZSinceRunStart, goal.MaxZSinceRunStart);
+        RegisterMapAchievement(goal.AchievementId);
     }
 }
 
@@ -324,6 +379,164 @@ final function int GetCountForAchievement( name id )
     return Achievements[achIndex].Count;
 }
 
+private final function int GetMapTierAchievementGroup(float mapTier)
+{
+    if (mapTier >= 0.0 && mapTier <= 3.0) {
+        return 0;
+    }
+    if (mapTier > 3.0 && mapTier <= 6.0) {
+        return 1;
+    }
+    if (mapTier > 6.0 && mapTier < 9.0) {
+        return 2;
+    }
+    if (mapTier == 9.0) {
+        return 3;
+    }
+    if (mapTier > 9.0 && mapTier < 12.0) {
+        return 4;
+    }
+    if (mapTier == 12.0) {
+        return 5;
+    }
+    return -1;
+}
+
+final function ProgressMapTierCompletion(MutBestTimes BT, int playerIndex, int mapIndex)
+{
+    local name achievementType;
+    local int tierGroup;
+
+    tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+    switch (tierGroup) {
+        case 0: achievementType = 'FinishTier0To3'; break;
+        case 1: achievementType = 'FinishTier4To6'; break;
+        case 2: achievementType = 'FinishTier7To8'; break;
+        case 3: achievementType = 'FinishTier9'; break;
+        case 4: achievementType = 'FinishTier10To11'; break;
+        case 5: achievementType = 'FinishTier12'; break;
+    }
+
+    if (achievementType != '') {
+        BT.PDatManager.ProgressAchievementByType(playerIndex, achievementType, 1);
+    }
+}
+
+final function BackfillMapTierProgress(MutBestTimes BT)
+{
+    local int mapIndex, recordIndex, playerIndex, tierGroup;
+    local array<int> tier0To3, tier4To6, tier7To8, tier9, tier10To11, tier12;
+
+    tier0To3.Length = BT.PDat.Player.Length;
+    tier4To6.Length = BT.PDat.Player.Length;
+    tier7To8.Length = BT.PDat.Player.Length;
+    tier9.Length = BT.PDat.Player.Length;
+    tier10To11.Length = BT.PDat.Player.Length;
+    tier12.Length = BT.PDat.Player.Length;
+
+    for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
+        tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+        if (tierGroup < 0) {
+            continue;
+        }
+
+        for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
+            playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            switch (tierGroup) {
+                case 0: ++tier0To3[playerIndex]; break;
+                case 1: ++tier4To6[playerIndex]; break;
+                case 2: ++tier7To8[playerIndex]; break;
+                case 3: ++tier9[playerIndex]; break;
+                case 4: ++tier10To11[playerIndex]; break;
+                case 5: ++tier12[playerIndex]; break;
+            }
+        }
+    }
+
+    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_0_3', tier0To3[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_4_6', tier4To6[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_7_8', tier7To8[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_9', tier9[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_10_11', tier10To11[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12', tier12[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_10', tier12[playerIndex]);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_25', tier12[playerIndex]);
+    }
+}
+
+final function BackfillDistinctMapRecordProgress(MutBestTimes BT)
+{
+    local int mapIndex, recordIndex, playerIndex;
+    local array<int> allMapCounts, regularMapCounts;
+    local bool bRegularMap;
+
+    allMapCounts.Length = BT.PDat.Player.Length;
+    regularMapCounts.Length = BT.PDat.Player.Length;
+    for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
+        bRegularMap = class'BTServer_RegularMode'.static.IsRegular(BT.RDat.Rec[mapIndex].TMN);
+        for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
+            playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+
+            ++allMapCounts[playerIndex];
+            if (bRegularMap) {
+                ++regularMapCounts[playerIndex];
+            }
+        }
+    }
+
+    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
+        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_6', allMapCounts[playerIndex]);
+        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_7', regularMapCounts[playerIndex]);
+    }
+}
+
+final function ProgressDistinctMapRecordAchievements(MutBestTimes BT, int playerIndex, int mapIndex)
+{
+    BT.PDatManager.ProgressAchievementByID(playerIndex, 'records_6', 1);
+    if (class'BTServer_RegularMode'.static.IsRegular(BT.RDat.Rec[mapIndex].TMN)) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, 'records_7', 1);
+    }
+}
+
+private function BackfillDistinctMapRecordMilestone(
+    MutBestTimes BT,
+    int playerIndex,
+    name achievementId,
+    int targetProgress)
+{
+    local int statusIndex, currentProgress;
+
+    statusIndex = BT.PDat.FindAchievementStatusByID(playerIndex, achievementId);
+    if (statusIndex >= 0) {
+        currentProgress = BT.PDat.Player[playerIndex].Achievements[statusIndex].Progress;
+        if (currentProgress < 0) {
+            return;
+        }
+    }
+
+    if (targetProgress > currentProgress) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, achievementId, targetProgress - currentProgress);
+    }
+}
+
+private function BackfillMapTierMilestone(MutBestTimes BT, int playerIndex, name achievementId, int targetProgress)
+{
+    local int statusIndex, currentProgress;
+
+    statusIndex = BT.PDat.FindAchievementStatusByID(playerIndex, achievementId);
+    if (statusIndex >= 0) {
+        currentProgress = BT.PDat.Player[playerIndex].Achievements[statusIndex].Progress;
+        if (currentProgress < 0) {
+            return;
+        }
+    }
+
+    if (targetProgress > currentProgress) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, achievementId, targetProgress - currentProgress);
+    }
+}
+
 final static function bool CmpWithAsterik(string a, string b)
 {
     local int asterik;
@@ -363,24 +576,27 @@ defaultproperties
     Categories(2)=(Name="Map Challenges",ID="cat_map",ParentId="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryMapChallenges")
     // Achievements that are generated on a daily basis.
     Categories(3)=(Name="Daily Trophies",ID="cat_trophies",ParentId="cat_map",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryDailyTrophies")
-    Categories(4)=(Name="Progression",ID="cat_server",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryServer")
+    Categories(4)=(Name="Shield Gun Base Part 1",ID="cat_shieldgunbase",ParentId="cat_map",Icon="AS_FX_TX.Icons.ScoreBoard_Objective_Final")
+    Categories(5)=(Name="Progression",ID="cat_server",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryServer")
+    Categories(6)=(Name="Medals & Rankings",ID="cat_medals_rankings",ParentId="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryMastery")
+    Categories(7)=(Name="Difficulty Mastery",ID="cat_map_difficulty",ParentId="cat_trials",Icon="ClientBTimes@CLIENT_PACKAGE_VERSION@.AchievementCategoryMastery")
 
     // Record Count kinds
     Achievements(0)=(Title="Record Rookie",ID=recwhore_0,CatID="cat_records",Type=RecordsCount,Count=1,Description="Set your first personal best",Points=1,EffectColor=(B=255,A=255))
     Achievements(1)=(Title="Record Seeker",ID=recwhore_1,CatID="cat_records",Type=RecordsCount,Count=5,Description="Set 5 personal bests",Points=2,EffectColor=(B=255,A=255))
     Achievements(2)=(Title="Record Hunter",ID=recwhore_2,CatID="cat_records",Type=RecordsCount,Count=20,Description="Set 20 personal bests",Points=2,EffectColor=(B=255,A=255))
     Achievements(3)=(Title="Record Addict",ID=recwhore_3,CatID="cat_records",Type=RecordsCount,Count=50,Description="Set 50 personal bests",Points=5,EffectColor=(B=255,A=255))
-    Achievements(4)=(Title="Record Machine",ID=recwhore_4,CatID="cat_records",Type=RecordsCount,Count=100,Description="Set 200 personal bests",Points=10,EffectColor=(B=255,A=255))
+    Achievements(4)=(Title="Record Machine",ID=recwhore_4,CatID="cat_records",Type=RecordsCount,Count=100,Description="Set 100 personal bests",Points=10,EffectColor=(B=255,A=255))
 
     Achievements(5)=(Title="TechChallenge Whore",ID=map_1,Count=50,CatID="cat_map",Type=FinishTech,Description="Complete TechChallenge maps 50 times",Points=2,EffectColor=(R=255,G=165,A=255))
     Achievements(6)=(Title="Eliot's Disciple",ID=map_2,CatID="cat_map",Description="Set a personal best of 4 minutes or less on Eliot'sTrial",Points=10,EffectColor=(R=255,G=165,A=255))
 
     Achievements(7)=(Title="Checkpoint Tourist",ID=checkpoint_1,CatID="cat_trials",Type=CheckpointUses,Count=10,Description="Reach 10 Checkpoints",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(8)=(Title="Epic Failer",ID=clientspawn_1,CatID="cat_trials",Description="Set a personal checkpoint using !cp in chat",Points=1,EffectColor=(G=128,B=128,A=255))
-    Achievements(9)=(Title="Jani's Nemesis",ID=jani_1,CatID="cat_trials",Description="Insult one of Jani's maps while playing it",Points=1,EffectColor=(G=128,B=128,A=255))    // Done
-    Achievements(10)=(Title="Team Player",ID=mode_1,CatID="cat_trials",Description="Complete a Group map",Points=5,EffectColor=(G=128,B=128,A=255))    // Done
-    Achievements(11)=(Title="The Regular",ID=mode_2,CatID="cat_trials",Description="Complete a Regular map",Points=2,EffectColor=(G=128,B=128,A=255)) // Done
-    Achievements(12)=(Title="Lone Wolf",ID=mode_3,CatID="cat_trials",Type=FinishSolo,Count=20,Description="Complete Solo maps 20 times",Points=5,EffectColor=(G=128,B=128,A=255)) // Done
+    Achievements(9)=(Title="Jani's Nemesis",ID=jani_1,CatID="cat_trials",Description="Insult one of Jani's maps while playing it",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(10)=(Title="Team Player",ID=mode_1,CatID="cat_trials",Description="Complete a Group map",Points=5,EffectColor=(G=128,B=128,A=255))
+    Achievements(11)=(Title="The Regular",ID=mode_2,CatID="cat_trials",Description="Complete a Regular map",Points=2,EffectColor=(G=128,B=128,A=255))
+    Achievements(12)=(Title="Lone Wolf",ID=mode_3,CatID="cat_trials",Type=FinishSolo,Count=20,Description="Complete Solo maps 20 times",Points=5,EffectColor=(G=128,B=128,A=255))
 
     Achievements(13)=(Title="Newcomer",ID=level_0,CatID="cat_server",Type=LevelUp,Count=2,Description="Reach level 2",Points=1)
     Achievements(14)=(Title="Apprentice",ID=level_2,CatID="cat_server",Type=LevelUp,Count=8,Description="Reach level 8",Points=2)
@@ -393,10 +609,10 @@ defaultproperties
     Achievements(20)=(Title="Trial Enthusiast",ID=finish_0,CatID="cat_trials",Type=Finish,Count=200,Description="Complete Trial maps 200 times",Points=5,EffectColor=(G=128,B=128,A=255))
     Achievements(21)=(Title="Dead Even",ID=tie_0,CatID="cat_records",Type=Tied,Count=5,Description="Tie a Solo personal best 5 times",Points=5,EffectColor=(B=255,A=255))
     Achievements(22)=(Title="Ghostrunner",ID=ghost_0,CatID="cat_trials",Description="Unlock your first ghost",Points=5,EffectColor=(G=128,B=128,A=255))
-    Achievements(23)=(Title="One Grand Run",ID=points_0,CatID="cat_records",Description="Set a personal best with a rating of 1000.00 or higher",Points=2,EffectColor=(B=255,A=255))
-    Achievements(24)=(Title="Ahead of the Curve",ID=points_1,CatID="cat_records",Description="Set a personal best with a rating of 1100.00 or higher",Points=2,EffectColor=(B=255,A=255))
-    Achievements(25)=(Title="Leaving the Pack Behind",ID=points_2,CatID="cat_records",Description="Set a personal best with a rating of 1200.00 or higher",Points=3,EffectColor=(B=255,A=255))
-    Achievements(26)=(Title="The Benchmark",ID=points_3,CatID="cat_records",Description="Set a personal best with a rating of 1300.00 or higher",Points=5,EffectColor=(R=255,B=255,A=255))
+    Achievements(23)=(Title="One Grand Run",ID=points_0,CatID="cat_records",Description="Set a personal best with a rating of 1000 or higher",Points=2,EffectColor=(B=255,A=255))
+    Achievements(24)=(Title="Ahead of the Curve",ID=points_1,CatID="cat_records",Description="Set a personal best with a rating of 1100 or higher",Points=2,EffectColor=(B=255,A=255))
+    Achievements(25)=(Title="Leaving the Pack Behind",ID=points_2,CatID="cat_records",Description="Set a personal best with a rating of 1200 or higher",Points=3,EffectColor=(B=255,A=255))
+    Achievements(26)=(Title="The Benchmark",ID=points_3,CatID="cat_records",Description="Set a personal best with a rating of 1300 or higher",Points=5,EffectColor=(R=255,B=255,A=255))
     Achievements(27)=(Title="Holiday Loner",ID=holiday_0,CatID="cat_trials",Description="Spawn at a checkpoint during a BestTimes holiday",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(28)=(Title="Robin Hood",ID=records_0,CatID="cat_records",Type=StealRecord,Count=50,Description="Take 50 first-place records from other players",Points=20,EffectColor=(B=255,A=255))
     Achievements(29)=(Title="Who's Bad?",ID=map_3,CatID="cat_map",Description="Set a personal best on Blood On The Floor",Points=10,EffectColor=(R=255,G=165,A=255))
@@ -405,13 +621,13 @@ defaultproperties
     Achievements(32)=(Title="Nightcrawler",ID=mode_3_night,CatID="cat_trials",Description="Complete a Solo map at night",Points=1,EffectColor=(G=128,B=128,A=255))
     Achievements(33)=(Title="Familiar Face",ID=playtime_0,CatID="cat_server",Description="Accumulate 10 hours of playtime on this server",Points=2,EffectColor=(R=255,B=255,A=255))
     Achievements(34)=(Title="Permanent Resident",ID=playtime_1,CatID="cat_server",Description="Accumulate 1,000 hours of playtime on this server",Points=10,EffectColor=(R=255,B=255,A=255))
-    Achievements(35)=(Title="Connoisseur",ID=quality_0,CatID="cat_trials",Type=FinishQuality,Count=10,Description="Complete maps designed by Eliot or Haydon 10 times",Points=5,EffectColor=(G=128,B=128,A=255))
-    Achievements(36)=(Title="Challenge Master",ID=challenge_0,CatID="cat_trophies",Type=FinishDailyChallenge,Count=25,Description="Earn 25 daily challenge trophies",Points=10)
+    Achievements(35)=(Title="Definitely Not Biased",ID=quality_0,CatID="cat_trials",Type=FinishQuality,Count=10,Description="Complete maps designed by Eliot or Haydon 10 times",Points=5,EffectColor=(G=128,B=128,A=255))
+    Achievements(36)=(Title="Daily Chores",ID=challenge_0,CatID="cat_trophies",Type=FinishDailyChallenge,Count=25,Description="Earn 25 daily challenge trophies",Points=10)
     Achievements(37)=(Title="High Achiever",ID=ach_0,CatID="cat_server",Description="Earn 30 accolades",Points=5)
-    Achievements(38)=(Title="Ragequitter",ID=records_1,CatID="cat_records",Description="Lose 5 records between server visits",Points=1,EffectColor=(B=255,A=255))
-    Achievements(39)=(Title="Big Spender",ID=store_2,CatID="cat_server",Description="Purchase 10 items from the store",Points=2,EffectColor=(G=128,B=128,A=255))
-    Achievements(40)=(Title="Tomb Raider",ID=map_6,CatID="cat_map",Type=FinishRuin,Count=15,Description="Complete EgyptRuin maps 15 times",Points=5,EffectColor=(R=255,G=165,A=255))
-    Achievements(41)=(Title="Birthday Guest",ID=eliot_0,CatID="cat_server",Description="Wish Eliot a happy birthday on August 26th",Points=1,EffectColor=(G=128,B=128,A=255))
+    Achievements(38)=(Title="Never Forget",ID=records_1,CatID="cat_records",Description="Lose 5 records between server visits",Points=1,EffectColor=(B=255,A=255))
+    Achievements(39)=(Title="Big Spender",ID=store_2,CatID="cat_server",Description="Purchase 10 items from the store",Points=2)
+    Achievements(40)=(Title="Tomb Raider",ID=map_6,CatID="cat_map",Type=FinishRuin,Count=15,Description="Complete EgyptRuin maps 15 times",Points=5)
+    Achievements(41)=(Title="Birthday Guest",ID=eliot_0,CatID="cat_server",Description="Wish Eliot a happy birthday on August 26th",Points=1)
     Achievements(42)=(Title="Objective Camper",ID=obj_0,CatID="cat_trials",Description="Complete 10,000 objectives",Points=5)
 
     Achievements(43)=(Title="Solo Master",ID=records_3,CatID="cat_records",Description="Set personal bests on 50 different Solo maps",Points=5,EffectColor=(B=255,A=255))
@@ -425,8 +641,56 @@ defaultproperties
     Achievements(49)=(Title="Becoming Dylan",ID=records_2_250,CatID="cat_records",Description="Claim a Solo record after 250 or more failed attempts to beat it. Sleep is optional.",Points=5,EffectColor=(G=255,R=255,A=255))
     Achievements(50)=(Title="Dylan the Second",ID=records_2_500,CatID="cat_records",Description="Claim a Solo record after 500 or more failed attempts to beat it. There is no escape.",Points=10,EffectColor=(G=255,R=255,A=255))
 
+    Achievements(51)=(Title="Medal Collector",ID=medals_0,CatID="cat_medals_rankings",Type=MedalsEarned,Count=10,Description="Earn 10 record medals",Points=1,EffectColor=(R=116,G=133,B=154,A=255))
+    Achievements(52)=(Title="Medal Hunter",ID=medals_1,CatID="cat_medals_rankings",Type=MedalsEarned,Count=50,Description="Earn 50 record medals",Points=2,EffectColor=(R=226,G=114,B=72,A=255))
+    Achievements(53)=(Title="Medal Veteran",ID=medals_2,CatID="cat_medals_rankings",Type=MedalsEarned,Count=100,Description="Earn 100 record medals",Points=3,EffectColor=(R=191,G=128,B=65,A=255))
+    Achievements(54)=(Title="Medal Champion",ID=medals_3,CatID="cat_medals_rankings",Type=MedalsEarned,Count=250,Description="Earn 250 record medals",Points=5,EffectColor=(R=192,G=216,B=236,A=255))
+    Achievements(55)=(Title="Just One More",ID=medals_4,CatID="cat_medals_rankings",Type=MedalsEarned,Count=500,Description="Earn 500 record medals",Points=10,EffectColor=(R=242,G=185,B=55,A=255))
+
+    Achievements(56)=(Title="A Cut Above the Noobs",ID=medal_sapphire,CatID="cat_medals_rankings",Description="Earn a Sapphire record medal",Points=1,EffectColor=(R=48,G=122,B=245,A=255))
+    Achievements(57)=(Title="Iron Deficient",ID=medal_iron,CatID="cat_medals_rankings",Description="Earn an Iron record medal",Points=1,EffectColor=(R=116,G=133,B=154,A=255))
+    Achievements(58)=(Title="Worth a Penny",ID=medal_copper,CatID="cat_medals_rankings",Description="Earn a Copper record medal",Points=1,EffectColor=(R=226,G=114,B=72,A=255))
+    Achievements(59)=(Title="Good Enough",ID=medal_bronze,CatID="cat_medals_rankings",Description="Earn a Bronze record medal",Points=2,EffectColor=(R=191,G=128,B=65,A=255))
+    Achievements(60)=(Title="Temporarily Second Best",ID=medal_silver,CatID="cat_medals_rankings",Description="Earn a Silver record medal",Points=2,EffectColor=(R=192,G=216,B=236,A=255))
+    Achievements(61)=(Title="Gold Digger",ID=medal_gold,CatID="cat_medals_rankings",Description="Earn a Gold record medal",Points=3,EffectColor=(R=242,G=185,B=55,A=255))
+    Achievements(62)=(Title="Unpaid Tester",ID=medal_dev,CatID="cat_medals_rankings",Description="Earn a Dev record medal",Points=5,EffectColor=(R=220,G=78,B=238,A=255))
+    Achievements(63)=(Title="Fastest on the Grid",ID=medal_star,CatID="cat_medals_rankings",Description="Set or tie the fastest time on a ranked map",Points=5,EffectColor=(R=255,G=209,B=104,A=255),EffectType=TET_Shine)
+
+    Achievements(64)=(Title="I Can Stop Anytime",ID=medals_5,CatID="cat_medals_rankings",Type=MedalsEarned,Count=1000,Description="Earn 1,000 record medals",Points=20,EffectColor=(R=255,G=221,B=69,A=255),EffectType=TET_Pulse)
+    Achievements(65)=(Title="Rising Competitor",ID=rank_top_100,CatID="cat_medals_rankings",Description="Reach the top 100 of the all-time player rankings",Points=3,EffectColor=(R=48,G=122,B=245,A=255))
+    Achievements(66)=(Title="Elite Runner",ID=rank_top_50,CatID="cat_medals_rankings",Description="Reach the top 50 of the all-time player rankings",Points=5,EffectColor=(R=226,G=114,B=72,A=255))
+    Achievements(67)=(Title="Trial Ace",ID=rank_top_25,CatID="cat_medals_rankings",Description="Reach the top 25 of the all-time player rankings",Points=8,EffectColor=(R=191,G=128,B=65,A=255))
+    Achievements(68)=(Title="Elite Competitor",ID=rank_top_10,CatID="cat_medals_rankings",Description="Reach the top 10 of the all-time player rankings",Points=10,EffectColor=(R=192,G=216,B=236,A=255))
+    Achievements(69)=(Title="Podium Finisher",ID=rank_top_3,CatID="cat_medals_rankings",Description="Reach the top 3 of the all-time player rankings",Points=15,EffectColor=(R=242,G=185,B=55,A=255))
+    Achievements(70)=(Title="The Problem",ID=rank_champion,CatID="cat_medals_rankings",Description="Reach #1 in the all-time player rankings",Points=25,EffectColor=(R=255,G=209,B=104,A=255),EffectType=TET_Pulse)
+    Achievements(71)=(Title="High Scorer",ID=player_rating_1800,CatID="cat_medals_rankings",Description="Reach an all-time player rating of 1,800.00",Points=10,EffectColor=(R=48,G=122,B=245,A=255))
+    Achievements(72)=(Title="Grandmaster",ID=player_rating_1900,CatID="cat_medals_rankings",Description="Reach an all-time player rating of 1,900.00",Points=15,EffectColor=(R=242,G=185,B=55,A=255))
+    Achievements(73)=(Title="Legend",ID=player_rating_2000,CatID="cat_medals_rankings",Description="Reach an all-time player rating of 2,000.00",Points=20,EffectColor=(R=255,G=209,B=104,A=255),EffectType=TET_Shine)
+
+    Achievements(74)=(Title="Downers Refugee",ID=map_tier_0_3,CatID="cat_map_difficulty",Type=FinishTier0To3,Count=1000,Description="Complete Tier 0-3 maps 1000 times",Points=5,EffectColor=(R=255,G=165,A=255))
+    Achievements(75)=(Title="2008 Called",ID=map_tier_4_6,CatID="cat_map_difficulty",Type=FinishTier4To6,Count=500,Description="Complete Tier 4-6 maps 500 times",Points=5,EffectColor=(R=255,G=165,A=255))
+    Achievements(76)=(Title="Yesterday's Elite",ID=map_tier_7_8,CatID="cat_map_difficulty",Type=FinishTier7To8,Count=250,Description="Complete Tier 7-8 maps 250 times",Points=8,EffectColor=(R=255,G=165,A=255))
+    Achievements(77)=(Title="Below Average",ID=map_tier_9,CatID="cat_map_difficulty",Type=FinishTier9,Count=100,Description="Complete Tier 9 maps 100 times",Points=10,EffectColor=(R=255,G=165,A=255))
+    Achievements(78)=(Title="Pathfinder",ID=map_tier_10_11,CatID="cat_map_difficulty",Type=FinishTier10To11,Count=50,Description="Complete Tier 10-11 maps 50 times",Points=10,EffectColor=(R=255,G=165,A=255))
+    Achievements(79)=(Title="Apparently Impossible",ID=map_tier_12,CatID="cat_map_difficulty",Type=FinishTier12,Count=1,Description="Complete a Tier 12 map",Points=10,EffectColor=(R=255,G=165,A=255))
+    Achievements(80)=(Title="Unrelenting",ID=map_tier_12_10,CatID="cat_map_difficulty",Type=FinishTier12,Count=10,Description="Complete Tier 12 maps 10 times",Points=20,EffectColor=(R=255,G=165,A=255))
+    Achievements(81)=(Title="Peerless",ID=map_tier_12_25,CatID="cat_map_difficulty",Type=FinishTier12,Count=25,Description="Complete Tier 12 maps 25 times",Points=30,EffectColor=(R=242,G=185,B=55,A=255),EffectType=TET_Shine)
+
+    Achievements(82)=(Title="Skill Issue",ID=shield_vial_dodger,CatID="cat_shieldgunbase",Description="Reach the far health pickup without collecting any other pickup first",Points=3)
+    Achievements(83)=(Title="Nobody Cares",ID=shield_still_kicking,CatID="cat_shieldgunbase",Description="Reach the upper health pickup with more than 59 health",Points=3)
+    Achievements(84)=(Title="Beneath Everyone",ID=shield_low_clearance,CatID="cat_shieldgunbase",Description="Reach the far health pickup by taking the low route beneath the beams",Points=3)
+    Achievements(85)=(Title="Shield Runner",ID=shield_runner,CatID="cat_shieldgunbase",Description="Set a personal best of 1:15 or faster on ShieldGun Base Part1",Points=10)
+
+    Achievements(86)=(Title="Been there. Done that",ID=records_6,CatID="cat_records",Count=300,Description="Set personal bests on 300 different maps",Points=15,EffectColor=(B=255,A=255))
+    Achievements(87)=(Title="A ghost of the Past",ID=records_7,CatID="cat_records",Count=100,Description="Set personal bests on 100 different Regular maps",Points=10,EffectColor=(B=255,A=255))
+
     MapTriggers(0)=(MapTitle="Eliot's Trial",Time=240,Target=map_2)
     MapTriggers(1)=(MapTitle="Blood On The Floor",Time=-1,Target=map_3)
     MapTriggers(3)=(MapTitle="RoomTrials*",Time=240,Target=map_5)
-    //MapTriggers(4)=(MapTitle="EgyptRuin-*",Time=-1,Target=map_6,bCount=true)     // Hardcoded
+    MapTriggers(4)=(MapTitle="STR-ShieldGunBase-Part1",Time=75.0,Target=shield_runner)
+    // EgyptRuin achievements are handled in code.
+
+    MapPickupAchievements(0)=(MapTitle="STR-ShieldGunBase-Part1",PickupActorName=MiniHealthPack3,AchievementId=shield_vial_dodger,MaxPriorPickups=0)
+    MapPickupAchievements(1)=(MapTitle="STR-ShieldGunBase-Part1",PickupActorName=MiniHealthPack8,AchievementId=shield_still_kicking,MaxPriorPickups=-1,HealthMustExceed=59,bCheckBeforePickup=True)
+    MapPickupAchievements(2)=(MapTitle="STR-ShieldGunBase-Part1",PickupActorName=MiniHealthPack37,AchievementId=shield_low_clearance,MaxPriorPickups=-1,bCheckMaxZSinceRunStart=True,MaxZSinceRunStart=3256.0)
 }

@@ -4,6 +4,8 @@
 class BTGhostSaver extends Info
     dependson(BTGhostData);
 
+const MaxGhostFramesPerTick = 16;
+
 struct sGhostInfo
 {
     var BTGhostRecorder Recorder;
@@ -233,7 +235,7 @@ event Tick(float deltaTime)
 {
     local BTGhostData staging;
     local BTGhostRecorder recorder;
-    local int frameIndex;
+    local int frameIndex, framesCopied;
 
     if (SaveQueue.Length == 0) {
         Disable('Tick');
@@ -257,21 +259,24 @@ event Tick(float deltaTime)
             SaveQueue[0].StagedData = staging;
         }
 
-        staging.Moves[frameIndex] = recorder.Frames[frameIndex];
-        if (recorder.Frames[frameIndex].ChannelIndices.Pitch == SaveQueue[0].SavedVelocityCount) {
-            staging.VelocityFrames[SaveQueue[0].SavedVelocityCount] = recorder.VelocityFrames[SaveQueue[0].SavedVelocityCount];
-            ++SaveQueue[0].SavedVelocityCount;
+        while (framesCopied < MaxGhostFramesPerTick && frameIndex < recorder.FrameCount) {
+            staging.Moves[frameIndex] = recorder.Frames[frameIndex];
+            if (recorder.Frames[frameIndex].ChannelIndices.Pitch == SaveQueue[0].SavedVelocityCount) {
+                staging.VelocityFrames[SaveQueue[0].SavedVelocityCount] = recorder.VelocityFrames[SaveQueue[0].SavedVelocityCount];
+                ++SaveQueue[0].SavedVelocityCount;
+            }
+            if (recorder.Frames[frameIndex].ChannelIndices.Yaw == SaveQueue[0].SavedAccelerationCount) {
+                staging.AccelerationFrames[SaveQueue[0].SavedAccelerationCount] = recorder.AccelerationFrames[SaveQueue[0].SavedAccelerationCount];
+                ++SaveQueue[0].SavedAccelerationCount;
+            }
+            if (recorder.Frames[frameIndex].ChannelIndices.Roll == SaveQueue[0].SavedRotationCount) {
+                staging.RotationFrames[SaveQueue[0].SavedRotationCount] = recorder.RotationFrames[SaveQueue[0].SavedRotationCount];
+                ++SaveQueue[0].SavedRotationCount;
+            }
+            ++SaveQueue[0].SavedMovesCount;
+            ++framesCopied;
+            ++frameIndex;
         }
-        if (recorder.Frames[frameIndex].ChannelIndices.Yaw == SaveQueue[0].SavedAccelerationCount) {
-            staging.AccelerationFrames[SaveQueue[0].SavedAccelerationCount] = recorder.AccelerationFrames[SaveQueue[0].SavedAccelerationCount];
-            ++SaveQueue[0].SavedAccelerationCount;
-        }
-        if (recorder.Frames[frameIndex].ChannelIndices.Roll == SaveQueue[0].SavedRotationCount) {
-            staging.RotationFrames[SaveQueue[0].SavedRotationCount] = recorder.RotationFrames[SaveQueue[0].SavedRotationCount];
-            ++SaveQueue[0].SavedRotationCount;
-        }
-        ++SaveQueue[0].SavedMovesCount;
-        return;
     }
     if (SaveQueue[0].SavedMovesCount == recorder.FrameCount) {
         FinishNextGhost();

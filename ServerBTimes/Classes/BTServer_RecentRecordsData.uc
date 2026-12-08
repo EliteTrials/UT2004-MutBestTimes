@@ -1,9 +1,28 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTServer_RecentRecordsData extends Object
-    dependson(BTClient_ClientReplication);
+class BTServer_RecentRecordsData extends Object;
 
-var int LastSequence, TopCount, PersonalCount, RingCapacity;
-var array<BTClient_ClientReplication.sRecentRecordRow> TopRecords, PersonalRecords;
+const VERSION = 1;
+
+struct sRecentRecord
+{
+    var int Sequence, PlayerId, Rank, Flags, RecordedAt;
+    var string MapName;
+    var float RecordTime, TimeDelta, Rating;
+    var transient int MapId;
+};
+
+struct sLegacyRecord
+{
+    var int Sequence, Rank, Flags;
+    var string MapName, PlayerName, CountryCode;
+    var float RecordTime, TimeDelta, Rating;
+    var int Date, RecordedAt;
+};
+
+var int SavedDataVersion, SavedMedalsVersion, LastSequence, TopCount, PersonalCount, RingCapacity;
+var array<sRecentRecord> TopEntries, PersonalEntries;
+// Read once when migrating existing saves, then cleared before saving.
+var array<sLegacyRecord> TopRecords, PersonalRecords;
 
 struct sPlayerRecord
 {
@@ -36,3 +55,16 @@ struct sPendingLostRecords
 
 var array<sPendingLostRecords> PendingLostRecords;
 var bool bLegacyLostRecordsImported;
+
+final function bool NeedsEntryMigration()
+{
+    return SavedDataVersion < VERSION;
+}
+
+final function FinishEntryMigration()
+{
+    TopRecords.Length = 0;
+    PersonalRecords.Length = 0;
+    bUnixDatesMigrated = true;
+    SavedDataVersion = VERSION;
+}

@@ -896,6 +896,9 @@ final function bool SaveCompletedGhost(
     }
 
     BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags | 0x08;
+    if (!bLeavingMap) {
+        BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
+    }
     BT.PDatManager.ProgressAchievementByID(BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1, 'ghost_0');
     BT.FullLog("Saved" @ ghostInfo.Data.GetMoveCount() @ "ghost frames for" @ ghostInfo.MapName);
     if (bLeavingMap) {
@@ -941,6 +944,7 @@ private function ClearMissingGhostFlag(int mapIndex, int playerId)
     recordIndex = BT.RDat.FindRecordSlot(mapIndex, playerId);
     if (recordIndex >= 0 && (BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0) {
         BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & ~0x08;
+        BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
         BT.UpdateLevelReplicationState(mapIndex);
     }
 }

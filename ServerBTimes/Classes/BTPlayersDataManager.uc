@@ -66,6 +66,11 @@ final function ToggleItem(BTClient_ClientReplication client, string itemId)
     }
 }
 
+final function UnequipAllItems(BTClient_ClientReplication client)
+{
+    ToggleItem(client, "all");
+}
+
 final function SetItemEquipped(BTClient_ClientReplication client, string itemId, bool bEquip)
 {
     local int playerIndex, itemSlot, itemIndex, otherIndex, i;
@@ -213,6 +218,9 @@ private function ProgressAchievementBySlot( int playerIndex, int achSlot, option
     local name achievementId;
 
     if( playerIndex == -1 || achSlot == -1 )
+        return;
+
+    if( PDat.Player[playerIndex].Achievements[achSlot].Progress < 0 )
         return;
 
     achievementId = PDat.Player[playerIndex].Achievements[achSlot].ID;

@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 651;
+const BTServerBuildRevision             = 698;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -104,6 +104,7 @@ var() globalconfig int                              GhostPlaybackFPS;
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
 var private BTRecentRecordsDataManager RecentRecordsManager;
+var private BTServer_MapAchievementTracker MapAchievementTracker;
 var private BTServer_RankingsDataCache RankingsDataCache;
 
 var BTServer_PlayersData                            PDat;
@@ -612,6 +613,11 @@ final function OnMapAchievementTrigger( name eventId, Pawn instigator )
     local name outTargetAchievementId;
     local float playTime;
 
+    if (instigator == none || instigator.Controller == none
+        || (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(instigator.Controller))) {
+        return;
+    }
+
     CRI = GetRep( instigator.Controller );
     if( CRI == none )
     {
@@ -621,7 +627,7 @@ final function OnMapAchievementTrigger( name eventId, Pawn instigator )
     playTime = Level.TimeSeconds - CRI.RunTimer.StartedAt;
     if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playTime, eventId) )
     {
-        PDatManager.ProgressAchievementByID( CRI.PlayerIndex, outTargetAchievementId );
+        AwardMapAchievement(instigator.Controller, outTargetAchievementId);
     }
 }
 
@@ -644,18 +650,7 @@ final function AchievementEarned( int playerIndex, name id )
         PDatManager.ProgressAchievementByID( playerIndex, 'ach_0' );
     }
 
-    // Trials master achievement
-    if( PDat.FindAchievementStatusByID( playerIndex, 'ach_1' ) == -1
-        && PDat.FindAchievementStatusByID( playerIndex, 'level_5' ) != -1
-     )
-    {
-        if( PDat.FindAchievementStatusByID( playerIndex, 'records_3' ) != -1
-        && PDat.FindAchievementStatusByID( playerIndex, 'records_4' ) != -1
-        && PDat.FindAchievementStatusByID( playerIndex, 'records_5' ) != -1 )
-        {
-            PDatManager.ProgressAchievementByID( playerIndex, 'ach_1' );
-        }
-    }
+    CheckTrialsMaster(playerIndex);
 
     PC = FindControllerByPlayerIndex( playerIndex, rep );
     if( PC == none || rep == none )
@@ -670,6 +665,10 @@ final function AchievementEarned( int playerIndex, name id )
 
     rep.ClientInvalidateAchievementSummary();
     rep.ClientAchievementAccomplished( ach.Title, ach.Icon, ach.Points, ach.EffectColor );
+    if (ach.Title != "") {
+        rep.bHasPersonalTitles = true;
+        rep.ClientInvalidatePersonalTitles();
+    }
     if (AchievementsManager.HasMapAchievement(id)) {
         rep.InvalidateTrialBriefing();
     }
@@ -693,6 +692,83 @@ final function AchievementEarned( int playerIndex, name id )
     {
         PDatManager.ProgressAchievementByType( playerIndex, ach.CompletionType, 1 );
     }
+}
+
+private function CheckTrialsMaster(int playerIndex)
+{
+    if (PDat.FindAchievementStatusByID(playerIndex, 'ach_1') != -1) {
+        return;
+    }
+
+    if (PDat.FindAchievementStatusByID(playerIndex, 'records_3') != -1
+        && PDat.FindAchievementStatusByID(playerIndex, 'records_4') != -1
+        && PDat.FindAchievementStatusByID(playerIndex, 'records_5') != -1) {
+        PDatManager.ProgressAchievementByID(playerIndex, 'ach_1');
+    }
+}
+
+private function BackfillRecordCountMilestones(int playerIndex)
+{
+    local int previousSlot, currentSlot, previousProgress, currentProgress;
+
+    if (AchievementsManager.FindAchievementByID('recwhore_5') == -1) {
+        return;
+    }
+
+    previousSlot = PDat.FindAchievementStatusByID(playerIndex, 'recwhore_4');
+    if (previousSlot == -1) {
+        return;
+    }
+    previousProgress = PDat.Player[playerIndex].Achievements[previousSlot].Progress;
+    if (previousProgress <= 0) {
+        return;
+    }
+
+    currentSlot = PDat.FindAchievementStatusByID(playerIndex, 'recwhore_5');
+    if (currentSlot == -1) {
+        currentProgress = 0;
+    } else {
+        currentProgress = PDat.Player[playerIndex].Achievements[currentSlot].Progress;
+        if (currentProgress < 0) {
+            return;
+        }
+    }
+
+    if (previousProgress > currentProgress) {
+        PDatManager.ProgressAchievementByID(playerIndex, 'recwhore_5', previousProgress - currentProgress);
+    }
+}
+
+private function ReconcileAchievementProgress()
+{
+    local int previousVersion, playerIndex;
+
+    if (!RDat.NeedsAchievementMigration()) {
+        return;
+    }
+
+    previousVersion = RDat.GetSavedAchievementsVersion();
+    if (previousVersion < 1) {
+        for (playerIndex = 0; playerIndex < PDat.Player.Length; ++playerIndex) {
+            BackfillRecordCountMilestones(playerIndex);
+            CheckTrialsMaster(playerIndex);
+        }
+    }
+    if (previousVersion < 3) {
+        if (Medals != none) {
+            Medals.BackfillAchievementProgress();
+        }
+        if (Ranks != none) {
+            Ranks.BackfillAchievementProgress();
+        }
+        AchievementsManager.BackfillMapTierProgress(self);
+    }
+    if (previousVersion < 4) {
+        AchievementsManager.BackfillDistinctMapRecordProgress(self);
+    }
+
+    RDat.CompleteAchievementMigration();
+    RDatManager.MarkDirty();
 }
 
 final function PlayerEarnedTrophy( int playerIndex, BTChallenges.sChallenge challenge )
@@ -808,6 +884,50 @@ function InternalOnRequestAchievementsByCategory( PlayerController requester, BT
     SendAchievementCategoryData(CRI, catID);
 }
 
+private function bool SendPersonalTitles(BTClient_ClientReplication client, optional bool bSendList)
+{
+    local int i, achievementIndex, playerIndex, progress;
+    local bool bHasTitle;
+    local BTClient_ClientReplication.sPersonalTitle option;
+
+    playerIndex = client.PlayerIndex;
+    if (AchievementsManager == none || playerIndex < 0 || playerIndex >= PDat.Player.Length) {
+        return false;
+    }
+    if (bSendList) {
+        client.ClientBeginPersonalTitles();
+    }
+    for (i = 0; i < PDat.Player[playerIndex].Achievements.Length; ++i) {
+        achievementIndex = AchievementsManager.FindAchievementByID(PDat.Player[playerIndex].Achievements[i].Id);
+        if (achievementIndex < 0 || AchievementsManager.Achievements[achievementIndex].Title == "") {
+            continue;
+        }
+        progress = PDat.Player[playerIndex].Achievements[i].Progress;
+        if (progress != -1 && progress < AchievementsManager.Achievements[achievementIndex].Count) {
+            continue;
+        }
+
+        if (!bSendList) {
+            return true;
+        }
+        bHasTitle = true;
+        option.Title = AchievementsManager.Achievements[achievementIndex].Title;
+        option.EffectColor = GetAchievementTitleEffectColor(achievementIndex);
+        option.EffectType = GetAchievementTitleEffectType(achievementIndex);
+        client.ClientAddPersonalTitle(option);
+    }
+
+    if (bSendList) {
+        client.ClientFinishPersonalTitles();
+    }
+    return bHasTitle;
+}
+
+private function InternalOnRequestPersonalTitles(BTClient_ClientReplication client)
+{
+    client.bHasPersonalTitles = SendPersonalTitles(client, true);
+}
+
 private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, string title)
 {
     local PlayerController requester;
@@ -829,6 +949,7 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
 
         CRI.Title = "";
         CRI.PersonalTitleEffectColor = class'HUD'.default.WhiteColor;
+        CRI.PersonalTitleEffectType = TET_None;
         SendSucceedMessage(requester, "Cleared your personal title.");
         return;
     }
@@ -845,6 +966,7 @@ private function InternalOnSetPersonalTitle(BTClient_ClientReplication CRI, stri
 
     CRI.Title = title;
     CRI.PersonalTitleEffectColor = GetAchievementTitleEffectColor(achievementIndex);
+    CRI.PersonalTitleEffectType = GetAchievementTitleEffectType(achievementIndex);
     SendSucceedMessage(requester, "Your personal title is now" @ title);
 }
 
@@ -886,6 +1008,31 @@ private function Color GetAchievementTitleEffectColor(int achievementIndex)
     }
 
     return effectColor;
+}
+
+private function BTClient_ClientReplication.ETitleEffectType GetPersonalTitleEffectType(int playerIndex, string title)
+{
+    local int achievementIndex;
+
+    if (AchievementsManager == none || title == "" || playerIndex < 0 || playerIndex >= PDat.Player.Length) {
+        return TET_None;
+    }
+
+    achievementIndex = AchievementsManager.FindAchievementByTitle(title);
+    if (achievementIndex == -1 || !PDat.HasCompletedAchievement(self, playerIndex, achievementIndex)) {
+        return TET_None;
+    }
+
+    return GetAchievementTitleEffectType(achievementIndex);
+}
+
+private function BTClient_ClientReplication.ETitleEffectType GetAchievementTitleEffectType(int achievementIndex)
+{
+    if (AchievementsManager == none || achievementIndex < 0 || achievementIndex >= AchievementsManager.Achievements.Length) {
+        return TET_None;
+    }
+
+    return AchievementsManager.Achievements[achievementIndex].EffectType;
 }
 
 private function InternalOnRequestAchievementSummary(BTClient_ClientReplication client)
@@ -1885,11 +2032,6 @@ final function string GetRecordTopHolders( int mapIndex )
     return s;
 }
 
-final function UpdateRecordHoldersMessage()
-{
-    MRI.PlayersBestTimes = GetRecordTopHolders( UsedSlot );
-}
-
 final function GetInstalledMaps(out array<string> mapNames)
 {
     if (MapInventory == none) {
@@ -1919,6 +2061,7 @@ event PostBeginPlay()
 
     AchievementsManager = class'BTAchievements'.static.Load();
     AchievementsManager.InitForMap(self, Level.Title);
+
     ChallengesManager = class'BTChallenges'.static.Load();
     ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
 
@@ -1946,6 +2089,7 @@ event PostBeginPlay()
 
     Medals = Spawn(class'BTMedals', self);
     Medals.InitializeMedals();
+    ReconcileAchievementProgress();
     for (myLevel = MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel) {
         RefreshLevelTopRecords(myLevel);
     }
@@ -1979,23 +2123,50 @@ final function PrepareMapAchievements()
     if (bHasSirDicky) {
         AchievementsManager.RegisterMapAchievement('sirdicky');
     }
+
+    AchievementsManager.PrepareMapPickupAchievements(self, Level.Title);
+}
+
+final function BTServer_MapAchievementTracker GetOrCreateMapAchievementTracker()
+{
+    if (MapAchievementTracker == none) {
+        MapAchievementTracker = Spawn(class'BTServer_MapAchievementTracker', self);
+    }
+    return MapAchievementTracker;
+}
+
+final function bool HasMapAchievementTracker()
+{
+    return MapAchievementTracker != none;
+}
+
+final function OnMapPickupQuery(Pawn player, Pickup item, bool bAccepted)
+{
+    if (MapAchievementTracker != none) {
+        MapAchievementTracker.RecordPickup(player, item, bAccepted);
+    }
+}
+
+final function AwardMapAchievement(Controller player, name achievementId)
+{
+    local BTClient_ClientReplication CRI;
+
+    if (PlayerController(player) == none
+        || (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(player))) {
+        return;
+    }
+
+    CRI = GetRep(player);
+    if (CRI != none) {
+        PDatManager.ProgressAchievementByID(CRI.PlayerIndex, achievementId);
+    }
 }
 
 final function ProcessSirDickyAchievement( Pawn instigator )
 {
-    local BTClient_ClientReplication CRI;
-
-    if( PlayerController(instigator.Controller) == none )
-    {
-        return;
+    if (instigator != none) {
+        AwardMapAchievement(instigator.Controller, 'sirdicky');
     }
-
-    CRI = GetRep( instigator.Controller );
-    if( CRI == none )
-        return;
-
-    // SirDicky
-    PDatManager.ProgressAchievementByID( CRI.PlayerIndex, 'sirdicky' );
 }
 
 // Return an array with info(i.e Record Time) about the requested map
@@ -3721,6 +3892,8 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                 }
                 foreach DynamicActors(class'BTClient_ClientReplication', Rep) {
                     if (BTClient_GhostReplication(Rep) == none) {
+                        Rep.bHasPersonalTitles = SendPersonalTitles(Rep);
+                        Rep.ClientInvalidatePersonalTitles();
                         Rep.ClientInvalidateAchievementSummary();
                     }
                 }
@@ -3734,6 +3907,8 @@ final private function bool AdminExecuted( PlayerController sender, string comma
                     PDat.DeleteAchievementsStatus( Rep.PlayerIndex );
                     PDatManager.MarkDirty();
 
+                    Rep.bHasPersonalTitles = false;
+                    Rep.ClientInvalidatePersonalTitles();
                     Rep.ClientInvalidateAchievementSummary();
                     Rep.ClientCleanText();
                     Rep.ClientSendText( "Your accolade progress has been reset!" );
@@ -3883,7 +4058,6 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     {
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
-    MedalTarget.UpdateMapTimeSum(mapIndex, -RDat.Rec[mapIndex].PSRL[recordIndex].SRT);
     PDat.RemoveCachedRecord(playerIndex, mapIndex);
     ++MedalTarget.Revision;
     Medals.RemoveFromTotal(playerIndex, RDat.Rec[mapIndex].PSRL[recordIndex].Flags);
@@ -3981,14 +4155,14 @@ private function SendTestLevelMessage(PlayerController sender, string command, a
             completion.Outcome = LCO_PersonalBest;
             completion.Rank = 232;
             completion.RankGain = 11;
-            completion.Medal = class'BTMedals'.static.GetRecordMedal(completion.Rank, completion.FinishTime, completion.FinishTime + 1.0);
+            completion.Medal = 6;
             completion.TimeDelta = -0.42;
             break;
 
         case "testrecordtied":
             completion.Outcome = LCO_RecordTie;
             completion.Rank = 1;
-            completion.Medal = class'BTMedals'.static.GetRecordMedal(1, completion.FinishTime, 0.0);
+            completion.Medal = 6;
             break;
 
         case "testrecordmissed":
@@ -4025,7 +4199,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
     local float newTier;
     local int medalTier, previousRank, currentRank, progress, required;
     local byte medalMask;
-    local string medalName;
+    local string medalName, endMessage;
     local BTClient_ClientReplication rep;
     local BTServer_VotingHandler voting;
 
@@ -4046,6 +4220,33 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 rep.ClientSendMessage(class'BTClient_RewardLocalMessage',
                     "%PLAYER% has found an item" @ "Trial Reward!", 0, sender.PlayerReplicationInfo);
             }
+            break;
+
+        case "testrecordflash":
+            rep = GetRep(sender);
+            if (rep == none) {
+                sender.ClientMessage("Could not find your BestTimes client replication info.");
+                break;
+            }
+            rep.ClientTestRecordRowFlash();
+            sender.ClientMessage("Triggered a record-row flash preview for your HUD.");
+            break;
+
+        case "testendmsg":
+            rep = GetRep(sender);
+            if (rep == none) {
+                sender.ClientMessage("Could not find your BestTimes client replication info.");
+                break;
+            }
+            endMessage = "Test EndMsg";
+            if (params.Length > 0) {
+                endMessage = params[0];
+                for (i = 1; i < params.Length; ++i) {
+                    endMessage = endMessage @ params[i];
+                }
+            }
+            rep.ClientTestEndMsg(endMessage);
+            sender.ClientMessage("Displayed a three-second EndMsg preview on your HUD.");
             break;
 
         case "testmedalearned":
@@ -4224,12 +4425,6 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             RDat.Rec[UsedSlot].TMGhostDisabled = false;
             RDatManager.MarkDirty();
             NotifyMapVoteProgressChanged();
-
-            if( MRI.EndMsg != "" )
-            {
-                MRI.PlayersBestTimes = "None";
-                UpdateEndMsg( "Record Erased!" );
-            }
 
             UpdateLevelReplicationState( UsedSlot );
             sender.ClientMessage( class'HUD'.default.GoldColor $ "Deleted record! Modifications have not been saved yet, don't forget to save before exiting the server!" );
@@ -4954,6 +5149,15 @@ function Trigger( Actor Other, Pawn EventInstigator )
     if( myLevel == none )
         myLevel = MRI.MapLevel;
 
+    // Ghost replays can traverse the same objective triggers as their recorded player.
+    // Never let a replay submit a time or enter the victory lift sequence.
+    if (BTClient_Ghost(EventInstigator) != none || BTGhostController(EventInstigator.Controller) != none) {
+        if (myLevel != none) {
+            myLevel.ResetObjective();
+        }
+        return;
+    }
+
     if (CheckPointHandler != none &&
         CheckPointHandler.IsCheckpointPractice(EventInstigator.Controller)) {
         if (myLevel != none) {
@@ -5084,23 +5288,6 @@ final function int GetObjectiveMapIndex( GameObjective obj )
     return -1;
 }
 
-private function byte GetCompletionMedal(int mapIndex, float playTime)
-{
-    local int rank;
-    local float averageTime;
-
-    if (!RDat.IsRankedMap(mapIndex)) {
-        return 0;
-    }
-    while (rank < 5 && RDat.Rec[mapIndex].PSRL[rank].SRT < playTime) {
-        ++rank;
-    }
-    if (rank == 5) {
-        averageTime = MedalTarget.GetMeanTime(mapIndex);
-    }
-    return class'BTMedals'.static.GetRecordMedal(rank + 1, playTime, averageTime);
-}
-
 private function BroadcastDebugLevelMessage(PlayerController instigator, string message, byte result)
 {
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
@@ -5118,8 +5305,9 @@ private function BroadcastDebugLevelMessage(PlayerController instigator, string 
 final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEventInfo.sLevelCompletion completion)
 {
     local Controller C;
-    local BTClient_ClientReplication client;
+    local BTClient_ClientReplication client, instigatorClient;
     local BTLevelCompletionEventInfo.sLevelCompletion publicCompletion;
+    local int instigatorPlayerId;
     local string playerName;
 
     if (instigator.PlayerReplicationInfo == none) {
@@ -5127,6 +5315,10 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
     }
 
     playerName = class'GameInfo'.static.StripColor(instigator.PlayerReplicationInfo.PlayerName);
+    instigatorClient = GetRep(instigator);
+    if (instigatorClient != none) {
+        instigatorPlayerId = instigatorClient.PlayerId;
+    }
     publicCompletion = completion;
     publicCompletion.MedalMask = 0;
     publicCompletion.NewMedals = 0;
@@ -5139,9 +5331,9 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
         client = GetRep(C);
         if (client != none) {
             if (C == instigator) {
-                client.ClientShowLevelCompletion(completion, "");
+                client.ClientShowLevelCompletion(completion, "", instigatorPlayerId);
             } else {
-                client.ClientShowLevelCompletion(publicCompletion, playerName);
+                client.ClientShowLevelCompletion(publicCompletion, playerName, instigatorPlayerId);
             }
         }
     }
@@ -5288,6 +5480,17 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
     local float playTime, previousLeadTime;
     local bool hasManagedHealthAchievement, isDirty;
 
+    // Keep this path safe when called from a trigger other than MutBestTimes.Trigger.
+    if (PC == none) {
+        return;
+    }
+    if (BTGhostController(PC) != none || BTClient_Ghost(PC.Pawn) != none) {
+        if (myLevel != none) {
+            myLevel.ResetObjective();
+        }
+        return;
+    }
+
     CR = GetRep( PC );
     if( CR == None )
     {
@@ -5379,8 +5582,13 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
 private function LiftPlayer(PlayerController player)
 {
     local BTClient_ClientReplication client;
+    local BTLiftPawn liftPawn;
     local Pawn pawn;
     local Vehicle vehicle;
+
+    if (player == none || BTGhostController(player) != none || BTClient_Ghost(player.Pawn) != none) {
+        return;
+    }
 
     player.ClientFlash( 0.10, vect(255, 255, 0));
 
@@ -5405,18 +5613,19 @@ private function LiftPlayer(PlayerController player)
         }
     }
 
-    Spawn(class'BTLiftPawn', pawn,, pawn.Location, pawn.Rotation);
+    liftPawn = Spawn(class'BTLiftPawn', pawn,, pawn.Location, pawn.Rotation);
     pawn.bCanUse = false;
     pawn.bBlockZeroExtentTraces = false;
     pawn.bBlockNonZeroExtentTraces = true;
-    pawn.SetCollision(false, false, false);
-    pawn.SetPhysics(PHYS_Falling);
-    pawn.Velocity = vect(0,0,64);
     xPawn(pawn).bSkeletized = true; // Set true so that PlayDying will not trigger a death sound.
     player.PawnDied(pawn);
 
     player.GotoState('Dead', '');
     player.ClientGotoState('Dead', '');
+
+    if (liftPawn != none) {
+        liftPawn.BeginLift();
+    }
 }
 
 final private function bool SubmitPlayerTime(
@@ -5437,6 +5646,7 @@ final private function bool SubmitPlayerTime(
     local int numObjectives;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
+    local name mapAchievementId;
 
     if (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(player)) {
         return false;
@@ -5464,6 +5674,7 @@ final private function bool SubmitPlayerTime(
     ++ PDat.Player[playerIndex].PLSF;               // Amount of times this user finished a solo map.
     ++ RDat.Rec[mapIndex].TMFinish;
     CurMode.PlayerCompletedMap( player, playerIndex, playTime );
+    AchievementsManager.ProgressMapTierCompletion(self, playerIndex, mapIndex);
 
     if( bSoloMap && !bKeyMap && !bGroupMap )
     {
@@ -5494,7 +5705,7 @@ final private function bool SubmitPlayerTime(
         // Player has failed to improve his/her record time
         else
         {
-            completion.Medal = GetCompletionMedal(mapIndex, playTime);
+            completion.Medal = Medals.GetMedalForTime(mapIndex, playerRecordIndex, playTime);
             ++ RDat.Rec[mapIndex].TMFailures;
             // Tie?
             if (previousRecordTime == playTime)
@@ -5579,11 +5790,14 @@ final private function bool SubmitPlayerTime(
             newSoloRecord.Points = Ranks.GetPointsForTime(mapIndex, playTime);
             client.SoloRank = playerRecordIndex + 1;
         }
-        MedalTarget.UpdateMapTimeSum(mapIndex, playTime - previousRecordTime);
         if (bFirstRecord) {
             PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
+            AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
         }
         Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+        if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
+            AwardMapAchievement(player, mapAchievementId);
+        }
         recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
         newMedals = byte(recordMedals & ~oldMedals);
         completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
@@ -5598,7 +5812,7 @@ final private function bool SubmitPlayerTime(
         if (newMedals != 0) {
             completion.MedalTotal = Medals.GetPlayerMedalTotal(playerIndex);
         } else {
-            completion.Medal = GetCompletionMedal(mapIndex, playTime);
+            completion.Medal = Medals.GetMedalForTime(mapIndex, playerRecordIndex, playTime);
         }
         ++PDat.Player[playerIndex].PersonalBestsSet;
         client.PersonalMedalMask = recordMedals;
@@ -5687,7 +5901,6 @@ final private function bool SubmitPlayerTime(
 
             if( !bDontEndGameOnRecord )
             {
-                MRI.PlayersBestTimes = myLevel.TopRanks;
                 MRI.RecordState = RS_Succeed;
                 UpdateEndMsg("Completed" @ completion.LevelName);
                 BroadcastFinishMessage(player, completion);
@@ -5760,12 +5973,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     if (inNewTopRecord == 0)
     {
         MRI.RecordState = RS_Failure;
-        UpdateEndMsg( "Failed to beat the record, over by "
-            $ Class'BTClient_Interaction'.default.TimeNegativeColor
-            $ Class'BTClient_Interaction'.static.FormatTimeInverted( playTime - myLevel.TopTime )
-            $ cEnd
-            $ ", time " $ TimeToStr( playTime )
-        );
+
         if( playTime < (myLevel.TopTime+90) )
             BroadcastAnnouncement( AnnouncementRecordAlmost );
         else BroadcastAnnouncement( AnnouncementRecordFailed );
@@ -5977,6 +6185,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestAchievementCategories = InternalOnRequestAchievementCategories;
             CR.OnRequestAchievementsByCategory = InternalOnRequestAchievementsByCategory;
             CR.OnSetPersonalTitle = InternalOnSetPersonalTitle;
+            CR.OnRequestPersonalTitles = InternalOnRequestPersonalTitles;
             CR.OnRequestAchievementSummary = InternalOnRequestAchievementSummary;
             CR.OnRequestCompetitorStats = InternalOnRequestCompetitorStats;
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
@@ -5990,6 +6199,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestPlayerCurrency = InternalOnRequestPlayerCurrency;
             CR.OnRequestPlayerItems = InternalOnRequestPlayerItems;
             CR.OnSetPlayerItemEquipped = PDatManager.SetItemEquipped;
+            CR.OnUnequipAllPlayerItems = PDatManager.UnequipAllItems;
             CR.OnRequestStoreItems = InternalOnRequestStoreItems;
             CR.NextReplicationInfo = PlayerReplicationInfo(Other).CustomReplicationInfo;
             PlayerReplicationInfo(Other).CustomReplicationInfo = CR;
@@ -6476,12 +6686,6 @@ private function UpdateScoreboard( PlayerController player )
     if( myCR == none || myCR.PlayerIndex == -1 )
         return;
 
-    // Update regardless of rank position.
-    if( MRI.RecordState == RS_Active && RDat.Rec[UsedSlot].PSRL.Length > 0 )
-    {
-        UpdateRecordHoldersMessage();
-    }
-
     // Check if this player is the owner of the current ghost!
     if( GhostManager != none )
     {
@@ -6806,9 +7010,10 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     local float personalTime;
 
     recordIndex = -1;
-    records.RecordLevel = myLevel;
+    records.MapIndex = -1;
     if (myLevel != none) {
         mapIndex = myLevel.MapIndex;
+        records.MapIndex = mapIndex;
         recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
     }
 
@@ -6830,6 +7035,7 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     }
 
     CRI.PersonalLevelRecords = records;
+    CRI.ClientSetPersonalLevelRecords(records);
     CRI.PersonalMedalMask = records.PersonalBest.MedalMask;
     CRI.NetUpdateTime = Level.TimeSeconds - 1.0;
     CRI.SoloRank = recordIndex + 1;
@@ -6864,7 +7070,9 @@ private function InitClientReplication( PlayerController player, BTClient_Client
     }
 
     client.Title = PDat.Player[playerIndex].Title;
+    client.bHasPersonalTitles = SendPersonalTitles(client);
     client.PersonalTitleEffectColor = GetPersonalTitleEffectColor(playerIndex, client.Title);
+    client.PersonalTitleEffectType = GetPersonalTitleEffectType(playerIndex, client.Title);
     client.CountryCode = PDat.Player[playerIndex].IpCountry;
     client.BTLevel = PDat.GetLevel( playerIndex, client.BTExperience );
     // Currency
@@ -6875,6 +7083,7 @@ private function InitClientReplication( PlayerController player, BTClient_Client
     client.Rank = GetOverallPlayerRank(playerIndex);
     client.PublishedRating = Round(PDat.Player[playerIndex].PLPoints[0]*100.0);
     if (Ranks != none) {
+        Ranks.CheckPlayerAchievements(playerIndex);
         client.RankingQualificationProgress = Min(PDat.Player[playerIndex].PLRankedRecords[0], Ranks.GetMinPlayerRecords());
     }
     client.bIsPremiumMember = PDat.Player[playerIndex].bHasPremium;
@@ -7022,6 +7231,8 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
             ++i;
         }
     }
+    // Mark the replaced fixed array dirty for replication.
+    myLevel.MarkTopRecordsDirty();
     myLevel.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 
@@ -7039,7 +7250,7 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
 {
     local Controller C;
     local BTClient_ClientReplication rep;
-    local BTClient_LevelReplication myLevel;
+    local BTClient_LevelReplication levelRep, clientLevel;
     local bool bWeeklyTrial;
     local BTServer_VotingHandler voting;
 
@@ -7047,11 +7258,13 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     if (voting != none) {
         voting.NotifyMapVoteMapChanged(mapIndex);
     }
-    myLevel = GetObjectiveLevelByIndex( mapIndex );
     bWeeklyTrial = RDat.Rec[mapIndex].TMN ~= class'BTTrialBriefing'.default.WeeklyMap;
-    if( myLevel != none )
-    {
-        RefreshLevelTopRecords(myLevel);
+    // A map can have multiple level actors for the same record index. Keep
+    // their HUD rows in sync so clients showing any active instance see updates.
+    for (levelRep = MRI.BaseLevel; levelRep != none; levelRep = levelRep.NextLevel) {
+        if (levelRep.MapIndex == mapIndex) {
+            RefreshLevelTopRecords(levelRep);
+        }
     }
     for( C = Level.ControllerList; C != none; C = C.NextController )
     {
@@ -7066,8 +7279,12 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
             rep.InvalidateTrialBriefing();
         }
 
-        if (myLevel != none && (rep.PlayingLevel == myLevel || MRI.MapLevel == myLevel)) {
-            ReplicateLevelState(rep, myLevel);
+        clientLevel = rep.PlayingLevel;
+        if (clientLevel == none || clientLevel.MapIndex != mapIndex) {
+            clientLevel = MRI.MapLevel;
+        }
+        if (clientLevel != none && clientLevel.MapIndex == mapIndex) {
+            ReplicateLevelState(rep, clientLevel);
         }
 
         // Only update the records for clients who may have outdated records info.
@@ -7111,7 +7328,7 @@ private function AddRecentRecord(
     float previousLeadTime,
     float previousPersonalTime)
 {
-    local BTClient_ClientReplication.sRecentRecordRow row;
+    local BTServer_RecentRecordsData.sRecentRecord row;
     local float comparisonTime;
 
     row.Rank = rank;
@@ -7124,23 +7341,37 @@ private function AddRecentRecord(
     if (comparisonTime > playTime) {
         row.TimeDelta = playTime - comparisonTime;
     }
-    row.PlayerName = PDat.Player[playerIndex].PLName;
-    row.CountryCode = PDat.Player[playerIndex].IpCountry;
+    row.PlayerId = playerIndex + 1;
+    row.MapId = mapIndex + 1;
     row.Flags = RDat.Rec[mapIndex].PSRL[recordIndex].Flags;
     row.Rating = RDat.Rec[mapIndex].PSRL[recordIndex].Points;
     row.RecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
-    RecentRecordsManager.AddRecord(row, playerIndex + 1);
+    RecentRecordsManager.AddRecord(row, previousPersonalTime, previousLeadTime);
+}
+
+final function RefreshRecentRecordGhost(int mapIndex, int recordIndex)
+{
+    if (RecentRecordsManager != none) {
+        RecentRecordsManager.RefreshRecordGhost(mapIndex, recordIndex);
+    }
 }
 
 private function LoadData()
 {
     local string cachePackage;
+    local int i;
 
     PDatManager = Spawn( class'BTPlayersDataManager', self );
     PDat = PDatManager.Init();
 
     RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
+    if (RDat.bMedalAwardsReset) {
+        for (i = 0; i < PDat.Player.Length; ++i) {
+            PDat.Player[i].LastBriefingMedals = 0;
+        }
+        PDatManager.MarkDirty();
+    }
 
     if (bShowRankings) {
         cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName();
@@ -7268,6 +7499,7 @@ private function bool ExportRecordData( string MapName )
     if( tempRecObj != None )
     {
         tempRecObj.Record = RDat.Rec[mapIdx];
+        tempRecObj.SavedMedalsVersion = class'BTServer_RecordsData'.static.GetMedalsVersion();
         Level.Game.SavePackage( "BestTimes_RecordObject_"@MapName );
         return true;
     }
@@ -7301,6 +7533,9 @@ private function bool ImportRecordData( string MapName )
     {
         mapIdx = RDat.Rec.Length;
         RDat.Rec[mapIdx] = tempRecObj.Record;
+    }
+    if (tempRecObj.SavedMedalsVersion != class'BTServer_RecordsData'.static.GetMedalsVersion()) {
+        RDat.ResetMapMedalAwards(mapIdx);
     }
     RDat.RankingsDataStamp = "";
     RDat.SetPendingRankPoints(mapIdx, true);

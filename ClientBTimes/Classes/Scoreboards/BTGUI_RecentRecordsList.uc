@@ -179,6 +179,8 @@ private function DrawRecordRow(
 {
     local int sourceIndex;
     local float cellX, cellWidth, timeWidth, timeHeight;
+    local float timeRight, iconsRight, iconRoom, indicatorSize, indicatorWidth, medalWidth;
+    local bool bGhost, bCheckpoint;
     local float oldClipX, flagWidth, flagHeight;
     local string timeText;
     local Color timeColor;
@@ -222,12 +224,41 @@ private function DrawRecordRow(
     if (cellWidth > 12.0) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(row.RecordTime);
         class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight);
+        timeRight = cellX + cellWidth - 6.0;
+        iconsRight = timeRight;
+        iconRoom = FMax(0.0, cellWidth - 18.0 - timeWidth);
+        bGhost = (row.Flags & 0x08) != 0;
+        bCheckpoint = (row.Flags & 0x01) != 0;
+        indicatorSize = FMin(timeHeight, height*0.7);
+        if (bGhost || bCheckpoint) {
+            indicatorWidth = indicatorSize*(float(bGhost) + 1.25*float(bCheckpoint)) + 5.0*float(bGhost && bCheckpoint);
+            if (indicatorWidth > iconRoom) {
+                indicatorWidth = 0.0;
+            }
+        }
+        if (row.MedalMask != 0) {
+            medalWidth = FMin(class'BTStaticUtils'.static.GetCompactMedalWidth(row.MedalMask, height - 2.0),
+                FMin(cellWidth*0.4, iconRoom - indicatorWidth));
+            if (medalWidth >= 8.0) {
+                class'BTStaticUtils'.static.DrawRecordMedals(C, row.MedalMask, iconsRight - medalWidth,
+                    y + 1.0, medalWidth, height - 2.0, class'HUD'.default.WhiteColor, 0, true);
+                iconsRight -= medalWidth + 3.0;
+            }
+        }
+        if (indicatorWidth > 0) {
+            class'BTStaticUtils'.static.DrawRecordIndicators(
+                C, iconsRight, y + (height - indicatorSize)*0.5, indicatorSize, bGhost, bCheckpoint);
+            iconsRight -= indicatorWidth + 3.0;
+        }
+        if (bCheckpoint) {
+            timeColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        }
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(C, cellX + 6.0,
-            y + (height - timeHeight)*0.5, timeText, timeColor, cellWidth - 12.0);
+            y + (height - timeHeight)*0.5, timeText, timeColor, iconsRight - cellX - 6.0);
         // Older positive deltas measured the gap to the lead rather than an improvement.
         if (row.TimeDelta < 0.0) {
-            class'BTClient_Interaction'.static.DrawMenuRecordTimeDelta(C, cellX + 6.0 + timeWidth,
-                cellX + cellWidth - 6.0, y, height, row.TimeDelta);
+            class'BTClient_Interaction'.static.DrawMenuRecordTimeDelta(
+                C, cellX + 6.0 + timeWidth, iconsRight, y, height, row.TimeDelta);
         }
     }
 
@@ -278,12 +309,12 @@ defaultproperties
     ColumnHeadings(3)="Time"
     ColumnHeadings(4)="Set By"
     ColumnHeadings(5)="Date"
-    InitColumnPerc(0)=0.080
-    InitColumnPerc(1)=0.120
-    InitColumnPerc(2)=0.315
-    InitColumnPerc(3)=0.100
-    InitColumnPerc(4)=0.175
-    InitColumnPerc(5)=0.210
+    InitColumnPerc(0)=0.055
+    InitColumnPerc(1)=0.085
+    InitColumnPerc(2)=0.245
+    InitColumnPerc(3)=0.220
+    InitColumnPerc(4)=0.210
+    InitColumnPerc(5)=0.185
     OnPreDraw=UpdateRecentDateText
     OnDrawItem=DrawRecordRow
     GetItemHeight=MeasureRow

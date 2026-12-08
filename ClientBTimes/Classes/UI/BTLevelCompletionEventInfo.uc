@@ -25,6 +25,7 @@ struct sLevelCompletion
 
 var sLevelCompletion Completion;
 var string PlayerName;
+var transient int InstigatorPlayerId;
 var float StartedAt, ExpiresAt;
 
 final simulated function float GetDisplayDuration()

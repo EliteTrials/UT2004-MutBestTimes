@@ -163,17 +163,12 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].Hijacks & 0x0000FFFF), FontScale );
+        string(Rankings.PlayerRanks[sortItem].Stars), FontScale );
 
     GetCellLeftWidth( 4, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].Hijacks >> 16), FontScale );
-
-    GetCellLeftWidth( 5, CellLeft, CellWidth );
-    DrawStyle.FontColors[0] = GetColumnColor( 5 );
-    DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
-        string(Rankings.PlayerRanks[sortItem].AP), FontScale );
+        string(Rankings.PlayerRanks[sortItem].MedalCount), FontScale );
 
     DrawStyle.FontColors[0] = DrawStyle.default.FontColors[0];
 
@@ -208,9 +203,6 @@ function Color GetColumnColor( int column )
 
         case 4:
             return #0xAAAAAAFF;
-
-        case 5:
-            return #0x91A79DFF;
     }
     return #0xFFFFFFFF;
 }
@@ -260,13 +252,10 @@ function string GetSortString( int i )
             return Rankings.PlayerRanks[i].Name;
 
         case 3:
-            return MyPadLeft(Rankings.PlayerRanks[i].Hijacks & 0x0000FFFF, 10, "0");
+            return MyPadLeft(Rankings.PlayerRanks[i].Stars, 10, "0");
 
         case 4:
-            return MyPadLeft(Rankings.PlayerRanks[i].Hijacks >> 16, 10, "0");
-
-        case 5:
-            return MyPadLeft(Rankings.PlayerRanks[i].AP, 10, "0");
+            return MyPadLeft(Rankings.PlayerRanks[i].MedalCount, 10, "0");
     }
     return MyPadLeft(i, 10, "0");
 }
@@ -284,17 +273,15 @@ defaultproperties
     SortDescending=false
     ExpandLastColumn=true
     InitColumnPerc(0)=0.08
-    InitColumnPerc(1)=0.345
-    InitColumnPerc(2)=0.25
-    InitColumnPerc(3)=0.11
-    InitColumnPerc(4)=0.11
-    InitColumnPerc(5)=0.08
+    InitColumnPerc(1)=0.39
+    InitColumnPerc(2)=0.27
+    InitColumnPerc(3)=0.12
+    InitColumnPerc(4)=0.14
     ColumnHeadingHints(0)="The player's rank; Calculated by the player's performance (ELO)."
     ColumnHeadingHints(1)="Player name."
     ColumnHeadingHints(2)="Performance Rating. A players rating is determined by your best performance on competitive maps that are rated by comparison to other performers."
     ColumnHeadingHints(3)="Stars are the amount of top records a player has, i.e. #1 time."
-    ColumnHeadingHints(4)="Ranked personal bests that the player has set."
-    ColumnHeadingHints(5)="Accolade Points"
+    ColumnHeadingHints(4)="Total record medals earned across all maps."
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight

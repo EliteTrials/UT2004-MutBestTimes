@@ -101,20 +101,23 @@ private function DrawRecordSummaryOutline(Canvas C, float X, float Y, float W, f
 
 private function DrawRecordSummaryCard(
     Canvas C, float X, float Y, float W, float H, string title, string value,
-    string note, bool bRecordTime, Font valueFont, Font labelFont, float labelHeight
+    string note, bool bRecordTime, Font labelFont, float labelHeight
 )
 {
-    local float valueWidth, valueHeight, valueTop, valueY, noteY, resolutionScale;
+    local float valueWidth, valueHeight, valueTop, valueY, noteY, resolutionScale, labelWidth, valueX;
+    local float titleY, lineStep, textHeight;
 
     C.DrawColor = SummaryCardBackgroundColor;
+    if (!bRecordTime) {
+        C.DrawColor = class'Canvas'.static.MakeColor(25, 60, 85, 255);
+    }
     DrawRecordSummaryBlock(C, X, Y, W, H);
     C.DrawColor = SummaryCardBorderColor;
+    if (!bRecordTime) {
+        C.DrawColor = class'Canvas'.static.MakeColor(40, 124, 155, 255);
+    }
     DrawRecordSummaryOutline(C, X, Y, W, H);
     C.Font = labelFont;
-    C.DrawColor = SummaryCardLabelColor;
-    DrawRecordSummaryText(C, X + 8, Y + 5, W - 16, title);
-    valueTop = Y + labelHeight + 9;
-    noteY = Y + H - labelHeight - 6;
     if (bRecordTime) {
         resolutionScale = 1.0;
         class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
@@ -123,20 +126,33 @@ private function DrawRecordSummaryCard(
             class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, value, valueWidth, valueHeight, resolutionScale);
         }
     } else {
-        C.Font = valueFont;
         C.StrLen(value, valueWidth, valueHeight);
     }
+    valueWidth = FMin(valueWidth, W - 16.0);
+    valueX = X + W - 8.0 - valueWidth;
+    C.Font = labelFont;
+    C.StrLen(title, labelWidth, textHeight);
+    lineStep = labelHeight + 5.0;
+    titleY = Y + FMax(5.0, (H - labelHeight - 2.0*lineStep)*0.5);
+    valueTop = titleY + lineStep;
+    if (labelWidth + valueWidth + 26.0 <= W) {
+        titleY = Y + FMax(5.0, (H - labelHeight - lineStep)*0.5);
+        valueTop = titleY;
+    }
+    noteY = valueTop + lineStep;
+    C.DrawColor = SummaryCardLabelColor;
+    DrawRecordSummaryText(C, X + 8, titleY, W - 16, title);
     valueY = valueTop + (labelHeight - valueHeight)*0.5;
     if (bRecordTime) {
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-            C, X + 8, valueY, value, SummaryCardValueColor, W - 16, resolutionScale
+            C, valueX, valueY, value, SummaryCardValueColor, valueWidth, resolutionScale
         );
     } else {
         C.DrawColor = SummaryCardValueColor;
-        DrawRecordSummaryText(C, X + 8, valueY, W - 16, value);
+        DrawRecordSummaryText(C, valueX, valueY, valueWidth, value);
     }
 
-    if (noteY >= valueY + valueHeight + 4) {
+    if (noteY + labelHeight <= Y + H - 4.0) {
         C.Font = labelFont;
         C.DrawColor = SummaryCardNoteColor;
         DrawRecordSummaryText(C, X + 8, noteY, W - 16, note);
@@ -198,10 +214,10 @@ function bool InternalOnDrawMapSummary(Canvas C)
     cardY += (height - cardY - cardHeight - 4)*0.5;
     cardWidth = (width - 10) * 0.5;
     DrawRecordSummaryCard(C, 0, cardY, cardWidth, cardHeight, "Rank",
-        "#"$string(RecordRank), "Map position", false, titleFont, labelFont, labelHeight);
+        "#"$string(RecordRank), "Map position", false, labelFont, labelHeight);
     DrawRecordSummaryCard(C, cardWidth + 10, cardY, cardWidth, cardHeight,
         "Record Time", RecordTimeText, "Set "$RecordDateText, true,
-        titleFont, labelFont, labelHeight);
+        labelFont, labelHeight);
 
     C.ClipX = oldClipX;
     C.ClipY = oldClipY;
@@ -314,8 +330,8 @@ defaultproperties
 
     SummaryTitleColor=(R=241,G=246,B=252,A=255)
     SummaryAccentColor=(R=112,G=211,B=227,A=255)
-    SummaryCardBackgroundColor=(R=11,G=34,B=55,A=255)
-    SummaryCardBorderColor=(R=42,G=82,B=110,A=255)
+    SummaryCardBackgroundColor=(R=27,G=37,B=47,A=255)
+    SummaryCardBorderColor=(R=47,G=70,B=88,A=255)
     SummaryCardLabelColor=(R=196,G=217,B=232,A=255)
     SummaryCardValueColor=(R=255,G=209,B=104,A=255)
     SummaryCardNoteColor=(R=159,G=182,B=200,A=255)

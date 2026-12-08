@@ -7,6 +7,7 @@ var private BTGUI_PlayerRankingsReplicationInfo Client;
 
 var private BTServer_PlayersData PlayersSource;
 var private BTRanks Ranks;
+var private BTMedals MedalManager;
 var private BTClient_MutatorReplicationInfo MRI;
 
 var private int CurrentIndex;
@@ -22,6 +23,7 @@ final function Initialize(BTClient_ClientReplication CRI, int firstRank, byte qu
 
     BT = MutBestTimes(Owner);
     Ranks = BT.Ranks;
+    MedalManager = BT.Medals;
     MRI = BT.MRI;
     PlayersSource = BT.PDat;
     Client = CRI.Rankings[queriedRanksId];
@@ -91,8 +93,10 @@ final function SendPlayerRank( int rankIndex )
     if (RanksList.RanksTable == 0) {
         playerRank.PointsChange = playerRank.Points - PlayersSource.Player[playerIndex].LastKnownPoints;
     }
-    playerRank.AP           = PlayersSource.Player[playerIndex].PLAchiev;
-    playerRank.Hijacks      = PlayersSource.Player[playerIndex].PLRankedRecords[RanksList.RanksTable] << 16 | PlayersSource.Player[playerIndex].PLTopRecords[RanksList.RanksTable];
+    playerRank.Stars = PlayersSource.Player[playerIndex].PLTopRecords[RanksList.RanksTable];
+    if (MedalManager != none) {
+        playerRank.MedalCount = MedalManager.GetPlayerMedalTotal(playerIndex);
+    }
 
     Client.ClientAddPlayerRank( playerRank );
 }

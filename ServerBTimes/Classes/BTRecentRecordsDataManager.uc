@@ -1,7 +1,8 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTRecentRecordsDataManager extends BTDataManagerBase
     dependson(BTClient_ClientReplication)
-    dependson(BTServer_RecentRecordsData);
+    dependson(BTServer_RecentRecordsData)
+    dependson(BTServer_RecordsData);
 
 const PlayerHistoryLimit = 5;
 const LostRecordDetailLimit = 5;
@@ -16,6 +17,7 @@ struct sSubscriber
     var bool bSendingSnapshot, bStarted;
 };
 
+var private MutBestTimes BT;
 var private BTServer_RecentRecordsData History;
 var private array<sSubscriber> Subscribers;
 var private int NextSubscriber;
@@ -27,6 +29,7 @@ final function Init()
 {
     local int i;
 
+    BT = MutBestTimes(Owner);
     History = Level.Game.LoadDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
     if (History == none) {
         History = Level.Game.CreateDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
@@ -36,16 +39,17 @@ final function Init()
         History.RingCapacity = class'BTClient_ClientReplication'.static.GetRecentRecordLimit();
     }
     if (History != none) {
-        if (!History.bUnixDatesMigrated) {
-            for (i = 0; i < History.TopRecords.Length; ++i) {
-                History.TopRecords[i].RecordedAt = class'BTUnixTime'.static.ImportPackedDate(History.TopRecords[i].Date);
-                History.TopRecords[i].Date = 0;
+        if (History.NeedsEntryMigration()) {
+            ConvertSavedEntries();
+        }
+        if (History.SavedMedalsVersion < class'BTServer_RecordsData'.static.GetMedalsVersion()) {
+            for (i = 0; i < History.TopEntries.Length; ++i) {
+                History.TopEntries[i].Flags = class'BTServer_RecordsData'.static.ClearAwardedMedalFlags(History.TopEntries[i].Flags);
             }
-            for (i = 0; i < History.PersonalRecords.Length; ++i) {
-                History.PersonalRecords[i].RecordedAt = class'BTUnixTime'.static.ImportPackedDate(History.PersonalRecords[i].Date);
-                History.PersonalRecords[i].Date = 0;
+            for (i = 0; i < History.PersonalEntries.Length; ++i) {
+                History.PersonalEntries[i].Flags = class'BTServer_RecordsData'.static.ClearAwardedMedalFlags(History.PersonalEntries[i].Flags);
             }
-            History.bUnixDatesMigrated = true;
+            History.SavedMedalsVersion = class'BTServer_RecordsData'.static.GetMedalsVersion();
             MarkDirty();
         }
         NextPlayerHistory.Length = History.PlayerHistories.Length;
@@ -139,45 +143,155 @@ private function int FindPendingLostRecords(int playerId)
     return lower;
 }
 
-final function ImportLegacyTopRecords(out array<BTClient_ClientReplication.sRecentRecordRow> legacy)
+private function PrepareLegacyPlayerNames(out array<string> names)
 {
-    local array<BTClient_ClientReplication.sRecentRecordRow> current;
+    local int i;
+
+    names.Length = BT.PDat.Player.Length;
+    for (i = 0; i < names.Length; ++i) {
+        names[i] = Caps(class'GameInfo'.static.StripColor(BT.PDat.Player[i].PLName));
+    }
+}
+
+private function BTServer_RecentRecordsData.sRecentRecord ConvertLegacyEntry(
+    BTServer_RecentRecordsData.sLegacyRecord legacy,
+    out array<string> names)
+{
+    local BTServer_RecentRecordsData.sRecentRecord entry;
+    local int i, mapIndex, slot, playerId, recordOwner, matchCount;
+    local string playerName;
+
+    entry.Sequence = legacy.Sequence;
+    entry.Rank = legacy.Rank;
+    entry.Flags = legacy.Flags;
+    entry.MapName = legacy.MapName;
+    entry.RecordTime = legacy.RecordTime;
+    entry.TimeDelta = legacy.TimeDelta;
+    entry.Rating = legacy.Rating;
+    entry.RecordedAt = legacy.RecordedAt;
+    if (entry.RecordedAt == 0) {
+        entry.RecordedAt = class'BTUnixTime'.static.ImportPackedDate(legacy.Date);
+    }
+
+    playerName = Caps(class'GameInfo'.static.StripColor(legacy.PlayerName));
+    mapIndex = BT.RDat.FindRecord(entry.MapName);
+    entry.MapId = mapIndex + 1;
+    if (mapIndex >= 0) {
+        slot = FindTimeStart(BT.RDat.Rec[mapIndex].PSRL, entry.RecordTime - 0.0015);
+        for (i = slot; i < BT.RDat.Rec[mapIndex].PSRL.Length; ++i) {
+            if (BT.RDat.Rec[mapIndex].PSRL[i].SRT > entry.RecordTime + 0.0015) {
+                break;
+            }
+            playerId = BT.RDat.Rec[mapIndex].PSRL[i].PLs;
+            if (playerId <= 0 || playerId > names.Length) {
+                continue;
+            }
+            if (playerName != "" && names[playerId - 1] == playerName) {
+                if (entry.PlayerId != 0 && entry.PlayerId != playerId) {
+                    entry.PlayerId = 0;
+                    return entry;
+                }
+                entry.PlayerId = playerId;
+            }
+            if (entry.RecordedAt != 0 && BT.RDat.Rec[mapIndex].PSRL[i].RecordedAt == entry.RecordedAt
+                && BT.RDat.Rec[mapIndex].PSRL[i].SRT == entry.RecordTime) {
+                recordOwner = playerId;
+                ++matchCount;
+            }
+        }
+        if (entry.PlayerId != 0) {
+            return entry;
+        }
+        if (matchCount == 1) {
+            entry.PlayerId = recordOwner;
+            return entry;
+        }
+    }
+
+    if (playerName != "") {
+        for (i = 0; i < names.Length; ++i) {
+            if (names[i] == playerName) {
+                if (entry.PlayerId != 0) {
+                    entry.PlayerId = 0;
+                    return entry;
+                }
+                entry.PlayerId = i + 1;
+            }
+        }
+    }
+    return entry;
+}
+
+private function ConvertSavedEntries()
+{
+    local array<string> names;
+    local int i;
+
+    if (History.TopRecords.Length != 0 || History.PersonalRecords.Length != 0) {
+        PrepareLegacyPlayerNames(names);
+        History.TopEntries.Length = History.TopRecords.Length;
+        History.PersonalEntries.Length = History.PersonalRecords.Length;
+        for (i = 0; i < History.TopRecords.Length; ++i) {
+            History.TopEntries[i] = ConvertLegacyEntry(History.TopRecords[i], names);
+        }
+        for (i = 0; i < History.PersonalRecords.Length; ++i) {
+            History.PersonalEntries[i] = ConvertLegacyEntry(History.PersonalRecords[i], names);
+        }
+    }
+
+    History.FinishEntryMigration();
+    MarkDirty();
+}
+
+final function ImportLegacyTopRecords(out array<BTServer_RecentRecordsData.sLegacyRecord> legacy)
+{
+    local array<BTServer_RecentRecordsData.sRecentRecord> current, imported;
+    local array<string> names;
     local int i, j, count;
 
     if (legacy.Length == 0) {
         return;
     }
 
-    GetRecentTopRecords(current, History.RingCapacity);
+    PrepareLegacyPlayerNames(names);
+    imported.Length = legacy.Length;
+    for (i = 0; i < legacy.Length; ++i) {
+        imported[i] = ConvertLegacyEntry(legacy[i], names);
+    }
+    count = Min(History.RingCapacity, History.TopEntries.Length);
+    current.Length = count;
+    for (i = 0; i < count; ++i) {
+        current[i] = History.TopEntries[(History.TopCount - 1 - i) % History.RingCapacity];
+    }
     // The existing feed is newer than the undated config entries.
-    for (i = legacy.Length - 1; i >= 0; --i) {
+    for (i = imported.Length - 1; i >= 0; --i) {
         for (j = 0; j < current.Length; ++j) {
-            if (legacy[i].MapName ~= current[j].MapName
-                && legacy[i].PlayerName ~= class'GameInfo'.static.StripColor(current[j].PlayerName)
-                && Abs(legacy[i].RecordTime - current[j].RecordTime) < 0.0015) {
-                legacy.Remove(i, 1);
+            if (imported[i].MapName ~= current[j].MapName && imported[i].PlayerId != 0
+                && imported[i].PlayerId == current[j].PlayerId
+                && Abs(imported[i].RecordTime - current[j].RecordTime) < 0.0015) {
+                imported.Remove(i, 1);
                 break;
             }
         }
     }
 
-    count = legacy.Length;
+    count = imported.Length;
     if (count == 0) {
         return;
     }
 
     History.TopCount = 0;
-    History.TopRecords.Length = 0;
+    History.TopEntries.Length = 0;
     for (i = 0; i < count; ++i) {
-        legacy[i].Sequence = i + 1;
-        AppendTopRecord(legacy[i]);
+        imported[i].Sequence = i + 1;
+        AppendTopRecord(imported[i]);
     }
     for (i = current.Length - 1; i >= 0; --i) {
         current[i].Sequence += count;
         AppendTopRecord(current[i]);
     }
-    for (i = 0; i < History.PersonalRecords.Length; ++i) {
-        History.PersonalRecords[i].Sequence += count;
+    for (i = 0; i < History.PersonalEntries.Length; ++i) {
+        History.PersonalEntries[i].Sequence += count;
     }
     if (History.LastWebsiteSequence > 0) {
         History.LastWebsiteSequence += count;
@@ -194,10 +308,10 @@ final function GetRecentTopRecords(out array<BTClient_ClientReplication.sRecentR
         return;
     }
 
-    count = Min(limit, History.TopRecords.Length);
+    count = Min(limit, History.TopEntries.Length);
     rows.Length = count;
     for (i = 0; i < count; ++i) {
-        rows[i] = History.TopRecords[(History.TopCount - 1 - i) % History.RingCapacity];
+        rows[i] = MakeClientRow(History.TopEntries[(History.TopCount - 1 - i) % History.RingCapacity]);
     }
 }
 
@@ -278,33 +392,139 @@ private function int FindPlayerHistory(int playerId)
     return index;
 }
 
-private function AppendTopRecord(BTClient_ClientReplication.sRecentRecordRow row)
+private function AppendTopRecord(BTServer_RecentRecordsData.sRecentRecord entry)
 {
-    History.TopRecords[History.TopCount % History.RingCapacity] = row;
+    History.TopEntries[History.TopCount % History.RingCapacity] = entry;
     ++History.TopCount;
 }
 
-final function AddRecord(BTClient_ClientReplication.sRecentRecordRow row, optional int playerId)
+final function AddRecord(BTServer_RecentRecordsData.sRecentRecord entry, optional float previousTime, optional float previousLeadTime)
 {
-    local int i, slot;
+    local int slot;
 
     if (History == none) {
         return;
     }
 
-    AddRecentSetRecordToPlayer(playerId, row.MapName, row.RecordTime);
+    AddRecentSetRecordToPlayer(entry.PlayerId, entry.MapName, entry.RecordTime);
     ++History.LastSequence;
-    row.Sequence = History.LastSequence;
+    entry.Sequence = History.LastSequence;
 
     // Separate rings keep the #1 feed deep enough on a busy server.
-    if (row.Rank == 1) {
-        AppendTopRecord(row);
+    if (entry.Rank == 1) {
+        AppendTopRecord(entry);
     } else {
         slot = History.PersonalCount % History.RingCapacity;
-        History.PersonalRecords[slot] = row;
+        History.PersonalEntries[slot] = entry;
         ++History.PersonalCount;
     }
     MarkDirty();
+
+    if (Subscribers.Length != 0) {
+        BroadcastRecord(MakeClientRow(entry));
+        if (previousTime > 0) {
+            RefreshMatchingRows(History.TopEntries, entry.MapName, entry.PlayerId, previousTime);
+            RefreshMatchingRows(History.PersonalEntries, entry.MapName, entry.PlayerId, previousTime);
+        }
+        if (entry.Rank == 1 && previousLeadTime > entry.RecordTime) {
+            RefreshMatchingRows(History.TopEntries, entry.MapName, 0, previousLeadTime);
+        }
+    }
+}
+
+private function int FindTimeStart(out array<BTServer_RecordsData.sSoloRecord> records, float time)
+{
+    local int lower, upper, middle;
+
+    upper = records.Length;
+    while (lower < upper) {
+        middle = lower + (upper - lower)/2;
+        if (records[middle].SRT < time) {
+            lower = middle + 1;
+        } else {
+            upper = middle;
+        }
+    }
+    return lower;
+}
+
+private function BTClient_ClientReplication.sRecentRecordRow MakeClientRow(out BTServer_RecentRecordsData.sRecentRecord entry)
+{
+    local BTClient_ClientReplication.sRecentRecordRow row;
+    local int playerIndex, mapIndex, slot;
+
+    row.Sequence = entry.Sequence;
+    row.Rank = entry.Rank;
+    row.MapName = entry.MapName;
+    row.RecordTime = entry.RecordTime;
+    row.TimeDelta = entry.TimeDelta;
+    row.Rating = entry.Rating;
+    row.RecordedAt = entry.RecordedAt;
+    row.Flags = class'BTServer_RecordsData'.static.GetPublicRecordFlags(entry.Flags) & ~0x08; // Ghost availability is live.
+    row.MedalMask = class'BTServer_RecordsData'.static.GetEarnedMedalMask(entry.Flags);
+
+    playerIndex = entry.PlayerId - 1;
+    if (playerIndex < 0 || playerIndex >= BT.PDat.Player.Length) {
+        row.PlayerName = "Unknown player";
+        return row;
+    }
+    row.PlayerName = BT.PDat.Player[playerIndex].PLName;
+    row.CountryCode = BT.PDat.Player[playerIndex].IpCountry;
+
+    mapIndex = entry.MapId - 1;
+    if (mapIndex < 0 || mapIndex >= BT.RDat.Rec.Length || !(BT.RDat.Rec[mapIndex].TMN ~= entry.MapName)) {
+        mapIndex = BT.RDat.FindRecord(entry.MapName);
+        entry.MapId = mapIndex + 1;
+    }
+    if (mapIndex >= 0) {
+        slot = FindTimeStart(BT.RDat.Rec[mapIndex].PSRL, entry.RecordTime);
+        while (slot < BT.RDat.Rec[mapIndex].PSRL.Length && BT.RDat.Rec[mapIndex].PSRL[slot].SRT == entry.RecordTime) {
+            if (BT.RDat.Rec[mapIndex].PSRL[slot].PLs == entry.PlayerId) {
+                row.Flags = class'BTServer_RecordsData'.static.GetPublicRecordFlags(BT.RDat.Rec[mapIndex].PSRL[slot].Flags);
+                row.MedalMask = class'BTMedals'.static.GetDisplayMask(BT.RDat, mapIndex, slot);
+                break;
+            }
+            ++slot;
+        }
+    }
+    return row;
+}
+
+final function RefreshRecordGhost(int mapIndex, int recordIndex)
+{
+    local int playerId;
+    local float recordTime;
+    local string mapName;
+
+    if (History == none || Subscribers.Length == 0) {
+        return;
+    }
+
+    mapName = BT.RDat.Rec[mapIndex].TMN;
+    playerId = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs;
+    recordTime = BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+    RefreshMatchingRows(History.TopEntries, mapName, playerId, recordTime);
+    RefreshMatchingRows(History.PersonalEntries, mapName, playerId, recordTime);
+}
+
+private function RefreshMatchingRows(
+    out array<BTServer_RecentRecordsData.sRecentRecord> entries,
+    string mapName,
+    int playerId,
+    float time)
+{
+    local int i;
+
+    for (i = 0; i < entries.Length; ++i) {
+        if ((playerId == 0 || entries[i].PlayerId == playerId) && entries[i].RecordTime == time && entries[i].MapName ~= mapName) {
+            BroadcastRecord(MakeClientRow(entries[i]));
+        }
+    }
+}
+
+private function BroadcastRecord(BTClient_ClientReplication.sRecentRecordRow row)
+{
+    local int i;
 
     for (i = Subscribers.Length - 1; i >= 0; --i) {
         if (Subscribers[i].Client == none || Subscribers[i].Client.bDeleteMe) {
@@ -403,9 +623,7 @@ event Timer()
 private function SendNextSnapshotRow(out sSubscriber subscriber)
 {
     local bool bTop, bPersonal;
-    local int serverTimestamp;
-    local MutBestTimes mutator;
-    local BTClient_ClientReplication.sRecentRecordRow topRow, personalRow;
+    local int serverTimestamp, topSlot, personalSlot;
 
     if (!subscriber.bStarted) {
         subscriber.bStarted = true;
@@ -413,29 +631,26 @@ private function SendNextSnapshotRow(out sSubscriber subscriber)
             subscriber.TopCursor = History.TopCount;
             subscriber.PersonalCursor = History.PersonalCount;
         }
-        mutator = MutBestTimes(Owner);
-        if (mutator != none) {
-            serverTimestamp = mutator.GetCurrentTimestamp();
-        }
+        serverTimestamp = BT.GetCurrentTimestamp();
         subscriber.Client.ClientBeginRecentRecords(subscriber.SubscriptionId, serverTimestamp);
     }
 
     if (History != none) {
-        bTop = subscriber.TopCursor > History.TopCount - History.TopRecords.Length;
-        bPersonal = subscriber.PersonalCursor > History.PersonalCount - History.PersonalRecords.Length;
+        bTop = subscriber.TopCursor > History.TopCount - History.TopEntries.Length;
+        bPersonal = subscriber.PersonalCursor > History.PersonalCount - History.PersonalEntries.Length;
         if (bTop) {
-            topRow = History.TopRecords[(subscriber.TopCursor - 1) % History.RingCapacity];
+            topSlot = (subscriber.TopCursor - 1) % History.RingCapacity;
         }
         if (bPersonal) {
-            personalRow = History.PersonalRecords[(subscriber.PersonalCursor - 1) % History.RingCapacity];
+            personalSlot = (subscriber.PersonalCursor - 1) % History.RingCapacity;
         }
     }
 
-    if (bTop && (!bPersonal || topRow.Sequence > personalRow.Sequence)) {
-        subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, topRow);
+    if (bTop && (!bPersonal || History.TopEntries[topSlot].Sequence > History.PersonalEntries[personalSlot].Sequence)) {
+        subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, MakeClientRow(History.TopEntries[topSlot]));
         --subscriber.TopCursor;
     } else if (bPersonal) {
-        subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, personalRow);
+        subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, MakeClientRow(History.PersonalEntries[personalSlot]));
         --subscriber.PersonalCursor;
     } else {
         subscriber.bSendingSnapshot = false;

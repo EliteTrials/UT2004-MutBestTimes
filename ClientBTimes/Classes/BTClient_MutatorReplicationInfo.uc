@@ -4,7 +4,6 @@
 class BTClient_MutatorReplicationInfo extends ReplicationInfo;
 
 var string
-    PlayersBestTimes,
     EndMsg;
 
 var bool
@@ -52,9 +51,6 @@ replication
         MatchStartTime,
         RecordState, EndMsg,
         bCompetitiveMode;
-
-    reliable if( bNetDirty && EndMsg != "" )
-        PlayersBestTimes;
 
     // Only replicated once
     reliable if( bNetInitial )

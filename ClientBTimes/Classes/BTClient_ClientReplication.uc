@@ -6,6 +6,16 @@ class BTClient_ClientReplication extends LinkedReplicationInfo
     dependson(BTClient_DodgeTiming)
     dependson(BTLevelCompletionEventInfo);
 
+enum ETitleEffectType
+{
+    TET_None,
+    TET_Fade,
+    TET_Pulse,
+    TET_Blink,
+    TET_Shine,
+    TET_Scroll
+};
+
 //==============================================================================
 // Structs
 
@@ -169,8 +179,8 @@ struct sRecentRecordRow
     var int Sequence, Rank, Flags;
     var string MapName, PlayerName, CountryCode;
     var float RecordTime, TimeDelta, Rating;
-    var int Date; // Deprecated packed date, read only during migration.
     var int RecordedAt;
+    var byte MedalMask;
 };
 
 var transient array<sRecentRecordRow> RecentRecordRows;
@@ -291,7 +301,21 @@ var int PlayerId;
 var int Rank, SoloRank;
 var transient int RankingQualificationProgress, PublishedRating;
 var(DEBUG) string Title;
+struct sPersonalTitle
+{
+    var string Title;
+    var Color EffectColor;
+    var ETitleEffectType EffectType;
+};
+
+var bool bHasPersonalTitles;
+var transient bool bPersonalTitlesReady;
+var transient int PersonalTitlesRevision;
+var transient array<sPersonalTitle> PersonalTitles;
+var private transient float NextPersonalTitlesRequest, NextServerPersonalTitlesRequest;
+
 var Color PersonalTitleEffectColor;
+var ETitleEffectType PersonalTitleEffectType;
 
 // Pawn of this user
 var Pawn myPawn;
@@ -354,6 +378,8 @@ struct sGhostSpectatorRecord
 
 var transient array<sGhostSpectatorRecord> GhostSpectatorRecords;
 var BTClient_LevelReplication.sPersonalLevelRecords PersonalLevelRecords;
+var transient float HUDTestRecordFlashUntil, HUDTestEndMsgUntil;
+var transient string HUDTestEndMsg;
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -432,7 +458,7 @@ replication
     reliable if( bNetDirty )
         PersonalTime, PersonalMedalMask, Rank, SoloRank,
         BTLevel, BTExperience, BTPoints, APoints, BTWage,
-        PreferedColor, bIsPremiumMember, Title, PersonalTitleEffectColor, EventTeamIndex,
+        PreferedColor, bIsPremiumMember, Title, PersonalTitleEffectColor, PersonalTitleEffectType, EventTeamIndex,
         PlayingLevel,
         CPRI;
 
@@ -440,7 +466,7 @@ replication
         RunTimer, PlayerId;
 
     reliable if (bNetOwner && bNetDirty)
-        PersonalLevelRecords;
+        PersonalLevelRecords, bHasPersonalTitles;
 
     reliable if( bNetOwner )
         ProhibitedCappingPawn, bCanResumeCheckpoint, CheckpointResumeStart,
@@ -464,7 +490,11 @@ replication
         ClientReceiveDailyTrophy, ClientReceiveBriefingAchievement, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
 
     reliable if (Role == ROLE_Authority && bNetOwner)
-        ClientRankingUpdated;
+        ClientRankingUpdated, ClientBeginPersonalTitles, ClientAddPersonalTitle,
+        ClientFinishPersonalTitles, ClientInvalidatePersonalTitles;
+
+    reliable if (Role == ROLE_Authority && bNetOwner)
+        ClientSetPersonalLevelRecords;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
@@ -480,16 +510,18 @@ replication
         ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary, ClientShowRecordMedals, ClientShowLevelCompletion,
+        ClientTestRecordRowFlash, ClientTestEndMsg,
         ClientAchievementSummaryCompleted, ClientInvalidateAchievementSummary,
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
 
     reliable if( Role < ROLE_Authority )
         ServerSetPreferedColor,
         ServerRequestAchievementCategories, ServerRequestAchievementsByCategory,
-        ServerSetPersonalTitle,
+        ServerSetPersonalTitle, ServerRequestPersonalTitles,
         ServerRequestAchievementSummary, ServerRequestCompetitorStats,
         ServerRequestPlayerCurrency,
         ServerRequestPlayerItems, ServerRequestStoreItems, ServerSetItemEquipped,
+        ServerUnequipAllPlayerItems,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
         ServerPlayBriefingTrial, ServerRequestMedalTarget, ServerMedalTargetAction,
         ServerRequestPlayerRanks, ServerRequestRecordRanks, ServerSetRecentRecordsSubscribed,
@@ -524,6 +556,7 @@ static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 // Server hooks
 delegate OnRequestAchievementCategories( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestAchievementsByCategory( PlayerController requester, BTClient_ClientReplication CRI, string catID );
+delegate OnRequestPersonalTitles(BTClient_ClientReplication client);
 delegate OnSetPersonalTitle( BTClient_ClientReplication CRI, string title );
 delegate OnRequestAchievementSummary(BTClient_ClientReplication client);
 delegate OnRequestCompetitorStats(BTClient_ClientReplication client);
@@ -627,7 +660,12 @@ private final simulated function bool InsertRecentRecord(out array<sRecentRecord
         ++index;
     }
     if (index < rows.Length && rows[index].Sequence == row.Sequence) {
-        return false;
+        if (rows[index].Flags == row.Flags && rows[index].MedalMask == row.MedalMask
+            && rows[index].PlayerName == row.PlayerName && rows[index].CountryCode == row.CountryCode) {
+            return false;
+        }
+        rows[index] = row;
+        return true;
     }
 
     rows.Insert(index, 1);
@@ -699,6 +737,7 @@ final simulated function ClientAddMedalTargetDifficulty(byte id, string label)
 delegate OnRequestPlayerCurrency( PlayerController requester, BTClient_ClientReplication CRI );
 delegate OnRequestPlayerItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
 delegate OnSetPlayerItemEquipped(BTClient_ClientReplication client, string itemId, bool bEquip);
+delegate OnUnequipAllPlayerItems(BTClient_ClientReplication client);
 
 delegate OnRequestStoreItems( PlayerController requester, BTClient_ClientReplication CRI, string filter );
 
@@ -920,6 +959,12 @@ function ClientSetPersonalTime( float CPT )
     PersonalTime = CPT;
 }
 
+simulated final function ClientSetPersonalLevelRecords(
+    BTClient_LevelReplication.sPersonalLevelRecords records)
+{
+    PersonalLevelRecords = records;
+}
+
 static final function int GetFireTimingRemaining(int packedCooldown)
 {
     local int remaining;
@@ -1093,6 +1138,20 @@ simulated function ClientSendConsoleMessage( coerce string Msg )
     PlayerController(Owner).Player.Console.Message( Msg, 1.0 );
 }
 
+simulated final function ClientTestRecordRowFlash()
+{
+    HUDTestRecordFlashUntil = Level.TimeSeconds + 0.65;
+}
+
+simulated final function ClientTestEndMsg(optional string message)
+{
+    HUDTestEndMsg = message;
+    if (HUDTestEndMsg == "") {
+        HUDTestEndMsg = "Test EndMsg";
+    }
+    HUDTestEndMsgUntil = Level.TimeSeconds + 3.0;
+}
+
 simulated function ClientShowKeyActivationFeedback( coerce string message )
 {
     local PlayerController PC;
@@ -1147,6 +1206,48 @@ final function ServerRequestAchievementsByCategory( string catID )
     OnRequestAchievementsByCategory( PlayerController(Owner), self, catID );
 }
 
+final simulated function RequestPersonalTitles()
+{
+    if (!bHasPersonalTitles || bPersonalTitlesReady || Level.TimeSeconds < NextPersonalTitlesRequest) {
+        return;
+    }
+    NextPersonalTitlesRequest = Level.TimeSeconds + 3.0;
+    ServerRequestPersonalTitles();
+}
+
+private final function ServerRequestPersonalTitles()
+{
+    if (PlayerIndex < 0 || !bHasPersonalTitles || Level.TimeSeconds < NextServerPersonalTitlesRequest) {
+        return;
+    }
+    NextServerPersonalTitlesRequest = Level.TimeSeconds + 1.0;
+    OnRequestPersonalTitles(self);
+}
+
+final simulated function ClientBeginPersonalTitles()
+{
+    PersonalTitles.Length = 0;
+    bPersonalTitlesReady = false;
+}
+
+final simulated function ClientAddPersonalTitle(sPersonalTitle option)
+{
+    PersonalTitles[PersonalTitles.Length] = option;
+}
+
+final simulated function ClientFinishPersonalTitles()
+{
+    bPersonalTitlesReady = true;
+    ++PersonalTitlesRevision;
+}
+
+final simulated function ClientInvalidatePersonalTitles()
+{
+    bPersonalTitlesReady = false;
+    NextPersonalTitlesRequest = 0.0;
+    ++PersonalTitlesRevision;
+}
+
 final function ServerSetPersonalTitle( string title )
 {
     OnSetPersonalTitle( self, title );
@@ -1191,7 +1292,8 @@ final function ServerRequestCompetitorStats()
 
 final simulated function ClientShowLevelCompletion(
     BTLevelCompletionEventInfo.sLevelCompletion completion,
-    string playerName)
+    string playerName,
+    int instigatorPlayerId)
 {
     local PlayerController player;
     local BTLevelCompletionEventInfo notice;
@@ -1210,6 +1312,7 @@ final simulated function ClientShowLevelCompletion(
     notice.LifeSpan = 0.0;
     notice.Completion = completion;
     notice.PlayerName = playerName;
+    notice.InstigatorPlayerId = instigatorPlayerId;
     if (completion.NewMedals != 0) {
         UpdateBriefingMedalTotal(completion.MedalTotal);
     }
@@ -1858,6 +1961,13 @@ final function ServerSetItemEquipped(string id, bool bEquip)
 {
     if (PlayerController(Owner) != none && PlayerIndex >= 0) {
         OnSetPlayerItemEquipped(self, id, bEquip);
+    }
+}
+
+final function ServerUnequipAllPlayerItems()
+{
+    if (PlayerController(Owner) != none && PlayerIndex >= 0) {
+        OnUnequipAllPlayerItems(self);
     }
 }
 

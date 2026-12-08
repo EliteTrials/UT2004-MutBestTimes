@@ -3,6 +3,12 @@
 //==============================================================================
 class BTStaticUtils extends Object;
 
+const TITLE_EFFECT_FADE = 1;
+const TITLE_EFFECT_PULSE = 2;
+const TITLE_EFFECT_BLINK = 3;
+const TITLE_EFFECT_SHINE = 4;
+const TITLE_EFFECT_SCROLL = 5;
+
 var const Color PersonalBestColor, RacingBestTimeColor;
 var const Color RecordDeltaFasterColor, RecordDeltaSlowerColor;
 var const Color RecordMedalColors[8];
@@ -77,6 +83,43 @@ static final function Color GetHUDRecordTimeColor(int rank, bool bCheckpointTime
         return default.RacingBestTimeColor;
     }
     return class'Canvas'.static.MakeColor(204, 204, 170, 255);
+}
+
+static final function Color ApplyTitleEffectColor(
+    Color effectColor,
+    byte effectType,
+    float effectTime)
+{
+    local float amount, phase;
+
+    switch (int(effectType)) {
+    case TITLE_EFFECT_FADE:
+        amount = 0.5 + 0.5*Sin(effectTime*1.6);
+        effectColor.A = byte(90.0 + 165.0*amount);
+        break;
+    case TITLE_EFFECT_PULSE:
+        amount = 0.62 + 0.38*(0.5 + 0.5*Sin(effectTime*3.0));
+        effectColor.R = byte(effectColor.R*amount);
+        effectColor.G = byte(effectColor.G*amount);
+        effectColor.B = byte(effectColor.B*amount);
+        break;
+    case TITLE_EFFECT_BLINK:
+        if ((int(effectTime*2.0) % 2) != 0) {
+            effectColor.A = 90;
+        }
+        break;
+    case TITLE_EFFECT_SHINE:
+        phase = effectTime - float(int(effectTime/3.5))*3.5;
+        if (phase < 0.5) {
+            amount = 0.3 + 0.7*Sin(phase/0.5*3.14159265);
+            effectColor.R = byte(effectColor.R + (255 - effectColor.R)*amount);
+            effectColor.G = byte(effectColor.G + (255 - effectColor.G)*amount);
+            effectColor.B = byte(effectColor.B + (255 - effectColor.B)*amount);
+        }
+        break;
+    }
+
+    return effectColor;
 }
 
 final static function ApplyCompactScrollBars(GUIComponent component, GUIController controller)
@@ -363,14 +406,16 @@ final static function DrawTrophyCard(
     bool bSelected,
     optional bool bTile,
     optional string earnedLabel,
-    optional string availableLabel)
+    optional string availableLabel,
+    optional string summary,
+    optional Font summaryFont)
 {
-    local float iconSize, iconX, iconY, contentX, contentWidth, titleY, statusY, textWidth, textHeight;
+    local float iconSize, iconX, iconY, contentX, contentWidth, titleY, statusY, summaryY, textWidth, textHeight;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
     local bool oldCenter;
     local Color oldDrawColor, borderColor;
-    local Font oldFont;
+    local Font oldFont, cardFont;
     if (W < 36.0 || H <= 0.0) {
         return;
     }
@@ -389,6 +434,7 @@ final static function DrawTrophyCard(
     C.SetOrigin(int(X), int(Y));
     C.SetClip(W, H);
     C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    cardFont = C.Font;
     C.bCenter = false;
     C.Style = 1;
     C.SetPos(0, 0);
@@ -418,6 +464,13 @@ final static function DrawTrophyCard(
         contentWidth = W - 2.0*contentX;
         titleY = H*0.61;
         statusY = H*0.78;
+        if (summary != "") {
+            iconSize = FMin(42.0, FMin(W*0.38, H*0.40));
+            iconX = (W - iconSize)*0.5;
+            iconY = H*0.07;
+            titleY = H*0.48;
+            statusY = H*0.81;
+        }
     }
 
     C.Style = 5;
@@ -435,6 +488,30 @@ final static function DrawTrophyCard(
         C.SetPos(contentX, titleY);
     }
     C.DrawTextClipped(title);
+
+    if (summary != "") {
+        C.StrLen("T", textWidth, textHeight);
+        summaryY = titleY + 18.0;
+        if (bTile) {
+            summaryY = titleY + textHeight + 3.0;
+        }
+        if (summaryFont != none) {
+            C.Font = summaryFont;
+            C.StrLen("T", textWidth, textHeight);
+        }
+        if (statusY - summaryY >= textHeight) {
+            C.DrawColor = #0x9FB5C8FF;
+            summary = FitMessageText(C, summary, contentWidth, true);
+            C.StrLen(summary, textWidth, textHeight);
+            if (bTile) {
+                C.SetPos((W - textWidth)*0.5, summaryY);
+            } else {
+                C.SetPos(contentX, summaryY);
+            }
+            C.DrawTextClipped(summary);
+        }
+        C.Font = cardFont;
+    }
 
     C.DrawColor = #0xACC5D6FF;
     if (bEarned) {

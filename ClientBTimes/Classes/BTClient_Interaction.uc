@@ -7,13 +7,15 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 820;
-const BottomHUDStart = 0.825;
+const BTClientBuildRevision = 876;
+const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
 const CountdownTargetLabelLifetime = 1.75;
 const CountdownTargetLabelFlashDuration = 0.12;
+const HUDRecordFlashDuration = 0.65;
+const HUDRecordFlashBaselineDelay = 0.75;
 
 #exec obj load file="UT2003Fonts.utx"
 #exec obj load file="Textures/ClientBTimes.utx" package="ClientBTimesVX"
@@ -36,14 +38,16 @@ var private transient PlayerReplicationInfo LastSpectatedPRI;
 var private transient float SpectatedPRIValidUntil;
 var private BTClient_LevelReplication           ActiveLevel;
 var private BTClient_LevelReplication           LocalPlayingLevel;
-var private float                               LevelEntryNoticeUntil, NextUseKeyLookup;
+var private float                               LevelEntryNoticeUntil, LevelPodNoticeRevealAt, NextUseKeyLookup;
+var private bool                                bLevelPodNoticePending;
 var private string                              LevelUseKey;
 var private UT2K4Tab_PlayerLoginControls        LocalGamePanel;
 
 var private array<Pickup> KeyPickupsList;
 
 var private Color
-    WidgetTileColor;
+    WidgetTileColor,
+    RecordRowFlashColor;
 
 var Color
     PositiveColor,
@@ -96,7 +100,18 @@ struct sHUDRecordFlag
     var Texture Flag;
 };
 
+struct sHUDRecordFlashState
+{
+    var string PlayerName, CountryCode;
+    var float RecordTime, FlashUntil;
+    var bool bTracked, bSeen;
+};
+
 var private array<sHUDRecordFlag> HUDRecordFlags;
+var private transient BTClient_LevelReplication HUDRecordFlashLevel;
+var private transient sHUDRecordFlashState HUDRecordFlashRows[8];
+var private transient float HUDRecordFlashBaselineAt;
+var private transient bool bHUDRecordFlashBaselineInitialized;
 var private array<vector> MarkerArrowRects;
 
 var private const Texture BackgroundTexture;
@@ -756,6 +771,7 @@ event Tick( float DeltaTime )
         if (MRI.CR != none && LocalPlayingLevel != MRI.CR.PlayingLevel) {
             LocalPlayingLevel = MRI.CR.PlayingLevel;
             LevelEntryNoticeUntil = ViewportOwner.Actor.Level.TimeSeconds + LevelEntryNoticeDuration;
+            bLevelPodNoticePending = false;
         }
         if( ActiveLevel != lastActiveLevel )
         {
@@ -1627,7 +1643,7 @@ final function ClientInitialized( BTClient_MutatorReplicationInfo mutRep )
         if (HUD_Assault(myHUD).OBJPointingArrow != none) {
             // Let's render nothing at all
             HUD_Assault(myHUD).OBJPointingArrow.bHidden = true;
-            HUD_Assault(myHUD).OBJPointingArrow.LinkMesh(none);
+            HUD_Assault(myHUD).OBJPointingArrow.SetDrawType(DT_None);
         }
     }
 
@@ -1711,11 +1727,13 @@ private function bool OpenLocalMapMenu(GUIComponent sender)
 private function ModifyMenu()
 {
     local UT2K4PlayerLoginMenu Menu;
-    local BTClient_Menu myMenu;
-    local BTClient_RankingsPanel rankingsPanel;
+    local BTClient_Menu competitorMenu;
+    local BTClient_RankingsPanel leaderboardsPanel;
     local BTGUI_LevelSelectionPanel levelsPanel;
     local BTGUI_Briefing briefingPanel;
     local BTGUI_Store storeMenu;
+    local GUITabPanel panel, gamePanel;
+    local int tabIndex;
 
     Menu = UT2K4PlayerLoginMenu(GUIController(ViewportOwner.Actor.Player.GUIController).FindPersistentMenuByName( UnrealPlayer(ViewportOwner.Actor).LoginMenuClass ));
     if( Menu != none )
@@ -1724,42 +1742,44 @@ private function ModifyMenu()
         Menu.i_FrameBG.Image = Texture(DynamicLoadObject( "2k4Menus.NewControls.Display99", Class'Texture', True ));
         Menu.c_Main.Controller.RegisterStyle( Class'BTClient_STY_AdvancedButton', True );
 
+        for (tabIndex = Menu.c_Main.TabStack.Length - 1; tabIndex >= 0; --tabIndex) {
+            panel = Menu.c_Main.TabStack[tabIndex].MyPanel;
+            if (panel != none && (panel.IsA('UT2K4Tab_ServerMOTD')
+                || panel.IsA('UT2K4Tab_MidGameRulesCombo')
+                || panel.IsA('UT2K4Tab_ServerInfo')
+                || panel.IsA('UT2K4Tab_MidGameHelp'))) {
+                Menu.c_Main.RemoveTab(, Menu.c_Main.TabStack[tabIndex]);
+            }
+        }
+
+        gamePanel = Menu.c_Main.FindPanelClass(class'UT2K4Tab_PlayerLoginControls');
         if (ViewportOwner.Actor.Level.NetMode == NM_Standalone) {
-            LocalGamePanel = UT2K4Tab_PlayerLoginControls(Menu.c_Main.FindPanelClass(class'UT2K4Tab_PlayerLoginControls'));
+            LocalGamePanel = UT2K4Tab_PlayerLoginControls(gamePanel);
             if (LocalGamePanel != none) {
                 LocalGamePanel.OnPreDraw = DrawLocalGamePanel;
             }
         }
 
-        if (Menu.c_Main.TabIndex("Levels") == -1) {
-            levelsPanel = BTGUI_LevelSelectionPanel(Menu.c_Main.InsertTab(
-                0, "Levels", string(class'BTGUI_LevelSelectionPanel'),, "Browse and enter trial levels"
-            ));
-            if (levelsPanel != none) {
-                levelsPanel.MyButton.StyleName = "AdvancedButton";
-                levelsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle("AdvancedButton", levelsPanel.FontScale);
-            }
-        }
-
-        if (Menu.c_Main.TabIndex("Briefing") == -1) {
-            briefingPanel = BTGUI_Briefing(Menu.c_Main.InsertTab(
-                1,
-                "Briefing",
-                string(class'BTGUI_Briefing'),,
-                "Liandri Trial Briefing"
-            ));
-            if (briefingPanel != none) {
-                briefingPanel.MyButton.StyleName = "AdvancedButton";
-                briefingPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle("AdvancedButton", briefingPanel.FontScale);
-            }
-        }
-
-        myMenu = BTClient_Menu(Menu.c_Main.AddTab( "Competitor", string(Class'BTClient_Menu'),, "Competitor Dossier" ));
-        if( myMenu != none )
+        levelsPanel = BTGUI_LevelSelectionPanel(Menu.c_Main.AddTab( "Levels", string(Class'BTGUI_LevelSelectionPanel'),, "Browse and enter trial levels" ));
+        if( levelsPanel != none )
         {
-            myMenu.MyButton.StyleName = "AdvancedButton";
-            myMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", myMenu.FontScale );
-            myMenu.PostInitPanel();
+            levelsPanel.MyButton.StyleName = "AdvancedButton";
+            levelsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", levelsPanel.FontScale );
+        }
+
+        briefingPanel = BTGUI_Briefing(Menu.c_Main.AddTab( "Briefing", string(Class'BTGUI_Briefing'),, "Liandri Trial Briefing" ));
+        if( briefingPanel != none )
+        {
+            briefingPanel.MyButton.StyleName = "AdvancedButton";
+            briefingPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", briefingPanel.FontScale );
+        }
+
+        competitorMenu = BTClient_Menu(Menu.c_Main.AddTab( "Competitor", string(Class'BTClient_Menu'),, "Competitor Dossier" ));
+        if( competitorMenu != none )
+        {
+            competitorMenu.MyButton.StyleName = "AdvancedButton";
+            competitorMenu.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", competitorMenu.FontScale );
+            competitorMenu.PostInitPanel();
         }
 
         storeMenu = BTGUI_Store(Menu.c_Main.AddTab( "Liandri Exchange", string(Class'BTGUI_Store'),, "Browse and purchase items from the Liandri Exchange" ));
@@ -1770,11 +1790,11 @@ private function ModifyMenu()
             storeMenu.PostInitPanel();
         }
 
-        rankingsPanel = BTClient_RankingsPanel(Menu.c_Main.AddTab( "Leaderboards", string(Class'BTClient_RankingsPanel'),, "View player rankings and map records" ));
-        if( rankingsPanel != none )
+        leaderboardsPanel = BTClient_RankingsPanel(Menu.c_Main.AddTab( "Leaderboards", string(Class'BTClient_RankingsPanel'),, "View player rankings and map records" ));
+        if( leaderboardsPanel != none )
         {
-            rankingsPanel.MyButton.StyleName = "AdvancedButton";
-            rankingsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", rankingsPanel.FontScale );
+            leaderboardsPanel.MyButton.StyleName = "AdvancedButton";
+            leaderboardsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", leaderboardsPanel.FontScale );
         }
 
         bMenuModified = true;
@@ -1795,7 +1815,13 @@ event NotifyLevelChange()
     SpectatedPRIValidUntil = 0.0;
     ActiveLevel = none;
     LocalPlayingLevel = none;
+    HUDRecordFlashLevel = none;
+    HUDRecordFlashBaselineAt = 0.0;
+    bHUDRecordFlashBaselineInitialized = false;
+    ResetHUDRecordFlashTracking();
     LevelEntryNoticeUntil = 0.0;
+    LevelPodNoticeRevealAt = 0.0;
+    bLevelPodNoticePending = false;
     NextUseKeyLookup = 0.0;
     LevelUseKey = "";
     KeyPickupsList.Length = 0;
@@ -2067,6 +2093,8 @@ const MaxLevelInfoDistance = 128.0;
 const LevelEntryNoticeDuration = 1.6;
 const LevelEntryNoticeFadeIn = 0.15;
 const LevelEntryNoticeFadeOut = 0.35;
+const LevelPodNoticeDelay = 0.65;
+const LevelPodNoticeFadeIn = 0.2;
 
 private function RenderLevelNotice(
     Canvas C,
@@ -2269,7 +2297,7 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
     local rotator CamRot;
     local float dist, nearestDistance, now, remaining, opacity;
     local vector Dir, hitLocation, hitNormal;
-    local string levelTitle, detail;
+    local string levelTitle, detail, useHint;
     local bool bShowLocalHints, bShowCheckpointMarker, bHasLevelTeleporter;
 
     bShowLocalHints = player.Pawn != none && player.Pawn.Health > 0
@@ -2338,13 +2366,22 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
             if (opacity > 0.0 && (Dir Dot viewDirection) > 0.6
                 && player.Trace(hitLocation, hitNormal, checkpointInfo.CheckpointLocation, CamPos, false) == none) {
                 screen = C.WorldToScreen(checkpointInfo.CheckpointLocation);
-                RenderCheckpointMarker(C, screen, checkpointInfo, opacity, scale,
-                    SpectatedClient == MRI.CR && checkpointInfo.IsNearCheckpointHistory(player.Pawn));
+                useHint = "";
+                if (bShowLocalHints) {
+                    UpdateLevelUseKey(player, player.Level.TimeSeconds);
+                    if (LevelUseKey != "" && (MRI.CR.IsAtCheckpointResumeSpawn(player.Pawn)
+                        || (checkpointInfo.bCheckpointHistoryEnabled
+                            && VSize(checkpointInfo.CheckpointLocation - player.Pawn.Location) < MaxLevelInfoDistance))) {
+                        useHint = LevelUseKey;
+                    }
+                }
+                RenderCheckpointMarker(C, screen, checkpointInfo, opacity, scale, useHint);
             }
         }
     }
 
     if (!bShowLocalHints) {
+        bLevelPodNoticePending = false;
         return;
     }
 
@@ -2353,6 +2390,7 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
         levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(LocalPlayingLevel.GetLevelName());
         remaining = LevelEntryNoticeUntil - now;
         if (remaining > 0.0 && levelTitle != "") {
+            bLevelPodNoticePending = false;
             opacity = FClamp(FMin((LevelEntryNoticeDuration - remaining)/LevelEntryNoticeFadeIn,
                 remaining/LevelEntryNoticeFadeOut), 0.0, 1.0);
             RenderLevelNotice(C, scale, "Now playing", levelTitle, opacity);
@@ -2361,6 +2399,7 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
     }
 
     if (ActiveLevel == none && MRI.MapLevel == none && MRI.BaseLevel != none) {
+        bLevelPodNoticePending = false;
         if (GUIController(player.Player.GUIController).ActivePage == none
             && !player.IsInState('GameEnded') && !player.IsInState('RoundEnded')) {
             UpdateLevelUseKey(player, now);
@@ -2380,12 +2419,14 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
     if (MRI.CR.IsAtCheckpointResumeSpawn(player.Pawn)) {
         UpdateLevelUseKey(player, now);
         if (LevelUseKey != "") {
+            bLevelPodNoticePending = false;
             RenderLevelNotice(C, scale, "Saved checkpoint", "Open checkpoint menu", 1.0, LevelUseKey);
             return;
         }
     }
 
     if (nearestDistance >= MaxLevelInfoDistance) {
+        bLevelPodNoticePending = false;
         return;
     }
     UpdateLevelUseKey(player, now);
@@ -2405,7 +2446,20 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
     if (LevelUseKey == "") {
         detail = "Open Levels from the Escape menu";
     }
-    RenderLevelNotice(C, scale, levelTitle, detail, 1.0 - nearestDistance/MaxLevelInfoDistance, LevelUseKey);
+    opacity = 1.0 - nearestDistance/MaxLevelInfoDistance;
+    if (ActiveLevel != none) {
+        if (!bLevelPodNoticePending) {
+            bLevelPodNoticePending = true;
+            LevelPodNoticeRevealAt = now + LevelPodNoticeDelay;
+        }
+        if (now < LevelPodNoticeRevealAt) {
+            return;
+        }
+        opacity = FMin(opacity, FClamp((now - LevelPodNoticeRevealAt)/LevelPodNoticeFadeIn, 0.0, 1.0));
+    } else {
+        bLevelPodNoticePending = false;
+    }
+    RenderLevelNotice(C, scale, levelTitle, detail, opacity, LevelUseKey);
 }
 
 private function RenderCheckpointMarker(
@@ -2414,11 +2468,11 @@ private function RenderCheckpointMarker(
     BTCheckpointReplicationInfo checkpointInfo,
     float opacity,
     float scale,
-    bool bShowHistoryAction)
+    string useKey)
 {
-    local string title, statusText, deleteHint, historyHint, countText;
+    local string title, statusText, deleteHint, useHint, countText;
     local float X, Y, W, H, textWidth, textHeight, statusWidth, statusHeight;
-    local float deleteWidth, deleteHeight, historyWidth, historyHeight, contentX, contentWidth;
+    local float deleteWidth, deleteHeight, useWidth, useHeight, contentX, contentWidth;
     local float iconSize, discSize, leaderHeight, countWidth, countHeight, textY, oldX, oldY, oldYL;
     local float titleMaxWidth, statusMaxWidth;
     local byte oldStyle;
@@ -2446,8 +2500,8 @@ private function RenderCheckpointMarker(
     if (SpectatedClient == MRI.CR) {
         deleteHint = "Delete: clear";
     }
-    if (bShowHistoryAction) {
-        historyHint = "[Use]";
+    if (useKey != "") {
+        useHint = useKey;
     }
     if (checkpointInfo.bCheckpointHasLocation || checkpointInfo.bCheckpointPractice
         || checkpointInfo.CheckpointNumber > 0 || checkpointInfo.CheckpointUses > 0) {
@@ -2464,21 +2518,25 @@ private function RenderCheckpointMarker(
 
     W = FMin(320.0*scale, C.ClipX*0.48);
     discSize = 20.0*scale;
-    contentX = 32.0*scale;
-    contentWidth = W - contentX - 12.0*scale;
 
     hintFont = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
     titleFont = GetScreenFont(C, scale);
+    C.Font = titleFont;
+    C.TextSize(title, textWidth, textHeight);
+    iconSize = FMax(16.0*scale, textHeight);
+    contentX = 14.0*scale + iconSize;
+    contentWidth = W - contentX - 12.0*scale;
+
     C.Font = hintFont;
     deleteHint = class'BTStaticUtils'.static.FitMessageText(C, deleteHint, contentWidth*0.42);
     C.TextSize(deleteHint, deleteWidth, deleteHeight);
-    historyHint = class'BTStaticUtils'.static.FitMessageText(C, historyHint, contentWidth*0.42);
-    C.TextSize(historyHint, historyWidth, historyHeight);
+    useHint = class'BTStaticUtils'.static.FitMessageText(C, useHint, contentWidth*0.42);
+    C.TextSize(useHint, useWidth, useHeight);
 
     C.Font = titleFont;
     titleMaxWidth = contentWidth;
-    if (historyWidth > 0.0) {
-        titleMaxWidth -= historyWidth + 10.0*scale;
+    if (useWidth > 0.0) {
+        titleMaxWidth -= useWidth + 10.0*scale;
     } else if (deleteWidth > 0.0) {
         titleMaxWidth -= deleteWidth + 10.0*scale;
     }
@@ -2488,7 +2546,7 @@ private function RenderCheckpointMarker(
 
     C.Font = hintFont;
     statusMaxWidth = contentWidth;
-    if (historyWidth > 0.0) {
+    if (useWidth > 0.0) {
         statusMaxWidth -= deleteWidth + 10.0*scale;
     }
     statusText = class'BTStaticUtils'.static.FitMessageText(C, statusText, statusMaxWidth);
@@ -2559,7 +2617,7 @@ private function RenderCheckpointMarker(
     if (deleteHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        if (historyHint != "") {
+        if (useHint != "") {
             C.SetPos(X + W - deleteWidth - 10.0*scale, textY + textHeight + 2.0*scale + (statusHeight - deleteHeight)*0.5);
         } else {
             C.SetPos(X + W - deleteWidth - 10.0*scale, textY + (textHeight - deleteHeight)*0.5);
@@ -2570,11 +2628,11 @@ private function RenderCheckpointMarker(
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(X + contentX, textY + textHeight + 2.0*scale);
     C.DrawTextClipped(statusText);
-    if (historyHint != "") {
+    if (useHint != "") {
         C.DrawColor = #0x55BFDFFF;
         C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - historyWidth - 10.0*scale, textY + (textHeight - historyHeight)*0.5);
-        C.DrawTextClipped(historyHint);
+        C.SetPos(X + W - useWidth - 10.0*scale, textY + (textHeight - useHeight)*0.5);
+        C.DrawTextClipped(useHint);
     }
 
     C.CurX = oldX;
@@ -2614,14 +2672,18 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
     local vector Dir, X, Y, Z, CamPos, mX, mY;
     local rotator CamRot;
     local float Dist, markDir;
-    local float topTime;
+    local float targetTime, recordElapsed;
 
     const MAX_MARKING_DIST = 2048f;
     const MAX_MARKING_TIMER_DIST = 1024f;
     const MAX_MARKING_NEAR_DIST = 256f;
     const MAX_MARKING_CHECK_DIST = 128f;
 
-    topTime = GetTopTime();
+    targetTime = GetCountdownTargetTime();
+    if (targetTime <= 0.0) {
+        targetTime = GetTopTime();
+    }
+    recordElapsed = GetElapsedRecordTime();
     C.GetCameraLocation(CamPos, CamRot);
     GetAxes(CamRot, X, Y, Z);
 
@@ -2655,8 +2717,8 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
                 continue;
             }
 
-            T = topTime * (Marking.MoveTimeIndex/ActiveLevel.PrimaryGhostNumMoves);
-            YT = T - (topTime - GetTimeLeft());
+            T = targetTime*Marking.MoveTimeIndex;
+            YT = T - recordElapsed;
             if (YT >= 0f) {
                 S = "-"$FormatTimeCompact(YT, true, true);
                 C.DrawColor = TimePositiveColor;
@@ -2732,10 +2794,12 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
     local xPawn P;
     local vector Scre, CamLoc, X, Y, Z, Dir;
     local rotator CamRot;
-    local float Dist, XL, YL;
+    local float Dist, XL, YL, titleTime;
     local string s;
+    local Color titleColor;
     local BTClient_ClientReplication CRI;
 
+    titleTime = player.Level.TimeSeconds;
     foreach player.DynamicActors( Class'xPawn', P )
     {
         if( P == player.ViewTarget
@@ -2779,7 +2843,9 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
             s = CRI.Title;
             C.TextSize( %s, XL, YL );
             Scre = C.WorldToScreen( P.Location - vect(0,0,1) * P.CollisionHeight );
-            DrawElement(C, Scre.X, Scre.Y - YL*0.5, s, "", true, 120.0*scale, scale);
+            titleColor = class'BTStaticUtils'.static.ApplyTitleEffectColor(
+                CRI.PersonalTitleEffectColor, CRI.PersonalTitleEffectType, titleTime);
+            DrawElement(C, Scre.X, Scre.Y - YL*0.5, s, "", true, 120.0*scale, scale, titleColor);
         }
     }
 }
@@ -3434,6 +3500,7 @@ function PostRender( Canvas C )
     }
 
     completionNotice = MRI.CR.GetCompletionNotice();
+    DrawCompletionOverlay(C, player, completionNotice);
     if (completionNotice != none) {
         completionBottom = class'BTLevelCompletedMessage'.static.Draw(C, completionNotice, C.ClipY*0.242, notificationsHUDScale);
     }
@@ -3484,6 +3551,7 @@ function PostRender( Canvas C )
         }
 
         RenderHUDElements(C, statusHUDScale, statusFont);
+        DrawHUDTestEndMsg(C, player, notificationsHUDScale, screenFont);
     }
     else
     {
@@ -3492,9 +3560,6 @@ function PostRender( Canvas C )
         {
             case RS_Succeed:
                 DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), MRI.EndMsg, "", true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale, TimePrimaryColor);
-
-                S = MRI.PlayersBestTimes;
-                DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.10), "Set by", S, true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale);
                 break;
 
             case RS_Failure:
@@ -3511,7 +3576,64 @@ function PostRender( Canvas C )
         if (bShowCompletionMedals && MRI.RecordState == RS_Succeed) {
             DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20), notificationsHUDScale);
         }
+        DrawHUDTestEndMsg(C, player, notificationsHUDScale, screenFont);
     }
+}
+
+private function DrawCompletionOverlay(
+    Canvas C,
+    PlayerController player,
+    BTLevelCompletionEventInfo completionNotice)
+{
+    local float elapsed, remaining, opacity;
+    local float oldX, oldY, oldYL;
+    local Color oldColor;
+    local byte oldStyle;
+
+    if (completionNotice == none || completionNotice.InstigatorPlayerId <= 0
+        || ((MRI.CR == none || MRI.CR.PlayerId != completionNotice.InstigatorPlayerId)
+            && (SpectatedClient == none || SpectatedClient.PlayerId != completionNotice.InstigatorPlayerId))) {
+        return;
+    }
+
+    elapsed = player.Level.TimeSeconds - completionNotice.StartedAt;
+    remaining = completionNotice.ExpiresAt - player.Level.TimeSeconds;
+    opacity = FMin(
+        FClamp(elapsed/0.20f, 0.0f, 1.0f),
+        FClamp(remaining/0.45f, 0.0f, 1.0f)
+    )*0.20f;
+    if (opacity <= 0.0f) {
+        return;
+    }
+
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+
+    C.Style = player.ERenderStyle.STY_Alpha;
+    C.DrawColor = class'HUD'.default.BlackColor;
+    C.DrawColor.A = byte(255.0f*opacity);
+    C.SetPos(0.0f, 0.0f);
+    C.DrawTile(Texture'Engine.WhiteTexture', C.ClipX, C.ClipY, 0, 0, 1, 1);
+
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.SetPos(oldX, oldY);
+    C.CurYL = oldYL;
+}
+
+private function DrawHUDTestEndMsg(Canvas C, PlayerController player, float scale, Font restoreFont)
+{
+    if (MRI.CR.HUDTestEndMsgUntil <= player.Level.TimeSeconds) {
+        return;
+    }
+
+    C.Font = GetScreenFont(C, scale);
+    DrawElement(C, C.ClipX*0.5, C.ClipY*(YOffsetScale + 0.05), MRI.CR.HUDTestEndMsg, "", true,
+        FMin(C.ClipX*0.65*scale, C.ClipX*0.94), 4.5*scale, TimePrimaryColor);
+    C.Font = restoreFont;
 }
 
 private function DrawCompletionMedals(Canvas C, BTClient_ClientReplication client, float y, float scale)
@@ -3852,9 +3974,26 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
 {
     local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
     local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRecord;
-    local float x, y, referenceTime, personalReferenceTime;
-    local int place, tiedIndex;
+    local float x, y, now, testFlashAlpha, referenceTime, personalReferenceTime;
+    local int place, tiedIndex, flashIndex;
     local bool bPersonalOnPodium, bOldCenter;
+
+    now = ViewportOwner.Actor.Level.TimeSeconds;
+    if (HUDRecordFlashLevel != ActiveLevel) {
+        HUDRecordFlashLevel = ActiveLevel;
+        bHUDRecordFlashBaselineInitialized = false;
+        HUDRecordFlashBaselineAt = now + HUDRecordFlashBaselineDelay;
+        ResetHUDRecordFlashTracking();
+    }
+    for (flashIndex = 0; flashIndex < ArrayCount(HUDRecordFlashRows); ++flashIndex) {
+        HUDRecordFlashRows[flashIndex].bSeen = false;
+    }
+    if (!bHUDRecordFlashBaselineInitialized && now >= HUDRecordFlashBaselineAt) {
+        bHUDRecordFlashBaselineInitialized = true;
+    }
+    if (MRI.CR.HUDTestRecordFlashUntil > now) {
+        testFlashAlpha = FClamp((MRI.CR.HUDTestRecordFlashUntil - now)/HUDRecordFlashDuration, 0.0, 1.0);
+    }
 
     bOldCenter = C.bCenter;
     C.bCenter = false;
@@ -3866,7 +4005,7 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
         if (BTConfig.bShowHUDRecordDeltas) {
             referenceTime = ActiveLevel.GetTopRecord(0, 0).RecordTime;
         }
-        if (MRI.CR.PersonalLevelRecords.RecordLevel == ActiveLevel) {
+        if (MRI.CR.PersonalLevelRecords.MapIndex == ActiveLevel.MapIndex) {
             personalRecords = MRI.CR.PersonalLevelRecords;
             if (BTConfig.bShowHUDRecordDeltas) {
                 personalReferenceTime = personalRecords.PersonalBest.RecordTime;
@@ -3888,7 +4027,8 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
                 row.PlayerName $= ", " $ tiedRecord.PlayerName;
             }
             y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale,,,,,
-                GetHUDRecordGapReference(row.RecordTime, personalRecords.PersonalBest.RecordTime, referenceTime));
+                GetHUDRecordGapReference(row.RecordTime, personalRecords.PersonalBest.RecordTime, referenceTime),
+                FMax(TrackHUDRecordRow(row, now), testFlashAlpha));
         }
 
         if (!bPersonalOnPodium && personalRecords.PersonalBest.Rank > 0) {
@@ -3897,18 +4037,75 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
             }
             if (BTConfig.bShowPersonalBestNeighbors && personalRecords.Better.Rank > 0) {
                 y = DrawHUDRecordRow(C, personalRecords.Better, x, y, recordWidth, scale,,,,,
-                    personalReferenceTime);
+                    personalReferenceTime, FMax(TrackHUDRecordRow(personalRecords.Better, now), testFlashAlpha));
             }
-            y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, scale, true);
+            y = DrawHUDRecordRow(C, personalRecords.PersonalBest, x, y, recordWidth, scale, true,,,,,
+                FMax(TrackHUDRecordRow(personalRecords.PersonalBest, now), testFlashAlpha));
             if (BTConfig.bShowPersonalBestNeighbors && personalRecords.Worse.Rank > 0) {
                 y = DrawHUDRecordRow(C, personalRecords.Worse, x, y, recordWidth, scale,,,,,
-                    personalReferenceTime);
+                    personalReferenceTime, FMax(TrackHUDRecordRow(personalRecords.Worse, now), testFlashAlpha));
             }
         }
     }
 
     C.bCenter = bOldCenter;
     return y;
+}
+
+private function ResetHUDRecordFlashTracking()
+{
+    local int i;
+
+    for (i = 0; i < ArrayCount(HUDRecordFlashRows); ++i) {
+        HUDRecordFlashRows[i].bTracked = false;
+        HUDRecordFlashRows[i].bSeen = false;
+    }
+}
+
+private function float TrackHUDRecordRow(BTClient_LevelReplication.sLevelPlayerRecord row, float now)
+{
+    local sHUDRecordFlashState flashState;
+    local int i, slot;
+    local bool bFound;
+
+    slot = -1;
+    for (i = 0; i < ArrayCount(HUDRecordFlashRows); ++i) {
+        if (HUDRecordFlashRows[i].bTracked
+            && HUDRecordFlashRows[i].PlayerName == row.PlayerName
+            && HUDRecordFlashRows[i].CountryCode == row.CountryCode) {
+            slot = i;
+            bFound = true;
+            break;
+        }
+        if (slot < 0 && (!HUDRecordFlashRows[i].bTracked || !HUDRecordFlashRows[i].bSeen)) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        return 0.0;
+    }
+
+    flashState = HUDRecordFlashRows[slot];
+    if (!bFound) {
+        flashState.PlayerName = row.PlayerName;
+        flashState.CountryCode = row.CountryCode;
+        flashState.RecordTime = row.RecordTime;
+        flashState.FlashUntil = 0.0;
+        flashState.bTracked = true;
+        if (bHUDRecordFlashBaselineInitialized) {
+            flashState.FlashUntil = now + HUDRecordFlashDuration;
+        }
+    } else if (flashState.RecordTime != row.RecordTime) {
+        flashState.RecordTime = row.RecordTime;
+        flashState.FlashUntil = 0.0;
+        if (bHUDRecordFlashBaselineInitialized) {
+            flashState.FlashUntil = now + HUDRecordFlashDuration;
+        }
+    }
+    flashState.bSeen = true;
+    HUDRecordFlashRows[slot] = flashState;
+
+    return FClamp((flashState.FlashUntil - now)/HUDRecordFlashDuration, 0.0, 1.0);
 }
 
 private function float GetHUDRecordGapReference(float recordTime, float personalBestTime, float referenceTime)
@@ -4013,6 +4210,14 @@ private function DrawTimerObjectiveArrow(Canvas C, float x, float y, float heigh
     if (assaultHUD == none || !assaultHUD.bShow3DArrow) {
         return;
     }
+
+    // Keep it none, as it may have acquired a new instance.
+    if (assaultHUD.OBJPointingArrow != none &&
+        assaultHUD.OBJPointingArrow.DrawType != DT_None) {
+        assaultHUD.OBJPointingArrow.bHidden = true;
+        assaultHUD.OBJPointingArrow.SetDrawType(DT_None);
+    }
+
     target = assaultHUD.CurrentObjective;
     if (assaultHUD.ASGRI != none && assaultHUD.ASGRI.GameObject != none
         && assaultHUD.ASGRI.GameObject.HolderPRI != player.PlayerReplicationInfo) {
@@ -4315,7 +4520,8 @@ private function float DrawHUDRecordRow(
     optional Texture flag,
     optional bool bGhost,
     optional bool bViewedGhost,
-    optional float referenceTime)
+    optional float referenceTime,
+    optional float flashAlpha)
 {
     local string rankText, playerName, timeText;
     local float rankWidth, textHeight, timeWidth, timeHeight, height;
@@ -4360,6 +4566,14 @@ private function float DrawHUDRecordRow(
     }
 
     DrawElementTile(C, x, y, width - COLUMN_PADDING_X*2, height - COLUMN_PADDING_Y*2);
+    if (flashAlpha > 0.0) {
+        C.Style = 5;
+        C.DrawColor = RecordRowFlashColor;
+        C.DrawColor.A = byte(72.0*flashAlpha);
+        C.SetPos(x, y);
+        C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+        C.Style = 1;
+    }
     C.DrawColor = #0xBBD2E4FF;
     if (bViewedGhost) {
         C.DrawColor = #0x2CCF9AFF;
@@ -4903,6 +5117,7 @@ defaultproperties
     MarkerArrow=oMarkerArrow
 
     WidgetTileColor=(B=18,G=12,R=12,A=255)
+    RecordRowFlashColor=(R=88,G=188,B=220,A=255)
 
     PositiveColor=(R=25,G=204,B=25,A=255)
     TimePositiveColor=(R=66,G=210,B=66,A=255)

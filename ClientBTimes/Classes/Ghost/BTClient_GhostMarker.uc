@@ -1,6 +1,7 @@
 class BTClient_GhostMarker extends Actor;
 
 var int MoveIndex;
+// Normalized frame timestamp against the ghost's record duration.
 var float MoveTimeIndex;
 var Vector LastRenderScr;
 var float LastRenderTimeX;

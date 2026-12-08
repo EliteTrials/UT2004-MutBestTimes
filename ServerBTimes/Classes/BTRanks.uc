@@ -67,7 +67,7 @@ private function CacheRecords(bool bRecalculate)
     local bool bUseSavedPoints;
 
     BT.MRI.RecordsCount = 0;
-    BT.MedalTarget.BeginCache();
+    ++BT.MedalTarget.Revision;
     Calibrations.Length = RDat.Rec.Length;
     for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
         if (RDat.IsRankedMap(mapIndex)) {
@@ -91,10 +91,8 @@ private function CacheRecords(bool bRecalculate)
 private function CacheMapRows(int mapIndex, out array<BTServer_RecordsData.sSoloRecord> records, bool bUseSavedPoints)
 {
     local int slot, playerIndex;
-    local float totalTime;
 
     for (slot = 0; slot < records.Length; ++slot) {
-        totalTime += records[slot].SRT;
         playerIndex = records[slot].PLs - 1;
         if (playerIndex >= 0 && playerIndex < PDat.Player.Length) {
             PDat.AppendCachedRecord(playerIndex, mapIndex, slot);
@@ -102,8 +100,6 @@ private function CacheMapRows(int mapIndex, out array<BTServer_RecordsData.sSolo
             RefreshRecord(mapIndex, slot, records[slot], false, bUseSavedPoints);
         }
     }
-
-    BT.MedalTarget.UpdateMapTimeSum(mapIndex, totalTime);
 }
 
 // Order stable handles by descending score, with a reproducible tie order.
@@ -374,6 +370,70 @@ final function int GetOverallRank(int playerIndex)
     }
 
     return 0;
+}
+
+final function BackfillAchievementProgress()
+{
+    local int playerIndex;
+
+    if (BT.PDatManager == none) {
+        return;
+    }
+
+    for (playerIndex = 0; playerIndex < PDat.Player.Length; ++playerIndex) {
+        CheckPlayerAchievements(playerIndex);
+    }
+}
+
+final function CheckPlayerAchievements(int playerIndex)
+{
+    local int rank, rating;
+
+    if (BT.PDatManager == none || playerIndex < 0 || playerIndex >= PDat.Player.Length) {
+        return;
+    }
+
+    rank = GetOverallRank(playerIndex);
+    rating = Round(PDat.Player[playerIndex].PLPoints[0]*100.0);
+    AwardPlayerAchievements(playerIndex, rank, rating);
+}
+
+private function AwardPlayerAchievements(int playerIndex, int rank, int rating)
+{
+    if (BT.PDatManager == none) {
+        return;
+    }
+
+    if (rank > 0) {
+        if (rank <= 100) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_100');
+        }
+        if (rank <= 50) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_50');
+        }
+        if (rank <= 25) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_25');
+        }
+        if (rank <= 10) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_10');
+        }
+        if (rank <= 3) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_3');
+        }
+        if (rank == 1) {
+            BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_champion');
+        }
+    }
+
+    if (rating >= 180000) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, 'player_rating_1800');
+    }
+    if (rating >= 190000) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, 'player_rating_1900');
+    }
+    if (rating >= 200000) {
+        BT.PDatManager.ProgressAchievementByID(playerIndex, 'player_rating_2000');
+    }
 }
 
 // Return the slot for either the first matching map record or an empty bucket.
@@ -880,6 +940,8 @@ private function bool RefreshConnectedRank()
     if (previousRank == client.Rank && ((client.Rank > 0 && previousRating == rating) || (client.Rank == 0 && previousProgress == progress))) {
         return false;
     }
+
+    AwardPlayerAchievements(client.PlayerId - 1, client.Rank, rating);
 
     if (client.Rank == 0) {
         if (previousRank == 0) {

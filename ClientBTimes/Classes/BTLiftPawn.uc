@@ -1,6 +1,12 @@
 class BTLiftPawn extends ReplicationInfo;
 
 var private xPawn PawnToLift;
+var private bool bLiftStarted;
+var private float LiftElapsed;
+var private float DistanceLifted;
+
+var() float LiftDuration;
+var() float LiftDistance;
 
 replication
 {
@@ -18,36 +24,112 @@ event PostBeginPlay()
 simulated event PostNetBeginPlay()
 {
     if (PawnToLift == none) {
+        PawnToLift = xPawn(Owner);
+    }
+
+    if (PawnToLift == none) {
         Destroy();
         return;
     }
 
     if (Level.NetMode != NM_DedicatedServer) {
-        StartLifting();
+        BeginLift();
     }
 }
 
-private simulated function StartLifting()
+simulated function BeginLift()
 {
     local BodyEffect effect;
 
-    effect = Spawn(class'BodyEffect', PawnToLift,, Location, Rotation);
-    effect.DamageType = class'BTDamTypeLiftPawn';
-    effect.LifeSpan = 1.5;
+    if (bLiftStarted || PawnToLift == none) {
+        return;
+    }
 
-    PawnToLift.PlayVictoryAnimation();
-    PawnToLift.Velocity = vect(0,0,64);
-    PawnToLift.SetPhysics(PHYS_Flying);
-    PawnToLift.bSkeletized = true; // Set true so that PlayDying will not trigger a death sound.
-    PawnToLift.StartDeRes();
-    PawnToLift.PlayDying(class'BTDamTypeLiftPawn', vect(0,0,0));
-    PawnToLift.Velocity = vect(0,0,64); // Incase it was undone by any the triggered events above.
+    bLiftStarted = true;
+    PawnToLift.bSkeletized = true;
 
-    Destroy();
+    if (Level.NetMode != NM_DedicatedServer) {
+        PawnToLift.PlayVictoryAnimation();
+
+        effect = Spawn(class'BodyEffect', PawnToLift,, PawnToLift.Location, PawnToLift.Rotation);
+        if (effect != none) {
+            effect.DamageType = class'BTDamTypeLiftPawn';
+            effect.LifeSpan = 1.5;
+        }
+
+        PawnToLift.StartDeRes();
+    }
+
+    // Keep the existing death-lift animation without entering Karma ragdoll.
+    PawnToLift.AmbientSound = none;
+    PawnToLift.bCanTeleport = false;
+    PawnToLift.bReplicateMovement = false;
+    PawnToLift.bTearOff = true;
+    PawnToLift.bPlayedDeath = true;
+    PawnToLift.HitDamageType = class'BTDamTypeLiftPawn';
+    PawnToLift.TakeHitLocation = PawnToLift.Location;
+    PawnToLift.FireState = FS_None;
+    PawnToLift.AnimBlendParams(1, 0.0);
+    PawnToLift.GotoState('Dying');
+    PawnToLift.LifeSpan = LiftDuration + 1.0;
+
+    FreezePawn();
+    LifeSpan = LiftDuration + 0.1;
+}
+
+simulated event Tick(float DeltaTime)
+{
+    local float moveDistance;
+    local vector moveDelta;
+
+    if (!bLiftStarted) {
+        return;
+    }
+
+    if (PawnToLift == none) {
+        Destroy();
+        return;
+    }
+
+    FreezePawn();
+
+    if (LiftDuration > 0.0 && DeltaTime > 0.0 && LiftElapsed < LiftDuration && DistanceLifted < LiftDistance) {
+        moveDistance = LiftDistance * DeltaTime / LiftDuration;
+        if (moveDistance > LiftDistance - DistanceLifted) {
+            moveDistance = LiftDistance - DistanceLifted;
+        }
+
+        moveDelta = vect(0,0,0);
+        moveDelta.Z = moveDistance;
+        if (moveDistance > 0.0 && PawnToLift.Move(moveDelta)) {
+            DistanceLifted += moveDistance;
+        }
+
+        LiftElapsed += DeltaTime;
+    }
+
+    if (LiftElapsed >= LiftDuration) {
+        Destroy();
+    }
+}
+
+private simulated function FreezePawn()
+{
+    if (PawnToLift.Physics != PHYS_None) {
+        PawnToLift.SetPhysics(PHYS_None);
+    }
+
+    PawnToLift.Velocity = vect(0,0,0);
+    PawnToLift.Acceleration = vect(0,0,0);
+    PawnToLift.SetCollision(true, false, false);
+    PawnToLift.bCollideWorld = true;
+    PawnToLift.bProjTarget = false;
 }
 
 defaultproperties
 {
-    LifeSpan=1.0
+    LiftDuration=1.6
+    LiftDistance=32.0
+    LifeSpan=2.0
     bNetTemporary=true
 }

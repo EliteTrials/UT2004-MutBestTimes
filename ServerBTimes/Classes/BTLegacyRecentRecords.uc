@@ -1,6 +1,5 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTLegacyRecentRecords extends Object
-    dependson(BTClient_ClientReplication)
     dependson(BTServer_RecentRecordsData);
 
 static final function Import(
@@ -11,8 +10,8 @@ static final function Import(
     local int i, j;
     local string mapName;
     local float recordTime;
-    local BTClient_ClientReplication.sRecentRecordRow row;
-    local array<BTClient_ClientReplication.sRecentRecordRow> topRows;
+    local BTServer_RecentRecordsData.sLegacyRecord row;
+    local array<BTServer_RecentRecordsData.sLegacyRecord> topRows;
 
     if (!manager.NeedsLegacyImport()) {
         return;
@@ -93,7 +92,7 @@ private static function ParseLostRecord(string text, out BTServer_RecentRecordsD
     row.TimeGained = timeGained;
 }
 
-private static function bool ParseTopRecord(string text, out BTClient_ClientReplication.sRecentRecordRow row)
+private static function bool ParseTopRecord(string text, out BTServer_RecentRecordsData.sLegacyRecord row)
 {
     local int offset, byPosition;
     local string playerName;
