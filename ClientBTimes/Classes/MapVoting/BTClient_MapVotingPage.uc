@@ -165,9 +165,10 @@ private function UpdateCatalogControls()
         for (i = 0; i < MVRI.GameConfig.Length; ++i) {
             ComboGameType.AddItem(MVRI.GameConfig[i].GameName, none, string(i));
         }
+        ComboGameType.AddItem("All Game Modes", none, string(MVRI.GameConfig.Length));
         ComboGameType.List.SortList();
         modeIndex = PreferredVoteModeIndex;
-        if (modeIndex < 0 || modeIndex >= MVRI.GameConfig.Length) {
+        if (modeIndex < 0 || modeIndex > MVRI.GameConfig.Length) {
             modeIndex = Clamp(MVRI.CurrentGameConfig, 0, MVRI.GameConfig.Length - 1);
         }
         selection = ComboGameType.FindExtra(string(modeIndex), true);
@@ -433,7 +434,7 @@ private function int GetVoteModeIndex()
         return -1;
     }
     modeIndex = int(ComboGameType.GetExtra());
-    if (modeIndex < 0 || modeIndex >= MVRI.GameConfig.Length) {
+    if (modeIndex < 0 || modeIndex > MVRI.GameConfig.Length) {
         return -1;
     }
     return modeIndex;
@@ -512,8 +513,7 @@ function bool RandomClicked(GUIComponent sender)
         PlayerOwner().ClientMessage(lmsgMapDisabled);
         return false;
     }
-    BTClient_VRI(MVRI).SendNamedMapVote(randomMapIndex, modeIndex);
-    return true;
+    return SubmitSelectedVote(randomMapIndex, modeIndex);
 }
 
 function InternalOnFilterChange(GUIComponent sender)
@@ -720,14 +720,42 @@ function SendVote(GUIComponent sender)
         mapIndex = BTClient_MapVoteMultiColumnList(lb_MapListBox.List).GetSelectedMapIndex();
         modeIndex = GetVoteModeIndex();
     }
-    if (mapIndex < 0 || modeIndex < 0 || modeIndex >= MVRI.GameConfig.Length) {
-        return;
+    SubmitSelectedVote(mapIndex, modeIndex);
+}
+
+private function bool SubmitSelectedVote(int mapIndex, int modeIndex)
+{
+    local BTClient_VRI voteRI;
+    local BTGUI_MapVoteModeDialog dialog;
+    local array<int> modes;
+
+    if (mapIndex < 0 || modeIndex < 0 || modeIndex > MVRI.GameConfig.Length) {
+        return false;
     }
-    if (CanVoteForMap(mapIndex)) {
-        BTClient_VRI(MVRI).SendNamedMapVote(mapIndex, modeIndex);
-    } else {
+    if (!CanVoteForMap(mapIndex)) {
         PlayerOwner().ClientMessage(lmsgMapDisabled);
+        return false;
     }
+
+    voteRI = BTClient_VRI(MVRI);
+    if (modeIndex == MVRI.GameConfig.Length) {
+        voteRI.GetMatchingVoteModes(mapIndex, modes);
+        if (modes.Length == 0) {
+            PlayerOwner().ClientMessage("No game mode is available for this map.");
+            return false;
+        }
+        if (modes.Length > 1) {
+            if (!Controller.OpenMenu(string(class'BTGUI_MapVoteModeDialog'))) {
+                return false;
+            }
+            dialog = BTGUI_MapVoteModeDialog(Controller.TopPage());
+            dialog.Setup(voteRI, mapIndex, modes);
+            return true;
+        }
+        modeIndex = modes[0];
+    }
+    voteRI.SendNamedMapVote(mapIndex, modeIndex);
+    return true;
 }
 
 defaultproperties
@@ -758,8 +786,16 @@ defaultproperties
     WinTop=0.1
     WinWidth=0.9
     WinHeight=0.8
-    MinPageHeight=0.4
-    MinPageWidth=0.8
+    DefaultLeft=0.05
+    DefaultTop=0.10
+    DefaultWidth=0.90
+    DefaultHeight=0.80
+    MinPageHeight=0.55
+    MinPageWidth=0.70
+    bAcceptsInput=true
+    bMoveAllowed=true
+    bResizeWidthAllowed=true
+    bResizeHeightAllowed=true
 
     Begin Object Class=BTClient_MapVoteMultiColumnListBox Name=MapListBox
         WinWidth=1.0

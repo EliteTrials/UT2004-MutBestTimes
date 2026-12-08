@@ -226,6 +226,23 @@ simulated function string GetMapNameString(int index)
     return "";
 }
 
+simulated final function GetMatchingVoteModes(int mapIndex, out array<int> modes)
+{
+    local string mapName;
+    local int i;
+
+    modes.Length = 0;
+    mapName = GetMapNameString(mapIndex);
+    if (mapName == "") {
+        return;
+    }
+    for (i = 0; i < GameConfig.Length; ++i) {
+        if (class'BTClient_MapVoteMultiColumnList'.static.MatchesVotingMode(mapName, GameConfig[i].Prefix)) {
+            modes[modes.Length] = i;
+        }
+    }
+}
+
 simulated final function SendNamedMapVote(int mapIndex, int gameIndex)
 {
     local string mapName;
@@ -445,7 +462,7 @@ private simulated function RequestActiveMapVotePage()
         return;
     }
     modeIndex = ActiveModeIndex;
-    if (modeIndex < 0 || modeIndex >= GameConfig.Length) {
+    if (modeIndex < 0 || modeIndex > GameConfig.Length) {
         modeIndex = Clamp(CurrentGameConfig, 0, GameConfig.Length - 1);
     }
 
@@ -486,7 +503,7 @@ final function ServerRequestMapVotePage(
     local int i;
 
     if (requestId <= 0 || PlayerOwner == none || VH == none || !bMapVote || Level.bLevelChange
-        || modeIndex < 0 || modeIndex >= VH.GameConfig.Length || offset < 0) {
+        || modeIndex < 0 || modeIndex > VH.GameConfig.Length || offset < 0) {
         return;
     }
     if (revision != ServerCatalogRevision) {

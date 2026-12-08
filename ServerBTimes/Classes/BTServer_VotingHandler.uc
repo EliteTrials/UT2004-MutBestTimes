@@ -592,14 +592,26 @@ private static function int GetMapRecordBucket(string mapName)
 private function CacheMapVoteMode(int modeIndex)
 {
     local array<string> prefixes;
-    local int voteIndex, count, categoryIndex;
+    local int voteIndex, count, categoryIndex, i;
     local byte categoryId;
     local string prefix;
 
-    if (MapVoteModeCatalogs.Length < GameConfig.Length) {
-        MapVoteModeCatalogs.Length = GameConfig.Length;
+    // The slot after the configured game modes is the union catalog.
+    if (MapVoteModeCatalogs.Length <= GameConfig.Length) {
+        MapVoteModeCatalogs.Length = GameConfig.Length + 1;
     }
-    prefix = GameConfig[modeIndex].Prefix;
+    if (modeIndex == GameConfig.Length) {
+        for (i = 0; i < GameConfig.Length; ++i) {
+            if (GameConfig[i].Prefix != "") {
+                if (prefix != "") {
+                    prefix $= ",";
+                }
+                prefix $= GameConfig[i].Prefix;
+            }
+        }
+    } else {
+        prefix = GameConfig[modeIndex].Prefix;
+    }
     if (MapVoteModeCatalogs[modeIndex].bBuilt && MapVoteModeCatalogs[modeIndex].Prefix == prefix) {
         return;
     }
@@ -757,7 +769,8 @@ private function bool BuildMapVoteCategories(
     local int count, i, voteIndex, mapIndex, requesterPlayerId, endIndex;
     local byte categoryId;
 
-    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)) {
+    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog()
+        || modeIndex < 0 || modeIndex > GameConfig.Length) {
         return false;
     }
 
@@ -807,7 +820,7 @@ private function bool BuildMapVoteQuery(
     out array<int> voteIndices)
 {
     voteIndices.Length = 0;
-    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || !IsVoteModeValid(modeIndex)
+    if (vri == none || vri.PlayerOwner == none || !CanBuildMapVoteCatalog() || modeIndex < 0 || modeIndex > GameConfig.Length
         || categoryId > Min(MapVoteDifficultyCategories.Length, MAX_DIFFICULTY_CATEGORIES) + 1) {
         return false;
     }

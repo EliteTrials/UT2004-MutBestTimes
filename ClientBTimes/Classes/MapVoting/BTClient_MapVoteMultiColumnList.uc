@@ -959,6 +959,23 @@ final static function bool MatchesVotingPrefixes(string mapName, out array<strin
     return false;
 }
 
+static final function int GetVotingModeSpecificity(string mapName, string prefixes)
+{
+    local array<string> filters;
+    local string filter;
+    local int i, specificity;
+
+    mapName = Locs(mapName);
+    Split(Locs(prefixes), ",", filters);
+    for (i = 0; i < filters.Length; ++i) {
+        filter = filters[i];
+        if (MatchesFilter(mapName, filter)) {
+            specificity = Max(specificity, Len(Repl(Repl(filter, "*", ""), "~", "")));
+        }
+    }
+    return specificity;
+}
+
 private static function bool MatchesFilter(string test, string filter)
 {
     local string f, t, v, k;

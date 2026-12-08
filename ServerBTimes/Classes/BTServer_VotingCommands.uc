@@ -6,7 +6,7 @@ class BTServer_VotingCommands extends Object
 
 final static function VoteMapSeq( PlayerController sender, int sequence )
 {
-    local int i, j;
+    local int i, j, gameIndex;
     local xVotingHandler H;
 
     if( sequence < 1 )
@@ -25,7 +25,12 @@ final static function VoteMapSeq( PlayerController sender, int sequence )
             {
                 if( H.MapList[i].bEnabled || sender.PlayerReplicationInfo.bAdmin )
                 {
-                    H.SubmitMapVote( i, H.CurrentGameConfig, sender );
+                    gameIndex = FindBestGameConfig(H, i);
+                    if (gameIndex >= 0) {
+                        H.SubmitMapVote(i, gameIndex, sender);
+                    } else {
+                        sender.ClientMessage("No game mode is available for this map.");
+                    }
                     return;
                 }
                 else
@@ -67,15 +72,8 @@ final static function string VoteExactMap(PlayerController sender, string mapNam
             || (!voting.MapList[mapIndex].bEnabled && !sender.PlayerReplicationInfo.bAdmin)) {
             continue;
         }
-        gameIndex = voting.CurrentGameConfig;
-        if (gameIndex < 0 || gameIndex >= voting.GameConfig.Length || !voting.IsValidVote(mapIndex, gameIndex)) {
-            for (gameIndex = 0; gameIndex < voting.GameConfig.Length; ++gameIndex) {
-                if (voting.IsValidVote(mapIndex, gameIndex)) {
-                    break;
-                }
-            }
-        }
-        if (gameIndex >= voting.GameConfig.Length) {
+        gameIndex = FindBestGameConfig(voting, mapIndex);
+        if (gameIndex < 0) {
             continue;
         }
         if (voteInfo.GameVote == gameIndex && voteInfo.MapVote == mapIndex) {
@@ -93,57 +91,80 @@ final static function string VoteExactMap(PlayerController sender, string mapNam
     return "This map is unavailable for voting.";
 }
 
-final static function VoteMap( PlayerController sender, string mapName )
+private static function int FindBestGameConfig(xVotingHandler voting, int mapIndex)
 {
-    local int i, j;
-    local xVotingHandler H;
+    local int i, best, specificity, bestSpecificity;
 
-    if( Len( mapName ) < 4 )
-    {
-        sender.ClientMessage( "Please input a map name longer than 3 characters" );
+    i = voting.CurrentGameConfig;
+    if (i >= 0 && i < voting.GameConfig.Length && voting.IsValidVote(mapIndex, i)) {
+        return i;
+    }
+
+    best = -1;
+    bestSpecificity = -1;
+    for (i = 0; i < voting.GameConfig.Length; ++i) {
+        if (voting.IsValidVote(mapIndex, i)) {
+            specificity = class'BTClient_MapVoteMultiColumnList'.static.GetVotingModeSpecificity(
+                voting.MapList[mapIndex].MapName, voting.GameConfig[i].Prefix);
+            if (specificity > bestSpecificity) {
+                best = i;
+                bestSpecificity = specificity;
+            }
+        }
+    }
+    return best;
+}
+
+final static function VoteMap(PlayerController sender, string mapName)
+{
+    local int i, matchAt, quality, bestQuality, bestMapIndex, bestGameIndex, gameIndex;
+    local string candidate;
+    local xVotingHandler voting;
+
+    if (Len(mapName) < 4) {
+        sender.ClientMessage("Please input a map name longer than 3 characters");
+        return;
+    }
+    voting = xVotingHandler(sender.Level.Game.VotingHandler);
+    if (voting == none || !voting.bMapVote) {
+        sender.ClientMessage("Sorry map voting is not enabled on this server!");
         return;
     }
 
-    mapName = Caps( mapName );
-    H = xVotingHandler(sender.Level.Game.VotingHandler);
-    if( H != None && H.bMapVote )
-    {
-        j = H.MapCount;
-        for( i = 0; i < j; ++ i )
-        {
-            if( H.MapList[i].MapName ~= mapName )
-            {
-                if( H.MapList[i].bEnabled || sender.PlayerReplicationInfo.bAdmin )
-                {
-                    H.SubmitMapVote( i, H.CurrentGameConfig, sender );
-                }
-                else
-                {
-                    sender.ClientMessage( "Sorry" @ H.MapList[i].MapName @ "is currently disabled!" );
-                }
-                return;
-            }
+    mapName = Caps(mapName);
+    bestMapIndex = -1;
+    bestQuality = 3;
+    for (i = 0; i < voting.MapCount; ++i) {
+        candidate = Caps(voting.MapList[i].MapName);
+        matchAt = InStr(candidate, mapName);
+        if (matchAt < 0 || (!voting.MapList[i].bEnabled && !sender.PlayerReplicationInfo.bAdmin)) {
+            continue;
         }
 
-        for( i = 0; i < j; ++ i )
-        {
-            if( InStr( Caps( H.MapList[i].MapName ), mapName ) != -1 )
-            {
-                if( H.MapList[i].bEnabled || sender.PlayerReplicationInfo.bAdmin )
-                {
-                    H.SubmitMapVote( i, H.CurrentGameConfig, sender );
-                }
-                else
-                {
-                    sender.ClientMessage( "Sorry" @ H.MapList[i].MapName @ "is currently disabled!" );
-                }
-                return;
+        quality = 2;
+        if (candidate == mapName) {
+            quality = 0;
+        } else if (matchAt == 0 || Mid(candidate, matchAt - 1, 1) == "-") {
+            quality = 1;
+        }
+        if (quality > bestQuality || (quality == bestQuality
+            && Len(candidate) >= Len(voting.MapList[bestMapIndex].MapName))) {
+            continue;
+        }
+        gameIndex = FindBestGameConfig(voting, i);
+        if (gameIndex >= 0) {
+            bestMapIndex = i;
+            bestGameIndex = gameIndex;
+            bestQuality = quality;
+            if (quality == 0) {
+                break;
             }
         }
-        sender.ClientMessage( "Sorry this map was not found in the map list..." );
     }
-    else
-    {
-        sender.ClientMessage( "Sorry mapvoting is not enabled on this server!" );
+
+    if (bestMapIndex >= 0) {
+        voting.SubmitMapVote(bestMapIndex, bestGameIndex, sender);
+    } else {
+        sender.ClientMessage("No matching map is available for voting.");
     }
 }
