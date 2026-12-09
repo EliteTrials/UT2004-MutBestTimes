@@ -169,12 +169,15 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
             detailColor = class'BTClient_Resources'.default.MapCheckpointDiscColor;
         } else if (completion.Outcome == LCO_PersonalTie || completion.Outcome == LCO_RecordTie) {
             detailColor = C.MakeColor(160, 160, 160, 255);
+        } else if (completion.bUsedCheckpoint) {
+            detailColor = class'BTClient_Resources'.default.CheckpointDiscColor;
         } else if (completion.TimeDelta > 0.0) {
             detailColor = class'BTClient_Interaction'.default.TimeNegativeColor;
         } else {
             detailColor = class'BTStaticUtils'.static.GetHUDRecordTimeColor(completion.Rank, completion.bUsedCheckpoint, bPersonalBest);
         }
-        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime), detailColor, noticeAlpha, C.ClipX*0.5, y, scale);
+        DrawTimeRow(C, class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime),
+            detailColor, noticeAlpha, C.ClipX*0.5, y, scale, completion.bUsedCheckpoint && completion.Outcome != LCO_Checkpoint);
     }
     if (completion.TimeDelta != 0.0) {
         if (completion.TimeDelta > 0.0) {
@@ -200,13 +203,27 @@ static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo,
     return y;
 }
 
-private static function DrawTimeRow(Canvas C, string timeText, Color tint, byte opacity, float centerX, out float y, float scale)
+private static function DrawTimeRow(
+    Canvas C, string timeText, Color tint, byte opacity, float centerX, out float y, float scale,
+    optional bool bCheckpoint)
 {
-    local float width, height;
+    local float width, height, x, iconSize;
 
     tint.A = opacity;
     class'BTClient_Interaction'.static.RecordTimeTextSize(C, timeText, width, height,,, scale);
-    class'BTClient_Interaction'.static.DrawRecordTimeText(C, centerX - width*0.5, y, timeText, tint, 0.0, 0.0, false, false, scale);
+    x = centerX - width*0.5;
+    if (bCheckpoint) {
+        iconSize = height*1.25;
+        x -= (iconSize + 6.0*scale)*0.5;
+    }
+    class'BTClient_Interaction'.static.DrawRecordTimeText(C, x, y, timeText, tint, 0.0, 0.0, false, false, scale);
+    if (bCheckpoint) {
+        C.Style = 5;
+        C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        C.DrawColor.A = opacity;
+        C.SetPos(x + width + 6.0*scale, y + (height - iconSize)*0.5);
+        C.DrawTileClipped(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+    }
     y += height + 2.0*scale;
 }
 

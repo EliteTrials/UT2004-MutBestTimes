@@ -9,7 +9,7 @@ const CheckpointHistoryRadius=96;
 var bool bCheckpointHasLocation, bMapCheckpoint;
 var bool bCheckpointHistoryEnabled;
 var vector CheckpointLocation;
-var int CheckpointUses;
+var int CheckpointUses, CheckpointLivesRemaining;
 var int CheckpointNumber;
 var bool bCheckpointPractice;
 var bool bCheckpointWillRespawn;
@@ -21,7 +21,7 @@ replication
         && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
         && Level.ReplicationViewTarget == PlayerController(Owner).Pawn))
         bCheckpointHasLocation, bMapCheckpoint, bCheckpointHistoryEnabled, CheckpointLocation,
-        CheckpointUses, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn, bSpawnedAtCheckpoint;
+        CheckpointUses, CheckpointLivesRemaining, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn, bSpawnedAtCheckpoint;
 }
 
 final simulated function bool IsNearCheckpointHistory(Pawn playerPawn)
@@ -38,6 +38,7 @@ final simulated function bool IsNearCheckpoint(Pawn playerPawn)
 
 defaultproperties
 {
+    CheckpointLivesRemaining=-1
     bAlwaysRelevant=True
     NetUpdateFrequency=2.0
 }

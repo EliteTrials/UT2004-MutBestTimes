@@ -49,6 +49,7 @@ cp -f "$project_dir/Resources/WeaponCooldownBracket.tga" "$build_dir/Resources/W
 cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRunnerIcon.tga"
 cp -f "$project_dir/Resources/SpeedActionIcons.tga" "$build_dir/Resources/SpeedActionIcons.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
+cp -f "$project_dir/Resources/TimerBackdropGradient.tga" "$build_dir/Resources/TimerBackdropGradient.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
 cp -f "$project_dir/Resources/RecordGhostIcon.tga" "$build_dir/Resources/RecordGhostIcon.tga"
 cp -f "$project_dir/Resources/DossierRatingIcon.tga" "$build_dir/Resources/DossierRatingIcon.tga"

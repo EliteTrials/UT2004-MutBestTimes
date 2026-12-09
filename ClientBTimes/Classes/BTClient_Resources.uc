@@ -20,6 +20,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=CheckpointDiscIcon file="Resources/CheckpointDiscIcon.tga" mips=off DXT=5 LODSet=5
 #exec texture import name=PersonalRecordIcon file="Resources/PersonalRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=RecordGhostIcon file="Resources/RecordGhostIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=TimerBackdropGradient file="Resources/TimerBackdropGradient.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=HUDBackgroundGradientTintable file="Resources/HUDBackgroundGradientTintable.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierRatingIcon file="Resources/DossierRatingIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierExperienceIcon file="Resources/DossierExperienceIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1

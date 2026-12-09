@@ -15,6 +15,8 @@ class BTServer_ASMode extends BTServer_TrialMode
 function ModePostBeginPlay()
 {
     local BTServer_ForceTeamRespawn B;
+    local Trigger_ASForcePlayerRespawn playerTrigger;
+    local BTServer_ForcePlayerRespawn replacement;
     local Triggers Tr;
 
     super.ModePostBeginPlay();
@@ -34,8 +36,25 @@ function ModePostBeginPlay()
                 continue;
 
             B = Spawn( Class'BTServer_ForceTeamRespawn', Outer );
-            B.Tag = Tr.Tag;
-            Tr.Destroy();
+            if (B != none) {
+                B.Tag = Tr.Tag;
+                Tr.Destroy();
+            }
+            continue;
+        }
+
+        if (!bSoloMap && Tr.Class == class'Trigger_ASForcePlayerRespawn' && !Tr.bNoDelete && !Tr.bStatic) {
+            playerTrigger = Trigger_ASForcePlayerRespawn(Tr);
+            replacement = Spawn(class'BTServer_ForcePlayerRespawn', Outer);
+            if (replacement != none) {
+                replacement.Tag = playerTrigger.Tag;
+                replacement.AssaultTeam = playerTrigger.AssaultTeam;
+                replacement.Constraint = playerTrigger.Constraint;
+                replacement.ConstraintPawnClass = playerTrigger.ConstraintPawnClass;
+                replacement.PSM_OverrideTag = playerTrigger.PSM_OverrideTag;
+                replacement.bTryToRepossess = playerTrigger.bTryToRepossess;
+                playerTrigger.Destroy();
+            }
             continue;
         }
 

@@ -87,6 +87,9 @@ event Touch( Actor actor )
     // Let's just keep the defender index, it may be nice to see it swap colors :)
     // Target.DefenderTeamIndex = oldTeamIndex;
     Target.Reset();
+    if (MutBestTimes(Owner).CheckPointHandler != none) {
+        MutBestTimes(Owner).CheckPointHandler.ClearObjectiveCredit(Target);
+    }
     Target.DefenderTeamIndex = team.TeamIndex;
 
     if( ASGameInfo(Level.Game) != none )

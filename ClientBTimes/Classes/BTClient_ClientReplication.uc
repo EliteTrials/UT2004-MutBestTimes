@@ -380,6 +380,11 @@ var transient array<sGhostSpectatorRecord> GhostSpectatorRecords;
 var BTClient_LevelReplication.sPersonalLevelRecords PersonalLevelRecords;
 var transient float HUDTestRecordFlashUntil, HUDTestEndMsgUntil;
 var transient string HUDTestEndMsg;
+var transient int QuickStartCountdown;
+var transient float QuickStartTickAt;
+var transient float CheckpointLifeNoticeAt;
+var transient int CheckpointLifeNoticeCount;
+var transient bool bCheckpointLifeEarned, bShowCheckpointLifeNotice;
 
 var int BTLevel;
 // Not to be confused with actual Ranking Points!
@@ -409,6 +414,8 @@ var float ClientMatchStartTime;
 var Pawn ProhibitedCappingPawn;
 var BTCheckpointReplicationInfo CPRI;
 var Pawn ClientSpawnPawn;
+var int CheckpointLivesRemaining;
+var bool bRestoreCheckpointLives, bCheckpointLivesSpawn, bForcedCheckpointRespawn;
 var bool bCheckpointCleared;
 
 /** This player team's index, @MRI.Teams. */
@@ -506,7 +513,7 @@ replication
         ClientBeginRecentRecords, ClientAddRecentRecord, ClientEndRecentRecords,
         ClientBeginMedalTargetPage, ClientAddMedalTargetRow, ClientEndMedalTargetPage,
         ClientMedalTargetActionResult, ClientAddMedalTargetDifficulty,
-        ClientOpenCheckpointMenu,
+        ClientOpenCheckpointMenu, ClientCheckpointLifeNotice,
         ClientCheckpointHistoryEntry, ClientCheckpointHistoryComplete, ClientCheckpointActionResult,
         ClientClearGhostSpectatorRecords, ClientSetGhostSpectatorRecord,
         ClientReceiveCompetitorStats, ClientReceiveAchievementSummary, ClientShowRecordMedals, ClientShowLevelCompletion,
@@ -1141,6 +1148,14 @@ simulated function ClientSendConsoleMessage( coerce string Msg )
 simulated final function ClientTestRecordRowFlash()
 {
     HUDTestRecordFlashUntil = Level.TimeSeconds + 0.65;
+}
+
+simulated final function ClientCheckpointLifeNotice(int remaining, bool bEarned)
+{
+    CheckpointLifeNoticeAt = Level.TimeSeconds;
+    CheckpointLifeNoticeCount = remaining;
+    bCheckpointLifeEarned = bEarned;
+    bShowCheckpointLifeNotice = true;
 }
 
 simulated final function ClientTestEndMsg(optional string message)
@@ -2251,6 +2266,7 @@ simulated event Destroyed()
 
 defaultproperties
 {
+    CheckpointLivesRemaining=1
     bNetNotify=true
 
     LastDropChanceTime=-60

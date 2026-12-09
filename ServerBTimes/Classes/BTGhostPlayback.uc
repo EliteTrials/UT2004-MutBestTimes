@@ -48,7 +48,7 @@ final function InstallMarkers( optional bool replaceOld )
         foreach DynamicActors( class'BTClient_GhostMarker', marker )
         {
             playback = BTGhostPlayback(marker.Owner);
-            if( playback.GhostMapIndex == GhostMapIndex )
+            if (playback != none && playback.GhostMapIndex == GhostMapIndex)
             {
                 marker.Destroy();
             }
@@ -58,38 +58,38 @@ final function InstallMarkers( optional bool replaceOld )
 }
 
 const MinimumRequiredGhostFrames = 10;
-const MaximumGhostFrames = 4000;
+const MaximumMarkerSamples = 4000;
 const MinimumFrameDistance = 512;
 
 private function AddMarkers()
 {
-    local int i;
-    local int moveCount;
+    local int i, step, moveCount;
     local float recordDuration;
+    local bool bHasTimeline;
     local BTClient_GhostMarker marker;
     local BTGhostData.sGhostFrameDataType firstMove, move;
 
     // Log( "Adding frame markers for ghost" @ GhostName @ GhostMapName );
     moveCount = GhostData.GetMoveCount();
-    if (moveCount > MinimumRequiredGhostFrames && moveCount <= MaximumGhostFrames)
+    if (moveCount > MinimumRequiredGhostFrames)
     {
         ResolveSpawnOffset();
-        if (GhostData.GetEventCount() > 0) {
+        bHasTimeline = GhostData.GetEventCount() > 0;
+        if (bHasTimeline) {
             recordDuration = GetTimelineDuration();
-        } else if (GhostData.bHasDeltaMove && GhostData.PlayerRecordTime > 0.0) {
+        } else if (GhostData.PlayerRecordTime > 0.0) {
             recordDuration = GhostData.PlayerRecordTime;
         } else if (MyLevel != none) {
             recordDuration = MyLevel.TopTime;
-        }
-        if (recordDuration <= 0.0) {
-            recordDuration = GhostData.PlayerRecordTime;
         }
         if (recordDuration <= 0.0) {
             return;
         }
 
         GhostData.GetMoveData(0, firstMove);
-        for (i = 0; i < moveCount; ++i)
+        // Spread the same sampling budget across longer recordings.
+        step = 1 + (moveCount - 1)/MaximumMarkerSamples;
+        for (i = 0; i < moveCount; i += step)
         {
             GhostData.GetMoveData(i, move);
             if ((marker == none && VSize(firstMove.Location - move.Location) >= MinimumFrameDistance)
@@ -97,19 +97,23 @@ private function AddMarkers()
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = i;
-                    marker.MoveTimeIndex = FClamp(GhostData.GetMoveTime(i)/recordDuration, 0.0, 1.0);
+                    marker.MarkerRecordTime = FClamp(GhostData.GetMoveTime(i), 0.0, recordDuration);
+                    if (bHasTimeline) {
+                        marker.MarkerRecordTime += GhostData.RelativeStartTime;
+                    }
                 }
             }
         }
 
-        if (GhostData.GetEventCount() > 0 && (marker == none || marker.MoveIndex != moveCount - 1)) {
+        if (bHasTimeline && (marker == none || marker.MoveIndex != moveCount - 1)) {
             GhostData.GetMoveData(moveCount - 2, firstMove);
             GhostData.GetMoveData(moveCount - 1, move);
             if (VSize(firstMove.Location - move.Location) > 1.0) {
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
-                    marker.MoveTimeIndex = FClamp(GhostData.GetMoveTime(moveCount - 1)/recordDuration, 0.0, 1.0);
+                    marker.MarkerRecordTime = GhostData.RelativeStartTime
+                        + FClamp(GhostData.GetMoveTime(moveCount - 1), 0.0, recordDuration);
                 }
             }
         } else if (GhostData.bHasDeltaMove && GhostData.GetDeltaMoveData(move)) {
@@ -118,7 +122,7 @@ private function AddMarkers()
                 marker = Spawn(GhostMarkerClass, self,, move.Location + SpawnOffset, move.Rotation);
                 if (marker != none) {
                     marker.MoveIndex = moveCount - 1;
-                    marker.MoveTimeIndex = 1.0;
+                    marker.MarkerRecordTime = recordDuration;
                 }
             }
         }
@@ -340,7 +344,7 @@ private function UpdateReplayRecord(BTClient_Ghost ghost)
         replay.CountryCode = ghost.ReplayCountryCode;
         replay.SoloRank = ghost.ReplayRank;
         replay.Rank = BT.GetOverallPlayerRank(playerIndex);
-        replay.Title = BT.PDat.Player[playerIndex].Title;
+        BT.ApplyPersonalTitle(replay, playerIndex);
         replay.bIsPremiumMember = BT.PDat.Player[playerIndex].bHasPremium;
         replay.BTLevel = BT.PDat.GetLevel(playerIndex, replay.BTExperience);
         replay.PersonalTime = ghost.ReplayRecordTime;

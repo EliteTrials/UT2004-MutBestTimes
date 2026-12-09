@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 876;
+const BTClientBuildRevision = 887;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -2494,6 +2494,8 @@ private function RenderCheckpointMarker(
         if (checkpointInfo.bCheckpointWillRespawn) {
             statusText = "Practice respawn here";
         }
+    } else if (checkpointInfo.CheckpointLivesRemaining == 0) {
+        statusText = "Checkpoint depleted";
     } else if (checkpointInfo.bCheckpointWillRespawn) {
         statusText = "Respawn here on elimination";
     }
@@ -2505,7 +2507,11 @@ private function RenderCheckpointMarker(
     }
     if (checkpointInfo.bCheckpointHasLocation || checkpointInfo.bCheckpointPractice
         || checkpointInfo.CheckpointNumber > 0 || checkpointInfo.CheckpointUses > 0) {
-        countText = string(checkpointInfo.CheckpointUses);
+        if (checkpointInfo.CheckpointLivesRemaining >= 0) {
+            countText = string(checkpointInfo.CheckpointLivesRemaining);
+        } else {
+            countText = string(checkpointInfo.CheckpointUses);
+        }
     }
 
     oldX = C.CurX;
@@ -2672,17 +2678,13 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
     local vector Dir, X, Y, Z, CamPos, mX, mY;
     local rotator CamRot;
     local float Dist, markDir;
-    local float targetTime, recordElapsed;
+    local float recordElapsed;
 
     const MAX_MARKING_DIST = 2048f;
     const MAX_MARKING_TIMER_DIST = 1024f;
     const MAX_MARKING_NEAR_DIST = 256f;
     const MAX_MARKING_CHECK_DIST = 128f;
 
-    targetTime = GetCountdownTargetTime();
-    if (targetTime <= 0.0) {
-        targetTime = GetTopTime();
-    }
     recordElapsed = GetElapsedRecordTime();
     C.GetCameraLocation(CamPos, CamRot);
     GetAxes(CamRot, X, Y, Z);
@@ -2717,7 +2719,7 @@ private function RenderPathTimers(Canvas C, PlayerController player, float scale
                 continue;
             }
 
-            T = targetTime*Marking.MoveTimeIndex;
+            T = Marking.MarkerRecordTime;
             YT = T - recordElapsed;
             if (YT >= 0f) {
                 S = "-"$FormatTimeCompact(YT, true, true);
@@ -2794,12 +2796,12 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
     local xPawn P;
     local vector Scre, CamLoc, X, Y, Z, Dir;
     local rotator CamRot;
-    local float Dist, XL, YL, titleTime;
-    local string s;
-    local Color titleColor;
+    local float Dist, titleTime;
     local BTClient_ClientReplication CRI;
 
     titleTime = player.Level.TimeSeconds;
+    C.GetCameraLocation(CamLoc, CamRot);
+    GetAxes(CamRot, X, Y, Z);
     foreach player.DynamicActors( Class'xPawn', P )
     {
         if( P == player.ViewTarget
@@ -2811,16 +2813,14 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
             continue;
         }
 
-        C.GetCameraLocation( CamLoc, CamRot );
         Dir = P.Location - CamLoc;
         Dist = VSize( Dir );
-        if( Dist > player.TeamBeaconMaxDist || !player.FastTrace( P.Location, CamLoc ) )
+        if (Dist <= 0.0 || Dist > player.TeamBeaconMaxDist || !player.FastTrace(P.Location, CamLoc))
         {
             continue;
         }
 
         // Don't render pawns behind me!
-        GetAxes( player.ViewTarget.Rotation, X, Y, Z );
         Dir /= Dist;
         if( !((Dir Dot X) > 0.6) )
         {
@@ -2840,14 +2840,71 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
                 continue;
             }
 
-            s = CRI.Title;
-            C.TextSize( %s, XL, YL );
-            Scre = C.WorldToScreen( P.Location - vect(0,0,1) * P.CollisionHeight );
-            titleColor = class'BTStaticUtils'.static.ApplyTitleEffectColor(
-                CRI.PersonalTitleEffectColor, CRI.PersonalTitleEffectType, titleTime);
-            DrawElement(C, Scre.X, Scre.Y - YL*0.5, s, "", true, 120.0*scale, scale, titleColor);
+            Scre = C.WorldToScreen(P.Location - vect(0,0,1)*P.CollisionHeight);
+            DrawWorldTitle(C, Scre, CRI, scale, titleTime);
         }
     }
+}
+
+private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplication client, float scale, float time)
+{
+    local float width, height, textWidth, cycle, offset, x, y;
+    local float oldOrgX, oldOrgY, oldClipX, oldClipY, oldX, oldY, oldYL;
+    local bool bScroll, bOldCenter, bOldForceAlpha;
+    local byte oldStyle;
+    local Color oldColor;
+    local string title;
+
+    title = client.Title;
+    C.TextSize(title, textWidth, height);
+    width = FMin(FMax(120.0*scale, textWidth), FMin(280.0*scale, C.ClipX*0.4));
+    bScroll = client.PersonalTitleEffectType == TET_Scroll && textWidth > width;
+    x = screen.X - width*0.5;
+    y = screen.Y - height*0.5;
+
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    bOldCenter = C.bCenter;
+    bOldForceAlpha = C.bForceAlpha;
+
+    C.bCenter = false;
+    C.bForceAlpha = false;
+    DrawFadedWidgetLayer(C, x - 8.0*scale, y - 4.0*scale, width + 16.0*scale, height + 8.0*scale, 1.0);
+    C.Style = 5;
+    C.DrawColor = class'BTStaticUtils'.static.ApplyTitleEffectColor(
+        client.PersonalTitleEffectColor, client.PersonalTitleEffectType, time);
+    if (bScroll) {
+        cycle = textWidth + 16.0*scale;
+        offset = time*28.0*scale;
+        offset -= float(int(offset/cycle))*cycle;
+        C.SetOrigin(oldOrgX + x, oldOrgY + y);
+        C.SetClip(width, height + 1.0);
+        C.SetPos(-offset, 0.0);
+        C.DrawTextClipped(title);
+        C.SetPos(cycle - offset, 0.0);
+        C.DrawTextClipped(title);
+        C.SetOrigin(oldOrgX, oldOrgY);
+        C.SetClip(oldClipX, oldClipY);
+    } else {
+        title = class'BTStaticUtils'.static.FitMessageText(C, title, width);
+        C.TextSize(title, textWidth, height);
+        C.SetPos(screen.X - textWidth*0.5, y);
+        C.DrawTextClipped(title);
+    }
+
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    C.bForceAlpha = bOldForceAlpha;
+    C.bCenter = bOldCenter;
+    C.SetPos(oldX, oldY);
+    C.CurYL = oldYL;
 }
 
 private function RenderCompetitiveLayer(Canvas C, float scale)
@@ -3386,6 +3443,13 @@ function PostRender( Canvas C )
     local BTLevelCompletionEventInfo completionNotice;
 
     player = ViewportOwner.Actor;
+    if (MRI != none && MRI.CR != none) {
+        if (MRI.CR.QuickStartCountdown > 0) {
+            DrawQuickStartCountdown(C, player);
+        } else if (MRI.CR.bShowCheckpointLifeNotice) {
+            DrawCheckpointLifeNotice(C, player);
+        }
+    }
     if( player.myHUD.bShowScoreBoard
         || player.myHUD.bHideHUD
         || MRI == None
@@ -3568,8 +3632,11 @@ function PostRender( Canvas C )
                 break;
 
             case RS_QuickStart:
-                S = MRI.EndMsg;
-                DrawElement( C, C.ClipX*0.5, C.ClipY*0.8, S, "", true, FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94), 4.5*notificationsHUDScale, class'HUD'.default.TurqColor );
+                if (MRI.EndMsg != "") {
+                    DrawElement(C, C.ClipX*0.5, C.ClipY*0.8, MRI.EndMsg, "", true,
+                        FMin(C.ClipX*0.65*notificationsHUDScale, C.ClipX*0.94),
+                        4.5*notificationsHUDScale, class'HUD'.default.TurqColor);
+                }
                 break;
         }
         C.Font = screenFont;
@@ -3578,6 +3645,132 @@ function PostRender( Canvas C )
         }
         DrawHUDTestEndMsg(C, player, notificationsHUDScale, screenFont);
     }
+}
+
+private function DrawQuickStartCountdown(Canvas C, PlayerController player)
+{
+    local float age, progress, size, oldScaleX, oldScaleY, oldX, oldY, oldYL, scale;
+    local Color tint, oldColor;
+    local Font oldFont;
+    local byte oldStyle;
+    local bool bOldCenter, bOldForceAlpha;
+
+    age = player.Level.TimeSeconds - MRI.CR.QuickStartTickAt;
+    if (age < 0.0 || age >= 1.0) {
+        MRI.CR.QuickStartCountdown = 0;
+        return;
+    }
+    if (myHUD == none) {
+        return;
+    }
+
+    scale = FClamp(BTConfig.GetHUDScale(player, BTConfig.NotificationsHUDScale), 0.75, 1.5);
+    progress = FClamp(age/0.55, 0.0, 1.0);
+    size = 1.0 + 0.65*(1.0 - progress)*(1.0 - progress);
+    tint = C.MakeColor(255, byte(210.0 + 45.0*progress), byte(100.0 + 155.0*progress),
+        byte(255.0*FClamp((1.0 - age)/0.16, 0.0, 1.0)));
+
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldScaleX = C.FontScaleX;
+    oldScaleY = C.FontScaleY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    bOldCenter = C.bCenter;
+    bOldForceAlpha = C.bForceAlpha;
+
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 2.0, true, scale);
+    C.FontScaleX = size;
+    C.FontScaleY = size;
+    C.Style = 5;
+    C.bCenter = false;
+    C.bForceAlpha = false;
+    DrawTextWithBackground(C, string(MRI.CR.QuickStartCountdown), tint, C.ClipX*0.5, C.ClipY*0.5, scale);
+
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.FontScaleX = oldScaleX;
+    C.FontScaleY = oldScaleY;
+    C.bCenter = bOldCenter;
+    C.bForceAlpha = bOldForceAlpha;
+    C.SetPos(oldX, oldY);
+    C.CurYL = oldYL;
+}
+
+private function DrawCheckpointLifeNotice(Canvas C, PlayerController player)
+{
+    local float age, opacity, flash, scale, x, y, width, height, detailWidth, detailHeight;
+    local float oldX, oldY, oldYL, iconSize, gap, rowWidth;
+    local byte oldStyle;
+    local bool bOldCenter, bOldForceAlpha;
+    local Color oldColor, accent;
+    local Font oldFont, detailFont, headlineFont;
+    local string headline, detail;
+
+    age = player.Level.TimeSeconds - MRI.CR.CheckpointLifeNoticeAt;
+    if (age < 0.0 || age >= 1.65) {
+        MRI.CR.bShowCheckpointLifeNotice = false;
+        return;
+    }
+
+    scale = FClamp(BTConfig.GetHUDScale(player, BTConfig.NotificationsHUDScale), 0.75, 1.5);
+    opacity = FClamp(age/0.08, 0.0, 1.0)*FClamp((1.65 - age)/0.38, 0.0, 1.0);
+    flash = FClamp(1.0 - age/0.28, 0.0, 1.0);
+    if (MRI.CR.bCheckpointLifeEarned) {
+        headline = "+1 checkpoint life";
+        accent = C.MakeColor(255, 215 + int(40.0*flash), 102 + int(120.0*flash), byte(255.0*opacity));
+    } else {
+        headline = "Checkpoint used";
+        accent = C.MakeColor(179, 223, 242, byte(255.0*opacity));
+    }
+    detail = string(MRI.CR.CheckpointLifeNoticeCount)
+        @ Eval(MRI.CR.CheckpointLifeNoticeCount == 1, "life remaining", "lives remaining");
+
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    bOldCenter = C.bCenter;
+    bOldForceAlpha = C.bForceAlpha;
+    C.Style = 5;
+    C.bCenter = false;
+    C.bForceAlpha = false;
+
+    headlineFont = GetScreenFont(C, scale*1.35);
+    detailFont = GetScreenFont(C, scale*0.9);
+    C.Font = detailFont;
+    C.TextSize(detail, detailWidth, detailHeight);
+    C.Font = headlineFont;
+    C.TextSize(headline, width, height);
+    iconSize = height*1.3;
+    gap = 7.0*scale;
+    rowWidth = FMax(width + iconSize + gap, detailWidth) + 32.0*scale;
+    y = C.ClipY*0.54 + 10.0*scale*flash;
+    x = (C.ClipX - width - iconSize - gap)*0.5;
+    DrawFadedWidgetLayer(C, (C.ClipX - rowWidth)*0.5, y - 6.0*scale,
+        rowWidth, height + detailHeight + 16.0*scale, opacity);
+    C.DrawColor = accent;
+    C.SetPos(x, y + (height - iconSize)*0.5);
+    C.DrawTileClipped(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+    C.SetPos(x + iconSize + gap, y);
+    C.DrawTextClipped(headline);
+    C.Font = detailFont;
+    C.DrawColor = C.MakeColor(231, 240, 248, byte(255.0*opacity));
+    C.SetPos((C.ClipX - detailWidth)*0.5, y + height + 3.0*scale);
+    C.DrawTextClipped(detail);
+
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.bCenter = bOldCenter;
+    C.bForceAlpha = bOldForceAlpha;
+    C.SetPos(oldX, oldY);
+    C.CurYL = oldYL;
 }
 
 private function DrawCompletionOverlay(
@@ -3904,6 +4097,7 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
     local Color discColor;
     local float x, rowWidth, rowHeight, textWidth, textHeight, verticalInset;
     local float iconSize, iconX, iconY, counterWidth, counterHeight, counterX, gap;
+    local bool bShowLives;
 
     label = "Checkpoint";
     discColor = class'BTClient_Resources'.default.CheckpointDiscColor;
@@ -3917,7 +4111,16 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
         || checkpointInfo.bCheckpointPractice
         || checkpointInfo.bCheckpointWillRespawn
         || checkpointInfo.CheckpointUses > 0)) {
-        countText = string(checkpointInfo.CheckpointUses);
+        if (checkpointInfo.CheckpointLivesRemaining >= 0) {
+            bShowLives = true;
+            countText = string(checkpointInfo.CheckpointLivesRemaining)
+                @ Eval(checkpointInfo.CheckpointLivesRemaining == 1, "life", "lives");
+            if (checkpointInfo.CheckpointLivesRemaining == 0) {
+                label = "Checkpoint depleted";
+            }
+        } else {
+            countText = string(checkpointInfo.CheckpointUses);
+        }
         if (checkpointInfo.bMapCheckpoint) {
             discColor = class'BTClient_Resources'.default.MapCheckpointDiscColor;
         }
@@ -3927,10 +4130,15 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
     iconSize = FMax(textHeight, 18.0*scale);
     if (countText != "") {
         C.TextSize(countText, counterWidth, counterHeight);
-        iconSize = FMax(iconSize, FMax(counterWidth, counterHeight) + 4.0*scale);
+        if (!bShowLives) {
+            iconSize = FMax(iconSize, FMax(counterWidth, counterHeight) + 4.0*scale);
+        }
     }
     gap = 4.0*scale;
     rowWidth = FMax(200.0*scale, iconSize + gap + textWidth) + COLUMN_PADDING_X*2*scale;
+    if (bShowLives) {
+        rowWidth = FMax(rowWidth, textWidth + 2.0*(FMax(iconSize, counterWidth) + gap + COLUMN_PADDING_X*scale));
+    }
     rowHeight = FMax(textHeight, iconSize) + COLUMN_PADDING_Y*2*scale;
     x = (C.ClipX - rowWidth)*0.5;
     verticalInset = COLUMN_MARGIN*scale;
@@ -3945,7 +4153,12 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
     C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
 
     C.Style = 1;
-    if (countText != "") {
+    if (bShowLives) {
+        C.DrawColor = C.MakeColor(195, 230, 251, 255);
+        C.SetPos(x + rowWidth - COLUMN_PADDING_X*scale - counterWidth,
+            drawY + (rowHeight - counterHeight)*0.5 + verticalInset);
+        C.DrawTextClipped(countText);
+    } else if (countText != "") {
         counterX = iconX + (iconSize - counterWidth)*0.5;
         C.DrawColor = #0x061525FF;
         C.SetPos(counterX + 1.0, iconY + (iconSize - counterHeight)*0.5 + 1.0);
@@ -3976,7 +4189,7 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
     local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRecord;
     local float x, y, now, testFlashAlpha, referenceTime, personalReferenceTime;
     local int place, tiedIndex, flashIndex;
-    local bool bPersonalOnPodium, bOldCenter;
+    local bool bPersonalOnPodium, bOldCenter, bFallbackTop;
 
     now = ViewportOwner.Actor.Level.TimeSeconds;
     if (HUDRecordFlashLevel != ActiveLevel) {
@@ -4014,12 +4227,29 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
 
         for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
             row = ActiveLevel.GetTopRecord(place, 0);
+            bFallbackTop = false;
             if (row.Rank <= 0) {
-                break;
+                if (place != 0 || ActiveLevel.TopTime <= 0.0) {
+                    break;
+                }
+                // The record owner can receive their personal row ahead of the level's podium.
+                if (personalRecords.PersonalBest.Rank == 1
+                    && personalRecords.PersonalBest.RecordTime == ActiveLevel.TopTime) {
+                    row = personalRecords.PersonalBest;
+                }
+                if (ActiveLevel.TopRanks != "") {
+                    row.PlayerName = ActiveLevel.TopRanks;
+                }
+                if (row.PlayerName == "") {
+                    break;
+                }
+                row.Rank = 1;
+                row.RecordTime = ActiveLevel.TopTime;
+                bFallbackTop = true;
             }
 
             bPersonalOnPodium = bPersonalOnPodium || row.RecordTime == personalRecords.PersonalBest.RecordTime;
-            for (tiedIndex = 1; tiedIndex < class'BTClient_LevelReplication'.default.TopRecordTieSlots; ++tiedIndex) {
+            for (tiedIndex = 1; !bFallbackTop && tiedIndex < class'BTClient_LevelReplication'.default.TopRecordTieSlots; ++tiedIndex) {
                 tiedRecord = ActiveLevel.GetTopRecord(place, tiedIndex);
                 if (tiedRecord.Rank <= 0) {
                     break;
@@ -4183,7 +4413,7 @@ private function DrawTimerWidget(Canvas C)
     );
     C.DrawColor = WidgetTileColor;
     C.DrawColor.A = 120; // obj bg has 150
-    DrawTextWithBackground(C, timeText, timeColor, timerX, timerY, hudScale);
+    DrawTextWithBackground(C, timeText, timeColor, timerX, timerY, hudScale, false, true);
     DrawTimerObjectiveArrow(C, timerX - timerWidth*0.5 - timerHeight*0.8, timerY, timerHeight);
     C.Font = oldFont;
     C.Style = oldStyle;
@@ -4321,18 +4551,7 @@ private function DrawCountdownTargetLabel(Canvas C, float timerX, float timerY, 
     bodyWidth = labelX + labelWidth + paddingX - bodyX;
     bodyHeight = labelHeight + paddingY*2.0;
 
-    C.Style = 5;
-    C.DrawColor = WidgetTileColor;
-    C.DrawColor.A = byte(120.0*fade);
-    C.SetPos(bodyX, bodyY);
-    C.DrawTile(Texture'HudContent.Generic.HUD', bodyWidth, bodyHeight, 168, 211, 166, 44);
-
-    if (flash > 0.0) {
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.DrawColor.A = byte(70.0*flash);
-        C.SetPos(bodyX, bodyY);
-        C.DrawTile(Texture'HudContent.Generic.HUD', bodyWidth, bodyHeight, 168, 211, 166, 44);
-    }
+    DrawModernTimerBackdrop(C, bodyX, bodyY, bodyWidth, bodyHeight, fade, flash);
 
     C.DrawColor = labelColor;
     DrawMovementArrow(C, Round(arrowX), Round(arrowY), arrowPitch, !bLabelBelowTimer, false, 1.0);
@@ -4907,6 +5126,34 @@ private static function DrawFadedBackdrop(Canvas C, float x, float y, float widt
     C.DrawTile(Texture'HudContent.Generic.HUD', width, height, 168, 211, 166, 44);
 }
 
+private static function DrawModernTimerBackdrop(
+    Canvas C,
+    float x,
+    float y,
+    float width,
+    float height,
+    float opacity,
+    optional float flash)
+{
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (width <= 0.0 || height <= 0.0 || opacity <= 0.0) {
+        return;
+    }
+
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.Style = 5;
+    C.DrawColor = #0x000000FF;
+    C.DrawColor.A = byte((60.0 + 18.0*flash)*opacity);
+    C.SetPos(x, y);
+    C.DrawTile(Texture'TimerBackdropGradient', width, height, 0.0, 0.0, 512.0, 64.0);
+
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+}
+
 private function DrawTextWithBackground(
     Canvas C,
     string Text,
@@ -4914,7 +5161,8 @@ private function DrawTextWithBackground(
     float XO,
     float YO,
     float hudScale,
-    optional bool bAvoidMarkerArrows)
+    optional bool bAvoidMarkerArrows,
+    optional bool bModernBackdrop)
 {
     local float XL, YL, XL2, YL2;
     local float textX, textY;
@@ -4934,7 +5182,11 @@ private function DrawTextWithBackground(
     textX = Round(XO - XL*0.5);
     textY = Round(YO - YL*0.5);
 
-    DrawFadedBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2);
+    if (bModernBackdrop) {
+        DrawModernTimerBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2, 1.0);
+    } else {
+        DrawFadedBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2);
+    }
 
     C.DrawColor = Class'HUD'.default.BlackColor;
     C.DrawColor.A = TextColor.A;

@@ -58,6 +58,9 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
         }
     }
 
+    if (scorerController != none && BT.CheckPointHandler != none) {
+        BT.CheckPointHandler.CreditCheckpointObjective(scorer, client);
+    }
     super.ScoreObjective(scorer, score);
     if( scorer != none )
     {
@@ -118,6 +121,17 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     }
 }
 
+function bool CheckEndGame(PlayerReplicationInfo winner, string reason)
+{
+    if (!super.CheckEndGame(winner, reason)) {
+        return false;
+    }
+    if (BT.CheckPointHandler != none && BT.CheckPointHandler.UsesCheckpointLives()) {
+        BT.CheckPointHandler.Reset();
+    }
+    return true;
+}
+
 function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> damageType, vector HitLocation )
 {
     local Controller C;
@@ -157,7 +171,9 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             if( Killed.LastStartSpot != none
                 && (Level.TimeSeconds - 2.0 > Killed.LastStartTime || class<Suicided>(damageType) == none) )
             {
-                if (BT.CheckPointHandler == none || !BT.CheckPointHandler.IsClientSpawnPlayer(Killed))
+                if (BT.CheckPointHandler == none
+                    || (BT.CheckPointHandler.UsesCheckpointLives() && !BT.CheckPointHandler.IsCheckpointPractice(C))
+                    || !BT.CheckPointHandler.IsClientSpawnPlayer(Killed))
                 {
                     ++ TeamPlayerReplicationInfo(Killed.PlayerReplicationInfo).Suicides;
                     Killed.PlayerReplicationInfo.Deaths += 1;
@@ -180,8 +196,11 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
                     Level.Game.BroadcastDeathMessage( none, Killed.Controller, damageType );
                 }
             }
-            if (bSuicide && BT.CheckPointHandler != none) {
-                BT.CheckPointHandler.ClearMapCheckpointOnSuicide(C);
+            if (BT.CheckPointHandler != none) {
+                BT.CheckPointHandler.ClearDepletedCheckpoint(C);
+                if (bSuicide) {
+                    BT.CheckPointHandler.ClearMapCheckpointOnSuicide(C);
+                }
             }
             BT.CurMode.ModePlayerKilled( C );
             // Quick Respawn with no gibbing.
@@ -192,8 +211,11 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
         }
     }
     bPrevented = super.PreventDeath(Killed, Killer, damageType, HitLocation);
-    if (!bPrevented && bSuicide && BT.CheckPointHandler != none) {
-        BT.CheckPointHandler.ClearMapCheckpointOnSuicide(Killed.Controller);
+    if (!bPrevented && BT.CheckPointHandler != none) {
+        BT.CheckPointHandler.ClearDepletedCheckpoint(Killed.Controller);
+        if (bSuicide) {
+            BT.CheckPointHandler.ClearMapCheckpointOnSuicide(Killed.Controller);
+        }
     }
 
     return bPrevented;

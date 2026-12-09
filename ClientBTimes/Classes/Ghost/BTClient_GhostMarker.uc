@@ -1,8 +1,8 @@
 class BTClient_GhostMarker extends Actor;
 
 var int MoveIndex;
-// Normalized frame timestamp against the ghost's record duration.
-var float MoveTimeIndex;
+// Elapsed time in the recording when the ghost reached this marker.
+var float MarkerRecordTime;
 var Vector LastRenderScr;
 var float LastRenderTimeX;
 var float LastRecordTimeDelta;
@@ -10,7 +10,7 @@ var float LastRecordTimeDelta;
 replication
 {
     reliable if( bNetInitial )
-        MoveIndex, MoveTimeIndex;
+        MoveIndex, MarkerRecordTime;
 }
 
 defaultproperties

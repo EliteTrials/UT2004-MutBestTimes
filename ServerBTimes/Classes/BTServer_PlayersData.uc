@@ -37,7 +37,7 @@ struct sBTPlayerInfo
         RecentLostRecords,
         RecentSetRecords; // Legacy input for the one-time import.
 
-    var int RegisterDate, LastPlayedDate; // Deprecated packed dates, read only during migration.
+    var deprecated int RegisterDate, LastPlayedDate; // Deprecated packed dates, read only during migration.
     // Unix timestamp
     var int RegisteredAt, LastPlayedAt;
     var string LastIpAddress;

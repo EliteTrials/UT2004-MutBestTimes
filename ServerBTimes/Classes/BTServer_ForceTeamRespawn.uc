@@ -8,22 +8,23 @@ Event Trigger( Actor Other, Pawn EventInstigator )
 {
     local Controller    C;
     local Pawn          OldPawn;
+    local BTCheckpointHandler checkpointHandler;
+    local BTClient_ClientReplication client;
 
     if ( Role < Role_Authority || !Level.Game.IsA('ASGameInfo') )
         return;
 
-    // Clear all set checkpoints to prevent players from respawning back in order to cheat nearby objectives after a forced respawn.
-    if (MutBestTimes(Owner).CheckPointHandler != none) {
-        MutBestTimes(Owner).CheckPointHandler.ClearAssaultSpawnAreaCheckpoints();
-    }
+    checkpointHandler = MutBestTimes(Owner).CheckPointHandler;
 
     for ( C = Level.ControllerList; C != None; C = C.NextController )
     {
-        if ( (C.PlayerReplicationInfo != None) && !C.PlayerReplicationInfo.bOnlySpectator )
+        if (C.PlayerReplicationInfo != none && C.PlayerReplicationInfo.Team != none
+            && !C.PlayerReplicationInfo.bOnlySpectator && BTGhostController(C) == none)
         {
-            if( C.Pawn.IsA('BTClient_Ghost') )
-                continue;
-
+            client = none;
+            if (checkpointHandler != none) {
+                client = checkpointHandler.BeginForcedCheckpointRespawn(C);
+            }
 
             if( Vehicle(C.Pawn) != None )
                 Vehicle(C.Pawn).KDriverLeave( true );
@@ -46,6 +47,9 @@ Event Trigger( Actor Other, Pawn EventInstigator )
                 }
             }
             ASGameInfo(Level.Game).RespawnPlayer( C, false );
+            if (client != none) {
+                client.bForcedCheckpointRespawn = false;
+            }
         }
      }
 }

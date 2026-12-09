@@ -54,6 +54,8 @@ copy /Y "Resources\SpeedActionIcons.tga" "..\..\%compiledPackageName%\Resources\
 if errorlevel 1 exit /b 1
 copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resources\CheckpointDiscIcon.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\TimerBackdropGradient.tga" "..\..\%compiledPackageName%\Resources\TimerBackdropGradient.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL
 copy /Y "Resources\RecordGhostIcon.tga" "..\..\%compiledPackageName%\Resources\RecordGhostIcon.tga" >NUL
 copy /Y "Resources\DossierRatingIcon.tga" "..\..\%compiledPackageName%\Resources\DossierRatingIcon.tga" >NUL

@@ -864,6 +864,31 @@ final function InternalOnGhostEndPlay( BTGhostPlayback playback )
     }
 }
 
+final function RefreshPlayerTitle(BTClient_ClientReplication client)
+{
+    local int i;
+    local BTGhostPlayback playback;
+    local BTClient_GhostReplication replay;
+
+    for (i = 0; i < Ghosts.Length + CustomGhosts.Length; ++i) {
+        if (i < Ghosts.Length) {
+            playback = Ghosts[i];
+        } else {
+            playback = CustomGhosts[i - Ghosts.Length];
+        }
+        if (playback == none || playback.GhostPlayerId != client.PlayerId || playback.Controller == none) {
+            continue;
+        }
+        replay = playback.Controller.GhostReplication;
+        if (replay != none) {
+            replay.Title = client.Title;
+            replay.PersonalTitleEffectColor = client.PersonalTitleEffectColor;
+            replay.PersonalTitleEffectType = client.PersonalTitleEffectType;
+            replay.NetUpdateTime = Level.TimeSeconds - 1.0;
+        }
+    }
+}
+
 final function int FindCurrentGhostRecord(BTGhostSaver.sGhostInfo ghostInfo, out int mapIndex)
 {
     local int playerId, recordIndex;
