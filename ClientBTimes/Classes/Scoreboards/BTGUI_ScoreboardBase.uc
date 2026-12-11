@@ -56,7 +56,7 @@ defaultproperties
         OnMousePressed=FloatingMousePressed
         OnMouseRelease=FloatingMouseRelease
         ScalingType=SCALE_X
-        StyleName="BTHeader"
+        StyleName="BTTrialHeader"
     End Object
     t_WindowTitle=TitleBar
 }

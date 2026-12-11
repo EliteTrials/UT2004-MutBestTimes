@@ -252,7 +252,7 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
         return;
 
     RecordMapName = myQueryRI.MapName;
-    RecordPlayerName = class'GUIComponent'.static.StripColorCodes(myQueryRI.PlayerName);
+    RecordPlayerName = myQueryRI.PlayerName;
     RecordRank = myQueryRI.RecordRank;
     RecordTimeText = class'BTClient_Interaction'.static.FormatTimeCompact(myQueryRI.RecordTime);
     RecordDateText = class'BTClient_Interaction'.static.UnixDateToString(myQueryRI.RecordDate);
@@ -389,7 +389,7 @@ defaultproperties
         WinWidth=0.48
         WinLeft=0.51
         FontScale=FNS_Small
-        StyleName="BTButton"
+        StyleName="BTSecondaryButton"
         Caption="Race Ghost"
         OnClick=InternalOnClick
     end object
@@ -397,7 +397,7 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oWatchGhostButton
         FontScale=FNS_Small
-        StyleName="BTButton"
+        StyleName="BTSecondaryButton"
         Caption="Watch Ghost"
         OnClick=InternalOnClick
     End Object

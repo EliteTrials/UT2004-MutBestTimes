@@ -21,10 +21,13 @@ function InternalOnRendered(Canvas C)
 {
     local float width, height, iconSize, oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
+    local bool bHovered;
     local Color oldDrawColor, iconTint;
 
     width = ActualWidth();
     height = ActualHeight();
+    bHovered = Controller.MouseX >= ActualLeft() && Controller.MouseX <= ActualLeft() + width
+        && Controller.MouseY >= ActualTop() && Controller.MouseY <= ActualTop() + height;
     oldClipX = C.ClipX;
     oldClipY = C.ClipY;
     oldOrgX = C.OrgX;
@@ -37,22 +40,36 @@ function InternalOnRendered(Canvas C)
     C.SetOrigin(ActualLeft(), ActualTop());
     C.SetClip(width, height);
     if (bSelected) {
-        C.Style = 1;
-        C.DrawColor = #0x0D4553FF;
+        C.Style = 5;
+        C.DrawColor = #0x1B568AC8;
         C.SetPos(0, 0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
-        C.DrawColor = #0x2CCB90FF;
+        C.DrawTileClipped(Texture'TabButtonFade', width, height, 0, 0, 512, 64);
+    }
+    if (bHovered) {
+        C.Style = 5;
+        C.DrawColor = #0x2F8FC058;
         C.SetPos(0, 0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', 4, height, 0, 0, 1, 1);
-        C.DrawColor = #0x173B43FF;
-        C.SetPos(4, 0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
+        C.DrawTileClipped(Texture'TabButtonFade', width, height, 0, 0, 512, 64);
+    }
+
+    if (bSelected) {
+        C.Style = 5;
+        C.DrawColor = #0xE8B548FF;
+        C.SetPos(width - 3.0, 0.0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 3.0, height, 0.0, 0.0, 1.0, 1.0);
+    } else if (bHovered) {
+        C.Style = 5;
+        C.DrawColor = #0x2889B9D0;
+        C.SetPos(width - 2.0, 0.0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, height, 0.0, 0.0, 1.0, 1.0);
     }
 
     if (Icon != none) {
         iconSize = FMin(width, height) * 0.88;
         if (bSelected) {
             iconTint = #0xFFD166FF;
+        } else if (MenuState == MSAT_Watched) {
+            iconTint = #0xE5F5FFFF;
         } else {
             iconTint = #0xAFCBD6FF;
         }

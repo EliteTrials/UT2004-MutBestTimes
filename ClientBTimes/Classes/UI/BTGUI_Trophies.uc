@@ -14,8 +14,9 @@ var automated GUIVertImageListBox TrophiesListBox;
 var automated GUIImage DetailsImage;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 
-var private int SelectedTrophyIndex, ObservedTrophyCount;
+var private int SelectedTrophyIndex, ObservedTrophyCount, HoveredTrophyIndex;
 var private string ObservedFirstTrophyTitle, ObservedLastTrophyTitle;
+var private float TrophyHoverStartedAt;
 
 final static preoperator Color #(int rgbInt)
 {
@@ -71,6 +72,8 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     TrophiesListBox.List.OnDrawItem = InternalOnDrawTrophyItem;
     TrophiesListBox.List.OnChange = InternalOnTrophySelected;
     TrophiesListBox.List.OnPreDraw = InternalOnTrophyListPreDraw;
+    TrophiesListBox.List.bDrawSelectionBorder = false;
+    HoveredTrophyIndex = -1;
 
 }
 
@@ -119,7 +122,22 @@ private function RefreshTrophyList()
 
 function bool InternalOnTrophyListPreDraw(Canvas C)
 {
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
     RefreshTrophyList();
+    list = TrophiesListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredTrophyIndex) {
+        HoveredTrophyIndex = hoveredItem;
+        TrophyHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
     return false;
 }
 
@@ -142,6 +160,8 @@ function InternalOnDrawTrophyItem(Canvas C, int Item, float X, float Y, float W,
 {
     local GUIVertImageList list;
     local int listIndex, relativeItem;
+    local bool bHovered;
+    local float hoverAge;
 
     if (CRI == none || Item < 0 || Item >= CRI.Trophies.Length) {
         return;
@@ -158,12 +178,15 @@ function InternalOnDrawTrophyItem(Canvas C, int Item, float X, float Y, float W,
     Y = list.ClientBounds[1] + (relativeItem / list.NoVisibleCols) * list.ItemHeight + list.VertBorder * 0.5;
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
+    bHovered = (Item == HoveredTrophyIndex);
+    hoverAge = PlayerOwner().Level.TimeSeconds - TrophyHoverStartedAt;
     if (W <= 0 || H <= 0) {
         return;
     }
 
     class'BTStaticUtils'.static.DrawTrophyCard(C, TrophyIcon,
-        class'BTStaticUtils'.static.TrophyCardTitle(CRI.Trophies[Item].Title), X, Y, W, H, true, bSelected || bPending);
+        class'BTStaticUtils'.static.TrophyCardTitle(CRI.Trophies[Item].Title), X, Y, W, H,
+        true, bSelected || bPending, false, "", "", "", none, bHovered, hoverAge);
 }
 
 function bool InternalOnDrawDetails(Canvas C)
@@ -359,7 +382,7 @@ defaultproperties
 
     begin object class=GUIButton Name=oExchange
         Caption="Exchange Trophies"
-        StyleName="BTButton"
+        StyleName="BTPrimaryButton"
         WinLeft=0.170000
         WinTop=0.860000
         WinWidth=0.310000

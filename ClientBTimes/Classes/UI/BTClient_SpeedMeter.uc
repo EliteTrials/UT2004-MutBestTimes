@@ -78,6 +78,16 @@ static final function Pawn GetMovementPawn(PlayerController player)
     return target;
 }
 
+final function Clear()
+{
+    SamplePawn = none;
+    PendingAction = SA_None;
+    SpeedDeltas.Length = 0;
+    LandingMetrics.Length = 0;
+    LandedAt = -1.0;
+    ResetFlight();
+}
+
 final function Update(
     PlayerController player,
     float deltaTime,

@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 887;
+const BTClientBuildRevision = 975;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -34,8 +34,8 @@ var private BTClient_MutatorReplicationInfo     MRI;                            
 var private HUD                                 myHUD;
 var private BTClient_Config                     BTConfig;                            // Object to Config, set on Initialized()
 var private BTClient_ClientReplication          SpectatedClient;                    // Set by PostRender(), used for showing the record timer of other players...
-var private transient PlayerReplicationInfo LastSpectatedPRI;
-var private transient float SpectatedPRIValidUntil;
+var private transient PlayerReplicationInfo     LastSpectatedPRI;
+var private transient float                     SpectatedPRIValidUntil;
 var private BTClient_LevelReplication           ActiveLevel;
 var private BTClient_LevelReplication           LocalPlayingLevel;
 var private float                               LevelEntryNoticeUntil, LevelPodNoticeRevealAt, NextUseKeyLookup;
@@ -660,9 +660,48 @@ private function ShowCompetitorPanel(class<GUITabPanel> panelClass)
     }
 }
 
-event Tick( float DeltaTime )
+private function TickProMode()
 {
     local xPawn p;
+
+    foreach ViewportOwner.Actor.DynamicActors( class'xPawn', p )
+    {
+        if( p.PlayerReplicationInfo == none )
+        {
+            continue;
+        }
+
+        if( p == ViewportOwner.Actor.ViewTarget )
+        {
+            if( p.bHidden )
+            {
+                p.SoundVolume = p.default.SoundVolume;
+                p.bHidden = false;
+            }
+            continue;
+        }
+
+        if( !p.bHidden )
+        {
+            p.SoundVolume = 0;
+            p.bHidden = true;
+            bPromodeWasPerformed = true;
+        }
+        else if( !BTConfig.bProfesionalMode && bPromodeWasPerformed )
+        {
+            p.SoundVolume = p.default.SoundVolume;
+            p.bHidden = false;
+        }
+    }
+
+    if( bPromodeWasPerformed && !BTConfig.bProfesionalMode )
+    {
+        bPromodeWasPerformed = false;
+    }
+}
+
+event Tick( float DeltaTime )
+{
     local BTClient_LevelReplication lastActiveLevel;
     local GUIController controller;
 
@@ -676,42 +715,8 @@ event Tick( float DeltaTime )
             ReplaceVotingMenu();
         }
 
-        if( BTConfig != none && (BTConfig.bProfesionalMode || bPromodeWasPerformed) )
-        {
-            foreach ViewportOwner.Actor.DynamicActors( class'xPawn', p )
-            {
-                if( p.PlayerReplicationInfo == none )
-                {
-                    continue;
-                }
-
-                if( p == ViewportOwner.Actor.ViewTarget )
-                {
-                    if( p.bHidden )
-                    {
-                        p.SoundVolume = p.default.SoundVolume;
-                        p.bHidden = false;
-                    }
-                    continue;
-                }
-
-                if( !p.bHidden )
-                {
-                    p.SoundVolume = 0;
-                    p.bHidden = true;
-                    bPromodeWasPerformed = true;
-                }
-                else if( !BTConfig.bProfesionalMode && bPromodeWasPerformed )
-                {
-                    p.SoundVolume = p.default.SoundVolume;
-                    p.bHidden = false;
-                }
-            }
-
-            if( bPromodeWasPerformed && !BTConfig.bProfesionalMode )
-            {
-                bPromodeWasPerformed = false;
-            }
+        if( BTConfig != none && (BTConfig.bProfesionalMode || bPromodeWasPerformed) ) {
+            TickProMode();
         }
 
         // Look for our ClientReplication object
@@ -746,14 +751,19 @@ event Tick( float DeltaTime )
             MRI.CR.UpdateRunTimerClock();
         }
         if (BTClient_GhostReplication(SpectatedClient) != none && BTClient_Ghost(ViewportOwner.Actor.ViewTarget) != none
-            && (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows || BTConfig.bDisplayFireRate)) {
+            && (BTConfig.bDisplayDodgeTiming ||
+                BTConfig.bShowDodgeDirectionalArrows ||
+                BTConfig.bDisplayFireRate)) {
             BTClient_GhostReplication(SpectatedClient).UpdateReplayMetrics(
                 BTClient_Ghost(ViewportOwner.Actor.ViewTarget),
                 BTConfig.bShowDodgeDirectionalArrows || BTConfig.bDisplayDodgeTiming
             );
         }
-        if (BTConfig.bDisplaySpeed || BTConfig.bDisplaySpeedZUnit || BTConfig.bDisplayJumpTiming
-            || BTConfig.bShowDoubleJumpWindow || BTConfig.bDisplayLandingDistance) {
+        if (BTConfig.bDisplaySpeed ||
+            BTConfig.bDisplaySpeedZUnit ||
+            BTConfig.bDisplayJumpTiming ||
+            BTConfig.bShowDoubleJumpWindow ||
+            BTConfig.bDisplayLandingDistance) {
             if (SpeedMeter == none) {
                 SpeedMeter = new(self) class'BTClient_SpeedMeter';
             }
@@ -761,10 +771,21 @@ event Tick( float DeltaTime )
         } else {
             SpeedMeter = none;
         }
-        // Dodge timing consumes the pawn's completed dodge direction.
-        TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
-        TrackWeaponCooldown(ViewportOwner.Actor);
-        RelayWeaponCooldown(MRI.CR);
+
+        if (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows) {
+            // Dodge timing consumes the pawn's completed dodge direction.
+            TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
+        } else if (ViewportOwner.Actor.Level.NetMode == NM_Standalone) {
+            DodgeTiming = none;
+        }
+
+        if (BTConfig.bDisplayFireRate || ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
+            TrackWeaponCooldown(ViewportOwner.Actor);
+        }
+
+        if (ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
+            RelayWeaponCooldown(MRI.CR);
+        }
 
         lastActiveLevel = ActiveLevel;
         ActiveLevel = GetCurrentLevel();
@@ -867,10 +888,6 @@ private function TrackDodgeTiming(PlayerController player, BTClient_ClientReplic
 {
     local int packed, deltaMilliseconds;
 
-    if (!BTConfig.bDisplayDodgeTiming && !BTConfig.bShowDodgeDirectionalArrows && player.Level.NetMode == NM_Standalone) {
-        DodgeTiming = none;
-        return;
-    }
     if (DodgeTiming == none) {
         DodgeTiming = new(self) class'BTClient_DodgeTiming';
     }
@@ -923,8 +940,7 @@ private function TrackWeaponCooldown(PlayerController player)
     local float now, deadline;
     local bool bWeaponChanged, bFired;
 
-    if ((BTConfig.bDisplayFireRate || player.Level.NetMode != NM_Standalone)
-        && player.Pawn != none
+    if (player.Pawn != none
         && player.Pawn.Health > 0
         && player.ViewTarget == player.Pawn) {
         weapon = player.Pawn.Weapon;
@@ -979,10 +995,6 @@ private function TrackWeaponCooldown(PlayerController player)
 private function RelayWeaponCooldown(BTClient_ClientReplication client)
 {
     local float now, readyAt;
-
-    if (client.Level.NetMode == NM_Standalone) {
-        return;
-    }
 
     now = client.Level.TimeSeconds;
     readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
@@ -1593,6 +1605,7 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ListSelection', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CategorySelection', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Header', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_TrialHeader', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Footer', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Label', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY2EditBox', true );
@@ -1601,7 +1614,8 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CheckBox', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY2SectionHeaderTop', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_Button', true );
-    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_PlayButton', true);
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_SecondaryButton', true);
+    GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_PrimaryButton', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_TabButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CloseButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ContextMenu', true );
@@ -1803,7 +1817,15 @@ private function ModifyMenu()
 
 event NotifyLevelChange()
 {
+    local int i;
+
     super.NotifyLevelChange();
+    if (DodgeTiming != none) {
+        DodgeTiming.Clear();
+    }
+    if (SpeedMeter != none) {
+        SpeedMeter.Clear();
+    }
     bOpenedArrivalBriefing = false;
     NextArrivalBriefingAttempt = 0.0;
     LocalGamePanel = none;
@@ -1815,16 +1837,29 @@ event NotifyLevelChange()
     SpectatedPRIValidUntil = 0.0;
     ActiveLevel = none;
     LocalPlayingLevel = none;
+    ElapsedTimerLevel = none;
+    ElapsedTimerClient = none;
+    CountdownTickLevel = none;
+    CountdownTickClient = none;
+    CountdownSoundLevel = none;
     HUDRecordFlashLevel = none;
     HUDRecordFlashBaselineAt = 0.0;
     bHUDRecordFlashBaselineInitialized = false;
     ResetHUDRecordFlashTracking();
+    for (i = 0; i < HUDRecordFlags.Length; ++i) {
+        HUDRecordFlags[i].Flag = none;
+    }
+    HUDRecordFlags.Length = 0;
     LevelEntryNoticeUntil = 0.0;
     LevelPodNoticeRevealAt = 0.0;
     bLevelPodNoticePending = false;
     NextUseKeyLookup = 0.0;
     LevelUseKey = "";
+    for (i = 0; i < KeyPickupsList.Length; ++i) {
+        KeyPickupsList[i] = none;
+    }
     KeyPickupsList.Length = 0;
+    CooldownWeapon = none;
     DodgeTiming = none;
     SpeedMeter = none;
     Master.RemoveInteraction( self );
@@ -1832,6 +1867,8 @@ event NotifyLevelChange()
     // Restore the objective completed message!
     class'Message_Awards'.default.bComplexString = true;
     class'Message_Awards'.default.PosY = 0.242;
+    Master = none;
+    ViewportOwner = none;
 }
 
 final function Color GetFadingColor( color FadingColor )
@@ -3649,7 +3686,7 @@ function PostRender( Canvas C )
 
 private function DrawQuickStartCountdown(Canvas C, PlayerController player)
 {
-    local float age, progress, size, oldScaleX, oldScaleY, oldX, oldY, oldYL, scale;
+    local float age, progress, flash, fade, size, oldScaleX, oldScaleY, oldX, oldY, oldYL, scale;
     local Color tint, oldColor;
     local Font oldFont;
     local byte oldStyle;
@@ -3666,9 +3703,13 @@ private function DrawQuickStartCountdown(Canvas C, PlayerController player)
 
     scale = FClamp(BTConfig.GetHUDScale(player, BTConfig.NotificationsHUDScale), 0.75, 1.5);
     progress = FClamp(age/0.55, 0.0, 1.0);
-    size = 1.0 + 0.65*(1.0 - progress)*(1.0 - progress);
-    tint = C.MakeColor(255, byte(210.0 + 45.0*progress), byte(100.0 + 155.0*progress),
-        byte(255.0*FClamp((1.0 - age)/0.16, 0.0, 1.0)));
+    size = 1.0 + 0.35*(1.0 - progress)*(1.0 - progress);
+    flash = FClamp(1.0 - age/0.16, 0.0, 1.0);
+    fade = FClamp((1.0 - age)/0.30, 0.0, 1.0);
+    tint = class'BTStaticUtils'.default.RacingBestTimeColor;
+    tint.G = byte(FMin(255.0, float(tint.G) + 46.0*flash));
+    tint.B = byte(FMin(255.0, float(tint.B) + 151.0*flash));
+    tint.A = byte(255.0*FClamp((1.0 - age)/0.16, 0.0, 1.0));
 
     oldFont = C.Font;
     oldColor = C.DrawColor;
@@ -3681,13 +3722,14 @@ private function DrawQuickStartCountdown(Canvas C, PlayerController player)
     bOldCenter = C.bCenter;
     bOldForceAlpha = C.bForceAlpha;
 
-    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 2.0, true, scale);
+    C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 3.0, true, scale);
     C.FontScaleX = size;
     C.FontScaleY = size;
     C.Style = 5;
     C.bCenter = false;
     C.bForceAlpha = false;
-    DrawTextWithBackground(C, string(MRI.CR.QuickStartCountdown), tint, C.ClipX*0.5, C.ClipY*0.5, scale);
+    DrawTextWithBackground(C, string(MRI.CR.QuickStartCountdown), tint,
+        C.ClipX*0.5, C.ClipY*0.5, scale, false, true, fade);
 
     C.Font = oldFont;
     C.DrawColor = oldColor;
@@ -3711,13 +3753,13 @@ private function DrawCheckpointLifeNotice(Canvas C, PlayerController player)
     local string headline, detail;
 
     age = player.Level.TimeSeconds - MRI.CR.CheckpointLifeNoticeAt;
-    if (age < 0.0 || age >= 1.65) {
+    if (age < 0.0 || age >= 3.65) {
         MRI.CR.bShowCheckpointLifeNotice = false;
         return;
     }
 
     scale = FClamp(BTConfig.GetHUDScale(player, BTConfig.NotificationsHUDScale), 0.75, 1.5);
-    opacity = FClamp(age/0.08, 0.0, 1.0)*FClamp((1.65 - age)/0.38, 0.0, 1.0);
+    opacity = FClamp(age/0.08, 0.0, 1.0)*FClamp((3.65 - age)/0.38, 0.0, 1.0);
     flash = FClamp(1.0 - age/0.28, 0.0, 1.0);
     if (MRI.CR.bCheckpointLifeEarned) {
         headline = "+1 checkpoint life";
@@ -3726,8 +3768,13 @@ private function DrawCheckpointLifeNotice(Canvas C, PlayerController player)
         headline = "Checkpoint used";
         accent = C.MakeColor(179, 223, 242, byte(255.0*opacity));
     }
-    detail = string(MRI.CR.CheckpointLifeNoticeCount)
-        @ Eval(MRI.CR.CheckpointLifeNoticeCount == 1, "life remaining", "lives remaining");
+    if (!MRI.CR.bCheckpointLifeEarned && MRI.CR.CheckpointLifeNoticeCount == 0) {
+        headline = "Checkpoint depleted";
+        detail = "";
+    } else {
+        detail = string(MRI.CR.CheckpointLifeNoticeCount)
+            @ Eval(MRI.CR.CheckpointLifeNoticeCount == 1, "life remaining", "lives remaining");
+    }
 
     oldFont = C.Font;
     oldColor = C.DrawColor;
@@ -4112,11 +4159,12 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
         || checkpointInfo.bCheckpointWillRespawn
         || checkpointInfo.CheckpointUses > 0)) {
         if (checkpointInfo.CheckpointLivesRemaining >= 0) {
-            bShowLives = true;
-            countText = string(checkpointInfo.CheckpointLivesRemaining)
-                @ Eval(checkpointInfo.CheckpointLivesRemaining == 1, "life", "lives");
             if (checkpointInfo.CheckpointLivesRemaining == 0) {
                 label = "Checkpoint depleted";
+            } else {
+                countText = string(checkpointInfo.CheckpointLivesRemaining)
+                    @ Eval(checkpointInfo.CheckpointLivesRemaining == 1, "life", "lives");
+                bShowLives = true;
             }
         } else {
             countText = string(checkpointInfo.CheckpointUses);
@@ -5162,10 +5210,11 @@ private function DrawTextWithBackground(
     float YO,
     float hudScale,
     optional bool bAvoidMarkerArrows,
-    optional bool bModernBackdrop)
+    optional bool bModernBackdrop,
+    optional float modernBackdropOpacity)
 {
     local float XL, YL, XL2, YL2;
-    local float textX, textY;
+    local float textX, textY, backdropOpacity;
     local bool oldNoSmooth;
 
     oldNoSmooth = C.bNoSmooth;
@@ -5183,7 +5232,11 @@ private function DrawTextWithBackground(
     textY = Round(YO - YL*0.5);
 
     if (bModernBackdrop) {
-        DrawModernTimerBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2, 1.0);
+        backdropOpacity = FClamp(modernBackdropOpacity, 0.0, 1.0);
+        if (modernBackdropOpacity <= 0.0) {
+            backdropOpacity = 1.0;
+        }
+        DrawModernTimerBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2, backdropOpacity);
     } else {
         DrawFadedBackdrop(C, XO - XL2*0.5, YO - YL2*0.5, XL2, YL2);
     }

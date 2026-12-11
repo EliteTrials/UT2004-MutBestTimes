@@ -4,17 +4,36 @@ class BTGUI_PersonalTitlePicker extends BTGUI_ComboBox
 
 var private BTClient_ClientReplication Client;
 var private int ListRevision;
+var private int HoveredTitleOption;
+var private float TitleHoverStartedAt;
 
 event InitComponent(GUIController InController, GUIComponent InOwner)
 {
     super.InitComponent(InController, InOwner);
     Edit.OnDraw = DrawWornTitle;
     List.OnDrawItem = DrawTitleOption;
+    List.OnPreDraw = UpdateTitleHover;
     List.OnKeyEvent = HandleListKey;
     class'BTStaticUtils'.static.ApplyCompactScrollBars(MyListBox, InController);
     MyListBox.MyScrollBar.MinGripPixels = 26;
     MyListBox.OnDraw = DrawDropdownBackdrop;
+    HoveredTitleOption = -1;
     DisableMe();
+}
+
+private function bool UpdateTitleHover(Canvas C)
+{
+    local int hoveredItem;
+
+    hoveredItem = -1;
+    if (List.IsInClientBounds() && List.ItemsPerPage > 0) {
+        hoveredItem = List.CalculateIndex(true);
+    }
+    if (hoveredItem != HoveredTitleOption) {
+        HoveredTitleOption = hoveredItem;
+        TitleHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
 }
 
 private function bool DrawDropdownBackdrop(Canvas C)
@@ -187,11 +206,18 @@ private function DrawTitleOption(Canvas C, int item, float x, float y, float w, 
     local GUIStyles titleStyle;
     local Color titleColor;
     local BTClient_ClientReplication.ETitleEffectType effectType;
+    local bool bHovered;
+    local float hoverAge, bracketStretch;
 
+    bHovered = (item == HoveredTitleOption);
+    hoverAge = PlayerOwner().Level.TimeSeconds - TitleHoverStartedAt;
     titleStyle = List.Style;
     if (bSelected) {
         titleStyle = List.SelectedStyle;
         titleStyle.Draw(C, List.MenuState, x, y, w, h);
+    }
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAt(C, x, y, w, h);
     }
     titleColor = titleStyle.FontColors[List.MenuState];
     rowData = List.GetExtraAtIndex(item);
@@ -204,6 +230,13 @@ private function DrawTitleOption(Canvas C, int item, float x, float y, float w, 
     }
     DrawTitle(C, titleStyle, List.MenuState, List.FontScale, x, y, w, h,
         List.GetItemAtIndex(item), titleColor, effectType);
+    if (bSelected || bPending || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionBracketsAt(C, x, y, w, h, bracketStretch);
+    }
 }
 
 private function DrawTitle(

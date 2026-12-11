@@ -88,6 +88,15 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
     }
 }
 
+function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
+{
+    local name outTargetAchievementId;
+
+    if (AchievementsManager.TestMapTrigger(outTargetAchievementId, playSeconds)) {
+        PDatManager.ProgressAchievementByID(playerIndex, outTargetAchievementId);
+    }
+}
+
 function PlayerCompletedObjective( PlayerController player, BTClient_ClientReplication LRI, float score )
 {
 }

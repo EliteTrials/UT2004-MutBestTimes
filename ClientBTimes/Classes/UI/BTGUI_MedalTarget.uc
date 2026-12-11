@@ -8,7 +8,9 @@ var private automated GUIButton PinnedButton, PinButton, PlayButton, RefreshButt
 var private BTClient_ClientReplication Client;
 var private array<BTClient_ClientReplication.sMedalTargetRow> Rows;
 var private int QueryId, ActionId, Page, PageCount, Total, PendingPage, DifficultyCount;
+var private int HoveredTrialIndex;
 var private float LastRequest, RequestDeadline;
+var private float TrialHoverStartedAt;
 var private byte PendingAction;
 var private int PendingPinRow;
 var private bool bActive, bPinnedOnly, bQueued, bUpdatingFilters, bScrollLoadFailed;
@@ -33,6 +35,8 @@ function InitComponent(GUIController inController, GUIComponent inOwner)
     Trials.List.GetItemHeight = TrialHeight;
     Trials.List.OnChange = SelectionChanged;
     Trials.List.OnDblClick = UseAction;
+    Trials.List.OnPreDraw = UpdateTrialHover;
+    HoveredTrialIndex = -1;
     class'BTStaticUtils'.static.ApplyCompactScrollBar(Trials.MyScrollBar, inController);
     UpdateButtons();
 }
@@ -221,7 +225,8 @@ private function UpdateButtons()
     if (bReady) {
         PinButton.Caption = Eval(Rows[selected].bPinned, "Unpin", "Pin Trial");
         PlayButton.Caption = Eval(Rows[selected].bHere || PlayerOwner().Level.NetMode == NM_Standalone, "Play", "Vote");
-        PlayButton.Style = Controller.GetStyle(Eval(PlayButton.Caption == "Play", "BTPlayButton", "BTButton"), PlayButton.FontScale);
+        PlayButton.StyleName = Eval(PlayButton.Caption == "Play", "BTSecondaryButton", "BTButton");
+        PlayButton.Style = Controller.GetStyle(PlayButton.StyleName, PlayButton.FontScale);
     }
 }
 
@@ -327,6 +332,21 @@ private function float TrialHeight(Canvas C)
     return FClamp(Trials.ActualHeight()*0.0825, 39.0, 58.0);
 }
 
+private function bool UpdateTrialHover(Canvas C)
+{
+    local int hoveredItem;
+
+    hoveredItem = -1;
+    if (Trials.List.IsInClientBounds() && Trials.List.ItemsPerPage > 0) {
+        hoveredItem = Trials.List.CalculateIndex(true);
+    }
+    if (hoveredItem != HoveredTrialIndex) {
+        HoveredTrialIndex = hoveredItem;
+        TrialHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
+}
+
 private function DrawTrial(Canvas C, int item, float x, float y, float w, float h, bool bSelected, bool bPending)
 {
     local BTClient_ClientReplication.sMedalTargetRow row;
@@ -334,7 +354,8 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     local Font oldFont, rowFont, detailFont;
     local Color oldColor;
     local byte oldStyle;
-    local float targetX, textWidth, textHeight, upgrade, detailY;
+    local float targetX, textWidth, textHeight, upgrade, detailY, hoverAge, bracketStretch;
+    local bool bHovered;
     local Color medalColor;
     local string text, medalName, upgradeText;
 
@@ -342,6 +363,8 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
         return;
     }
     row = Rows[item];
+    bHovered = (item == HoveredTrialIndex);
+    hoverAge = PlayerOwner().Level.TimeSeconds - TrialHoverStartedAt;
     oldFont = C.Font;
     oldColor = C.DrawColor;
     oldStyle = C.Style;
@@ -349,19 +372,20 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     rowFont = menuFont.GetFont(Controller.ResX);
     detailFont = menuFont.GetFont(int(Controller.ResX*0.80));
     C.Font = rowFont;
+    y += 2.0;
+    h -= 2.0;
     detailY = Round(y + h*0.56);
-    C.Style = 5;
-    C.DrawColor = #0x0D2236FF;
-    if (item % 2 != 0) {
-        C.DrawColor = #0x142E43FF;
-    }
-    if (bSelected || bPending) {
-        C.DrawColor = #0x24495DFF;
-    }
+    C.Style = 1;
     C.SetPos(x, y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', w, h - 2, 0, 0, 1, 1);
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, x, y, h - 2);
+    C.DrawColor = #0x10253AFF;
+    if (bSelected || bPending) {
+        C.DrawColor = #0x203A50FF;
+    }
+    C.Style = 5;
+    C.DrawTile(Texture'BTScoreBoardBG', w, h, 0, 0, 256, 256);
+    C.Style = 1;
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAt(C, x, y, w, h);
     }
 
     targetX = x + w*0.72;
@@ -412,6 +436,14 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     C.DrawColor = medalColor;
     C.SetPos(FMax(targetX, x + w - textWidth - 12), detailY);
     C.DrawTextClipped(text);
+
+    if (bSelected || bPending || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, x, y, w, h, bracketStretch);
+    }
     C.Font = oldFont;
     C.DrawColor = oldColor;
     C.Style = oldStyle;
@@ -485,7 +517,7 @@ defaultproperties
     RefreshButton=oRefreshButton
 
     Begin Object Class=GUIListBox Name=oTargetTrials
-        StyleName="BTMultiColumnList"
+        StyleName="NoBackground"
         SelectedStyleName="BTListSelection"
         bVisibleWhenEmpty=true
         WinLeft=0.015

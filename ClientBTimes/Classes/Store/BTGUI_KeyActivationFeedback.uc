@@ -31,7 +31,7 @@ defaultproperties
     WinWidth=0.32
     WinHeight=0.24
 
-    WindowName="Key Activation"
+    WindowName="BestTimes Key Activation"
     bAllowedAsLast=true
 
     Begin Object Class=GUIScrollTextBox Name=oMessage

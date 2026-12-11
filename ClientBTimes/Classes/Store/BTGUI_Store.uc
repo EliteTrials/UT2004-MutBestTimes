@@ -18,8 +18,8 @@ var() protected editinline BTClient_ClientReplication CRI;
 
 var private automated BTGUI_PawnPreviewComponent PawnPreview;
 var private automated GUILabel EmptyItemsLabel, PreviewTitle;
-var private int PreviewItemIndex;
-var private float PreviewRequestAt;
+var private int PreviewItemIndex, HoveredStoreItemIndex;
+var private float PreviewRequestAt, StoreHoverStartedAt;
 
 event Free()
 {
@@ -63,12 +63,7 @@ function PostInitPanel()
 
 private function ApplyButtonStyle(GUIButton button)
 {
-    if (button == none) {
-        return;
-    }
-
-    button.StyleName = "BTButton";
-    button.Style = Controller.GetStyle("BTButton", button.FontScale);
+    button.Style = Controller.GetStyle(button.StyleName, button.FontScale);
 }
 
 function ShowPanel(bool bShow)
@@ -262,11 +257,13 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
 {
     super.InitComponent( MyController, MyOwner );
+    HoveredStoreItemIndex = -1;
     ItemsSearchBox.OnChange = InternalOnFilterChanged;
     lb_ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
     lb_ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
     lb_ItemsListBox.List.OnRightClick = InternalOnListRightClick;
     lb_ItemsListBox.List.bAllowEmptyItems = true;
+    lb_ItemsListBox.List.bDrawSelectionBorder = false;
     lb_ItemsListBox.List.OnDblClick = InternalOnDblClick;
     CategoriesListBox.ResolveCategoryIcon = GetCategoryIcon;
 }
@@ -369,11 +366,25 @@ private function int GetPreviewItemIndex()
 
 private function bool InternalOnPreviewPreDraw(Canvas C)
 {
+    local GUIVertImageList list;
     local int itemIndex;
+    local int hoverPosition, hoveredItem;
     local float now;
 
     if (CRI == none || !bVisible) {
         return false;
+    }
+    list = lb_ItemsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredStoreItemIndex) {
+        HoveredStoreItemIndex = hoveredItem;
+        StoreHoverStartedAt = PlayerOwner().Level.TimeSeconds;
     }
     itemIndex = GetPreviewItemIndex();
     if (itemIndex < 0 || itemIndex >= CRI.Items.Length) {
@@ -439,6 +450,8 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
     local BTClient_ClientReplication.sStoreItemClient storeItem;
     local GUIVertImageList list;
     local int itemIndex, rarity;
+    local bool bHovered;
+    local float hoverAge;
 
     list = lb_ItemsListBox.List;
     if (CRI == none || item < 0 || item >= list.Elements.Length) {
@@ -448,6 +461,8 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
     if (itemIndex < 0 || itemIndex >= CRI.Items.Length) {
         return;
     }
+    bHovered = (itemIndex == HoveredStoreItemIndex);
+    hoverAge = PlayerOwner().Level.TimeSeconds - StoreHoverStartedAt;
 
     storeItem = CRI.Items[itemIndex];
     rarity = Clamp(storeItem.Rarity, 0, 6);
@@ -490,7 +505,7 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
         }
     }
 
-    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H, bSelected || bPending, card);
+    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H, bSelected || bPending, card, bHovered, hoverAge);
 }
 
 #include classes/BTColorHashUtil.uci
@@ -674,7 +689,7 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oBuy
         Caption="Buy"
-        StyleName="BTButton"
+        StyleName="BTSecondaryButton"
         WinLeft=0.720
         WinTop=0.828
         WinWidth=0.265

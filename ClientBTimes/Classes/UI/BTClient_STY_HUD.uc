@@ -3,11 +3,13 @@ class BTClient_STY_HUD extends GUI2Styles;
 defaultproperties
 {
 	KeyName="BTHUD"
+
 	Images(0)=Texture'BTScoreBoardBG'
 	Images(1)=Texture'BTScoreBoardBG'
 	Images(2)=Texture'BTScoreBoardBG'
 	Images(3)=Texture'BTScoreBoardBG'
 	Images(4)=Texture'BTScoreBoardBG'
+
 	ImgColors(0)=(B=18,G=12,R=12,A=170)
     ImgColors(1)=(B=18,G=12,R=12,A=170)
     ImgColors(2)=(B=18,G=12,R=12,A=170)

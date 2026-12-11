@@ -78,7 +78,7 @@ private function bool CancelVote(GUIComponent sender)
 
 defaultproperties
 {
-    WindowName="Choose Game Mode"
+    WindowName="BestTimes Choose Game Mode"
     WinLeft=0.30
     WinTop=0.35
     WinWidth=600

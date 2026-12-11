@@ -18,11 +18,14 @@ static final function Draw(
     float W,
     float H,
     bool bSelected,
-    out ItemCardContent card)
+    out ItemCardContent card,
+    optional bool bHovered,
+    optional float hoverAge)
 {
     local Color accent, oldColor;
     local Font oldFont;
     local float iconSize, textW, textH;
+    local float bracketStretch;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY, oldCurX, oldCurY;
     local int row;
     local byte oldStyle;
@@ -59,21 +62,19 @@ static final function Draw(
     C.DrawColor = #0x102B40FF;
     if (bSelected) {
         C.DrawColor = #0x20465BFF;
+    } else if (bHovered) {
+        C.DrawColor = #0x173B57FF;
     }
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFill(C, W, H);
+    }
 
     accent = #0x28576CFF;
     if (card.bMarked) {
         accent = #0x31C795FF;
     }
-    if (bSelected) {
-        accent = #0xFFCD32FF;
-    }
-    C.DrawColor = accent;
-    C.SetPos(0, 0);
-    C.DrawBox(C, W - 1.0, H - 1.0);
-
     C.StrLen("T", textW, textH);
     iconSize = FMin(70.0, FMin(W - 16.0, H - 3.0*textH - 20.0));
     if (card.Icon != none && iconSize > 8.0) {
@@ -100,6 +101,19 @@ static final function Draw(
         C.DrawColor = card.StatusTint;
     }
     C.DrawTextClipped(card.Status);
+
+    C.SetClip(W, H);
+    C.Style = 1;
+    C.DrawColor = accent;
+    C.SetPos(0, 0);
+    C.DrawBox(C, W - 1.0, H - 1.0);
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionBrackets(C, W, H, bracketStretch);
+    }
 
     C.SetOrigin(oldOrgX, oldOrgY);
     C.SetClip(oldClipX, oldClipY);

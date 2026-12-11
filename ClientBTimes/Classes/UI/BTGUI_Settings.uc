@@ -106,6 +106,7 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oSaveButton
         Caption="Save"
+        StyleName="BTSecondaryButton"
         WinTop=0.870
         WinLeft=0.870
         WinWidth=0.130

@@ -1,24 +1,62 @@
-class BTClient_STY_TabButton extends STY_TabButton;
+class BTClient_STY_TabButton extends BTClient_STY_Button;
+
+function bool DrawTabButton(Canvas C, eMenuState MenuState, float left, float top, float width, float height)
+{
+    local float indicatorSize, stateIntensity;
+    local byte oldStyle;
+    local Color oldColor;
+    local bool bHovered, bSelected;
+    local eMenuState backgroundState;
+    local Texture fadeTexture;
+
+    bHovered = Controller.MouseX >= left && Controller.MouseX <= left + width
+        && Controller.MouseY >= top && Controller.MouseY <= top + height;
+    bSelected = MenuState == MSAT_Focused || MenuState == MSAT_Pressed;
+    backgroundState = MenuState;
+    if ((bHovered || bSelected) && MenuState != MSAT_Disabled) {
+        backgroundState = MSAT_Watched;
+    }
+    fadeTexture = Texture'TabButtonFadeInverted';
+    if (height >= width*0.65) {
+        fadeTexture = Texture'TabButtonFade';
+    }
+    stateIntensity = DrawButtonSurface(C, backgroundState, left, top, width, height, false, fadeTexture);
+    // The vertical icon rail draws its own right-edge indicator after this style pass.
+    if (height >= width*0.65) {
+        return true;
+    }
+    if (!bSelected && !bHovered && stateIntensity <= 0.0) {
+        return true;
+    }
+
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.Style = 5;
+    C.DrawColor = C.MakeColor(113, 201, 232, byte(255.0*stateIntensity));
+    indicatorSize = FClamp(height*0.06, 2.0, 4.0);
+    C.SetPos(left, top + height - indicatorSize);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, indicatorSize, 0, 0, 1, 1);
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    return true;
+}
 
 defaultproperties
 {
 	KeyName="BTTabButton"
+	bDrawIdleUnderline=false
+	ButtonFadeTexture=Texture'TabButtonFadeInverted'
 
-	FontColors(2)=(R=255,G=255,B=255)
-	FontColors(3)=(R=255,G=255,B=255)
+	FontColors(2)=(R=232,G=181,B=72,A=255)
+	FontColors(3)=(R=232,G=181,B=72,A=255)
+	FontColors(1)=(R=232,G=181,B=72,A=255)
 	FontColors(4)=(R=128,G=128,B=128)
 
-	Images(0)=Texture'BTScoreBoardBG'
-	Images(1)=Texture'BTScoreBoardBG'
-	Images(2)=Texture'BTScoreBoardBG'
-	Images(3)=Texture'BTScoreBoardBG'
-	Images(4)=Texture'BTScoreBoardBG'
-
-	ImgColors(0)=(B=192,G=128,R=0,A=100)
-    ImgColors(1)=(B=0,G=255,R=255,A=100)
-    ImgColors(2)=(B=0,G=255,R=255,A=144)
-    ImgColors(3)=(B=0,G=255,R=255,A=126)
-    ImgColors(4)=(B=0,G=128,R=128,A=60)
+	ImgColors(0)=(R=40,G=137,B=185,A=0)
+    ImgColors(1)=(R=45,G=110,B=164,A=225)
+    ImgColors(2)=(R=30,G=94,B=148,A=220)
+    ImgColors(3)=(R=14,G=53,B=89,A=200)
+    ImgColors(4)=(R=80,G=88,B=94,A=80)
 
     FontNames(0)="UT2MidGameFont"
     FontNames(1)="UT2MidGameFont"
@@ -35,4 +73,5 @@ defaultproperties
     FontNames(12)="UT2MidGameFont"
     FontNames(13)="UT2MidGameFont"
     FontNames(14)="UT2MidGameFont"
+    OnDraw=DrawTabButton
 }

@@ -32,6 +32,8 @@ var private automated GUILabel EmptyItemsLabel, PreviewTitle;
 var private automated GUIScrollTextBox PreviewDetails;
 var private automated GUIImage PreviewIcon;
 var private array<LockerSlot> Slots;
+var private int HoveredItemId;
+var private float InventoryHoverStartedAt;
 var private bool bShowingLocker, bRowsDirty, bRebuildingRows, bPreviewingLoadout, bOpeningItemMenu;
 var private string BrowseSlotKey, SelectedSlotKey, PreviewItemId;
 
@@ -49,9 +51,11 @@ function InitComponent(GUIController inController, GUIComponent inOwner)
     ItemsListBox.List.OnChange = InternalOnListChange;
     ItemsListBox.List.OnTrack = InternalOnListTrack;
     ItemsListBox.List.bHotTrack = true;
+    ItemsListBox.List.bDrawSelectionBorder = false;
     ItemsListBox.ContextMenu.OnOpen = InternalOnOpenItemMenu;
     ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
     ItemsSearchBox.OnChange = InternalOnFilterChanged;
+    HoveredItemId = -1;
     class'BTStaticUtils'.static.ApplyCompactScrollBars(ItemsListBox, inController);
     PreviewDetails.MyScrollText.bNoTeletype = true;
 }
@@ -115,8 +119,23 @@ private function OnTransferChanged()
 
 private function bool InternalOnPreDraw(Canvas C)
 {
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
     if (bRowsDirty) {
         RebuildRows();
+    }
+    list = ItemsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredItemId) {
+        HoveredItemId = hoveredItem;
+        InventoryHoverStartedAt = PlayerOwner().Level.TimeSeconds;
     }
     if (bShowingLocker) {
         UpdateLockerPreview();
@@ -628,12 +647,16 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
     local BTGUI_ItemCard.ItemCardContent card;
     local GUIVertImageList list;
     local int row, itemIndex, rarity;
+    local bool bHovered;
+    local float hoverAge;
 
     list = ItemsListBox.List;
     if (bRowsDirty || CRI == none || item < 0 || item >= list.Elements.Length) {
         return;
     }
     row = list.Elements[item].Item;
+    bHovered = (row == HoveredItemId);
+    hoverAge = PlayerOwner().Level.TimeSeconds - InventoryHoverStartedAt;
     if (bShowingLocker) {
         if (row < 0 || row >= Slots.Length) {
             return;
@@ -666,7 +689,7 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
     }
 
     class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H,
-        bSelected || (bPending && (bShowingLocker || BrowseSlotKey != "")), card);
+        bSelected || (bPending && (bShowingLocker || BrowseSlotKey != "")), card, bHovered, hoverAge);
 }
 
 function bool InternalOnClick(GUIComponent sender)
@@ -803,7 +826,7 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oUnequipButton
         Caption="Unequip All"
-        StyleName="BTButton"
+        StyleName="BTSecondaryButton"
         WinLeft=0.590
         WinTop=0.892
         WinWidth=0.180

@@ -60,6 +60,17 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
     }
 }
 
+function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
+{
+    super.PlayerCompletedMapForPlayerIndex(playerIndex, playSeconds);
+
+    PDatManager.ProgressAchievementByID(playerIndex, 'mode_2');
+    if (PDat.FindAchievementStatusByID(playerIndex, 'records_4') == -1
+        && CountRecordsNum(regularNum, playerIndex) >= 10) {
+        PDatManager.ProgressAchievementByID(playerIndex, 'records_4');
+    }
+}
+
 defaultproperties
 {
     ModeName="Regular"

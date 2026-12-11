@@ -44,12 +44,31 @@ var private array<ExpandedHub> ExpandedHubs;
 var private BTClient_MutatorReplicationInfo LocalMRI;
 var private bool bLocalMaps;
 var private int LoadedSourceCount;
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
 
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
     SetTooltip(MapIconToolTip);
+    OnPreDraw = UpdateMapRowHover;
+    HoveredItemIndex = -1;
+}
+
+private function bool UpdateMapRowHover(Canvas C)
+{
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (IsInClientBounds() && ItemsPerPage > 0) {
+        hoveredIndex = CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
 }
 
 private static function SetIconRegion(out MapIconRegion region, float x, float y, float width, float height)
@@ -258,6 +277,7 @@ final function bool GetRootMapEntry(int mapIndex, out BTClient_VRI.MapVoteItem m
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local float CellLeft, CellWidth, oldClipX, trophySize, flagWidth, flagHeight;
+    local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
     local string timeTxt, recordsCountTxt, mapRatingTxt, holderTxt, hoursTxt, mapName, sequenceTxt;
     local eMenuState oldState;
@@ -266,9 +286,11 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local MapRowIconRegions iconRegions;
     local Texture trophyIcon, holderFlag;
     local Color tierTint, oldTierColor;
-    local bool bSublevel;
+    local bool bSublevel, bHovered;
 
     itemIndex = SortData[i].SortItem;
+    bHovered = i == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
     visibleRow = i - Top;
     if (visibleRow >= VisibleIconRegions.Length) {
         VisibleIconRegions.Length = visibleRow + 1;
@@ -324,18 +346,27 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
     }
 
     // Draw the selection border
     DrawStyle = Style;
 
     oldState = MenuState;
-    if( !mapEntry.bEnabled )
+    if (!mapEntry.bEnabled) {
         MenuState = MSAT_Disabled;
-    else
+    } else {
         MenuState = MSAT_Blurry;
+    }
 
     C.DrawColor = #0xFFFFFFFF;
     GetCellLeftWidth( 0, CellLeft, CellWidth );

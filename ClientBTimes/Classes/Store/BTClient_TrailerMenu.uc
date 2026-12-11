@@ -308,7 +308,7 @@ DefaultProperties
     WinHeight=0.600000
     WinLeft=0.100000
     WinTop=0.100000
-    WindowName="Trailer Configuration"
+    WindowName="BestTimes Trailer Configuration"
 
     Begin Object class=GUIImage name=TrailerBoundsImage
         bScaleToParent=True
@@ -362,6 +362,7 @@ DefaultProperties
 
     Begin Object class=GUIButton name=SaveButton
         Caption="Save"
+        StyleName="BTSecondaryButton"
         WinTop=0.900000
         WinLeft=0.825000
         WinWidth=0.130000

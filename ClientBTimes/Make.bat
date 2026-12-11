@@ -56,6 +56,14 @@ copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resource
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TimerBackdropGradient.tga" "..\..\%compiledPackageName%\Resources\TimerBackdropGradient.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\ButtonFade.tga" "..\..\%compiledPackageName%\Resources\ButtonFade.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\TabButtonFade.tga" "..\..\%compiledPackageName%\Resources\TabButtonFade.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\TabButtonFadeInverted.tga" "..\..\%compiledPackageName%\Resources\TabButtonFadeInverted.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\TrialActionButton.tga" "..\..\%compiledPackageName%\Resources\TrialActionButton.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL
 copy /Y "Resources\RecordGhostIcon.tga" "..\..\%compiledPackageName%\Resources\RecordGhostIcon.tga" >NUL
 copy /Y "Resources\DossierRatingIcon.tga" "..\..\%compiledPackageName%\Resources\DossierRatingIcon.tga" >NUL

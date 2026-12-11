@@ -15,20 +15,23 @@ enum EBriefingAction
 
 var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame, ChallengeFrame;
 var private automated BTGUI_SectionPanel CurrentTrialFrame;
-var private automated GUIScrollTextBox RecapText, ServerText, TrophyDetails;
+var private automated GUIScrollTextBox RecapText, ServerText;
 var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, CollectionButton;
 var private automated GUIButton CurrentTrialPlayButton, MedalTargetButton;
+var private automated GUILabel CurrentTrialPlayLabel;
 var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
 var private automated BTGUI_LevelItemsListBox TrophyList;
-var private automated GUIImage TrophyDetailsBackground, WeeklyPreview, CurrentTrialPreview;
-var private automated BTGUI_OutlineActionIcon CurrentTrialPlayActionIcon, MedalTargetActionIcon;
+var private automated GUIImage WeeklyPreview, CurrentTrialPreview;
+var private automated BTGUI_OutlineActionIcon MedalTargetActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
 var private string WeeklyPersonalBestValue;
 var private automated GUIImage RecapMetrics;
 var private string RecapStandingLabel, RecapStandingValue, RecapRatingValue, RecapMedalsValue;
 var private string RecapRankDelta, RecapRatingDelta, RecapMedalDelta;
 var private int RecapRankChange, RecapRatingDirection, RecapMedalChange;
+var private int HoveredBriefingItem;
 var private float RecapLineHeight;
+var private float BriefingHoverStartedAt;
 var private bool bStackRecapChanges;
 var private automated GUILabel WeeklyPersonalBest, WeeklyRank, WeeklyTarget, WeeklyActionFeedback, TrophyActionFeedback;
 var private automated GUILabel TrialNameLabel, PersonalBestLabel, PersonalBestTimeLabel, TrialRankLabel, MedalProgressLabel;
@@ -62,20 +65,23 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
 {
     super.InitComponent(myController, myOwner);
     TrophyList.List.OnChange = SelectBriefingItem;
+    TrophyList.List.OnPreDraw = UpdateBriefingItemHover;
     TrophyList.List.OnDrawItem = DrawBriefingItem;
+    TrophyList.List.bDrawSelectionBorder = false;
+    HoveredBriefingItem = -1;
     class'BTStaticUtils'.static.ApplyCompactScrollBar(TrophyList.MyScrollBar, myController);
     class'BTStaticUtils'.static.ApplyCompactScrollBars(RecapText, myController);
     class'BTStaticUtils'.static.ApplyCompactScrollBars(ServerText, myController);
-    class'BTStaticUtils'.static.ApplyCompactScrollBars(TrophyDetails, myController);
     myController.RegisterStyle(class'BTClient_STY_BriefingText', true);
     RecapText.MyScrollText.Style = myController.GetStyle("BTBriefingText", RecapText.FontScale);
     ServerText.MyScrollText.Style = RecapText.MyScrollText.Style;
-    TrophyDetails.MyScrollText.Style = RecapText.MyScrollText.Style;
     LinkButton.SetVisibility(false);
     TrophyActionButton.SetVisibility(false);
     CurrentTrialPlayButton.DisableMe();
     CurrentTrialPlayButton.SetVisibility(false);
-    CurrentTrialPlayActionIcon.TargetButton = CurrentTrialPlayButton;
+    CurrentTrialPlayButton.SetFriendlyLabel(CurrentTrialPlayLabel);
+    CurrentTrialPlayButton.Caption = "";
+    CurrentTrialPlayLabel.SetVisibility(false);
     MedalTargetActionIcon.TargetButton = MedalTargetButton;
     CurrentTrialRaceCheck.SetVisibility(false);
     EarnedMedalStack.ClearMedals();
@@ -84,6 +90,28 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
     CurrentTrialFrame.SetVisibility(false);
     WeeklyActionButton.DisableMe();
     WeeklyRecordsButton.DisableMe();
+}
+
+private function bool UpdateBriefingItemHover(Canvas C)
+{
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
+    list = TrophyList.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+
+    if (hoveredItem != HoveredBriefingItem) {
+        HoveredBriefingItem = hoveredItem;
+        BriefingHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+
+    return false;
 }
 
 function ShowPanel(bool bShow)
@@ -242,7 +270,8 @@ private function LayoutBriefing(Canvas C)
     local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
     local float summaryHeight, serverHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth, layoutScale;
-    local float textTop, textBottom, challengeHeight, metricHeight, metricTop;
+    local float textTop, textBottom, challengeHeight, metricHeight, metricTop, contentRowHeight, welcomeWidth;
+    local bool bShowWelcome, bShowServerFrame;
 
     panelWidth = ActualWidth();
     panelHeight = ActualHeight();
@@ -272,38 +301,73 @@ private function LayoutBriefing(Canvas C)
         rightX = TrialTabDetailsLeft;
     }
     rightWidth = 1.0 - frameLeft - rightX;
+    bShowWelcome = WelcomeText != "" || WelcomeLabel.Caption != "";
+    bShowServerFrame = bHasServerContent || bShowWelcome || MedalTargetButton.bVisible;
+    WelcomeLabel.SetVisibility(bShowWelcome);
     metricHeight = GetRecapMetricsHeight(C, (rightWidth - 2.0*insetX)*panelWidth)/panelHeight;
     summaryHeight = FMax(FClamp(panelHeight*0.23, 150.0, 184.0)*layoutScale/panelHeight,
-        headerHeight + 2.0*insetY + labelHeight + metricHeight + actionHeight + 3.0*gapY
+        headerHeight + 2.0*insetY + metricHeight + gapY
         + FMax(30.0*layoutScale, RecapLineHeight + 4.0)/panelHeight);
     summaryHeight = FMin(0.65, summaryHeight);
     serverHeight = summaryHeight;
     if (layoutScale < 1.0) {
         serverHeight = FClamp(panelHeight*0.30, 78.0, 126.0)/panelHeight;
     }
-    if (LinkButton.bVisible) {
-        serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY + actionHeight + gapY + 42.0/panelHeight);
+    contentRowHeight = 0.0;
+    if (bShowWelcome) {
+        contentRowHeight = labelHeight;
     }
+    if (MedalTargetButton.bVisible) {
+        contentRowHeight = FMax(contentRowHeight, actionHeight);
+    }
+    if (contentRowHeight > 0.0) {
+        serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
+            + contentRowHeight + gapY + 36.0/panelHeight);
+    }
+    if (LinkButton.bVisible) {
+        if (contentRowHeight > 0.0) {
+            serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
+                + contentRowHeight + 2.0*gapY + actionHeight + 42.0/panelHeight);
+        } else {
+            serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
+                + actionHeight + gapY + 42.0/panelHeight);
+        }
+    }
+    summaryHeight = FMax(summaryHeight, serverHeight);
     bodyTop = frameTop + summaryHeight + gapY;
 
     RecapFrame.SetPosition(rightX, frameTop, rightWidth, summaryHeight);
     textTop = frameTop + insetY + headerHeight;
     textBottom = RecapFrame.WinTop + summaryHeight - insetY;
-    medalTargetWidth = FMin(rightWidth - 2.0*insetX, 330.0/panelWidth);
-    MedalTargetButton.SetPosition(rightX + rightWidth - insetX - medalTargetWidth,
-        textBottom - actionHeight, medalTargetWidth, actionHeight);
-    textBottom -= actionHeight + gapY;
-    WelcomeLabel.SetPosition(rightX + insetX, textTop, rightWidth - 2.0*insetX, labelHeight);
-    metricTop = textTop + labelHeight + gapY;
+    metricTop = textTop;
     RecapMetrics.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX, metricHeight);
     metricTop += metricHeight + gapY;
     RecapText.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX,
         FMax(0.0, textBottom - metricTop));
 
-    ServerFrame.SetVisibility(bHasServerContent);
+    ServerFrame.SetVisibility(bShowServerFrame);
     ServerText.SetVisibility(bHasServerContent);
-    if (bHasServerContent) {
+    if (bShowServerFrame) {
         ServerFrame.SetPosition(frameLeft, frameTop, leftWidth, serverHeight);
+        textTop = frameTop + insetY + headerHeight;
+        medalTargetWidth = 0.0;
+        if (MedalTargetButton.bVisible) {
+            medalTargetWidth = FMin(leftWidth - 2.0*insetX, 300.0/panelWidth);
+        }
+        welcomeWidth = leftWidth - 2.0*insetX - medalTargetWidth;
+        if (MedalTargetButton.bVisible && bShowWelcome) {
+            welcomeWidth -= gapX;
+        }
+        if (bShowWelcome) {
+            WelcomeLabel.SetPosition(frameLeft + insetX, textTop, welcomeWidth, labelHeight);
+        }
+        if (MedalTargetButton.bVisible) {
+            MedalTargetButton.SetPosition(frameLeft + leftWidth - insetX - medalTargetWidth,
+                textTop, medalTargetWidth, actionHeight);
+        }
+        if (contentRowHeight > 0.0) {
+            textTop += contentRowHeight + gapY;
+        }
         textBottom = frameTop + serverHeight - insetY;
         if (LinkButton.bVisible) {
             textBottom -= actionHeight;
@@ -311,11 +375,14 @@ private function LayoutBriefing(Canvas C)
                 FMin(leftWidth - 2.0*insetX, 200.0/panelWidth), actionHeight);
             textBottom -= gapY;
         }
-        ServerText.SetPosition(frameLeft + insetX, textTop, leftWidth - 2.0*insetX, FMax(0.0, textBottom - textTop));
+        if (bHasServerContent) {
+            ServerText.SetPosition(frameLeft + insetX, textTop,
+                leftWidth - 2.0*insetX, FMax(0.0, textBottom - textTop));
+        }
     }
 
     textTop = frameTop;
-    if (bHasServerContent) {
+    if (bShowServerFrame) {
         textTop += serverHeight + gapY;
     }
     TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
@@ -346,26 +413,19 @@ private function LayoutTrophies(
     float labelHeight,
     float actionHeight)
 {
-    local float x, width, listTop, listHeight, detailTop, detailHeight, detailInsetX, detailInsetY, buttonTop, buttonWidth;
+    local float x, width, listTop, listHeight, listBottom, buttonTop, buttonWidth;
     local int columns, rows;
 
     x = TrophyFrame.WinLeft + inset/panelWidth;
     width = TrophyFrame.WinWidth - 2.0*inset/panelWidth;
     listTop = TrophyFrame.WinTop + (TrophyFrame.HeaderHeight + inset)/panelHeight;
     buttonTop = TrophyFrame.WinTop + TrophyFrame.WinHeight - inset/panelHeight - actionHeight;
-    detailInsetX = FClamp(inset*0.6, 5.0, 10.0)/panelWidth;
-    detailInsetY = detailInsetX*panelWidth/panelHeight;
-    detailTop = buttonTop - gapY;
+    listBottom = buttonTop - gapY;
     if (TrophyActionFeedback.bVisible) {
-        detailTop -= 1.5*labelHeight;
         TrophyActionFeedback.SetPosition(x, buttonTop - 1.5*labelHeight, width, 1.5*labelHeight);
+        listBottom = buttonTop - 1.5*labelHeight - gapY;
     }
-    // Keep room for one card row, with scrolling available for unusually long descriptions.
-    detailHeight = FMin(FMax(0.0, detailTop - 2.0*gapY - listTop - 48.0/panelHeight),
-        FMax(68.0, Max(4, TrophyDetails.MyScrollText.ItemCount)*TrophyDetails.MyScrollText.ItemHeight + 2.0)
-        /panelHeight + 2.0*detailInsetY);
-    detailTop -= detailHeight;
-    listHeight = FMax(0.0, detailTop - gapY - listTop);
+    listHeight = FMax(0.0, listBottom - listTop);
     TrophyList.SetPosition(x - TrophyList.HorzBorder*0.5/panelWidth,
         listTop - TrophyList.VertBorder*0.5/panelHeight,
         width + TrophyList.HorzBorder/panelWidth, listHeight + TrophyList.VertBorder/panelHeight);
@@ -378,10 +438,6 @@ private function LayoutTrophies(
         rows = Max(1, int(listHeight*panelHeight/FClamp(panelHeight*0.12, 62.0, 92.0)));
     }
     TrophyList.SetGridSize(columns, rows);
-
-    TrophyDetailsBackground.SetPosition(x, detailTop, width, detailHeight);
-    TrophyDetails.SetPosition(x + detailInsetX, detailTop + detailInsetY,
-        width - 2.0*detailInsetX, FMax(0.0, detailHeight - 2.0*detailInsetY));
 
     buttonWidth = width;
     if (TrophyActionButton.bVisible) {
@@ -458,6 +514,7 @@ private function LayoutCurrentTrial(
             CurrentTrialRaceCheck.SetPosition(x + width - ghostWidth, actionTop, ghostWidth, actionHeight);
         }
         CurrentTrialPlayButton.SetPosition(x, actionTop, playWidth, actionHeight);
+        CurrentTrialPlayLabel.SetPosition(x, actionTop, playWidth, actionHeight);
         bottom = actionTop - gapY;
     }
 
@@ -490,7 +547,7 @@ private function float GetRecapMetricsHeight(Canvas C, float availableWidth)
 {
     local GUIFont menuFont;
     local Font oldFont;
-    local float cardWidth, textWidth;
+    local float cardWidth, textWidth, rankTextWidth, iconTextWidth, iconSize, inset;
 
     bStackRecapChanges = false;
     menuFont = Controller.GetMenuFont("UT2SmallFont");
@@ -502,10 +559,13 @@ private function float GetRecapMetricsHeight(Canvas C, float availableWidth)
     oldFont = C.Font;
     C.Font = menuFont.GetFont(Controller.ResX);
     C.StrLen("Ag", textWidth, RecapLineHeight);
-    textWidth = cardWidth - 2.0*FClamp(cardWidth*0.08, 3.0, 8.0);
-    bStackRecapChanges = !RecapChangeFits(C, RecapStandingValue, RecapRankDelta, textWidth)
-        || !RecapChangeFits(C, RecapRatingValue, RecapRatingDelta, textWidth)
-        || !RecapChangeFits(C, RecapMedalsValue, RecapMedalDelta, textWidth);
+    inset = FClamp(cardWidth*0.08, 3.0, 8.0);
+    iconSize = FMin(32.0, cardWidth*0.24);
+    rankTextWidth = FMax(0.0, cardWidth - inset - 12.0);
+    iconTextWidth = FMax(0.0, cardWidth - inset - iconSize - 24.0);
+    bStackRecapChanges = !RecapChangeFits(C, RecapStandingValue, RecapRankDelta, rankTextWidth)
+        || !RecapChangeFits(C, RecapRatingValue, RecapRatingDelta, iconTextWidth)
+        || !RecapChangeFits(C, RecapMedalsValue, RecapMedalDelta, iconTextWidth);
     C.Font = oldFont;
     if (bStackRecapChanges) {
         return 14.0 + 3.0*RecapLineHeight;
@@ -557,9 +617,12 @@ private function bool DrawRecapMetrics(Canvas C)
     oldStyle = C.Style;
     C.Font = menuFont.GetFont(Controller.ResX);
     C.Style = 5;
-    DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue, RecapRankDelta, RecapRankChange, true);
-    DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue, RecapRatingDelta, RecapRatingDirection);
-    DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue, RecapMedalDelta, RecapMedalChange);
+    DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue,
+        RecapRankDelta, RecapRankChange, true);
+    DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue,
+        RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon');
+    DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue,
+        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon);
     C.Font = oldFont;
     C.DrawColor = oldColor;
     C.Style = oldStyle;
@@ -576,11 +639,12 @@ private function DrawRecapMetric(
     string value,
     string change,
     int direction,
-    optional bool bStanding)
+    optional bool bStanding,
+    optional Material Icon)
 {
-    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth, labelWidth, textWidth;
+    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth, contentWidth, textWidth;
     local float labelY;
-    local bool bSingleLine;
+    local float iconSize, valueRight;
 
     C.DrawColor = class'Canvas'.static.MakeColor(27, 37, 47, 255);
     if (bStanding) {
@@ -596,16 +660,25 @@ private function DrawRecapMetric(
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
 
     inset = FClamp(width*0.08, 3.0, 8.0);
-    valueWidth = width - 2.0*inset;
-    C.StrLen(label, labelWidth, textHeight);
+    valueRight = x + width - 12.0;
+    if (Icon != none) {
+        iconSize = FMin(32.0, FMin(height - 8.0, width*0.24));
+        if (iconSize > 0.0) {
+            valueRight -= iconSize + 12.0;
+            C.DrawColor = class'Canvas'.static.MakeColor(19, 45, 64, 255);
+            C.SetPos(valueRight + 10.0, y + 1.0);
+            C.DrawTileClipped(Texture'Engine.WhiteTexture', iconSize + 14.0, height - 2.0, 0, 0, 1, 1);
+            C.DrawColor = class'HUD'.default.WhiteColor;
+            C.SetPos(x + width - iconSize - 7.0, y + (height - iconSize)*0.5);
+            C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
+        }
+    }
+
+    valueWidth = FMax(0.0, valueRight - x - inset);
+    contentWidth = valueWidth;
     C.StrLen(value, textWidth, textHeight);
-    bSingleLine = change == "" && labelWidth + textWidth + 8.0 <= valueWidth;
     labelY = y + 4.0;
     valueY = labelY + RecapLineHeight + 3.0;
-    if (bSingleLine) {
-        labelY = y + (height - RecapLineHeight)*0.5;
-        valueY = labelY;
-    }
     C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
     C.SetPos(x + inset, labelY);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, valueWidth));
@@ -622,8 +695,8 @@ private function DrawRecapMetric(
             changeY = valueY;
             valueWidth -= changeWidth + 5.0;
         }
-        C.SetPos(FMax(x + inset, x + width - inset - changeWidth), changeY);
-        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, width - 2.0*inset));
+        C.SetPos(FMax(x + inset, valueRight - changeWidth), changeY);
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, contentWidth));
     }
     C.DrawColor = class'Canvas'.static.MakeColor(195, 230, 251, 255);
     if (bStanding && Left(value, 1) == "#") {
@@ -727,8 +800,9 @@ private function ReceiveBriefing()
         CurrentTrialPreview.Image = FindMapScreenshot(briefing.ImproveLevel);
     }
     CurrentTrialPreviewStatus.Caption = "No screenshot available";
-    CurrentTrialPlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play"));
-    CurrentTrialPlayButton.Style = Controller.GetStyle(Eval(briefing.bImprove, "BTPlayButton", "BTButton"), CurrentTrialPlayButton.FontScale);
+    CurrentTrialPlayLabel.Caption = Caps(Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play")));
+    CurrentTrialPlayLabel.Style = Controller.GetStyle("BTPrimaryButton", CurrentTrialPlayLabel.FontScale);
+    CurrentTrialPlayButton.Style = Controller.GetStyle("BTPrimaryButton", CurrentTrialPlayButton.FontScale);
     PersonalBestLabel.Caption = "Personal Best";
     if (briefing.bImprove) {
         if (briefing.bHasImproveRecord) {
@@ -881,6 +955,7 @@ private function SetWeeklyLayout(bool bHasWeekly)
     CurrentTrialPreviewStatus.SetVisibility(!bHasWeekly && CurrentTrialPreview.Image == none);
     bShowTrialAction = bArrivalPresentation && !bHasWeekly;
     CurrentTrialPlayButton.SetVisibility(bShowTrialAction);
+    CurrentTrialPlayLabel.SetVisibility(bShowTrialAction);
     if (bShowTrialAction) {
         CurrentTrialPlayButton.EnableMe();
     } else {
@@ -959,6 +1034,8 @@ private function DrawBriefingItem(
 {
     local GUIVertImageList list;
     local int relativeItem, achievementCount, trophyIndex;
+    local bool bHovered;
+    local float hoverAge;
 
     if (Client == none || item < 0) {
         return;
@@ -979,6 +1056,8 @@ private function DrawBriefingItem(
     Y = list.ClientBounds[1] + (relativeItem / list.NoVisibleCols)*list.ItemHeight + list.VertBorder*0.5;
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
+    bHovered = (item == HoveredBriefingItem);
+    hoverAge = PlayerOwner().Level.TimeSeconds - BriefingHoverStartedAt;
 
     if (item < achievementCount) {
         class'BTGUI_Achievements'.static.DrawAchievementCard(
@@ -991,7 +1070,10 @@ private function DrawBriefingItem(
             H,
             bSelected || bPending,
             true,
-            false);
+            false,
+            none,
+            bHovered,
+            hoverAge);
     } else {
         trophyIndex = item - achievementCount;
         class'BTStaticUtils'.static.DrawTrophyCard(
@@ -1008,7 +1090,10 @@ private function DrawBriefingItem(
             "EARNED",
             "READY",
             Repl(Client.DailyTrophies[trophyIndex].Description, Client.DailyTrophies[trophyIndex].MapName,
-                class'BTStaticUtils'.static.TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName)));
+                class'BTStaticUtils'.static.TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName)),
+            none,
+            bHovered,
+            hoverAge);
     }
 }
 
@@ -1036,7 +1121,6 @@ private function SelectBriefingItem(GUIComponent sender)
     }
     if (Client == none || item < 0 || item >= achievementCount + Client.DailyTrophies.Length) {
         TrophyList.SetHint("");
-        TrophyDetails.MyScrollText.SetContent("No daily trophies available.");
         return;
     }
 
@@ -1046,18 +1130,12 @@ private function SelectBriefingItem(GUIComponent sender)
         CollectionButton.Caption = "My Achievements";
         CollectionButton.SetHint("Open your achievements.");
         TrophyList.SetHint(achievement.Title);
-        TrophyDetails.MyScrollText.SetContent(achievement.Title $ "|" $ achievement.Description $ "|"
-            $ class'BTGUI_Achievements'.static.GetAchievementStatusText(achievement.bEarned, achievement.Progress, achievement.Count)
-            $ "    " $ class'BTGUI_Achievements'.static.GetAchievementPointsText(achievement.Points));
         return;
     }
 
     trophy = Client.DailyTrophies[item - achievementCount];
     SelectedTrophyMap = trophy.MapName;
     TrophyList.SetHint(trophy.MapName);
-    TrophyDetails.MyScrollText.SetContent(trophy.MapName $ "|"
-        $ Repl(trophy.Description, trophy.MapName, class'BTStaticUtils'.static.TrophyCardTitle(trophy.MapName)) $ "|"
-        $ Eval(trophy.bEarned, "Earned", "Ready") $ "    Reward  1 trophy + " $ trophy.Credits $ " LC");
 }
 
 private function EBriefingAction GetTrialAction(string travelMap, bool bWeekly)
@@ -1106,9 +1184,16 @@ private function EBriefingAction GetTrialAction(string travelMap, bool bWeekly)
 
 private function UpdateTrialActions()
 {
+    local EBriefingAction trophyAction;
+
     TrophyActionButton.SetVisibility(SelectedTrophyMap != "");
     if (TrophyActionButton.bVisible) {
-        SetTrialActionButton(TrophyActionButton, GetTrialAction(SelectedTrophyMap, false));
+        trophyAction = GetTrialAction(SelectedTrophyMap, false);
+        SetTrialActionButton(TrophyActionButton, trophyAction);
+        if (trophyAction == BA_PlayMap) {
+            TrophyActionButton.Caption = "Play " $ class'BTStaticUtils'.static.TrophyCardTitle(SelectedTrophyMap);
+            TrophyActionButton.SetHint("Play " $ SelectedTrophyMap);
+        }
     }
     if (bHasWeeklyTrial && Client != none) {
         SetTrialActionButton(WeeklyActionButton, GetTrialAction(Client.TrialBriefing.PreviewMap, true));
@@ -1122,6 +1207,13 @@ private function UpdateTrialActions()
 
 private function SetTrialActionButton(GUIButton button, EBriefingAction action)
 {
+    button.StyleName = Eval(
+        action == BA_RaceGhost || action == BA_PlayMap || action == BA_VoteMap,
+        "BTSecondaryButton",
+        "BTButton"
+    );
+    button.Style = Controller.GetStyle(button.StyleName, button.FontScale);
+
     switch (action) {
         case BA_PlayHere: button.Caption = "Play Here"; break;
         case BA_SelectLevel: button.Caption = "Select Level"; break;
@@ -1286,8 +1378,8 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oMedalTargetButton
         Caption="Find a Medal Target"
-        StyleName="BTButton"
-        FontScale=FNS_Small
+        StyleName="BTSecondaryButton"
+        FontScale=FNS_Medium
         bBoundToParent=true
         bScaleToParent=true
         OnClick=OpenMedalTarget
@@ -1540,6 +1632,7 @@ defaultproperties
         bScaleToParent=true
         StyleName="BTButton"
         FontScale=FNS_Small
+        CaptionAlign=TXTA_Center
         bAutoShrink=false
         Caption="Server Link"
         OnClick=OpenServerLink
@@ -1556,34 +1649,6 @@ defaultproperties
     End Object
     TrophyList=oTrophyList
 
-    Begin Object Class=GUIImage Name=oTrophyDetailsBackground
-        WinLeft=0.03
-        WinTop=0.865
-        WinWidth=0.51
-        WinHeight=0.103
-        bBoundToParent=true
-        bScaleToParent=true
-        Image=Texture'Engine.WhiteTexture'
-        ImageColor=(R=12,G=36,B=56,A=0)
-        ImageStyle=ISTY_Stretched
-        ImageRenderStyle=MSTY_Alpha
-        RenderWeight=0.2
-    End Object
-    TrophyDetailsBackground=oTrophyDetailsBackground
-
-    Begin Object Class=GUIScrollTextBox Name=oTrophyDetails
-        WinLeft=0.039
-        WinTop=0.875
-        WinWidth=0.492
-        WinHeight=0.082
-        bBoundToParent=true
-        bScaleToParent=true
-        bNoTeletype=true
-        StyleName="NoBackground"
-        FontScale=FNS_Small
-    End Object
-    TrophyDetails=oTrophyDetails
-
     Begin Object Class=GUIButton Name=oTrophyActionButton
         WinLeft=0.402
         WinTop=0.878
@@ -1593,7 +1658,7 @@ defaultproperties
         bScaleToParent=true
         StyleName="BTButton"
         FontScale=FNS_Small
-        bAutoShrink=false
+        bAutoShrink=true
         bVisible=false
         OnClick=PlayTrial
     End Object
@@ -1603,6 +1668,7 @@ defaultproperties
         bBoundToParent=true
         bScaleToParent=true
         TextColor=(R=163,G=190,B=210,A=255)
+        TextFont="UT2SmallFont"
         FontScale=FNS_Small
         bMultiLine=true
         VertAlign=TXTA_Center
@@ -1760,12 +1826,32 @@ defaultproperties
         bScaleToParent=true
         StyleName="BTButton"
         FontScale=FNS_Small
+        CaptionAlign=TXTA_Center
         bAutoShrink=false
         RenderWeight=0.4
         bVisible=false
+        Caption=""
         OnClick=PlayCurrentTrial
     End Object
     CurrentTrialPlayButton=oCurrentTrialPlayButton
+
+    Begin Object Class=GUILabel Name=oCurrentTrialPlayLabel
+        WinLeft=0.79
+        WinTop=0.914
+        WinWidth=0.186
+        WinHeight=0.061
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTPrimaryButton"
+        FontScale=FNS_Medium
+        TextAlign=TXTA_Center
+        VertAlign=TXTA_Center
+        bMultiLine=true
+        bAcceptsInput=false
+        bVisible=false
+        RenderWeight=0.41
+    End Object
+    CurrentTrialPlayLabel=oCurrentTrialPlayLabel
 
     Begin Object Class=BTGUI_PersonalGhostToggle Name=oCurrentTrialRaceCheck
         WinWidth=0.0
@@ -1775,8 +1861,4 @@ defaultproperties
     End Object
     CurrentTrialRaceCheck=oCurrentTrialRaceCheck
 
-    Begin Object Class=BTGUI_OutlineActionIcon Name=oCurrentTrialPlayActionIcon
-        ActionIcon=OAI_Play
-    End Object
-    CurrentTrialPlayActionIcon=oCurrentTrialPlayActionIcon
 }

@@ -1,7 +1,13 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerRankingsMultiColumnList extends GUIMultiColumnList;
 
+struct sPlayerIconBounds
+{
+    var float FlagLeft, FlagRight, ChangeLeft, ChangeRight;
+};
+
 var BTGUI_PlayerRankingsReplicationInfo Rankings;
+var private array<sPlayerIconBounds> PlayerIconBounds;
 
 // Which rankings replication actor this GUIList should represent.
 var byte RanksId;
@@ -9,11 +15,15 @@ var byte RanksId;
 var protected transient bool
     bItemIsSelected,
     bItemIsOwner;
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
+var private GUIToolTip PlayerIconToolTip;
 
 function Free()
 {
     super.Free();
     Rankings = none;
+    PlayerIconBounds.Length = 0;
 }
 
 function float InternalGetItemHeight( Canvas C )
@@ -28,24 +38,132 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
+    HoveredItemIndex = -1;
+    SetTooltip(PlayerIconToolTip);
+}
+
+private function bool UpdateItemHover(Canvas C)
+{
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (IsInClientBounds() && ItemsPerPage > 0) {
+        hoveredIndex = CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
+}
+
+private function string GetHoveredPlayerIconHint()
+{
+    local int rowIndex, sortItem;
+    local float ratingChange;
+
+    if (!IsInClientBounds() || Rankings == none) {
+        return "";
+    }
+
+    rowIndex = CalculateIndex(true);
+    if (rowIndex < 0 || rowIndex >= SortData.Length) {
+        return "";
+    }
+    sortItem = SortData[rowIndex].SortItem;
+    if (sortItem < 0 || sortItem >= Rankings.PlayerRanks.Length) {
+        return "";
+    }
+
+    if (rowIndex < PlayerIconBounds.Length
+        && PlayerIconBounds[rowIndex].FlagRight > PlayerIconBounds[rowIndex].FlagLeft
+        && Controller.MouseX >= PlayerIconBounds[rowIndex].FlagLeft
+        && Controller.MouseX <= PlayerIconBounds[rowIndex].FlagRight) {
+        return "Country: " $ Rankings.PlayerRanks[sortItem].CountryCode;
+    }
+
+    if (rowIndex >= PlayerIconBounds.Length
+        || PlayerIconBounds[rowIndex].ChangeRight <= PlayerIconBounds[rowIndex].ChangeLeft
+        || Controller.MouseX < PlayerIconBounds[rowIndex].ChangeLeft
+        || Controller.MouseX > PlayerIconBounds[rowIndex].ChangeRight) {
+        return "";
+    }
+    ratingChange = Rankings.PlayerRanks[sortItem].PointsChange;
+    if (ratingChange == 0.0) {
+        return "";
+    }
+
+    return Eval(ratingChange > 0.0, "Rating increased by +", "Rating decreased by -")
+        $ FormatPointsChange(ratingChange);
+}
+
+private function GUIToolTip BeginPlayerIconTooltip()
+{
+    local string tooltipText;
+
+    tooltipText = GetHoveredPlayerIconHint();
+    if (tooltipText == "") {
+        return none;
+    }
+
+    SetToolTipText(tooltipText);
+    return ToolTip.EnterArea();
+}
+
+private function bool UpdatePlayerIconTooltip(GUIComponent sender)
+{
+    local string tooltipText;
+
+    tooltipText = GetHoveredPlayerIconHint();
+    if (tooltipText == "") {
+        if (Controller.MouseOver == ToolTip) {
+            ToolTip.LeaveArea();
+        }
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != tooltipText) {
+        SetToolTipText(tooltipText);
+        Controller.MouseOver = ToolTip.EnterArea();
+    }
+
+    return false;
 }
 
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
+    local int boundsIndex;
     local int sortItem;
     local float xl, yl, arrowSize, arrowWidth, changeWidth, changeHeight;
     local float CellLeft, CellWidth;
     local float value;
     local float ratingWidth, ratingHeight, changeX;
+    local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
     local Color changeColor;
     local string changeText;
     local Texture changeIcon;
+    local bool bHovered;
 
     sortItem = SortData[i].SortItem;
+    if (i >= PlayerIconBounds.Length) {
+        boundsIndex = PlayerIconBounds.Length;
+        PlayerIconBounds.Length = i + 1;
+        while (boundsIndex <= i) {
+            PlayerIconBounds[boundsIndex].FlagLeft = -1.0;
+            PlayerIconBounds[boundsIndex].FlagRight = -1.0;
+            PlayerIconBounds[boundsIndex].ChangeLeft = -1.0;
+            PlayerIconBounds[boundsIndex].ChangeRight = -1.0;
+            ++boundsIndex;
+        }
+    } else {
+        PlayerIconBounds[i].FlagLeft = -1.0;
+        PlayerIconBounds[i].FlagRight = -1.0;
+        PlayerIconBounds[i].ChangeLeft = -1.0;
+        PlayerIconBounds[i].ChangeRight = -1.0;
+    }
     bItemIsSelected = bSelected;
     bItemIsOwner = Rankings.CRI != none
         && Rankings.PlayerRanks[sortItem].PlayerId == Rankings.CRI.PlayerId;
+    bHovered = i == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
 
     Y += 2;
     H -= 2;
@@ -71,8 +189,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
     }
 
     MenuState = MSAT_Blurry;
@@ -99,6 +225,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         {
             C.SetPos( CellLeft, Y + H*0.5 - yl*0.5 );
             C.DrawTile( Rankings.PlayerRanks[sortItem].CountryFlag, xl, yl, 0, 0, 128, 96 );
+            PlayerIconBounds[i].FlagLeft = CellLeft;
+            PlayerIconBounds[i].FlagRight = CellLeft + xl;
         }
         else
         {
@@ -137,6 +265,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
         arrowSize = FMin(8.0, FMin(changeHeight * 0.75, H * 0.45));
         arrowWidth = arrowSize;
         changeX = CellLeft + ratingWidth + 6 + arrowWidth + 4;
+        PlayerIconBounds[i].ChangeLeft = CellLeft + ratingWidth + 6;
+        PlayerIconBounds[i].ChangeRight = PlayerIconBounds[i].ChangeLeft + arrowWidth;
 
         DrawStyle.FontColors[0] = GetColumnColor(2);
         DrawStyle.DrawText(
@@ -285,4 +415,13 @@ defaultproperties
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
+    OnPreDraw=UpdateItemHover
+    HoveredItemIndex=-1
+
+    Begin Object Class=GUIToolTip Name=oPlayerIconToolTip
+        bMultiLine=true
+    End Object
+    PlayerIconToolTip=oPlayerIconToolTip
+    OnBeginTooltip=BeginPlayerIconTooltip
+    OnHover=UpdatePlayerIconTooltip
 }

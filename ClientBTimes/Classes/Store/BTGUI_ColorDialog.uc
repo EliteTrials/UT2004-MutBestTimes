@@ -89,7 +89,7 @@ defaultproperties
     WinTop=0.3
     WinWidth=600
     WinHeight=420
-    WindowName="Change Color"
+    WindowName="BestTimes Change Color"
     bAllowedAsLast=true
     bResizeWidthAllowed=false
     bResizeHeightAllowed=false

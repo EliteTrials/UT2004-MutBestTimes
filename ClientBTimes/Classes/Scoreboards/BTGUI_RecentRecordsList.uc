@@ -8,12 +8,26 @@ struct sVisibleRecord
     var string DateText;
     var Texture CountryFlag;
     var bool bCountryFlagResolved;
+    var float CountryFlagLeft, CountryFlagRight;
+    var float MedalLeft, MedalRight;
+    var float GhostLeft, GhostRight;
+    var float CheckpointLeft, CheckpointRight;
 };
 
 var private BTClient_ClientReplication Client;
 var private array<sVisibleRecord> VisibleRecords;
 var private bool bTopOnly;
 var private int LastDateTextMinute;
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
+var private GUIToolTip RecordIconToolTip;
+
+event InitComponent(GUIController MyController, GUIComponent MyOwner)
+{
+    super.InitComponent(MyController, MyOwner);
+    HoveredItemIndex = -1;
+    SetTooltip(RecordIconToolTip);
+}
 
 final function SetSource(BTClient_ClientReplication source)
 {
@@ -136,7 +150,92 @@ private function UpdateDateText(bool bForce)
 
 private function bool UpdateRecentDateText(Canvas C)
 {
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (IsInClientBounds() && ItemsPerPage > 0) {
+        hoveredIndex = CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
     UpdateDateText(false);
+    return false;
+}
+
+private function string GetHoveredRecordIconHint()
+{
+    local int itemIndex, sourceIndex;
+    local sVisibleRecord visibleRow;
+    local BTClient_ClientReplication.sRecentRecordRow row;
+
+    if (!IsInClientBounds() || Client == none) {
+        return "";
+    }
+
+    itemIndex = CalculateIndex(true);
+    if (itemIndex < 0 || itemIndex >= VisibleRecords.Length) {
+        return "";
+    }
+    sourceIndex = VisibleRecords[itemIndex].SourceIndex;
+    if (sourceIndex < 0 || sourceIndex >= Client.RecentRecordRows.Length) {
+        return "";
+    }
+    visibleRow = VisibleRecords[itemIndex];
+    row = Client.RecentRecordRows[sourceIndex];
+
+    if (visibleRow.CountryFlagRight > visibleRow.CountryFlagLeft
+        && Controller.MouseX >= visibleRow.CountryFlagLeft
+        && Controller.MouseX <= visibleRow.CountryFlagRight) {
+        return "Country: " $ row.CountryCode;
+    }
+    if (visibleRow.MedalRight > visibleRow.MedalLeft
+        && Controller.MouseX >= visibleRow.MedalLeft
+        && Controller.MouseX <= visibleRow.MedalRight) {
+        return class'BTStaticUtils'.static.GetRecordMedalHint(row.MedalMask);
+    }
+    if (visibleRow.CheckpointRight > visibleRow.CheckpointLeft
+        && Controller.MouseX >= visibleRow.CheckpointLeft
+        && Controller.MouseX <= visibleRow.CheckpointRight) {
+        return "Time set using a checkpoint";
+    }
+    if (visibleRow.GhostRight > visibleRow.GhostLeft
+        && Controller.MouseX >= visibleRow.GhostLeft
+        && Controller.MouseX <= visibleRow.GhostRight) {
+        return "Ghost replay available";
+    }
+
+    return "";
+}
+
+private function GUIToolTip BeginRecordIconTooltip()
+{
+    local string tooltipText;
+
+    tooltipText = GetHoveredRecordIconHint();
+    if (tooltipText == "") {
+        return none;
+    }
+
+    SetToolTipText(tooltipText);
+    return ToolTip.EnterArea();
+}
+
+private function bool UpdateRecordIconTooltip(GUIComponent sender)
+{
+    local string tooltipText;
+
+    tooltipText = GetHoveredRecordIconHint();
+    if (tooltipText == "") {
+        if (Controller.MouseOver == ToolTip) {
+            ToolTip.LeaveArea();
+        }
+    } else if (Controller.MouseOver != ToolTip || ToolTip.Text != tooltipText) {
+        SetToolTipText(tooltipText);
+        Controller.MouseOver = ToolTip.EnterArea();
+    }
+
     return false;
 }
 
@@ -181,7 +280,10 @@ private function DrawRecordRow(
     local float cellX, cellWidth, timeWidth, timeHeight;
     local float timeRight, iconsRight, iconRoom, indicatorSize, indicatorWidth, medalWidth;
     local bool bGhost, bCheckpoint;
-    local float oldClipX, flagWidth, flagHeight;
+    local float oldClipX, flagWidth, flagHeight, hoverAge, bracketStretch;
+    local float medalLeft, checkpointSize, ghostLeft;
+    local byte hoverAlpha;
+    local bool bHovered;
     local string timeText;
     local Color timeColor;
     local Texture flag;
@@ -195,6 +297,16 @@ private function DrawRecordRow(
         return;
     }
     row = Client.RecentRecordRows[sourceIndex];
+    VisibleRecords[item].CountryFlagLeft = -1.0;
+    VisibleRecords[item].CountryFlagRight = -1.0;
+    VisibleRecords[item].MedalLeft = -1.0;
+    VisibleRecords[item].MedalRight = -1.0;
+    VisibleRecords[item].GhostLeft = -1.0;
+    VisibleRecords[item].GhostRight = -1.0;
+    VisibleRecords[item].CheckpointLeft = -1.0;
+    VisibleRecords[item].CheckpointRight = -1.0;
+    bHovered = item == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
 
     C.Style = 5;
     C.SetPos(x, y + 1.0);
@@ -206,8 +318,18 @@ private function DrawRecordRow(
     }
     C.DrawTile(Texture'BTScoreBoardBG', width, height - 2.0, 0, 0, 256, 256);
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, x, y + 1.0, height - 2.0);
+    if (bHovered) {
+        hoverAlpha = byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge));
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, x, y + 1.0, width, height - 2.0, hoverAlpha);
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(
+            C, x, y + 1.0, width, height - 2.0, bracketStretch);
     }
 
     timeColor = #0xCCCCAAFF;
@@ -240,12 +362,25 @@ private function DrawRecordRow(
             medalWidth = FMin(class'BTStaticUtils'.static.GetCompactMedalWidth(row.MedalMask, height - 2.0),
                 FMin(cellWidth*0.4, iconRoom - indicatorWidth));
             if (medalWidth >= 8.0) {
-                class'BTStaticUtils'.static.DrawRecordMedals(C, row.MedalMask, iconsRight - medalWidth,
+                medalLeft = iconsRight - medalWidth;
+                VisibleRecords[item].MedalLeft = medalLeft;
+                VisibleRecords[item].MedalRight = iconsRight;
+                class'BTStaticUtils'.static.DrawRecordMedals(C, row.MedalMask, medalLeft,
                     y + 1.0, medalWidth, height - 2.0, class'HUD'.default.WhiteColor, 0, true);
                 iconsRight -= medalWidth + 3.0;
             }
         }
         if (indicatorWidth > 0) {
+            checkpointSize = indicatorSize*1.25;
+            if (bGhost) {
+                ghostLeft = iconsRight - indicatorSize - (checkpointSize + 5.0)*float(bCheckpoint);
+                VisibleRecords[item].GhostLeft = ghostLeft;
+                VisibleRecords[item].GhostRight = ghostLeft + indicatorSize;
+            }
+            if (bCheckpoint) {
+                VisibleRecords[item].CheckpointLeft = iconsRight - checkpointSize;
+                VisibleRecords[item].CheckpointRight = iconsRight;
+            }
             class'BTStaticUtils'.static.DrawRecordIndicators(
                 C, iconsRight, y + (height - indicatorSize)*0.5, indicatorSize, bGhost, bCheckpoint);
             iconsRight -= indicatorWidth + 3.0;
@@ -277,6 +412,8 @@ private function DrawRecordRow(
             C.DrawColor = class'HUD'.default.WhiteColor;
             C.SetPos(cellX, y + (height - flagHeight)*0.5);
             C.DrawTile(flag, flagWidth, flagHeight, 0, 0, flag.USize, flag.VSize);
+            VisibleRecords[item].CountryFlagLeft = cellX;
+            VisibleRecords[item].CountryFlagRight = cellX + flagWidth;
             cellX += flagWidth + 5.0;
             cellWidth -= flagWidth + 5.0;
         }
@@ -319,4 +456,12 @@ defaultproperties
     OnDrawItem=DrawRecordRow
     GetItemHeight=MeasureRow
     LastDateTextMinute=-1
+    HoveredItemIndex=-1
+
+    Begin Object Class=GUIToolTip Name=oRecordIconToolTip
+        bMultiLine=true
+    End Object
+    RecordIconToolTip=oRecordIconToolTip
+    OnBeginTooltip=BeginRecordIconTooltip
+    OnHover=UpdateRecordIconTooltip
 }

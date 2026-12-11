@@ -21,7 +21,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 701;
+const BTServerBuildRevision             = 716;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -35,20 +35,6 @@ const EXP_Objective                     = 4;
 const groupNum = 2;
 const soloNum = 1;
 const regularNum = 0;
-
-struct KeepScoreSE                                                              // structure to hold data of a leaving player, removed when a new round or map starts.
-{                                                                               // usefull for people who disconnect and end up losing their stats.
-    var int PlayerId;
-
-    var int
-        Score,                                                                  // the score this player had.
-        Objectives,                                                             // how many objs this player had.
-        FinalObjectives,                                                        // how many final objs this player had(0/1duh).
-        LeftOnRound;                                                            // which round the player leaved.
-
-    var Controller
-        ClientFlesh;
-};
 
 struct sCmdInfo
 {
@@ -73,7 +59,6 @@ var array<Triggers>                                 Triggers;                   
 var BTRanks                                         Ranks;
 var BTMedals Medals;
 var BTMedalTarget MedalTarget;
-var private array<KeepScoreSE>                      KeepScoreTable;             // Backed up score from leaving players.
 
 var private const array<sCmdInfo>                   Commands;
 var const array<int>                                ObjectiveLevels;
@@ -82,6 +67,7 @@ var array<sRacer>                                   Racers;
 
 // Checkpoints or ClientSpawns are considered disabled if this is set to none.
 var BTCheckpointHandler                             CheckPointHandler;
+var BTRoundSession                                  RoundSession;
 
 struct sTrailerInfo
 {
@@ -243,9 +229,7 @@ var() localized editconst const
 //optional bool bMultiPlayerOnly, optional bool bAdvanced);
 
 var array<BTStructs.sConfigProperty> ConfigurableProperties;
-var const string InvalidAccessMessage;
-var private editconst const color cDarkGray, cLight, cGold, cWhite, cRed, cGreen;
-var private const string cEnd;
+var private editconst const color cDarkGray, cGold, cWhite, cRed;
 
 final static preoperator Color #( int rgbInt )
 {
@@ -391,6 +375,7 @@ final function NotifyObjectiveAccomplished( PlayerController PC, float score )
         && (CheckPointHandler == none || CheckPointHandler.UsesCheckpointLives()
             || !CheckPointHandler.IsClientSpawnPlayer(PC.Pawn)))
     {
+        RoundSession.RecordObjective(PC);
         ++ PDat.Player[playerIndex].PLObjectives;
         if( PDat.Player[playerIndex].PLObjectives >= 10000 )
         {
@@ -2038,6 +2023,7 @@ event PostBeginPlay()
 
     super.PostBeginPlay();
     CheckPointHandler = Spawn(Class'BTCheckpointHandler', self);
+    StartNewRoundSession();
     CurMode.ModePostBeginPlay();
     if (MRI.MapLevel == none && MRI.BaseLevel != none) {
         LevelActivityTracker = Spawn(class'BTLevelActivityTracker', self);
@@ -2150,6 +2136,11 @@ final function AwardMapAchievement(Controller player, name achievementId)
     if (CRI != none) {
         PDatManager.ProgressAchievementByID(CRI.PlayerIndex, achievementId);
     }
+}
+
+final function AwardMapAchievementForPlayerIndex(int playerIndex, name achievementId)
+{
+    PDatManager.ProgressAchievementByID(playerIndex, achievementId);
 }
 
 final function ProcessSirDickyAchievement( Pawn instigator )
@@ -4871,6 +4862,17 @@ function Reset()
     CurMode.ModeReset();
 }
 
+final function StartNewRoundSession()
+{
+    if (RoundSession != none) {
+        RoundSession.Destroy();
+        RoundSession = none;
+    }
+
+    RoundSession = Spawn(class'BTRoundSession', self);
+    RoundSession.Initialize(self);
+}
+
 final function BalanceTeams()
 {
     local Controller C;
@@ -4889,6 +4891,7 @@ final function BalanceTeams()
 function MatchStarting()
 {
     FullLog( "*** MatchStarting ***" );
+    StartNewRoundSession();
     CurMode.ModeMatchStarting();
 
     if( UsedSlot != -1 )
@@ -5011,7 +5014,9 @@ private function SetSoloRecordTime( PlayerController player, int mapIndex, int r
     PDatManager.ProgressAchievementByType( RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1, 'RecordsCount', 1 );
 
     // Notify the current gamemode that a player has set a record. A mode may perform a dropchance for that player.
-    CurMode.PlayerMadeRecord( player, recordIndex, 0 );
+    if (player != none) {
+        CurMode.PlayerMadeRecord(player, recordIndex, 0);
+    }
 }
 
 final function ObjectiveCompleted( PlayerReplicationInfo PRI, float score )
@@ -5624,7 +5629,8 @@ final private function bool SubmitPlayerTime(
     float playTime,
     optional int xp,
     optional out byte bNewTopRecord,
-    optional float previousLeadTime )
+    optional float previousLeadTime,
+    optional BTStructs.sPlayerReference roundPlayer )
 {
     local bool bFirstRecord, wasHijacked, hasImprovised, bUsedPersonalCheckpoint, bWasRanked;
     local BTLevelCompletionEventInfo.sLevelCompletion completion;
@@ -5636,6 +5642,12 @@ final private function bool SubmitPlayerTime(
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
     local name mapAchievementId;
+    local bool bRoundContributor;
+
+    bRoundContributor = roundPlayer.PlayerId > 0;
+    if (bRoundContributor && player == none) {
+        return SubmitDisconnectedPlayerTime(roundPlayer, myLevel, playTime, bNewTopRecord, previousLeadTime);
+    }
 
     if (CheckPointHandler != none && CheckPointHandler.IsCheckpointPractice(player)) {
         return false;
@@ -5653,26 +5665,37 @@ final private function bool SubmitPlayerTime(
     completion.LevelName = myLevel.GetLevelName();
     completion.FinishTime = playTime;
     if (CheckPointHandler != none) {
-        if (CheckPointHandler.UsesCheckpointLives()) {
+        if (bRoundContributor) {
+            bUsedPersonalCheckpoint = RoundSession.IsCheckpointRound();
+            checkpointRespawns = roundPlayer.CheckpointUses;
+        } else if (CheckPointHandler.UsesCheckpointLives()) {
             bUsedPersonalCheckpoint = CheckPointHandler.DidRoundUseCheckpoint();
+            CheckPointHandler.GetCompletionCounts(client, checkpoints, checkpointRespawns);
         } else {
             bUsedPersonalCheckpoint = CheckPointHandler.IsClientSpawnPlayer(player.Pawn);
+            CheckPointHandler.GetCompletionCounts(client, checkpoints, checkpointRespawns);
         }
         completion.bUsedCheckpoint = bUsedPersonalCheckpoint;
-        CheckPointHandler.GetCompletionCounts(client, checkpoints, checkpointRespawns);
         completion.Checkpoints = checkpoints;
         completion.Respawns = checkpointRespawns;
     }
 
-    playerIndex = client.PlayerIndex;
-    playerId = client.PlayerId;
+    if (bRoundContributor) {
+        playerIndex = roundPlayer.PlayerIndex;
+        playerId = roundPlayer.PlayerId;
+    } else {
+        playerIndex = client.PlayerIndex;
+        playerId = client.PlayerId;
+    }
     UpdatePlayerStand( player, playerIndex, True );      // Update names etc
     ++ PDat.Player[playerIndex].PLSF;               // Amount of times this user finished a solo map.
     ++ RDat.Rec[mapIndex].TMFinish;
     CurMode.PlayerCompletedMap( player, playerIndex, playTime );
     AchievementsManager.ProgressMapTierCompletion(self, playerIndex, mapIndex);
 
-    if( bSoloMap && !bKeyMap && !bGroupMap )
+    if (bRoundContributor) {
+        numObjectives = roundPlayer.Objectives + roundPlayer.FinalObjectives;
+    } else if( bSoloMap && !bKeyMap && !bGroupMap )
     {
         numObjectives = 1;
     }
@@ -5762,6 +5785,8 @@ final private function bool SubmitPlayerTime(
         newSoloRecord.RecordedAt = GetCurrentTimestamp();
         newSoloRecord.ExtraPoints = xp;
         newSoloRecord.ObjectivesCount = numObjectives;
+        // Keep the run's count independent from RFLAG_CP, which retains its existing eligibility meaning.
+        newSoloRecord.CheckpointUses = checkpointRespawns;
         if (bUsedPersonalCheckpoint)
         {
             newSoloRecord.Flags = newSoloRecord.Flags | 0x01/**RFLAG_CP*/;
@@ -5936,6 +5961,151 @@ final private function bool SubmitPlayerTime(
     return hasImprovised;
 }
 
+private function bool SubmitDisconnectedPlayerTime(
+    BTStructs.sPlayerReference contributor,
+    BTClient_LevelReplication myLevel,
+    float playTime,
+    optional out byte bNewTopRecord,
+    optional float previousLeadTime)
+{
+    local BTServer_RecordsData.sSoloRecord newSoloRecord;
+    local bool bFirstRecord, bWasRanked, bWasHijacked;
+    local int mapIndex, playerIndex, playerId, playerRecordIndex, previousSlot;
+    local int numObjectives, previousRank, recordRank;
+    local byte oldMedals;
+    local float previousRecordTime, oldTopTime, finishDiff;
+    local name mapAchievementId;
+
+    mapIndex = myLevel.MapIndex;
+    playerIndex = contributor.PlayerIndex;
+    playerId = contributor.PlayerId;
+    numObjectives = contributor.Objectives + contributor.FinalObjectives;
+    if (bSoloMap && !bKeyMap && !bGroupMap) {
+        numObjectives = 1;
+    }
+
+    FullLog("Processing round record for" @ PDat.Player[playerIndex].PLNAME @ playTime
+        @ myLevel.GetFullName(CurrentMapName));
+    if (RDat.Rec[mapIndex].PSRL.Length > 0) {
+        oldTopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
+        if (previousLeadTime <= 0.0) {
+            previousLeadTime = oldTopTime;
+        }
+    }
+
+    ++PDat.Player[playerIndex].PLSF;
+    ++RDat.Rec[mapIndex].TMFinish;
+    CurMode.PlayerCompletedMapForPlayerIndex(playerIndex, playTime);
+    AchievementsManager.ProgressMapTierCompletion(self, playerIndex, mapIndex);
+
+    bWasRanked = RDat.IsRankedMap(mapIndex);
+    playerRecordIndex = RDat.FindRecordSlot(mapIndex, playerId);
+    bFirstRecord = playerRecordIndex == -1;
+    if (bFirstRecord) {
+        playerRecordIndex = RDat.OpenRecordSlot(RDat.Rec[mapIndex].PSRL, playTime);
+        RDat.Rec[mapIndex].PSRL[playerRecordIndex].PLs = playerId;
+        NotifyMapVoteProgressChanged(playerId);
+        PDat.AddExperience(self, playerIndex, EXP_FirstRecord + numObjectives);
+        myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
+    } else {
+        previousRecordTime = RDat.Rec[mapIndex].PSRL[playerRecordIndex].SRT;
+        oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
+        if (previousRecordTime <= playTime) {
+            ++RDat.Rec[mapIndex].TMFailures;
+            if (previousRecordTime == playTime || RDat.Rec[mapIndex].PSRL[0].SRT == playTime) {
+                PDat.AddExperience(self, playerIndex, EXP_TiedRecord + numObjectives);
+                PDatManager.ProgressAchievementByType(playerIndex, 'Tied', 1);
+            }
+            return false;
+        }
+
+        previousRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
+        PDat.AddExperience(self, playerIndex, EXP_ImprovedRecord + numObjectives);
+    }
+
+    newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
+    newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
+    newSoloRecord.RecordedAt = GetCurrentTimestamp();
+    newSoloRecord.ExtraPoints = 0;
+    newSoloRecord.ObjectivesCount = numObjectives;
+    newSoloRecord.CheckpointUses = contributor.CheckpointUses;
+    if (RoundSession.IsCheckpointRound()) {
+        newSoloRecord.Flags = newSoloRecord.Flags | 0x01/**RFLAG_CP*/;
+    } else {
+        newSoloRecord.Flags = newSoloRecord.Flags & ~0x01/**RFLAG_CP*/;
+    }
+
+    previousSlot = playerRecordIndex;
+    RDat.Rec[mapIndex].PSRL.Remove(playerRecordIndex, 1);
+    playerRecordIndex = RDat.OpenRecordSlot(RDat.Rec[mapIndex].PSRL, playTime);
+    RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
+    SetSoloRecordTime(none, mapIndex, playerRecordIndex, playTime);
+    if (Ranks != none) {
+        if (bFirstRecord) {
+            previousSlot = -1;
+        }
+        Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
+    }
+    if (bFirstRecord) {
+        PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
+        AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
+    }
+    Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+    if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
+        AwardMapAchievementForPlayerIndex(playerIndex, mapAchievementId);
+    }
+    recordRank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
+    if (RecentRecordsManager != none) {
+        AddRecentRecord(mapIndex, playerRecordIndex, playerIndex, recordRank, playTime,
+            previousLeadTime, previousRecordTime);
+    }
+    ++PDat.Player[playerIndex].PersonalBestsSet;
+
+    if (Ranks != none && RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points >= 1000.00) {
+        PDatManager.ProgressAchievementByID(playerIndex, 'points_0');
+        if (RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points >= 1100.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_1');
+        if (RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points >= 1200.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_2');
+        if (RDat.Rec[mapIndex].PSRL[playerRecordIndex].Points >= 1300.00) PDatManager.ProgressAchievementByID(playerIndex, 'points_3');
+    }
+
+    if (playerRecordIndex == 0) {
+        bNewTopRecord = 1;
+        if (oldTopTime > playTime) {
+            finishDiff = oldTopTime - playTime;
+            if (finishDiff <= 0.10f) {
+                BroadcastAnnouncement(AnnouncementRecordImprovedVeryClose);
+            } else if (finishDiff <= 1.0f) {
+                BroadcastAnnouncement(AnnouncementRecordImprovedClose);
+            } else {
+                BroadcastAnnouncement(AnnouncementRecordHijacked);
+            }
+
+            bWasHijacked = RDat.Rec[mapIndex].PSRL.Length > 1
+                && playerId != RDat.Rec[mapIndex].PSRL[1].PLs;
+            if (bWasHijacked) {
+                PDatManager.ProgressAchievementByType(playerIndex, 'StealRecord', 1);
+                RDat.Rec[mapIndex].TMFailures = 0;
+                ++RDat.Rec[mapIndex].TMHijacks;
+                ++PDat.Player[playerIndex].PLHijacks;
+            }
+            if (RDat.Rec[mapIndex].TMFailures >= 50) PDatManager.ProgressAchievementByID(playerIndex, 'records_2');
+            if (RDat.Rec[mapIndex].TMFailures >= 250) PDatManager.ProgressAchievementByID(playerIndex, 'records_2_250');
+            if (RDat.Rec[mapIndex].TMFailures >= 500) PDatManager.ProgressAchievementByID(playerIndex, 'records_2_500');
+        } else {
+            RDat.Rec[mapIndex].TMFailures = 0;
+            BroadcastAnnouncement(AnnouncementRecordSet);
+        }
+
+        myLevel.TopTime = playTime;
+        if (!bDontEndGameOnRecord) {
+            MRI.RecordState = RS_Succeed;
+            UpdateEndMsg("Completed" @ myLevel.GetLevelName());
+        }
+    }
+
+    return true;
+}
+
 // Process end game for regular trials, PC = instigator.
 final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelReplication myLevel )
 {
@@ -5952,11 +6122,24 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     contributors = GetBestPlayers(PC);
     for( i = 0; i < contributors.Length; ++ i )
     {
-        CR = GetRep( contributors[i].Player );
-        if (SubmitPlayerTime( contributors[i].Player, CR, myLevel, playTime,, inNewTopRecord, previousLeadTime ))
+        CR = none;
+        if (contributors[i].Player != none) {
+            CR = GetRep(contributors[i].Player);
+        }
+        if (SubmitPlayerTime(
+            contributors[i].Player,
+            CR,
+            myLevel,
+            playTime,
+            0,
+            inNewTopRecord,
+            previousLeadTime,
+            contributors[i]))
         {
             isDirty = true;
-            CurMode.ProcessPlayerRecord( contributors[i].Player, CR, myLevel, playTime );
+            if (contributors[i].Player != none) {
+                CurMode.ProcessPlayerRecord(contributors[i].Player, CR, myLevel, playTime);
+            }
         }
     }
 
@@ -6048,77 +6231,7 @@ private function QueryRecentTopRecords(out array<string> records, int limit)
 // Get the best players of the current game
 final function array<BTStructs.sPlayerReference> GetBestPlayers(optional PlayerController finalScorer)
 {
-    local Controller C;
-    local array<PlayerController> Players;
-    local int i, NumPCs, Max, J;
-    local PlayerController Tmp;
-    local array<BTStructs.sPlayerReference> S;
-
-    for( C = Level.ControllerList; C != None; C = C.NextController )
-    {
-        if
-        (
-            C.IsA('PlayerController')
-            &&
-            C.PlayerReplicationInfo != None
-            &&
-            !C.PlayerReplicationInfo.bBot
-            &&
-            C.bIsPlayer
-            &&
-            // !C.PlayerReplicationInfo.bIsSpectator
-            // &&
-            // !C.PlayerReplicationInfo.bOnlySpectator
-            // &&
-            (
-            // The score callback can end the round before Assault increments the finisher's objective count.
-            C == finalScorer
-            ||
-            ASPlayerReplicationInfo(C.PlayerReplicationInfo).DisabledObjectivesCount > 0
-            ||
-            ASPlayerReplicationInfo(C.PlayerReplicationInfo).DisabledFinalObjective > 0
-            )
-        )
-        {
-            Players.Length = NumPCs+1;
-            Players[NumPCs] = PlayerController(C);
-            ++ NumPCs;
-        }
-    }
-    if( NumPCs == 0 )
-    {
-        return S;
-    }
-
-    if( NumPCs == 1 )
-    {
-        S.Length = 1;
-        S[0].Player = Players[0];
-        S[0].PlayerIndex = FastFindPlayerIndex( Players[0] );
-        return S;
-    }
-    for( i = 0; i < NumPCs-1; ++ i )
-    {
-        Max = i;
-        for( J = I+1; J < NumPCs; ++ J )
-        {
-            if( GetPlayerScore(Players[J]) > GetPlayerScore(Players[Max]) )
-            {
-                Max = J;
-            }
-        }
-        Tmp = Players[Max];
-        Players[Max] = Players[i];
-        Players[i] = Tmp;
-    }
-
-    for( i = 0; i < NumPCs; ++ i )
-    {
-        S.Length = i+1;
-        S[i].Player = Players[i];
-        S[i].PlayerIndex = FastFindPlayerIndex( Players[i] );
-    }
-    return S;
+    return RoundSession.GetBestPlayers(finalScorer);
 }
 
 // Objective score = 50 points, Final objective score = 20 points, DestroyedVehciles score = 30 points, W/e goals such as on britishbulldog = 10 points.
@@ -6308,7 +6421,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
     }
     ++ PDat.Player[playerIndex].Played; // spam login? oh w/e
 
-    RestorePlayerSession(player, playerId); // or create
+    RoundSession.RestorePlayerSession(player, playerId);
     ProcessPlayerLogin(player, playerIndex);
 
     InitClientReplication(player, client);
@@ -6440,7 +6553,7 @@ function NotifyLogout( Controller Exiting )
         && Exiting.bIsPlayer && !Exiting.PlayerReplicationInfo.bBot )
     {
         if (Exiting.IsA('PlayerController')) {
-            StorePlayerSession(PlayerController(Exiting));
+            RoundSession.RecordPlayerDisconnected(PlayerController(Exiting));
             ProcessPlayerLogout(PlayerController(Exiting));
         }
 
@@ -6461,71 +6574,6 @@ function ModifyLogin(out string Portal, out string Options)
 {
     Super.ModifyLogin(Portal,Options);
     Level.Game.bWelcomePending = true;
-}
-
-private function bool ShouldPreserveObjectiveCount()
-{
-    return !bKeyMap && !bGroupMap;
-}
-
-private function StorePlayerSession(PlayerController player)
-{
-    local int i;
-
-    for( i = 0; i < KeepScoreTable.Length; ++ i )
-    {
-        if( KeepScoreTable[i].ClientFlesh == player )
-        {
-            KeepScoreTable[i].Score = player.PlayerReplicationInfo.Score;
-            if( AssaultGame != none )
-            {
-                if( ShouldPreserveObjectiveCount() )
-                {
-                    KeepScoreTable[i].Objectives = ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledObjectivesCount;
-                    KeepScoreTable[i].FinalObjectives = ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledFinalObjective;
-                }
-
-                if( ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None )
-                    KeepScoreTable[i].LeftOnRound = ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound;
-            }
-
-            break;
-        }
-    }
-}
-
-private function RestorePlayerSession(PlayerController player, int playerId)
-{
-    local int i, j;
-
-    j = KeepScoreTable.Length;
-    for( i = 0; i < j; ++ i )
-    {
-        if( KeepScoreTable[i].PlayerId == playerId )
-        {
-            if( AssaultGame == none
-                || (ASGameReplicationInfo(AssaultGame.GameReplicationInfo) != None
-                    && ASGameReplicationInfo(AssaultGame.GameReplicationInfo).CurrentRound == KeepScoreTable[i].LeftOnRound) )
-            {
-                player.PlayerReplicationInfo.Score = KeepScoreTable[i].Score;
-                if( AssaultGame != none )
-                {
-                    if( ShouldPreserveObjectiveCount() )
-                    {
-                        ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledObjectivesCount = KeepScoreTable[i].Objectives;
-                        ASPlayerReplicationInfo(player.PlayerReplicationInfo).DisabledFinalObjective = KeepScoreTable[i].FinalObjectives;
-                    }
-                }
-            }
-
-            KeepScoreTable.Remove( i, 1 );
-            return;
-        }
-    }
-
-    KeepScoreTable.Length = j+1;
-    KeepScoreTable[j].PlayerId = playerId;
-    KeepScoreTable[j].ClientFlesh = player;
 }
 
 final function FullLog( coerce string Print )
@@ -7494,6 +7542,7 @@ private function bool ExportRecordData( string MapName )
     {
         tempRecObj.Record = RDat.Rec[mapIdx];
         tempRecObj.SavedMedalsVersion = class'BTServer_RecordsData'.static.GetMedalsVersion();
+        tempRecObj.SavedDataVersion = class'BTServer_RecordsData'.static.GetDataVersion();
         Level.Game.SavePackage( "BestTimes_RecordObject_"@MapName );
         return true;
     }
@@ -7504,7 +7553,7 @@ private function bool ExportRecordData( string MapName )
 private function bool ImportRecordData( string MapName )
 {
     local BTServer_RecordObject tempRecObj;
-    local int mapIdx;
+    local int mapIdx, i;
     local bool bWasActive;
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
@@ -7512,6 +7561,12 @@ private function bool ImportRecordData( string MapName )
     {
         FullLog( MapName@"was not found!" );
         return false;
+    }
+
+    if (tempRecObj.SavedDataVersion < class'BTServer_RecordsData'.static.GetCheckpointUsesVersion()) {
+        for (i = 0; i < tempRecObj.Record.PSRL.Length; ++i) {
+            tempRecObj.Record.PSRL[i].CheckpointUses = -1;
+        }
     }
 
     // Find 'Rec' slot...
@@ -7587,6 +7642,7 @@ Begin:
     {
         BTServer_VotingHandler(Level.Game.VotingHandler).DisableMidGameVote();
     }
+    StartNewRoundSession();
     CurMode.PostRestartRound();
     UpdateEndMsg( "" );
     GotoState( '' );
@@ -7744,12 +7800,9 @@ defaultproperties
     RecordsDataFileName="BestTimes_RecordsData"
 
     cDarkGray=(R=60,G=60,B=60,A=255)
-    cLight=(R=204,G=204,B=204,A=255)
     cGold=(R=255,G=255,B=0,A=255)
     cWhite=(R=255,G=255,B=255,A=255)
     cRed=(R=255,G=0,B=0,A=255)
-    cGreen=(R=0,G=255,B=0,A=255)
-    cEnd="ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â«"
 
     PointsPerObjective=0.25
     PointsPerLevel=1
@@ -7823,8 +7876,6 @@ defaultproperties
     Commands(31)=(Cmd="CompetitiveMode",Params=("None"),Help="Starts the competitive mode")
     Commands(32)=(Cmd="SetEventDesc",Params=("Message(1024)"),Help="Sets the BestTimes MOTD")
 	Commands(33)=(Cmd="SetMapRating",Params=("Tier"),Help="Sets the map tier rating")
-
-    InvalidAccessMessage="Sorry! This server is not permitted to use MutBestTimes!"
 
     ConfigurableProperties(0)=(Property=BoolProperty'bGenerateBTWebsite',Description="Generate a WebBTimes.html File",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will create a WebBTimes.html file under Saves folder when a new record is set.")
     ConfigurableProperties(1)=(Property=BoolProperty'bSpawnGhost',Description="Record and Spawn Ghosts",AccessLevel=255,Weight=1,Hint="If Checked: BestTimes will record all players movements and spawn a ghost using the best player movements (ONLY FOR FAST SERVERS).")

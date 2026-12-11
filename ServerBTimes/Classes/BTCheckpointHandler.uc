@@ -50,7 +50,6 @@ struct sDisconnectedCheckpointLives
 var private array<sDisconnectedCheckpointLives> DisconnectedCheckpointLives;
 var private array<int> CreditedObjectiveTeams;
 var private array<Pawn> PendingCheckpointRelocations;
-var private bool bRoundUsedCheckpoint;
 
 var private array<Controller> PendingUseReset;
 var private array<Controller> PracticePlayers;
@@ -141,10 +140,10 @@ final function ResetCheckpointLives()
 {
     local Controller player;
     local BTClient_ClientReplication client;
+    local BTCheckpointReplicationInfo checkpointInfo;
 
     DisconnectedCheckpointLives.Length = 0;
     CreditedObjectiveTeams.Length = 0;
-    bRoundUsedCheckpoint = false;
     if (UsesCheckpointLives()) {
         for (player = Level.ControllerList; player != none; player = player.NextController) {
             if (player.PlayerReplicationInfo == none) {
@@ -155,8 +154,10 @@ final function ResetCheckpointLives()
                 client.CheckpointLivesRemaining = 1;
                 client.bRestoreCheckpointLives = false;
                 client.bCheckpointLivesSpawn = false;
-                if (client.CPRI != none) {
-                    NotifyCheckpointStateChanged(client, client.CPRI);
+                client.NetUpdateTime = Level.TimeSeconds - 1;
+                checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+                if (checkpointInfo != none) {
+                    NotifyCheckpointStateChanged(client, checkpointInfo);
                 }
             }
         }
@@ -165,7 +166,7 @@ final function ResetCheckpointLives()
 
 final function bool DidRoundUseCheckpoint()
 {
-    return bRoundUsedCheckpoint;
+    return BT.RoundSession.IsCheckpointRound();
 }
 
 final function CreditCheckpointObjective(PlayerReplicationInfo scorer, BTClient_ClientReplication client)
@@ -207,9 +208,8 @@ final function CreditCheckpointObjective(PlayerReplicationInfo scorer, BTClient_
         }
         ++client.CheckpointLivesRemaining;
         client.ClientCheckpointLifeNotice(client.CheckpointLivesRemaining, true);
-        if (client.bCheckpointLivesSpawn) {
-            bRoundUsedCheckpoint = true;
-        }
+        client.NetUpdateTime = Level.TimeSeconds - 1;
+        BT.RoundSession.RecordCheckpointObjective(client);
         checkpointInfo = client.CPRI;
         if (checkpointInfo != none) {
             checkpointInfo.bCheckpointWillRespawn = CanUseActiveCheckpoint(FindActive(Controller(client.Owner)), client);
@@ -294,7 +294,15 @@ private function NotifyCheckpointRespawn(PlayerController player, Pawn pawn, int
 
 final function InitializeClient(BTClient_ClientReplication client, Pawn pawn)
 {
+    local BTCheckpointReplicationInfo checkpointInfo;
+
     RestoreCheckpointLives(client, pawn);
+    if (UsesCheckpointLives()) {
+        checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+        if (checkpointInfo != none) {
+            NotifyCheckpointStateChanged(client, checkpointInfo);
+        }
+    }
     client.OnRequestCheckpointHistory = SendCheckpointHistory;
     client.OnRestoreCheckpointHistory = RestoreCheckpointHistory;
     client.OnClearCheckpoint = ClearCheckpointFromMenu;
@@ -421,6 +429,10 @@ final function GetCompletionCounts(BTClient_ClientReplication client, out int ch
     local Controller player;
     local int index;
 
+    if (UsesCheckpointLives()) {
+        respawns = BT.RoundSession.GetCheckpointUses(client.PlayerId);
+    }
+
     player = Controller(client.Owner);
     if (player == none || client.ClientSpawnPawn == none || client.ClientSpawnPawn != player.Pawn) {
         return;
@@ -429,10 +441,14 @@ final function GetCompletionCounts(BTClient_ClientReplication client, out int ch
     index = FindActive(player);
     if (HasActiveCheckpoint(index)) {
         checkpoints = Active[index].State.FirstSnapshotId + Active[index].State.History.Length;
-        respawns = Active[index].State.Uses;
+        if (!UsesCheckpointLives()) {
+            respawns = Active[index].State.Uses;
+        }
     } else if (client.bCheckpointCleared && client.CPRI != none) {
         checkpoints = client.CPRI.CheckpointNumber;
-        respawns = client.CPRI.CheckpointUses;
+        if (!UsesCheckpointLives()) {
+            respawns = client.CPRI.CheckpointUses;
+        }
     }
 }
 
@@ -716,6 +732,17 @@ private function DestroyCheckpointReplicationInfo(BTClient_ClientReplication cli
     }
 
     checkpointInfo = client.CPRI;
+    if (UsesCheckpointLives()) {
+        checkpointInfo.bCheckpointHasLocation = false;
+        checkpointInfo.bCheckpointWillRespawn = false;
+        checkpointInfo.bCheckpointPractice = false;
+        checkpointInfo.bSpawnedAtCheckpoint = false;
+        checkpointInfo.CheckpointNumber = 0;
+        checkpointInfo.CheckpointUses = 0;
+        NotifyCheckpointStateChanged(client, checkpointInfo);
+        return;
+    }
+
     client.CPRI = none;
     client.NetUpdateTime = Level.TimeSeconds - 1;
     checkpointInfo.Destroy();
@@ -821,10 +848,15 @@ private function DetachCheckpoint(Controller player, optional bool bDelayUseRese
     checkpointInfo = client.CPRI;
     if (!bDelayUseResetUntilRespawn) {
         if (!IsCheckpointPractice(player)) {
-            DestroyCheckpointReplicationInfo(client);
-            return;
+            if (!UsesCheckpointLives()) {
+                DestroyCheckpointReplicationInfo(client);
+                return;
+            }
+            checkpointInfo.CheckpointNumber = 0;
+            checkpointInfo.CheckpointUses = 0;
+        } else {
+            checkpointInfo.CheckpointNumber = 0;
         }
-        checkpointInfo.CheckpointNumber = 0;
     }
 
     checkpointInfo.bCheckpointWillRespawn = false;
@@ -1369,6 +1401,9 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     checkpointInfo.bCheckpointWillRespawn = false;
     ++Active[index].State.Uses;
     ++Active[index].State.CurrentUses;
+    if (bLimited && !bPractice) {
+        BT.RoundSession.RecordCheckpointRespawn(client);
+    }
     checkpointInfo.CheckpointUses = Active[index].State.Uses;
     checkpointInfo.CheckpointNumber = GetSnapshotId(index, Active[index].State.Current);
     if (bLimited && !bPractice) {
@@ -1424,6 +1459,11 @@ private function ApplyNormalSpawnLives(Controller player, BTClient_ClientReplica
         }
     }
     client.bRestoreCheckpointLives = false;
+    if (client.CPRI != none) {
+        NotifyCheckpointStateChanged(client, client.CPRI);
+    } else {
+        client.NetUpdateTime = Level.TimeSeconds - 1;
+    }
 }
 
 final function ClearDepletedCheckpoint(Controller player)

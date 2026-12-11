@@ -29,7 +29,9 @@ final function Clear()
 {
     local sDodgeTiming emptyTiming;
 
+    Timing.SourcePawn = none;
     Timing = emptyTiming;
+    MovementInput = none;
     PreviousDirection = DCLICK_None;
     LastTapDirection = DCLICK_None;
     LastMovementDirections = 0;

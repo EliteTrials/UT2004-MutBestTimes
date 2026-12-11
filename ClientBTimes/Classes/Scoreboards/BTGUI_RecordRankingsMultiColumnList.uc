@@ -14,6 +14,8 @@ var protected transient bool
     bItemHasStar,
     bItemhasGhost,
     bItemHasPersonalTime;
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
 
 function Free()
 {
@@ -34,7 +36,23 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
+    HoveredItemIndex = -1;
     SetTooltip(RecordIconToolTip);
+}
+
+private function bool UpdateItemHover(Canvas C)
+{
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (IsInClientBounds() && ItemsPerPage > 0) {
+        hoveredIndex = CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
 }
 
 private function string GetHoveredRecordIconHint()
@@ -187,12 +205,14 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 {
     local float CellLeft, CellWidth, deltaTime, timeWidth, reservedIconWidth;
     local float oldClipX, medalWidth;
+    local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
     local float xl, yl;
     local string timeText;
     local Color timeColor;
     local BTGUI_RecordRankingsReplicationInfo recordsPRI;
     local int sortItem, medals;
+    local bool bHovered;
 
     if( CRI == none )
     {
@@ -208,6 +228,8 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     if (RecordDisplayConfig == none) {
         RecordDisplayConfig = class'BTClient_Config'.static.FindSavedData();
     }
+    bHovered = i == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
     recordsPRI = CRI.RecordsPRI;
     sortItem = SortData[i].SortItem;
     bItemIsSelected = bSelected;
@@ -257,8 +279,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
     }
 
     MenuState = MSAT_Blurry;
@@ -511,6 +541,7 @@ defaultproperties
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
+    OnPreDraw=UpdateItemHover
 
     Begin Object Class=GUIToolTip Name=oRecordIconToolTip
         bMultiLine=true

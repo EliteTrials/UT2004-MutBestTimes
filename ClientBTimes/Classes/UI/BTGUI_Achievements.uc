@@ -20,7 +20,8 @@ var automated GUIButton ResetFiltersButton, RecentPreviousButton, RecentNextButt
 var private bool bWaitingForCategories, bWaitingForResponse;
 var private bool bShowingSummary;
 var private string CurrentCategoryId, LastRecentAchievementTitle;
-var private int RecentAchievementPage, LastRecentAchievementCount;
+var private int RecentAchievementPage, LastRecentAchievementCount, HoveredAchievementItem;
+var private float AchievementHoverStartedAt;
 
 const SummaryCategoryId = "__ACCOLADE_SUMMARY__";
 
@@ -29,6 +30,8 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     super.InitComponent( InController, InOwner );
     AchievementsListBox.List.OnDrawItem = InternalOnDrawItem;
     AchievementsListBox.List.OnPreDraw = InternalOnAchievementsPreDraw;
+    AchievementsListBox.List.bDrawSelectionBorder = false;
+    HoveredAchievementItem = -1;
     AchievementsListBox.List.OnChange = InternalOnAchievementSelected;
     AchievementsListBox.List.OnRightClick = InternalOnAchievementRightClick;
     AchievementsListBox.ContextMenu.OnOpen = InternalOnAchievementContextOpen;
@@ -298,8 +301,24 @@ function bool InternalOnResetFilters(GUIComponent sender)
 
 function bool InternalOnAchievementsPreDraw(Canvas C)
 {
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
     // Keep cards readable on smaller screens without stretching tall cards.
     AchievementsListBox.List.NoVisibleRows = Clamp(int(AchievementsListBox.List.ActualHeight()/152), 1, 3);
+
+    list = AchievementsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredAchievementItem) {
+        HoveredAchievementItem = hoveredItem;
+        AchievementHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
 
     return false;
 }
@@ -1049,6 +1068,8 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
     local GUIVertImageList list;
     local int listIndex, relativeItem;
     local BTClient_ClientReplication.sAchievementState achievement;
+    local bool bHovered;
+    local float hoverAge;
 
     if (CRI == none || Item < 0 || Item >= CRI.AchievementsStates.Length) {
         return;
@@ -1067,8 +1088,11 @@ function InternalOnDrawItem(Canvas C, int Item, float X, float Y, float W, float
     W = FMin(list.ItemWidth - list.HorzBorder, list.ClientBounds[2] - X);
     H = FMin(list.ItemHeight - list.VertBorder, list.ClientBounds[3] - Y);
     achievement = CRI.AchievementsStates[Item];
+    bHovered = (Item == HoveredAchievementItem);
+    hoverAge = PlayerOwner().Level.TimeSeconds - AchievementHoverStartedAt;
     DrawAchievementCard(C, achievement, list.Elements[listIndex].Image, X, Y, W, H,
-        bSelected || bPending, false, achievement.bCanUseAsTitle && achievement.bEarned && CRI.Title ~= achievement.Title);
+        bSelected || bPending, false, achievement.bCanUseAsTitle && achievement.bEarned && CRI.Title ~= achievement.Title,
+        none, bHovered, hoverAge);
 }
 
 static final function string GetAchievementStatusText(bool bEarned, int progress, int count)
@@ -1098,11 +1122,14 @@ static final function DrawAchievementCard(
     bool bSelected,
     optional bool bCompact,
     optional bool bPersonalTitle,
-    optional Font summaryFont)
+    optional Font summaryFont,
+    optional bool bHovered,
+    optional float hoverAge)
 {
     local int descriptionLines, titleLines;
     local float iconSize, contentX, contentWidth, titleWidth, titleHeight, footerTop;
     local float pointsWidth, textHeight, progressRatio, badgeWidth, badgeHeight;
+    local float bracketStretch;
     local float badgeTextWidth, badgeTextHeight;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
@@ -1140,6 +1167,9 @@ static final function DrawAchievementCard(
         C.SetPos(-100, -64);
         C.DrawColor = achievement.EffectColor;
         C.DrawTileClipped(Shader'Achievement_Effect', W + 100, H + 64, 0, 0, 110, 128);
+    }
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFill(C, W, H);
     }
 
     iconSize = FMax(0, FMin(FMin(H - 28, W*0.22), 84));
@@ -1237,9 +1267,7 @@ static final function DrawAchievementCard(
         }
     }
 
-    if (bSelected) {
-        borderColor = #0xF0C44CFF;
-    } else if (achievement.bEarned) {
+    if (achievement.bEarned) {
         borderColor = #0x2C8F72FF;
     } else {
         borderColor = #0x35536BFF;
@@ -1253,6 +1281,13 @@ static final function DrawAchievementCard(
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
     C.SetPos(W - 1, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionBrackets(C, W, H, bracketStretch);
+    }
 
     C.ClipX = oldClipX;
     C.ClipY = oldClipY;

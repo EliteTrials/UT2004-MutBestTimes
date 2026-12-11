@@ -232,7 +232,7 @@ private function RequestTimedOut(GUIComponent sender)
 
 defaultproperties
 {
-    WindowName="Checkpoints"
+    WindowName="BestTimes Checkpoints"
     WinLeft=0.25
     WinTop=0.25
     WinWidth=0.50

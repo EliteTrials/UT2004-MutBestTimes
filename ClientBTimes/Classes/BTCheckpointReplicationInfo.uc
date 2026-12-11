@@ -17,11 +17,14 @@ var bool bSpawnedAtCheckpoint;
 
 replication
 {
+    reliable if (bNetInitial || bNetDirty)
+        bCheckpointHasLocation, CheckpointLivesRemaining, bCheckpointWillRespawn;
+
     reliable if (bNetOwner || (Level.ReplicationViewer != none
         && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
         && Level.ReplicationViewTarget == PlayerController(Owner).Pawn))
-        bCheckpointHasLocation, bMapCheckpoint, bCheckpointHistoryEnabled, CheckpointLocation,
-        CheckpointUses, CheckpointLivesRemaining, CheckpointNumber, bCheckpointPractice, bCheckpointWillRespawn, bSpawnedAtCheckpoint;
+        bMapCheckpoint, bCheckpointHistoryEnabled, CheckpointLocation, CheckpointUses,
+        CheckpointNumber, bCheckpointPractice, bSpawnedAtCheckpoint;
 }
 
 final simulated function bool IsNearCheckpointHistory(Pawn playerPawn)

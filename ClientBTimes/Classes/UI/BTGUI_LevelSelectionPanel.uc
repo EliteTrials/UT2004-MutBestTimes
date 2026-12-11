@@ -16,11 +16,11 @@ var private array<BTClient_ClientReplication.sLevelMenuEntry> Levels, IncomingLe
 var private BTClient_ClientReplication CRI;
 var private BTLevelTeleporter PreviewCamera;
 var private vector PreviewLocation;
-var private int SelectedLevel, CurrentMapIndex;
+var private int SelectedLevel, CurrentMapIndex, HoveredLevelItem;
 var private bool bBrowsing, bLoading, bLoadFailed, bInTrial, bSpectating;
 var private bool bDrawingEntrancePreview;
 var private int PendingLoadId, PendingSelectionId;
-var private float LoadDeadline, NextLoadAttempt, SelectionDeadline;
+var private float LoadDeadline, NextLoadAttempt, SelectionDeadline, LevelHoverStartedAt;
 var private string SelectionStatus;
 
 event InitComponent(GUIController controller, GUIComponent owner)
@@ -42,6 +42,8 @@ event InitComponent(GUIController controller, GUIComponent owner)
     list.OnChange = InternalOnLevelChanged;
     list.OnDblClick = InternalOnLevelDoubleClick;
     list.OnKeyEvent = InternalOnLevelKeyEvent;
+    list.bDrawSelectionBorder = false;
+    HoveredLevelItem = -1;
 
     StatusFilter.AddItem("All Levels");
     StatusFilter.AddItem("Available");
@@ -119,8 +121,28 @@ function bool InternalOnPreDrawLayout(Canvas C)
         ListBackground.ActualTop() + ListBackground.ActualHeight() - ActualHeight()*0.05,
         width - resetWidth, ActualHeight()*0.045, true);
     EmptyLabel.SetPosition(x, gridTop + (gridHeight - controlHeight) * 0.5, width, controlHeight, true);
+    UpdateHoveredLevelItem();
 
     return false;
+}
+
+private function UpdateHoveredLevelItem()
+{
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
+    list = LevelsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredLevelItem) {
+        HoveredLevelItem = hoveredItem;
+        LevelHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
 }
 
 private function float LayoutActions(float X, float bottom, float width, float height, float gap)
@@ -924,11 +946,12 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
     local Texture icon;
     local float iconSize, textX, textY, availableWidth, statusWidth, titleHeight, labelHeight;
     local float timeWidth, timeHeight, timeLabelWidth, timeBlockWidth, textWidth, textHeight;
+    local float hoverAge, bracketStretch;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY, oldCurX, oldCurY, oldCurYL;
     local byte oldStyle;
     local Color oldColor, outlineColor, statusColor;
     local Font oldFont, titleFont, labelFont;
-    local bool bOldCenter;
+    local bool bOldCenter, bHovered;
     local string statusText, timeText;
 
     list = LevelsListBox.List;
@@ -947,6 +970,8 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
     if (W < 64 || H < 36) {
         return;
     }
+    bHovered = (item == HoveredLevelItem);
+    hoverAge = PlayerOwner().Level.TimeSeconds - LevelHoverStartedAt;
 
     oldOrgX = C.OrgX;
     oldOrgY = C.OrgY;
@@ -969,14 +994,11 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
     if (Levels[item].MapIndex == CurrentMapIndex) {
         outlineColor = statusColor;
     }
-    if (bSelected || bPending) {
-        outlineColor = #0xFFCD32FF;
-    }
     DrawBlock(C, 0, 0, W, H, #0x0B2237FF);
-    DrawOutline(C, 0, 0, W, H, outlineColor);
-    if (Levels[item].MapIndex == CurrentMapIndex) {
-        DrawBlock(C, 1, 1, 3, H - 2, statusColor);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFill(C, W, H);
     }
+    DrawOutline(C, 0, 0, W, H, outlineColor);
 
     icon = Texture'AchievementCategoryMapChallenges';
     iconSize = FMin(46, FMin(H - 12, W * 0.20));
@@ -1017,6 +1039,14 @@ function InternalOnDrawLevel(Canvas C, int item, float X, float Y, float W, floa
     DrawLine(C, textX, textY, availableWidth, Levels[item].Title, #0xF1F6FCFF);
     C.Font = labelFont;
     DrawLine(C, textX, textY + titleHeight + 4, availableWidth, statusText, statusColor);
+
+    if (bSelected || bPending || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionBrackets(C, W, H, bracketStretch);
+    }
 
     C.OrgX = oldOrgX;
     C.OrgY = oldOrgY;

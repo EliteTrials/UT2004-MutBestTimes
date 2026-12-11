@@ -256,7 +256,16 @@ final static function string FormatTrialLevelTitle(string title)
     return "Level" @ Mid(title, 5);
 }
 
-final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float W, float H, bool bSelected, optional bool bHideAccent)
+final static function DrawDetailsRow(
+    Canvas C,
+    int row,
+    float X,
+    float Y,
+    float W,
+    float H,
+    bool bSelected,
+    optional bool bHideAccent,
+    optional bool bHideSelectionAccent)
 {
     local Color rowColor, accentColor, separatorColor;
 
@@ -289,7 +298,7 @@ final static function DrawDetailsRow(Canvas C, int row, float X, float Y, float 
         C.SetPos(X, Y + 3);
         C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, H - 6, 0, 0, 1, 1);
     }
-    if (bSelected) {
+    if (bSelected && !bHideSelectionAccent) {
         class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
     }
     separatorColor.R = 23;
@@ -318,6 +327,258 @@ final static function DrawSelectionAccent(Canvas C, float X, float Y, float H)
     C.SetPos(previousX, previousY);
     C.DrawColor = previousColor;
     C.Style = previousStyle;
+}
+
+static final function DrawSelectionHoverFill(Canvas C, float W, float H)
+{
+    local Color oldColor;
+    local byte oldStyle;
+    local float oldX, oldY;
+
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    C.Style = 5;
+    C.DrawColor = #0x205B9788;
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.CurX = oldX;
+    C.CurY = oldY;
+}
+
+static final function DrawSelectionHoverFillAt(Canvas C, float X, float Y, float W, float H)
+{
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldX, oldY;
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    C.SetOrigin(X, Y);
+    C.SetClip(W, H);
+    DrawSelectionHoverFill(C, W, H);
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldX;
+    C.CurY = oldY;
+}
+
+static final function DrawSelectionHoverFillAtAlpha(
+    Canvas C,
+    float X,
+    float Y,
+    float W,
+    float H,
+    byte alpha)
+{
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldX, oldY;
+    local byte oldStyle;
+    local Color oldColor;
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.SetOrigin(X, Y);
+    C.SetClip(W, H);
+    C.Style = 5;
+    C.DrawColor = #0x205B97FF;
+    C.DrawColor.A = alpha;
+    C.SetPos(0.0, 0.0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
+static final function float GetSelectionHoverStretch(float hoverAge)
+{
+    local float phase;
+
+    phase = FClamp(hoverAge/0.18, 0.0, 1.0);
+    return Sin(phase*3.14159265);
+}
+
+static final function float GetSelectionHoverFade(float hoverAge)
+{
+    local float phase;
+
+    phase = FClamp(hoverAge/0.18, 0.0, 1.0);
+    return phase*phase*(3.0 - 2.0*phase);
+}
+
+static final function DrawSelectionBrackets(Canvas C, float W, float H, float stretch)
+{
+    local float thickness, baseLength, maxLength, outerWidth, outerHeight, outset;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY;
+    local Color oldColor;
+    local byte oldStyle;
+    local float oldX, oldY;
+
+    if (W < 12.0 || H < 12.0) {
+        return;
+    }
+
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    thickness = FClamp(FMin(W, H)*0.015, 1.0, 2.0);
+    baseLength = FClamp(FMin(W, H)*0.18, 10.0, 20.0);
+    maxLength = FMax(6.0, FMin(W, H)*0.28);
+    outset = thickness;
+    outerWidth = W + 2.0*outset;
+    outerHeight = H + 2.0*outset;
+    baseLength = FMin(baseLength + FClamp(stretch, 0.0, 1.0)*4.0, maxLength);
+    C.SetOrigin(oldOrgX - outset, oldOrgY - outset);
+    C.SetClip(outerWidth, outerHeight);
+    C.Style = 1;
+    C.DrawColor = #0xE8B548FF;
+
+    DrawSelectionBracketCorner(C, 0.0, 0.0, baseLength, thickness, false, false);
+    DrawSelectionBracketCorner(C, outerWidth, 0.0, baseLength, thickness, true, false);
+    DrawSelectionBracketCorner(C, 0.0, outerHeight, baseLength, thickness, false, true);
+    DrawSelectionBracketCorner(C, outerWidth, outerHeight, baseLength, thickness, true, true);
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    C.CurX = oldX;
+    C.CurY = oldY;
+}
+
+static final function DrawSelectionBracketsAt(Canvas C, float X, float Y, float W, float H, float stretch)
+{
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldX, oldY;
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    C.SetOrigin(X, Y);
+    C.SetClip(W, H);
+    DrawSelectionBrackets(C, W, H, stretch);
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldX;
+    C.CurY = oldY;
+}
+
+static final function DrawSelectionSideBracketsAt(Canvas C, float X, float Y, float W, float H, float stretch)
+{
+    local float thickness, outset, outerWidth, outerHeight, verticalLength, verticalStart, capLength;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldX, oldY;
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (W < 24.0 || H < 16.0) {
+        return;
+    }
+
+    thickness = FClamp(FMin(W, H)*0.035, 1.0, 2.0);
+    outset = thickness;
+    outerWidth = W + 2.0*outset;
+    outerHeight = H + 2.0*outset;
+    verticalLength = H;
+    verticalStart = outset;
+    capLength = FClamp(H*(0.34 + 0.06*FClamp(stretch, 0.0, 1.0)), 4.0, 10.0);
+
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.SetOrigin(X - outset, Y - outset);
+    C.SetClip(outerWidth, outerHeight);
+    C.Style = 1;
+    C.DrawColor = #0xE8B548FF;
+
+    C.SetPos(0.0, verticalStart);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, verticalLength, 0, 0, 1, 1);
+    C.SetPos(outerWidth - thickness, verticalStart);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, verticalLength, 0, 0, 1, 1);
+
+    C.SetPos(0.0, verticalStart);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', capLength, thickness, 0, 0, 1, 1);
+    C.SetPos(outerWidth - capLength, verticalStart);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', capLength, thickness, 0, 0, 1, 1);
+    C.SetPos(0.0, verticalStart + verticalLength - thickness);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', capLength, thickness, 0, 0, 1, 1);
+    C.SetPos(outerWidth - capLength, verticalStart + verticalLength - thickness);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', capLength, thickness, 0, 0, 1, 1);
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
+private static final function DrawSelectionBracketCorner(
+    Canvas C,
+    float X,
+    float Y,
+    float segmentLength,
+    float thickness,
+    bool bRight,
+    bool bBottom)
+{
+    local float lineX, lineY;
+
+    lineX = X;
+    lineY = Y;
+    if (bRight) {
+        lineX -= segmentLength;
+    }
+    if (bBottom) {
+        lineY -= thickness;
+    }
+    C.SetPos(lineX, lineY);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', segmentLength, thickness, 0, 0, 1, 1);
+
+    lineX = X;
+    lineY = Y;
+    if (bRight) {
+        lineX -= thickness;
+    }
+    if (bBottom) {
+        lineY -= segmentLength;
+    }
+    C.SetPos(lineX, lineY);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, segmentLength, 0, 0, 1, 1);
 }
 
 final static function Color MakeColor( optional byte r, optional byte g, optional byte b, optional byte a )
@@ -408,9 +669,11 @@ final static function DrawTrophyCard(
     optional string earnedLabel,
     optional string availableLabel,
     optional string summary,
-    optional Font summaryFont)
+    optional Font summaryFont,
+    optional bool bHovered,
+    optional float hoverAge)
 {
-    local float iconSize, iconX, iconY, contentX, contentWidth, titleY, statusY, summaryY, textWidth, textHeight;
+    local float iconSize, iconX, iconY, contentX, contentWidth, titleY, statusY, summaryY, textWidth, textHeight, bracketStretch;
     local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
     local byte oldStyle;
     local bool oldCenter;
@@ -440,10 +703,11 @@ final static function DrawTrophyCard(
     C.SetPos(0, 0);
     C.DrawColor = #0x091E31FF;
     C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
+    if (bHovered) {
+        DrawSelectionHoverFill(C, W, H);
+    }
 
-    if (bSelected) {
-        borderColor = #0xFFCD32FF;
-    } else if (bEarned) {
+    if (bEarned) {
         borderColor = #0x2C8F72FF;
     } else {
         borderColor = #0x285573FF;
@@ -544,6 +808,13 @@ final static function DrawTrophyCard(
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
     C.SetPos(W - 1, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H, 0, 0, 1, 1);
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = GetSelectionHoverStretch(hoverAge);
+        }
+        DrawSelectionBrackets(C, W, H, bracketStretch);
+    }
 
     C.ClipX = oldClipX;
     C.ClipY = oldClipY;

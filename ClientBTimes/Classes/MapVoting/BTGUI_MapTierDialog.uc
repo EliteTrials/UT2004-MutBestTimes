@@ -115,7 +115,7 @@ private function bool CancelEdit(GUIComponent sender)
 
 defaultproperties
 {
-    WindowName="Edit Map Tier"
+    WindowName="BestTimes Edit Map Tier"
     WinLeft=0.30
     WinTop=0.35
     WinWidth=600

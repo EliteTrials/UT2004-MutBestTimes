@@ -11,13 +11,16 @@ var private BTClient_Config BTConfig;
 var private ScoreboardBounds PlayerPanel, SpectatorPanel, PlayerRows, SpectatorRows, CloseControl;
 var private int FirstPlayer, FirstSpectator, VisiblePlayers, VisibleSpectators;
 var private int DrawnFirstPlayer, DrawnFirstSpectator;
+var private int HoveredPlayerRow, HoveredSpectatorRow;
 var private float Scale, Inset, VerticalInset, LineHeight;
+var private float PlayerRowHoverStartedAt, SpectatorRowHoverStartedAt;
 var private Font SecondaryHeaderFont;
 var private float SecondaryHeaderHeight;
-var private bool bShowNet, bShowHover;
+var private bool bShowNet, bShowHover, bShowCheckpointLives;
 var private float PointerX, PointerY;
-var private const Color PanelColor, HeaderColor, PlayerColumnHeaderColor, RowColor, OddRowColor, LocalRowColor, HoverRowColor,
-    AccentColor, LabelColor, DetailColor;
+var private string HoverIconHint;
+var private const Color PanelColor, HeaderColor, PlayerColumnHeaderColor, RowColor, OddRowColor, LocalRowColor,
+    HoverRowColor, LabelColor, DetailColor;
 
 final function Initialize(BTClient_TrialScoreBoard scoreboard)
 {
@@ -29,6 +32,9 @@ final function ResetScroll()
 {
     FirstPlayer = 0;
     FirstSpectator = 0;
+    HoveredPlayerRow = -1;
+    HoveredSpectatorRow = -1;
+    HoverIconHint = "";
 }
 
 final function bool HandleScroll(float mouseX, float mouseY, int step, optional bool bPage)
@@ -85,6 +91,8 @@ final function DrawTrialScoreboard(
     optional float mouseY)
 {
     local PlayerController player;
+    local BTClient_ClientReplication client;
+    local BTCheckpointReplicationInfo checkpointInfo;
     local Font oldFont, mainFont;
     local Color oldColor;
     local byte oldStyle;
@@ -93,7 +101,14 @@ final function DrawTrialScoreboard(
     bShowHover = bInteractive && bHoverEnabled;
     PointerX = mouseX;
     PointerY = mouseY;
+    HoverIconHint = "";
+    HoverIconHint = "";
     player = PlayerController(Source.Owner);
+    client = class'BTClient_ClientReplication'.static.GetCRI(player.PlayerReplicationInfo);
+    if (client != none) {
+        checkpointInfo = client.CPRI;
+    }
+    bShowCheckpointLives = checkpointInfo != none && checkpointInfo.CheckpointLivesRemaining >= 0;
     Scale = BTConfig.GetHUDScale(player, BTConfig.ScoreboardHUDScale);
     // Keep the side-by-side layout legible at small resolutions or high HUD scales.
     Scale = FMin(Scale, FMin(C.ClipX/520.0, C.ClipY/300.0));
@@ -142,6 +157,9 @@ final function DrawTrialScoreboard(
     }
     SpectatorPanel.W = rightWidth;
     DrawSpectators(C, player.PlayerReplicationInfo, C.ClipY - margin - SpectatorPanel.Y);
+    if (HoverIconHint != "") {
+        DrawIconTooltip(C);
+    }
 
     C.Style = oldStyle;
     C.DrawColor = oldColor;
@@ -151,9 +169,9 @@ final function DrawTrialScoreboard(
 private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, float maxHeight, bool bInteractive)
 {
     local PlayerReplicationInfo player;
-    local float x, y, w, heading, headers, rowHeight, footerHeight, usableHeight;
-    local float scoreX, deathsX, timeX, pingX, compactInset, timeWidth;
-    local int i, total;
+    local float x, y, w, heading, headers, rowHeight, footerHeight, usableHeight, hoverAge;
+    local float scoreX, deathsX, livesX, timeX, pingX, compactInset, timeWidth;
+    local int i, total, hoveredRowIndex;
 
     x = PlayerPanel.X;
     y = PlayerPanel.Y;
@@ -191,12 +209,19 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
         timeWidth = w*0.19;
     }
     timeX = pingX - GetColumnWidth(C, "Pers. Best", timeWidth, compactInset);
-    deathsX = timeX - GetColumnWidth(C, "Deaths", w*0.11, compactInset);
+    livesX = timeX;
+    if (bShowCheckpointLives) {
+        livesX = timeX - GetColumnWidth(C, "Lives", w*0.10, compactInset);
+    }
+    deathsX = livesX - GetColumnWidth(C, "Deaths", w*0.11, compactInset);
     scoreX = deathsX - GetColumnWidth(C, "Objectives", w*0.13, compactInset);
     y += heading;
     DrawColumn(C, x, y, scoreX - x, Inset, "Name", "Location / Title");
     DrawColumn(C, scoreX, y, deathsX - scoreX, compactInset, "Score", "Objectives");
-    DrawColumn(C, deathsX, y, timeX - deathsX, compactInset, "Deaths");
+    DrawColumn(C, deathsX, y, livesX - deathsX, compactInset, "Deaths");
+    if (bShowCheckpointLives) {
+        DrawColumn(C, livesX, y, timeX - livesX, compactInset, "Lives", "Checkpoint", "CP", true);
+    }
     DrawColumn(C, timeX, y, pingX - timeX, compactInset, "Time", "Personal Best", "Pers. Best");
     if (bShowNet) {
         DrawColumn(C, pingX, y, x + w - pingX, compactInset, "Ping", "P/L", "", true);
@@ -206,6 +231,15 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
     PlayerRows.Y = y;
     PlayerRows.H = VisiblePlayers*rowHeight;
     DrawnFirstPlayer = FirstPlayer;
+    hoveredRowIndex = -1;
+    if (bShowHover && Contains(PlayerRows, PointerX, PointerY)) {
+        hoveredRowIndex = DrawnFirstPlayer + int((PointerY - PlayerRows.Y)/rowHeight);
+    }
+    if (hoveredRowIndex != HoveredPlayerRow) {
+        HoveredPlayerRow = hoveredRowIndex;
+        PlayerRowHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    hoverAge = PlayerOwner().Level.TimeSeconds - PlayerRowHoverStartedAt;
 
     if (total == 0) {
         DrawBlock(C, x, y, w, rowHeight, PanelColor);
@@ -214,7 +248,8 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
     for (i = FirstPlayer; i < FirstPlayer + VisiblePlayers; ++i) {
         player = Source.SortedPlayers[i];
         if (player != none) {
-            DrawPlayer(C, player, localPlayer, i, y, rowHeight, scoreX, deathsX, timeX, pingX, compactInset);
+            DrawPlayer(C, player, localPlayer, i, y, rowHeight, scoreX, deathsX, livesX, timeX, pingX, compactInset,
+                i == HoveredPlayerRow, hoverAge);
         }
         y += rowHeight;
     }
@@ -233,11 +268,15 @@ private final function DrawPlayer(
     float rowHeight,
     float scoreX,
     float deathsX,
+    float livesX,
     float timeX,
     float pingX,
-    float compactInset)
+    float compactInset,
+    bool bHovered,
+    float hoverAge)
 {
     local BTClient_ClientReplication CRI;
+    local BTCheckpointReplicationInfo checkpointInfo;
     local ASPlayerReplicationInfo assaultPlayer;
     local Color subtitleColor;
     local string subtitle, badges, personalTime, groupName, personalTitle, subtitleTail;
@@ -249,15 +288,15 @@ private final function DrawPlayer(
 
     x = PlayerPanel.X;
     top = y + VerticalInset;
-    DrawRow(C, x, y, PlayerPanel.W, rowHeight, index, player == localPlayer, player.bOutOfLives);
+    DrawRow(C, x, y, PlayerPanel.W, rowHeight, index, player == localPlayer,
+        player.bOutOfLives, bHovered, hoverAge);
 
     CRI = class'BTClient_ClientReplication'.static.GetCRI(player);
+    if (CRI != none) {
+        checkpointInfo = CRI.CPRI;
+    }
     nameX = DrawPlayerName(C, player, CRI, x + Inset, top, scoreX - x - 2*Inset);
     nameWidth = scoreX - nameX - Inset;
-    if (player.bAdmin) {
-        badges = class'GameInfo'.static.MakeColorCode(class'HUD'.default.RedColor) $ "[Admin]"
-            $ class'GameInfo'.static.MakeColorCode(DetailColor);
-    }
     if (player.bReadyToPlay && !player.bIsSpectator) {
         badges = badges @ ("[" $ class'ScoreBoardDeathMatch'.default.ReadyText $ "]");
     }
@@ -324,7 +363,10 @@ private final function DrawPlayer(
             DrawObjectiveCount(C, scoreX + compactInset, top + LineHeight, objectives);
         }
     }
-    DrawLabel(C, deathsX + compactInset, top, timeX - deathsX - 2*compactInset, string(int(player.Deaths)), LabelColor);
+    DrawLabel(C, deathsX + compactInset, top, livesX - deathsX - 2*compactInset, string(int(player.Deaths)), LabelColor);
+    if (bShowCheckpointLives) {
+        DrawCheckpointLives(C, checkpointInfo, livesX, timeX, top, compactInset);
+    }
 
     timeWidth = pingX - timeX - 2*compactInset;
     DrawLabel(C, timeX + compactInset, top, timeWidth,
@@ -347,6 +389,8 @@ private final function DrawPlayer(
             medalWidth = FMin(pingX - compactInset - medalX,
                 class'BTStaticUtils'.static.GetCompactMedalWidth(CRI.PersonalMedalMask, medalHeight));
             if (medalWidth >= medalHeight) {
+                SetIconTooltip(class'BTStaticUtils'.static.GetRecordMedalHint(CRI.PersonalMedalMask, true),
+                    medalX, top + LineHeight, medalWidth, medalHeight);
                 class'BTStaticUtils'.static.DrawRecordMedals(C, CRI.PersonalMedalMask, medalX,
                     top + LineHeight, medalWidth, medalHeight, class'HUD'.default.WhiteColor, 0, true);
             }
@@ -361,6 +405,53 @@ private final function DrawPlayer(
     }
 }
 
+private final function DrawCheckpointLives(
+    Canvas C,
+    BTCheckpointReplicationInfo checkpointInfo,
+    float x,
+    float right,
+    float y,
+    float padding)
+{
+    local float columnWidth, iconSize, iconX, iconY, countWidth, countHeight, gap, totalWidth;
+    local string countText, checkpointHint;
+    local Color checkpointColor, iconColor, countColor;
+
+    columnWidth = right - x - 2*padding;
+    if (checkpointInfo == none || checkpointInfo.CheckpointLivesRemaining < 0) {
+        DrawRight(C, right - padding, y, "-", DetailColor);
+        return;
+    }
+
+    countText = string(checkpointInfo.CheckpointLivesRemaining);
+    checkpointColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+    iconColor = class'HUD'.default.WhiteColor;
+    countColor = LabelColor;
+    if (checkpointInfo.bCheckpointHasLocation && checkpointInfo.bCheckpointWillRespawn) {
+        iconColor = checkpointColor;
+        countColor = checkpointColor;
+        checkpointHint = "Checkpoint active: " $ countText
+            @ Eval(checkpointInfo.CheckpointLivesRemaining == 1, "life", "lives");
+    } else {
+        checkpointHint = countText
+            @ Eval(checkpointInfo.CheckpointLivesRemaining == 1, "life", "lives") $ " remaining";
+    }
+
+    C.TextSize(countText, countWidth, countHeight);
+    iconSize = LineHeight;
+    gap = FMax(2.0, 3.0*Scale);
+    totalWidth = iconSize + gap + countWidth;
+    iconX = x + FMax(0.0, (columnWidth - totalWidth)*0.5);
+    iconY = y + (LineHeight - iconSize)*0.5;
+
+    C.DrawColor = iconColor;
+    C.SetPos(iconX, iconY);
+    C.DrawTile(Texture'CheckpointDiscIcon', iconSize, iconSize, 0, 0, 64, 64);
+    SetIconTooltip(checkpointHint, iconX, iconY, iconSize, iconSize);
+    DrawLabel(C, iconX + iconSize + gap, y, columnWidth - (iconX - x) - iconSize - gap,
+        countText, countColor);
+}
+
 private final function DrawObjectiveCount(Canvas C, float x, float y, int count)
 {
     local float iconSize, textWidth, textHeight;
@@ -372,6 +463,7 @@ private final function DrawObjectiveCount(Canvas C, float x, float y, int count)
     C.DrawColor = class'HUD'.default.WhiteColor;
     C.SetPos(x, y + (LineHeight - iconSize)*0.5);
     C.DrawTile(Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final', iconSize, iconSize, 0, 0, 128, 128);
+    SetIconTooltip("Objectives completed: " $ label, x, y + (LineHeight - iconSize)*0.5, iconSize, iconSize);
 
     C.DrawColor = class'HUD'.default.GoldColor;
     C.SetPos(x + (iconSize - textWidth)*0.5, y + (LineHeight - textHeight)*0.5);
@@ -405,8 +497,8 @@ private final function DrawSpectators(Canvas C, PlayerReplicationInfo localPlaye
 {
     local PlayerReplicationInfo player;
     local BTClient_ClientReplication CRI;
-    local float x, y, w, heading, rowHeight, footerHeight, nameWidth, usableHeight;
-    local int i, total;
+    local float x, y, w, heading, rowHeight, footerHeight, nameWidth, usableHeight, hoverAge;
+    local int i, total, hoveredRowIndex;
 
     x = SpectatorPanel.X;
     y = SpectatorPanel.Y;
@@ -429,6 +521,15 @@ private final function DrawSpectators(Canvas C, PlayerReplicationInfo localPlaye
     SpectatorRows.Y = y;
     SpectatorRows.H = VisibleSpectators*rowHeight;
     DrawnFirstSpectator = FirstSpectator;
+    hoveredRowIndex = -1;
+    if (bShowHover && Contains(SpectatorRows, PointerX, PointerY)) {
+        hoveredRowIndex = DrawnFirstSpectator + int((PointerY - SpectatorRows.Y)/rowHeight);
+    }
+    if (hoveredRowIndex != HoveredSpectatorRow) {
+        HoveredSpectatorRow = hoveredRowIndex;
+        SpectatorRowHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    hoverAge = PlayerOwner().Level.TimeSeconds - SpectatorRowHoverStartedAt;
     if (total == 0) {
         DrawBlock(C, x, y, w, rowHeight, PanelColor);
         DrawLabel(C, x + Inset, y + VerticalInset, w - 2*Inset, "No spectators", DetailColor);
@@ -442,7 +543,8 @@ private final function DrawSpectators(Canvas C, PlayerReplicationInfo localPlaye
     for (i = FirstSpectator; i < FirstSpectator + VisibleSpectators; ++i) {
         player = Source.SortedSpectators[i];
         if (player != none) {
-            DrawRow(C, x, y, w, rowHeight, i, player == localPlayer, false);
+            DrawRow(C, x, y, w, rowHeight, i, player == localPlayer, false,
+                i == HoveredSpectatorRow, hoverAge);
             CRI = class'BTClient_ClientReplication'.static.GetCRI(player);
             DrawPlayerName(C, player, CRI, x + Inset, y + VerticalInset, nameWidth);
             if (bShowNet) {
@@ -465,10 +567,16 @@ private final function float DrawPlayerName(
     float width)
 {
     local float flagWidth, flagHeight, flagGap, premiumWidth;
+    local Color starColor;
 
-    if (CRI != none && CRI.bIsPremiumMember) {
+    if (player.bAdmin || (CRI != none && CRI.bIsPremiumMember)) {
         C.TextSize("*", premiumWidth, flagHeight);
-        DrawLabel(C, x, y, premiumWidth + 1.0, "*", class'BTClient_PremLocalMessage'.default.DrawColor);
+        SetIconTooltip(Eval(player.bAdmin, "Administrator", "Premium member"), x, y, premiumWidth + 1.0, LineHeight);
+        starColor = class'BTClient_PremLocalMessage'.default.DrawColor;
+        if (player.bAdmin) {
+            starColor = class'HUD'.default.RedColor;
+        }
+        DrawLabel(C, x, y, premiumWidth + 1.0, "*", starColor);
         flagGap = FMax(2.0, 3.0*Scale);
         x += premiumWidth + flagGap;
         width -= premiumWidth + flagGap;
@@ -482,6 +590,8 @@ private final function float DrawPlayerName(
             C.DrawColor = class'HUD'.default.WhiteColor;
             C.SetPos(x, y + (LineHeight - flagHeight)*0.5);
             C.DrawTile(CRI.CountryFlag, flagWidth, flagHeight, 0, 0, 128, 96);
+            SetIconTooltip("Country: " $ CRI.CountryCode, x, y + (LineHeight - flagHeight)*0.5,
+                flagWidth, flagHeight);
             flagGap = FMax(4.0, 7.0*Scale);
             x += flagWidth + flagGap;
             width -= flagWidth + flagGap;
@@ -614,13 +724,14 @@ private final function DrawRow(
     float h,
     int index,
     bool bLocal,
-    bool bOut)
+    bool bOut,
+    bool bHovered,
+    float hoverAge)
 {
-    local Color fill;
+    local Color fill, hoverFill;
+    local float bracketStretch;
 
-    if (bShowHover && PointerX >= x && PointerX < x + w && PointerY >= y && PointerY < y + h) {
-        fill = HoverRowColor;
-    } else if (bLocal) {
+    if (bLocal) {
         fill = LocalRowColor;
     } else if ((index & 1) != 0) {
         fill = OddRowColor;
@@ -631,9 +742,88 @@ private final function DrawRow(
         fill.A /= 2;
     }
     DrawBlock(C, x, y, w, h - 1, fill);
-    if (bLocal) {
-        DrawBlock(C, x, y, 2, h - 1, AccentColor);
+    if (bHovered) {
+        hoverFill = HoverRowColor;
+        hoverFill.A = byte(float(hoverFill.A)*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge));
+        DrawBlock(C, x, y, w, h - 1, hoverFill);
     }
+    if (bLocal || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, x, y, w, h - 1, bracketStretch);
+    }
+}
+
+private final function SetIconTooltip(string hint, float x, float y, float width, float height)
+{
+    if (bShowHover && hint != "" && PointerX >= x && PointerX < x + width
+        && PointerY >= y && PointerY < y + height) {
+        HoverIconHint = hint;
+    }
+}
+
+private final function DrawIconTooltip(Canvas C)
+{
+    local float x, y, width, height, textWidth, textHeight;
+    local float oldCurX, oldCurY, oldCurYL;
+    local byte oldStyle;
+    local Color oldColor;
+    local Font oldFont;
+    local bool oldCenter;
+
+    if (!bShowHover || HoverIconHint == "") {
+        return;
+    }
+
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldCurYL = C.CurYL;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    oldFont = C.Font;
+    oldCenter = C.bCenter;
+    C.Font = SecondaryHeaderFont;
+    C.bCenter = false;
+    C.TextSize(HoverIconHint, textWidth, textHeight);
+    width = FMin(C.ClipX - 16.0, textWidth + 16.0);
+    height = textHeight + 12.0;
+    x = PointerX + 12.0;
+    if (x + width > C.ClipX - 8.0) {
+        x = PointerX - width - 12.0;
+    }
+    x = FClamp(x, 8.0, FMax(8.0, C.ClipX - width - 8.0));
+    y = PointerY + 12.0;
+    if (y + height > C.ClipY - 8.0) {
+        y = PointerY - height - 12.0;
+    }
+    y = FClamp(y, 8.0, FMax(8.0, C.ClipY - height - 8.0));
+
+    C.Style = 1;
+    C.DrawColor = class'Canvas'.static.MakeColor(6, 24, 43, 245);
+    C.SetPos(x, y);
+    C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+    C.DrawColor = class'Canvas'.static.MakeColor(40, 137, 185, 230);
+    C.SetPos(x, y);
+    C.DrawTile(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
+    C.SetPos(x, y + height - 1.0);
+    C.DrawTile(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
+    C.SetPos(x, y);
+    C.DrawTile(Texture'Engine.WhiteTexture', 1.0, height, 0, 0, 1, 1);
+    C.SetPos(x + width - 1.0, y);
+    C.DrawTile(Texture'Engine.WhiteTexture', 1.0, height, 0, 0, 1, 1);
+    C.DrawColor = class'Canvas'.static.MakeColor(220, 235, 245, 255);
+    C.SetPos(x + 8.0, y + 6.0);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, HoverIconHint, width - 16.0));
+
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.CurYL = oldCurYL;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+    C.Font = oldFont;
+    C.bCenter = oldCenter;
 }
 
 private final function DrawTitle(Canvas C, float x, float y, float w, string title)
@@ -680,8 +870,7 @@ defaultproperties
     RowColor=(R=12,G=12,B=18,A=104)
     OddRowColor=(R=22,G=22,B=28,A=116)
     LocalRowColor=(R=37,G=37,B=43,A=146)
-    HoverRowColor=(R=63,G=65,B=73,A=158)
-    AccentColor=(R=43,G=215,B=163,A=255)
+    HoverRowColor=(R=32,G=91,B=151,A=180)
     LabelColor=(R=235,G=236,B=240,A=255)
     DetailColor=(R=178,G=181,B=189,A=255)
 }

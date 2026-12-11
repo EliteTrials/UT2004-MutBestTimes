@@ -54,7 +54,7 @@ defaultproperties
     WinWidth=0.28
     WinHeight=0.22
 
-    WindowName="Redeem a Key"
+    WindowName="BestTimes Redeem a Key"
     bAllowedAsLast=true
 
     Begin Object Class=GUILabel Name=oInstructions

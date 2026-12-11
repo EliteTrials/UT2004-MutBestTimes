@@ -1,9 +1,29 @@
 class BTClient_MapVoteCountMultiColumnList extends MapVoteCountMultiColumnList;
 
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
+
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
     Style = Controller.GetStyle( "BTHUD", FontScale );
+    OnPreDraw = UpdateItemHover;
+    HoveredItemIndex = -1;
+}
+
+private function bool UpdateItemHover(Canvas C)
+{
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (IsInClientBounds() && ItemsPerPage > 0) {
+        hoveredIndex = CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
 }
 
 function string GetSelectedMapName()
@@ -25,15 +45,19 @@ function float InternalGetItemHeight( Canvas C )
 function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending)
 {
     local float CellLeft, CellWidth;
+    local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
     local VotingHandler.MapVoteScore score;
     local string mapName;
+    local bool bHovered;
 
     if (VRI == none) {
         return;
     }
     score = VRI.MapVoteCount[SortData[i].SortItem];
     mapName = VRI.GetMapNameString(score.MapIndex);
+    bHovered = i == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
     if (mapName == "") {
         mapName = "Loading map...";
     }
@@ -50,8 +74,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     C.Style = 5;
     C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
     }
 
     MenuState = MSAT_Blurry;

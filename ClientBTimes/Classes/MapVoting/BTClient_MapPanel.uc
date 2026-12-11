@@ -8,6 +8,8 @@ var private automated GUIScrollTextBox MapDescription;
 var private automated GUIImage DescriptionBackground;
 var transient string SelectedMapName, SelectedSublevelName;
 var private bool bDetailsLayout;
+var private int HoveredItemIndex;
+var private float HoverStartedAt;
 
 var private array<struct sMapKey
 {
@@ -20,8 +22,25 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
 	super.Initcomponent(MyController, MyOwner);
 	MapData.List.Style = Controller.GetStyle( "BTHUD", MapData.List.FontScale );
 	MapData.List.GetItemHeight = InternalGetItemHeight;
+    MapData.List.OnPreDraw = UpdateMapValueHover;
 	MapData.List.OnDrawItem = InternalOnDrawMapValue;
 	MapData.List.OnDblClick = InternalOnViewMapValue;
+    HoveredItemIndex = -1;
+}
+
+private function bool UpdateMapValueHover(Canvas C)
+{
+    local int hoveredIndex;
+
+    hoveredIndex = -1;
+    if (MapData.List.IsInClientBounds() && MapData.List.ItemsPerPage > 0) {
+        hoveredIndex = MapData.List.CalculateIndex(true);
+    }
+    if (hoveredIndex != HoveredItemIndex) {
+        HoveredItemIndex = hoveredIndex;
+        HoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    return false;
 }
 
 function float InternalGetItemHeight( Canvas C )
@@ -204,15 +223,23 @@ private function SetMapDetailsCaption(string caption, optional string descriptio
 
 function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, float H, bool bSelected, bool bPending )
 {
-	local GUIStyles drawStyle;
-	local float CellLeft, CellWidth;
+    local GUIStyles drawStyle;
+    local float CellLeft, CellWidth, hoverAge, bracketStretch;
+    local bool bHovered;
+
+    bHovered = i == HoveredItemIndex;
+    hoverAge = PlayerOwner().Level.TimeSeconds - HoverStartedAt;
 
     Y += 2;
     H -= 2;
 
     C.Style = 1;
     if (bDetailsLayout) {
-        class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected);
+        class'BTStaticUtils'.static.DrawDetailsRow(C, i, X, Y, W, H, bSelected, true, true);
+        if (bHovered) {
+            class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+                C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+        }
         CellWidth = W*0.32;
         MapData.List.Style.DrawText(C, MSAT_Blurry, X + 10, Y, FMax(0.0, CellWidth - 20), H,
             TXTA_Left, MapKeys[i].Key, MapData.List.FontScale);
@@ -222,32 +249,43 @@ function InternalOnDrawMapValue( Canvas C, int i, float X, float Y, float W, flo
         C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, H - 8, 0, 0, 1, 1);
         MapData.List.Style.DrawText(C, MSAT_Blurry, CellLeft + 8, Y, FMax(0.0, W - CellWidth - 18), H,
             TXTA_Left, MapKeys[i].Value, MapData.List.FontScale);
+        if (bSelected || bHovered) {
+            bracketStretch = 0.0;
+            if (bHovered) {
+                bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+            }
+            class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
+        }
         return;
     }
 
     C.SetPos(X, Y);
-    if (bSelected)
-    {
+    if (bSelected) {
         C.DrawColor = MapData.List.SelectedStyle.ImgColors[1];
-    }
-    else
-    {
+    } else {
         C.DrawColor = MapData.List.SelectedStyle.ImgColors[0];
     }
 
     C.Style = 5;
-    C.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    C.DrawTile(Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256);
     C.Style = 1;
-    if (bSelected) {
-        class'BTStaticUtils'.static.DrawSelectionAccent(C, X, Y, H);
+    if (bHovered) {
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(
+            C, X, Y, W, H, byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge)));
+    }
+    if (bSelected || bHovered) {
+        bracketStretch = 0.0;
+        if (bHovered) {
+            bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
+        }
+        class'BTStaticUtils'.static.DrawSelectionSideBracketsAt(C, X, Y, W, H, bracketStretch);
     }
 
-	drawStyle = MapData.List.Style;
-	MenuState = MSAT_Blurry;
-	if( bSelected )
-	{
-		MenuState = MSAT_Focused;
-	}
+    drawStyle = MapData.List.Style;
+    MenuState = MSAT_Blurry;
+    if (bSelected || bHovered) {
+        MenuState = MSAT_Focused;
+    }
 
     MapData.List.GetCellLeftWidth( 0, CellLeft, CellWidth );
     drawStyle.DrawText( C, MenuState, CellLeft + 6, Y, CellWidth - 12, H, TXTA_Left,

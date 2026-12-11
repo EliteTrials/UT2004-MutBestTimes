@@ -11,6 +11,7 @@ class BTServer_PlayersData extends Object
 //      Version 1 30/11/2026: Added SavedDataVersion
 //      Version 2 03/12/2026: Converted packed dates to Unix timestamps.
 const VERSION = 2;
+const VERSION_UNIX_TIMESTAMPS = 2;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
 struct sBTPlayerInfo
@@ -170,11 +171,13 @@ final function bool ConvertData()
         return false;
     }
 
-    for (i = 0; i < Player.Length; ++i) {
-        Player[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].RegisterDate);
-        Player[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].LastPlayedDate);
-        Player[i].RegisterDate = 0;
-        Player[i].LastPlayedDate = 0;
+    if (SavedDataVersion < VERSION_UNIX_TIMESTAMPS) {
+        for (i = 0; i < Player.Length; ++i) {
+            Player[i].RegisteredAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].RegisterDate);
+            Player[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].LastPlayedDate);
+            Player[i].RegisterDate = 0;
+            Player[i].LastPlayedDate = 0;
+        }
     }
 
     RankingsDataStamp = "";

@@ -8,9 +8,12 @@ class BTServer_RecordsData extends Object
 //      Version 0:
 //      Version 5: Initialized awarded medals for all eligible records.
 //      Version 6: Converted packed and split dates to Unix timestamps.
-const VERSION = 6;
+//      Version 7: Saved checkpoint respawns with each record.
+//      Version 8: Counted checkpoint respawns for the complete round session.
+const VERSION = 8;
 const VERSION_MEDAL_BACKFILL = 5;
 const VERSION_UNIX_TIMESTAMPS = 6;
+const VERSION_CHECKPOINT_USES = 8;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
 // Independent versions that effect data interpretation, but not data structure:
@@ -77,6 +80,9 @@ struct sSoloRecord
      * These should be stored and mapped to a map and player specific .uvx file that preserves older solo records.
      */
     var int PreviousRecordId;
+
+    /** Checkpoint respawns used for this record; -1 for records predating round-session tracking. */
+    var int CheckpointUses;
 
     // One-based handle into BTRanks. It moves with the record when its time changes.
     var transient int RankCacheId;
@@ -189,6 +195,16 @@ var transient bool bCachVerified, bMedalAwardsReset;
 static final function int GetMedalsVersion()
 {
     return MEDALS_VERSION;
+}
+
+static final function int GetDataVersion()
+{
+    return VERSION;
+}
+
+static final function int GetCheckpointUsesVersion()
+{
+    return VERSION_CHECKPOINT_USES;
 }
 
 static final function int ClearAwardedMedalFlags(int flags)
@@ -389,6 +405,14 @@ private function bool ConvertRecords()
         }
     }
 
+    if (DataVersion < VERSION_CHECKPOINT_USES) {
+        for (i = 0; i < Rec.Length; ++i) {
+            for (j = 0; j < Rec[i].PSRL.Length; ++j) {
+                Rec[i].PSRL[j].CheckpointUses = -1;
+            }
+        }
+    }
+
     return true;
 }
 
@@ -472,6 +496,7 @@ final function MergeDataFrom(
                     Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
+                    Rec[mapIdx].PSRL[recIdx].CheckpointUses = other.Rec[i].PSRL[j].CheckpointUses;
                     Rec[mapIdx].PSRL[recIdx].Flags = (other.Rec[i].PSRL[j].Flags & ~(RFLAG_STAR | RFLAG_UNRANKED))
                         | (Rec[mapIdx].PSRL[recIdx].Flags & RFLAG_MEDALS);
 

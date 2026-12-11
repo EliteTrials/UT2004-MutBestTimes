@@ -3,7 +3,7 @@ class BTGUI_BriefingMenu extends BTGUI_ScoreboardBase;
 var private automated BTGUI_Briefing BriefingPanel;
 var private automated BTGUI_SectionPanel WindowBackground;
 var private automated GUIButton PlayButton;
-var private automated BTGUI_OutlineActionIcon PlayActionIcon;
+var private automated GUILabel PlayButtonLabel;
 var private automated BTGUI_PersonalGhostToggle RaceCheck;
 
 var private BTClient_ClientReplication Client;
@@ -18,16 +18,17 @@ event Free()
 event InitComponent(GUIController controller, GUIComponent owner)
 {
     super.InitComponent(controller, owner);
-    PlayActionIcon.TargetButton = PlayButton;
+    PlayButton.SetFriendlyLabel(PlayButtonLabel);
+    PlayButton.Caption = "";
 }
 
 event Opened(GUIComponent sender)
 {
     super.Opened(sender);
     Client = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
-    t_WindowTitle.SetCaption("Liandri Trial Briefing");
     PlayButton.DisableMe();
     PlayButton.SetVisibility(false);
+    PlayButtonLabel.SetVisibility(false);
     RaceCheck.SetVisibility(false);
     BriefingPanel.SetArrivalPresentation();
     BriefingPanel.OnBriefingLoaded = ReceiveBriefing;
@@ -44,9 +45,11 @@ private function ReceiveBriefing(BTClient_ClientReplication briefingClient)
     }
 
     briefing = Client.TrialBriefing;
-    PlayButton.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Play, Improve", "Play"));
-    PlayButton.Style = Controller.GetStyle(Eval(briefing.bImprove, "BTPlayButton", "BTButton"), PlayButton.FontScale);
+    PlayButtonLabel.Caption = Caps(Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Play, Improve", "Play")));
+    PlayButtonLabel.Style = Controller.GetStyle("BTPrimaryButton", PlayButtonLabel.FontScale);
+    PlayButton.Style = Controller.GetStyle("BTPrimaryButton", PlayButton.FontScale);
     PlayButton.SetVisibility(briefing.WeeklyMap != "");
+    PlayButtonLabel.SetVisibility(PlayButton.bVisible);
     RaceCheck.SetVisibility(briefing.WeeklyMap != "" && briefing.bCanRacePersonalBest);
     if (briefing.WeeklyMap != "") {
         PlayButton.EnableMe();
@@ -112,7 +115,7 @@ function bool InternalOnPreDraw(Canvas C)
 
 defaultproperties
 {
-    WindowName="Liandri Trial Briefing"
+    WindowName="BestTimes Liandri Trial Briefing"
     bPersistent=false
     bAllowedAsLast=true
     bCaptureInput=true
@@ -170,18 +173,33 @@ defaultproperties
         WinHeight=0.061
         bBoundToParent=true
         bScaleToParent=true
-        StyleName="BTButton"
-        FontScale=FNS_Small
+        StyleName="BTPrimaryButton"
+        FontScale=FNS_Medium
+        CaptionAlign=TXTA_Center
         bAutoShrink=false
         bVisible=false
         RenderWeight=0.4
-        Caption="Join"
+        Caption=""
         OnClick=StartPlaying
     End Object
     PlayButton=oPlayButton
 
-    Begin Object Class=BTGUI_OutlineActionIcon Name=oPlayActionIcon
-        ActionIcon=OAI_Play
+    Begin Object Class=GUILabel Name=oPlayButtonLabel
+        WinLeft=0.79
+        WinTop=0.914
+        WinWidth=0.186
+        WinHeight=0.061
+        bBoundToParent=true
+        bScaleToParent=true
+        StyleName="BTPrimaryButton"
+        FontScale=FNS_Medium
+        TextAlign=TXTA_Center
+        VertAlign=TXTA_Center
+        bMultiLine=true
+        bAcceptsInput=false
+        bVisible=false
+        RenderWeight=0.41
     End Object
-    PlayActionIcon=oPlayActionIcon
+    PlayButtonLabel=oPlayButtonLabel
+
 }
