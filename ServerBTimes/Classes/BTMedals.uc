@@ -100,17 +100,16 @@ final function int GetPlayerMedalTierTotal(int playerIndex, int tierIndex)
     return RDat.PlayerMedalTotals[playerIndex].Tiers[tierIndex];
 }
 
-final function BackfillAchievementProgress()
+final function BackfillAchievementProgress(int firstPlayer, int playerCount)
 {
-    local int playerIndex, mapIndex, recordIndex, tierIndex, recordCount;
-    local int medalTotal, recordPlayerIndex;
-    local float topTime;
+    local int playerIndex, endPlayer, tierIndex, medalTotal;
 
     if (!RDat.bMedalTierTotalsInitialized || RDat.PlayerMedalTotals.Length < BT.PDat.Player.Length) {
         RecountMedals();
     }
 
-    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
+    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         medalTotal = GetPlayerMedalTotal(playerIndex);
         BackfillMedalMilestone(playerIndex, 'medals_0', Min(medalTotal, 10));
         BackfillMedalMilestone(playerIndex, 'medals_1', Min(medalTotal, 50));
@@ -125,8 +124,15 @@ final function BackfillAchievementProgress()
             }
         }
     }
+}
 
-    for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
+final function BackfillNumberOneStars(int firstMap, int mapCount)
+{
+    local int mapIndex, endMap, recordIndex, recordCount, recordPlayerIndex;
+    local float topTime;
+
+    endMap = Min(firstMap + mapCount, RDat.Rec.Length);
+    for (mapIndex = firstMap; mapIndex < endMap; ++mapIndex) {
         if (!RDat.IsRankedMap(mapIndex) || RDat.Rec[mapIndex].PSRL.Length == 0) {
             continue;
         }

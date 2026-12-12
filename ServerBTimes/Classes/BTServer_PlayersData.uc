@@ -130,6 +130,7 @@ struct sBTPlayerInfo
 };
 
 var array<sBTPlayerInfo> Player;
+var private transient array<int> CompletedAchievementCounts;
 var int SavedDataVersion;
 // Cleared when ranking inputs change and renewed when this data is saved.
 var string RankingsDataStamp;
@@ -525,6 +526,7 @@ final function DeleteAchievementsStatus( int playerIndex )
         return;
 
     Player[playerIndex].Achievements.Length = 0;
+    InvalidateCompletedAchievementCount(playerIndex);
 }
 
 final function bool HasCompletedAchievement( MutBestTimes BT, int playerIndex, int achievementIndex )
@@ -547,6 +549,11 @@ final function int CountCompletedAchievements( MutBestTimes BT, int playerIndex 
 {
     local int i, numAchievements;
 
+    EnsureCompletedAchievementCountCache();
+    if (CompletedAchievementCounts[playerIndex] >= 0) {
+        return CompletedAchievementCounts[playerIndex];
+    }
+
     for( i = 0; i < Player[playerIndex].Achievements.Length; ++ i )
     {
         if( Player[playerIndex].Achievements[i].Progress == -1
@@ -555,7 +562,45 @@ final function int CountCompletedAchievements( MutBestTimes BT, int playerIndex 
             ++ numAchievements;
         }
     }
+    CompletedAchievementCounts[playerIndex] = numAchievements;
     return numAchievements;
+}
+
+final function InvalidateCompletedAchievementCount(int playerIndex)
+{
+    EnsureCompletedAchievementCountCache();
+    CompletedAchievementCounts[playerIndex] = -1;
+}
+
+final function IncrementCompletedAchievementCount(int playerIndex)
+{
+    EnsureCompletedAchievementCountCache();
+    if (CompletedAchievementCounts[playerIndex] >= 0) {
+        ++CompletedAchievementCounts[playerIndex];
+    }
+}
+
+final function TrackNewAchievementStatus(int playerIndex, int requirement)
+{
+    EnsureCompletedAchievementCountCache();
+    if (requirement == 0 && CompletedAchievementCounts[playerIndex] >= 0) {
+        ++CompletedAchievementCounts[playerIndex];
+    }
+}
+
+private function EnsureCompletedAchievementCountCache()
+{
+    local int i, previousLength;
+
+    if (CompletedAchievementCounts.Length >= Player.Length) {
+        return;
+    }
+
+    previousLength = CompletedAchievementCounts.Length;
+    CompletedAchievementCounts.Length = Player.Length;
+    for (i = previousLength; i < CompletedAchievementCounts.Length; ++i) {
+        CompletedAchievementCounts[i] = -1;
+    }
 }
 
 // Returns the PlayerIndex for the player with given guid, -1 if none.

@@ -372,15 +372,16 @@ final function int GetOverallRank(int playerIndex)
     return 0;
 }
 
-final function BackfillAchievementProgress()
+final function BackfillAchievementProgress(int firstPlayer, int playerCount)
 {
-    local int playerIndex;
+    local int playerIndex, endPlayer;
 
     if (BT.PDatManager == none) {
         return;
     }
 
-    for (playerIndex = 0; playerIndex < PDat.Player.Length; ++playerIndex) {
+    endPlayer = Min(firstPlayer + playerCount, PDat.Player.Length);
+    for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         CheckPlayerAchievements(playerIndex);
     }
 }
@@ -389,10 +390,6 @@ final function CheckPlayerAchievements(int playerIndex)
 {
     local int rank, rating;
 
-    if (BT.PDatManager == none || playerIndex < 0 || playerIndex >= PDat.Player.Length) {
-        return;
-    }
-
     rank = GetOverallRank(playerIndex);
     rating = Round(PDat.Player[playerIndex].PLPoints[0]*100.0);
     AwardPlayerAchievements(playerIndex, rank, rating);
@@ -400,10 +397,6 @@ final function CheckPlayerAchievements(int playerIndex)
 
 private function AwardPlayerAchievements(int playerIndex, int rank, int rating)
 {
-    if (BT.PDatManager == none) {
-        return;
-    }
-
     if (rank > 0) {
         if (rank <= 100) {
             BT.PDatManager.ProgressAchievementByID(playerIndex, 'rank_top_100');

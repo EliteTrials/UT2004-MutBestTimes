@@ -8,6 +8,7 @@ class MutBestTimes extends Mutator
     dependson(BTServer_RecordsData)
     dependson(BTServer_RecentRecordsData)
     dependson(BTAchievements)
+    dependson(BTServer_MaplistManager)
     dependson(BTChallenges)
     dependson(BTActivateKey)
     dependson(BTLevelCompletionEventInfo);
@@ -21,11 +22,13 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 716;
+const BTServerBuildRevision             = 725;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
 const MaxRecentMaps                     = 20;
+const ACHIEVEMENT_MIGRATION_BATCH_PLAYERS = 64;
+const ACHIEVEMENT_MIGRATION_BATCH_MAPS = 16;
 
 const EXP_ImprovedRecord                = 25;
 const EXP_FirstRecord                   = 40;
@@ -139,6 +142,9 @@ var const noexport string RecordsDataFileName;
 
 // QuickStart variable holding the current count down.
 var private int CurCountdown;
+var private transient bool bAchievementMigrationInProgress, bHasRecordCountMilestone;
+var private transient int AchievementMigrationVersion, AchievementMigrationPhase;
+var private transient int AchievementMigrationPlayerIndex, AchievementMigrationMapIndex;
 
 var private config bool bUpdateWebOnNextMap;
 
@@ -622,17 +628,21 @@ final function AchievementEarned( int playerIndex, name id )
     local BTClient_ClientReplication rep;
     local PlayerController PC;
     local BTAchievements.sAchievement ach;
-    local int earntAchievements, i;
+    local int i, achievementIndex;
     local array<string> rewards;
 
-    earntAchievements = PDat.CountCompletedAchievements( self, playerIndex );
+    achievementIndex = AchievementsManager.FindAchievementByID(id);
+    if (achievementIndex < 0) {
+        return;
+    }
+
     // Above PC == none because currency should always be given even for offline players!.
-    ach = AchievementsManager.GetAchievementByID( id );
+    ach = AchievementsManager.Achievements[achievementIndex];
     PDat.GiveAchievementPoints( self, playerIndex, ach.Points );
 
     // "High Achiever"
-    if( PDat.FindAchievementStatusByID( playerIndex, 'ach_0' ) == -1 && earntAchievements >= 30 )
-    {
+    if (PDat.FindAchievementStatusByID(playerIndex, 'ach_0') == -1
+        && PDat.CountCompletedAchievements(self, playerIndex) >= 30) {
         PDatManager.ProgressAchievementByID( playerIndex, 'ach_0' );
     }
 
@@ -697,7 +707,7 @@ private function BackfillRecordCountMilestones(int playerIndex)
 {
     local int previousSlot, currentSlot, previousProgress, currentProgress;
 
-    if (AchievementsManager.FindAchievementByID('recwhore_5') == -1) {
+    if (!bHasRecordCountMilestone) {
         return;
     }
 
@@ -725,34 +735,141 @@ private function BackfillRecordCountMilestones(int playerIndex)
     }
 }
 
+private function ConfigureMaplistManager()
+{
+    if (Level.Game.MaplistHandlerClass == class'Engine.MaplistManager'
+        && (Level.Game.MaplistHandlerType == ""
+            || Level.Game.MaplistHandlerType ~= "Engine.MaplistManager")) {
+        Level.Game.MaplistHandlerClass = class'BTServer_MaplistManager';
+        Level.Game.MaplistHandlerType = string(class'BTServer_MaplistManager');
+    }
+}
+
 private function ReconcileAchievementProgress()
 {
-    local int previousVersion, playerIndex;
-
     if (!RDat.NeedsAchievementMigration()) {
         return;
     }
 
-    previousVersion = RDat.GetSavedAchievementsVersion();
-    if (previousVersion < 1) {
-        for (playerIndex = 0; playerIndex < PDat.Player.Length; ++playerIndex) {
-            BackfillRecordCountMilestones(playerIndex);
-            CheckTrialsMaster(playerIndex);
-        }
+    AchievementMigrationVersion = RDat.GetSavedAchievementsVersion();
+    if (AchievementMigrationVersion < 4) {
+        AchievementsManager.PrepareAchievementProgressBackfill(self,
+            AchievementMigrationVersion < 3, AchievementMigrationVersion < 4);
     }
-    if (previousVersion < 3) {
-        if (Medals != none) {
-            Medals.BackfillAchievementProgress();
-        }
-        if (Ranks != none) {
-            Ranks.BackfillAchievementProgress();
-        }
-        AchievementsManager.BackfillMapTierProgress(self);
-    }
-    if (previousVersion < 4) {
-        AchievementsManager.BackfillDistinctMapRecordProgress(self);
+    if (AchievementMigrationVersion < 1) {
+        bHasRecordCountMilestone = AchievementsManager.FindAchievementByID('recwhore_5') >= 0;
+        AchievementMigrationPhase = 1;
+    } else if (AchievementMigrationVersion < 3) {
+        AchievementMigrationPhase = 2;
+    } else if (AchievementMigrationVersion < 4) {
+        AchievementMigrationPhase = 4;
+    } else {
+        CompleteAchievementMigration();
+        return;
     }
 
+    bAchievementMigrationInProgress = true;
+    SetTimer(0.05, false);
+}
+
+event Timer()
+{
+    local int i, endIndex;
+
+    if (!bAchievementMigrationInProgress) {
+        return;
+    }
+
+    switch (AchievementMigrationPhase) {
+        case 1:
+            endIndex = Min(AchievementMigrationPlayerIndex + ACHIEVEMENT_MIGRATION_BATCH_PLAYERS,
+                PDat.Player.Length);
+            for (i = AchievementMigrationPlayerIndex; i < endIndex; ++i) {
+                BackfillRecordCountMilestones(i);
+                CheckTrialsMaster(i);
+            }
+            AchievementMigrationPlayerIndex = endIndex;
+            if (endIndex == PDat.Player.Length) {
+                AchievementMigrationPlayerIndex = 0;
+                if (AchievementMigrationVersion < 3) {
+                    AchievementMigrationPhase = 2;
+                } else if (AchievementMigrationVersion < 4) {
+                    AchievementMigrationPhase = 4;
+                } else {
+                    CompleteAchievementMigration();
+                    return;
+                }
+            }
+            break;
+
+        case 2:
+            endIndex = Min(AchievementMigrationPlayerIndex + ACHIEVEMENT_MIGRATION_BATCH_PLAYERS,
+                PDat.Player.Length);
+            if (Medals != none) {
+                Medals.BackfillAchievementProgress(AchievementMigrationPlayerIndex,
+                    endIndex - AchievementMigrationPlayerIndex);
+            }
+            if (Ranks != none) {
+                Ranks.BackfillAchievementProgress(AchievementMigrationPlayerIndex,
+                    endIndex - AchievementMigrationPlayerIndex);
+            }
+            AchievementsManager.BackfillMapTierProgress(self, AchievementMigrationPlayerIndex,
+                endIndex - AchievementMigrationPlayerIndex);
+            AchievementMigrationPlayerIndex = endIndex;
+            if (endIndex == PDat.Player.Length) {
+                AchievementMigrationPlayerIndex = 0;
+                if (Medals != none && RDat.Rec.Length > 0) {
+                    AchievementMigrationPhase = 3;
+                    AchievementMigrationMapIndex = 0;
+                } else if (AchievementMigrationVersion < 4) {
+                    AchievementMigrationPhase = 4;
+                } else {
+                    CompleteAchievementMigration();
+                    return;
+                }
+            }
+            break;
+
+        case 3:
+            endIndex = Min(AchievementMigrationMapIndex + ACHIEVEMENT_MIGRATION_BATCH_MAPS,
+                RDat.Rec.Length);
+            Medals.BackfillNumberOneStars(AchievementMigrationMapIndex,
+                endIndex - AchievementMigrationMapIndex);
+            AchievementMigrationMapIndex = endIndex;
+            if (endIndex == RDat.Rec.Length) {
+                AchievementMigrationPlayerIndex = 0;
+                if (AchievementMigrationVersion < 4) {
+                    AchievementMigrationPhase = 4;
+                } else {
+                    CompleteAchievementMigration();
+                    return;
+                }
+            }
+            break;
+
+        case 4:
+            endIndex = Min(AchievementMigrationPlayerIndex + ACHIEVEMENT_MIGRATION_BATCH_PLAYERS,
+                PDat.Player.Length);
+            AchievementsManager.BackfillDistinctMapRecordProgress(self,
+                AchievementMigrationPlayerIndex, endIndex - AchievementMigrationPlayerIndex);
+            AchievementMigrationPlayerIndex = endIndex;
+            if (endIndex == PDat.Player.Length) {
+                CompleteAchievementMigration();
+                return;
+            }
+            break;
+    }
+
+    if (bAchievementMigrationInProgress) {
+        SetTimer(0.05, false);
+    }
+}
+
+private function CompleteAchievementMigration()
+{
+    bAchievementMigrationInProgress = false;
+    AchievementMigrationPhase = 0;
+    AchievementsManager.ClearAchievementProgressBackfill();
     RDat.CompleteAchievementMigration();
     RDatManager.MarkDirty();
 }
@@ -793,14 +910,23 @@ final function AchievementProgressed( int playerIndex, name id )
     local BTClient_ClientReplication rep;
     local PlayerController PC;
     local BTAchievements.sAchievement ach;
+    local int achievementIndex, achievementSlot;
 
+    achievementIndex = AchievementsManager.FindAchievementByID(id);
+    if (achievementIndex < 0) {
+        return;
+    }
     PC = FindControllerByPlayerIndex( playerIndex, rep );
     if( PC == none || rep == none )
     {
         return;
     }
 
-    ach = AchievementsManager.GetAchievementByID( id );
+    achievementSlot = PDat.FindAchievementStatusByID(rep.PlayerIndex, id);
+    if (achievementSlot < 0) {
+        return;
+    }
+    ach = AchievementsManager.Achievements[achievementIndex];
     if( ach.Icon == "" )
     {
         ach.Icon = AchievementsManager.GetCategoryIcon( ach.CatID );
@@ -813,7 +939,7 @@ final function AchievementProgressed( int playerIndex, name id )
     rep.ClientAchievementProgressed(
         ach.Title,
         ach.Icon,
-        PDat.Player[rep.PlayerIndex].Achievements[PDat.FindAchievementStatusByID( rep.PlayerIndex, ach.ID )].Progress,
+        PDat.Player[rep.PlayerIndex].Achievements[achievementSlot].Progress,
         ach.Count,
         ach.Points,
         ach.EffectColor
@@ -1882,6 +2008,8 @@ event PreBeginPlay()
     local int i;
     local string Credits;
     local GameObjective Obj;
+
+    ConfigureMaplistManager();
 
     FullLog( "====================================" );
     FullLog( string(Name) @ GetBuildVersionString() @ CREDITS );

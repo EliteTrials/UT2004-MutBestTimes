@@ -338,8 +338,8 @@ final static function BTStore Load( MutBestTimes newOuter )
 
 final function Cache()
 {
-    local int i, j;
-    local string outCategoryName;
+    local int i, j, missingItemClassCount;
+    local string outCategoryName, missingItemClassExamples;
 
     for( i = 0; i < Items.Length; ++ i )
     {
@@ -348,9 +348,15 @@ final function Cache()
             Items[i].CachedIMG = Material(DynamicLoadObject( Items[i].IMG, class'Material', true ));
         }
 
-        Items[i].CachedClass = class<Actor>(DynamicLoadObject( Items[i].ItemClass, class'Class', true ));
-        if (Items[i].CachedClass == none) {
-            Warn( "Failed to load ItemClass" @ Items[i].ItemClass @ "for" @ Items[i].ID );
+        Items[i].CachedClass = none;
+        if (Items[i].ItemClass != "") {
+            Items[i].CachedClass = class<Actor>(DynamicLoadObject(Items[i].ItemClass, class'Class', true));
+            if (Items[i].CachedClass == none) {
+                ++missingItemClassCount;
+                if (missingItemClassCount <= 5) {
+                    missingItemClassExamples $= " " $ Items[i].ID $ "=" $ Items[i].ItemClass;
+                }
+            }
         }
         // Cache the cateogry in which each item resists.
         // (This operation is quite expensive, takes about 100ms per request(300+ items).
@@ -372,6 +378,9 @@ final function Cache()
         {
             Items[i].DropChance = 1.0;
         }
+    }
+    if (missingItemClassCount > 0) {
+        Warn("Failed to load" @ missingItemClassCount @ "store item classes; examples:" $ missingItemClassExamples);
     }
     AddToPackageMap( "TextureBTimes" );
 }

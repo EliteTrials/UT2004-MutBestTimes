@@ -160,19 +160,26 @@ final function RemoveItem( BTClient_ClientReplication CRI, string itemId )
 
 final function ProgressAchievementByID( int playerIndex, name achievementId, optional int count )
 {
-    local int achSlot;//, oldProgress, req;
+    local int achSlot, achievementIndex;//, oldProgress, req;
 
-    if( playerIndex == -1 )
+    if (playerIndex == -1) {
         return;
+    }
+
+    achievementIndex = BT.AchievementsManager.FindAchievementByID(achievementId);
+    if (achievementIndex == -1) {
+        return;
+    }
 
     achSlot = PDat.FindAchievementStatusByID( playerIndex, achievementId );
     if( achSlot == -1 )
     {
         achSlot = PDat.CreateAchievementStatus( playerIndex, achievementId );
+        PDat.TrackNewAchievementStatus(playerIndex, BT.AchievementsManager.Achievements[achievementIndex].Count);
         MarkDirty();
     }
 
-    ProgressAchievementBySlot( playerIndex, achSlot, count );
+    ProgressAchievementBySlot(playerIndex, achSlot, achievementIndex, count);
 }
 
 final function ProgressAchievementByType( int playerIndex, name type, optional int count )
@@ -195,23 +202,23 @@ final function ProgressAchievementByType( int playerIndex, name type, optional i
                 continue;
 
             PDat.CreateAchievementStatus( playerIndex, achManager.Achievements[i].ID );
+            PDat.TrackNewAchievementStatus(playerIndex, achManager.Achievements[i].Count);
         }
     }
 
-    for( i = 0; i < PDat.Player[playerIndex].Achievements.Length; ++ i )
+    // Visit only definitions of this type instead of resolving every saved status ID.
+    for (i = 0; i < achManager.Achievements.Length; ++i)
     {
-        slot = achManager.FindAchievementByID( PDat.Player[playerIndex].Achievements[i].ID );
-        if( slot == -1 ) // Retired?
-            continue; // This is an achievement track for a no-longer-existing achievement.
-
-        if( achManager.Achievements[slot].Type == type )
-        {
-            ProgressAchievementBySlot( playerIndex, i, count );
+        if (achManager.Achievements[i].Type == type) {
+            slot = PDat.FindAchievementStatusByID(playerIndex, achManager.Achievements[i].ID);
+            if (slot != -1) {
+                ProgressAchievementBySlot(playerIndex, slot, i, count);
+            }
         }
     }
 }
 
-private function ProgressAchievementBySlot( int playerIndex, int achSlot, optional int count )
+private function ProgressAchievementBySlot(int playerIndex, int achSlot, int achievementIndex, optional int count)
 {
     local int req;
     local int preProgress, postProgress;
@@ -224,7 +231,7 @@ private function ProgressAchievementBySlot( int playerIndex, int achSlot, option
         return;
 
     achievementId = PDat.Player[playerIndex].Achievements[achSlot].ID;
-    req = BT.AchievementsManager.GetCountForAchievement( achievementId );
+    req = BT.AchievementsManager.Achievements[achievementIndex].Count;
     if( req == 0 )
     {
         if( PDat.Player[playerIndex].Achievements[achSlot].Progress != -1 ) // -1 == completed
@@ -242,6 +249,7 @@ private function ProgressAchievementBySlot( int playerIndex, int achSlot, option
         /// Notify BT about this achievement completion, so that it can broadcast the achievement!
         if( postProgress >= req && preProgress < req ) // Make sure that it wasn't previously earned!
         {
+            PDat.IncrementCompletedAchievementCount(playerIndex);
             BT.AchievementEarned( playerIndex, achievementId );
         }
         else if( postProgress < req )

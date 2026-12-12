@@ -6,6 +6,7 @@ class BTAchievements extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "Custom";
+const ACHIEVEMENT_LOOKUP_BUCKETS = 4093;
 
 /** List of categories for achievements such as "Records", "Trophies". */
 var() array<BTClient_ClientReplication.sAchievementCategory> Categories;
@@ -61,6 +62,17 @@ var config array<sAchievement> CustomAchievements;
 
 var private int LastAchievementsCount;
 
+struct sAchievementLookupEntry
+{
+    var name ID;
+    var int AchievementIndex, Next;
+};
+
+var private transient array<int> AchievementLookupBuckets;
+var private transient array<sAchievementLookupEntry> AchievementLookupEntries;
+var private transient int AchievementLookupCount;
+var private transient bool bAchievementLookupReady;
+
 /** Defines a map trigger for particular achievements. */
 struct sMapTrigger
 {
@@ -94,8 +106,16 @@ struct sMapAchievement
     var name ID;
     var BTClient_ClientReplication.sAchievementState State;
 };
+
+struct sAchievementProgressBackfill
+{
+    var int Tier0To3, Tier4To6, Tier7To8, Tier9, Tier10To11, Tier12;
+    var int AllMapRecords, RegularMapRecords;
+};
+
 var private array<sMapAchievement> MapAchievements;
 var private array<int> ActiveMapTriggers;
+var private transient array<sAchievementProgressBackfill> AchievementProgressByPlayer;
 var name MapCompletionAchievementType;
 
 final function string GetCategoryIcon(string categoryId)
@@ -163,6 +183,7 @@ final static function BTAchievements Load()
             achievementsManager.MapPickupAchievements[j + i] = achievementsManager.CustomMapPickupAchievements[i];
         }
     }
+    achievementsManager.BuildAchievementLookup();
     return achievementsManager;
 }
 
@@ -335,22 +356,89 @@ final function Color GetCategoryEffectColor(string categoryId)
 
 final function int FindAchievementByID( name id )
 {
-    local int i;
+    local int bucket, entry, visited;
 
-    for( i = 0; i < Achievements.Length; ++ i )
-    {
-        if( Achievements[i].ID == id )
-        {
-            return i;
-        }
+    if (!bAchievementLookupReady || AchievementLookupCount != Achievements.Length) {
+        BuildAchievementLookup();
     }
+    if (id == '') {
+        return -1;
+    }
+
+    bucket = GetAchievementLookupBucket(id);
+    entry = AchievementLookupBuckets[bucket];
+    for (visited = 0; entry >= 0 && entry < AchievementLookupEntries.Length
+        && visited < AchievementLookupEntries.Length; ++visited) {
+        if (AchievementLookupEntries[entry].ID == id) {
+            return AchievementLookupEntries[entry].AchievementIndex;
+        }
+        entry = AchievementLookupEntries[entry].Next;
+    }
+
     return -1;
+}
+
+private function BuildAchievementLookup()
+{
+    local int i, bucket, entry;
+
+    AchievementLookupBuckets.Length = ACHIEVEMENT_LOOKUP_BUCKETS;
+    for (i = 0; i < AchievementLookupBuckets.Length; ++i) {
+        AchievementLookupBuckets[i] = -1;
+    }
+    AchievementLookupEntries.Length = 0;
+
+    // Build backwards so collisions retain the original first-match order.
+    for (i = Achievements.Length - 1; i >= 0; --i) {
+        if (Achievements[i].ID == '') {
+            continue;
+        }
+
+        bucket = GetAchievementLookupBucket(Achievements[i].ID);
+        entry = AchievementLookupEntries.Length;
+        AchievementLookupEntries.Length = entry + 1;
+        AchievementLookupEntries[entry].ID = Achievements[i].ID;
+        AchievementLookupEntries[entry].AchievementIndex = i;
+        AchievementLookupEntries[entry].Next = AchievementLookupBuckets[bucket];
+        AchievementLookupBuckets[bucket] = entry;
+    }
+
+    AchievementLookupCount = Achievements.Length;
+    bAchievementLookupReady = true;
+}
+
+private function int GetAchievementLookupBucket(name id)
+{
+    local string key;
+    local int hash, keyLength;
+
+    key = Caps(string(id));
+    keyLength = Len(key);
+    hash = Asc(Left(key, 1)) % ACHIEVEMENT_LOOKUP_BUCKETS;
+    if (keyLength > 1) {
+        hash = (hash*31 + Asc(Mid(key, 1, 1))) % ACHIEVEMENT_LOOKUP_BUCKETS;
+    }
+    if (keyLength > 2) {
+        hash = (hash*31 + Asc(Mid(key, 2, 1))) % ACHIEVEMENT_LOOKUP_BUCKETS;
+    }
+    if (keyLength > 3) {
+        hash = (hash*31 + Asc(Mid(key, keyLength - 1, 1))) % ACHIEVEMENT_LOOKUP_BUCKETS;
+    }
+    return (hash*31 + keyLength) % ACHIEVEMENT_LOOKUP_BUCKETS;
 }
 
 // Note:Do not modify the struct because it is copied not passed!
 final function sAchievement GetAchievementByID( name id )
 {
-    return Achievements[FindAchievementByID( id )];
+    local sAchievement result;
+    local int index;
+
+    index = FindAchievementByID(id);
+    if (index >= 0) {
+        return Achievements[index];
+    }
+
+    return result;
 }
 
 final function int FindAchievementsByType( name type, out array<int> collection )
@@ -422,73 +510,76 @@ final function ProgressMapTierCompletion(MutBestTimes BT, int playerIndex, int m
     }
 }
 
-final function BackfillMapTierProgress(MutBestTimes BT)
+final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTiers, bool bDistinctMaps)
 {
     local int mapIndex, recordIndex, playerIndex, tierGroup;
-    local array<int> tier0To3, tier4To6, tier7To8, tier9, tier10To11, tier12;
+    local bool bRegularMap;
 
-    tier0To3.Length = BT.PDat.Player.Length;
-    tier4To6.Length = BT.PDat.Player.Length;
-    tier7To8.Length = BT.PDat.Player.Length;
-    tier9.Length = BT.PDat.Player.Length;
-    tier10To11.Length = BT.PDat.Player.Length;
-    tier12.Length = BT.PDat.Player.Length;
+    AchievementProgressByPlayer.Length = 0;
+    AchievementProgressByPlayer.Length = BT.PDat.Player.Length;
 
     for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
-        tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
-        if (tierGroup < 0) {
-            continue;
+        if (bMapTiers) {
+            tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+        } else {
+            tierGroup = -1;
+        }
+        bRegularMap = false;
+        if (bDistinctMaps) {
+            bRegularMap = class'BTServer_RegularMode'.static.IsRegular(BT.RDat.Rec[mapIndex].TMN);
         }
 
         for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
             playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
             switch (tierGroup) {
-                case 0: ++tier0To3[playerIndex]; break;
-                case 1: ++tier4To6[playerIndex]; break;
-                case 2: ++tier7To8[playerIndex]; break;
-                case 3: ++tier9[playerIndex]; break;
-                case 4: ++tier10To11[playerIndex]; break;
-                case 5: ++tier12[playerIndex]; break;
+                case 0: ++AchievementProgressByPlayer[playerIndex].Tier0To3; break;
+                case 1: ++AchievementProgressByPlayer[playerIndex].Tier4To6; break;
+                case 2: ++AchievementProgressByPlayer[playerIndex].Tier7To8; break;
+                case 3: ++AchievementProgressByPlayer[playerIndex].Tier9; break;
+                case 4: ++AchievementProgressByPlayer[playerIndex].Tier10To11; break;
+                case 5: ++AchievementProgressByPlayer[playerIndex].Tier12; break;
+            }
+            if (bDistinctMaps) {
+                ++AchievementProgressByPlayer[playerIndex].AllMapRecords;
+                if (bRegularMap) {
+                    ++AchievementProgressByPlayer[playerIndex].RegularMapRecords;
+                }
             }
         }
-    }
-
-    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_0_3', tier0To3[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_4_6', tier4To6[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_7_8', tier7To8[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_9', tier9[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_10_11', tier10To11[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12', tier12[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_10', tier12[playerIndex]);
-        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_25', tier12[playerIndex]);
     }
 }
 
-final function BackfillDistinctMapRecordProgress(MutBestTimes BT)
+final function BackfillMapTierProgress(MutBestTimes BT, int firstPlayer, int playerCount)
 {
-    local int mapIndex, recordIndex, playerIndex;
-    local array<int> allMapCounts, regularMapCounts;
-    local bool bRegularMap;
+    local int playerIndex, endPlayer;
 
-    allMapCounts.Length = BT.PDat.Player.Length;
-    regularMapCounts.Length = BT.PDat.Player.Length;
-    for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
-        bRegularMap = class'BTServer_RegularMode'.static.IsRegular(BT.RDat.Rec[mapIndex].TMN);
-        for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
-            playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
-
-            ++allMapCounts[playerIndex];
-            if (bRegularMap) {
-                ++regularMapCounts[playerIndex];
-            }
-        }
+    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_0_3', AchievementProgressByPlayer[playerIndex].Tier0To3);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_4_6', AchievementProgressByPlayer[playerIndex].Tier4To6);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_7_8', AchievementProgressByPlayer[playerIndex].Tier7To8);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_9', AchievementProgressByPlayer[playerIndex].Tier9);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_10_11', AchievementProgressByPlayer[playerIndex].Tier10To11);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12', AchievementProgressByPlayer[playerIndex].Tier12);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_10', AchievementProgressByPlayer[playerIndex].Tier12);
+        BackfillMapTierMilestone(BT, playerIndex, 'map_tier_12_25', AchievementProgressByPlayer[playerIndex].Tier12);
     }
+}
 
-    for (playerIndex = 0; playerIndex < BT.PDat.Player.Length; ++playerIndex) {
-        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_6', allMapCounts[playerIndex]);
-        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_7', regularMapCounts[playerIndex]);
+final function BackfillDistinctMapRecordProgress(MutBestTimes BT, int firstPlayer, int playerCount)
+{
+    local int playerIndex, endPlayer;
+
+    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
+        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_6', AchievementProgressByPlayer[playerIndex].AllMapRecords);
+        BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_7', AchievementProgressByPlayer[playerIndex].RegularMapRecords);
     }
+}
+
+final function ClearAchievementProgressBackfill()
+{
+    AchievementProgressByPlayer.Length = 0;
 }
 
 final function ProgressDistinctMapRecordAchievements(MutBestTimes BT, int playerIndex, int mapIndex)
