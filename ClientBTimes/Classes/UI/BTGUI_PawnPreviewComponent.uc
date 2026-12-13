@@ -36,8 +36,12 @@ function InitPawn3D()
     local PlayerController player;
     local Pawn source;
 
-    if (Pawn3D != none) {
+    if (IsPawnPreviewUsable()) {
         return;
+    }
+    if (Pawn3D != none) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
     }
 
     player = PlayerOwner();
@@ -59,37 +63,49 @@ function InitPawn3D()
 
 function DestroyPawn3D()
 {
-    if (Pawn3D == none) {
-        ForgetPlayerItemReferences();
-        return;
-    }
-    if (Pawn3D.bDeleteMe) {
-        Pawn3D = none;
-        ForgetPlayerItemReferences();
-        return;
-    }
-    if (Pawn3D.Level == none) {
-        Pawn3D = none;
-        ForgetPlayerItemReferences();
-        return;
-    }
-    if (Pawn3D.Level.bLevelChange) {
+    if (!IsPawnPreviewUsable()) {
         Pawn3D = none;
         ForgetPlayerItemReferences();
         return;
     }
 
     ClearPlayerItem();
-    if (Pawn3D != none) {
-        if (!Pawn3D.bDeleteMe) {
-            if (Pawn3D.Level != none) {
-                if (!Pawn3D.Level.bLevelChange) {
-                    Pawn3D.Destroy();
-                }
-            }
-        }
+    if (IsPawnPreviewUsable()) {
+        Pawn3D.Destroy();
     }
     Pawn3D = none;
+    ForgetPlayerItemReferences();
+}
+
+private function bool IsPawnPreviewUsable()
+{
+    if (Pawn3D == none) {
+        return false;
+    }
+    if (Pawn3D.bDeleteMe) {
+        return false;
+    }
+    if (Pawn3D.Level == none) {
+        return false;
+    }
+    if (Pawn3D.Level.bLevelChange) {
+        return false;
+    }
+    return true;
+}
+
+private function bool IsPreviewActorUsable(Actor previewActor)
+{
+    if (previewActor == none) {
+        return false;
+    }
+    if (previewActor.bDeleteMe) {
+        return false;
+    }
+    if (!IsPawnPreviewUsable()) {
+        return false;
+    }
+    return previewActor.Level == Pawn3D.Level && previewActor.Owner == Pawn3D;
 }
 
 function OnInternalRender( Canvas C )
@@ -102,7 +118,12 @@ function OnInternalRender( Canvas C )
     local Color oldDrawColor;
     local Font oldFont;
 
-    if (Pawn3D == none || ActualWidth() <= 16.0 || ActualHeight() <= 44.0) {
+    if (!IsPawnPreviewUsable()) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
+        return;
+    }
+    if (ActualWidth() <= 16.0 || ActualHeight() <= 44.0) {
         return;
     }
 
@@ -174,16 +195,28 @@ private function DrawCharacter(
     Pawn3D.SetLocation(pivot + pullback*forward);
     // The pawn render resolves the socket transform and draws visible attachments.
     if (HeldWeaponModel != none) {
-        HeldWeaponModel.bHidden = false;
+        if (IsPreviewActorUsable(HeldWeaponModel)) {
+            HeldWeaponModel.bHidden = false;
+        } else {
+            HeldWeaponModel = none;
+        }
     }
     DrawPreviewActor(C, Pawn3D, viewportBounds, true);
     if (HeldWeaponModel != none) {
-        HeldWeaponModel.bHidden = true;
+        if (IsPreviewActorUsable(HeldWeaponModel)) {
+            HeldWeaponModel.bHidden = true;
+        } else {
+            HeldWeaponModel = none;
+        }
     }
 
     if (ItemModels.Length > 0) {
         head = Pawn3D.GetBoneCoords('head');
         for (i = 0; i < ItemModels.Length; ++i) {
+            if (!IsPreviewActorUsable(ItemModels[i])) {
+                ItemModels[i] = none;
+                continue;
+            }
             offset = 14.0*(i - (ItemModels.Length - 1)*0.5);
             ItemModels[i].SetRotation(previewRot);
             ItemModels[i].SetLocation(head.Origin + offset*right);
@@ -218,6 +251,10 @@ private function DrawStandaloneModels(
     viewportLimit = 0.76*FMin(1.0, cell.Height/cell.Width);
     for (i = 0; i < StandaloneModels.Length; ++i) {
         model = StandaloneModels[i].Model;
+        if (!IsPreviewActorUsable(model)) {
+            StandaloneModels[i].Model = none;
+            continue;
+        }
         cell.Left = viewportBounds.Left + (i - (i/columns)*columns)*cell.Width;
         cell.Top = viewportBounds.Top + (i/columns)*cell.Height;
         radius = StandaloneModels[i].Radius;
@@ -250,7 +287,8 @@ private function DrawItemTrailers(Canvas C, PreviewBounds viewportBounds, vector
 
     phase = Pawn3D.Level.TimeSeconds*7.0;
     for (i = 0; i < ItemTrailers.Length; ++i) {
-        if (ItemTrailers[i] == none) {
+        if (!IsPreviewActorUsable(ItemTrailers[i])) {
+            ItemTrailers[i] = none;
             continue;
         }
         side = i & 1;
@@ -265,30 +303,39 @@ final function ClearPlayerItem()
 {
     local int i;
 
+    if (!IsPawnPreviewUsable()) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
+        return;
+    }
+
     if (Pawn3D != none && bHasVisualPreview) {
         Pawn3D.ClearPreview();
         Pawn3D.LoopAnim(Pawn3D.IdleRestAnim, 1.0);
     }
     for (i = 0; i < ItemModels.Length; ++i) {
-        if (ItemModels[i] != none) {
+        if (IsPreviewActorUsable(ItemModels[i])) {
             ItemModels[i].Destroy();
         }
+        ItemModels[i] = none;
     }
     for (i = 0; i < StandaloneModels.Length; ++i) {
-        if (StandaloneModels[i].Model != none) {
+        if (IsPreviewActorUsable(StandaloneModels[i].Model)) {
             StandaloneModels[i].Model.Destroy();
         }
+        StandaloneModels[i].Model = none;
     }
     for (i = 0; i < ItemTrailers.Length; ++i) {
-        if (ItemTrailers[i] != none) {
+        if (IsPreviewActorUsable(ItemTrailers[i])) {
             ItemTrailers[i].Destroy();
         }
+        ItemTrailers[i] = none;
     }
-    if (HeldWeaponModel != none) {
+    if (IsPreviewActorUsable(HeldWeaponModel)) {
         Pawn3D.DetachFromBone(HeldWeaponModel);
         HeldWeaponModel.Destroy();
-        HeldWeaponModel = none;
     }
+    HeldWeaponModel = none;
     ItemModels.Length = 0;
     StandaloneModels.Length = 0;
     ItemTrailers.Length = 0;
@@ -321,7 +368,7 @@ private function ForgetPlayerItemReferences()
 
 final function bool ApplyPlayerItem(BTClient_ClientReplication.sPlayerItemClient item)
 {
-    if (Pawn3D == none || item.Id == "") {
+    if (!IsPawnPreviewUsable() || item.Id == "") {
         ClearPlayerItem();
         return false;
     }
@@ -343,7 +390,7 @@ final function ApplyLoadout(out array<BTClient_ClientReplication.sPlayerItemClie
     local int i;
 
     ClearPlayerItem();
-    if (Pawn3D == none) {
+    if (!IsPawnPreviewUsable()) {
         return;
     }
     bShowingLoadout = true;

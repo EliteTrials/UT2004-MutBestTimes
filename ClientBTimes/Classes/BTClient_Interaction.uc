@@ -5,9 +5,10 @@
 //==============================================================================
 class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
+    dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 980;
+const BTClientBuildRevision = 991;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -120,20 +121,6 @@ var private const TexRotator MarkerArrow;
 var private transient BTClient_SpeedMeter SpeedMeter;
 var private bool bHideSpectatedDodgeTiming;
 var private bool bPromodeWasPerformed;
-
-struct sWeaponFireTiming
-{
-    var int FireCount;
-    var float ObservedDeadline, ReadyAt, CooldownLength;
-};
-
-var private transient Weapon CooldownWeapon;
-var private transient sWeaponFireTiming WeaponFireTimings[2];
-var private transient int CooldownMode;
-var private transient float FireTimingDelta, FireTimingAt;
-var private transient float CooldownDeniedUntil;
-var private transient float LastRelayedFireTimingAt, NextFireTimingRelayAt;
-var private transient bool bShowWeaponCooldown;
 
 private function SendConsoleMessage( string Msg )
 {
@@ -450,7 +437,9 @@ function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta 
             return true;
         }
 
-        ObserveCooldownFirePress(Key);
+        if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+            MRI.CR.ObserveLocalFirePress(ViewportOwner.Actor, Key);
+        }
     }
     return false;
 }
@@ -781,11 +770,12 @@ event Tick( float DeltaTime )
         }
 
         if (BTConfig.bDisplayFireRate || ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
-            TrackWeaponCooldown(ViewportOwner.Actor);
-        }
-
-        if (ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
-            RelayWeaponCooldown(MRI.CR);
+            if (MRI.CR != none && !MRI.CR.bDeleteMe) {
+                MRI.CR.UpdateLocalFireTiming(ViewportOwner.Actor,
+                    ViewportOwner.Actor.Level.NetMode != NM_Standalone);
+            }
+        } else if (MRI.CR != none && !MRI.CR.bDeleteMe) {
+            MRI.CR.ClearLocalFireTiming();
         }
 
         lastActiveLevel = ActiveLevel;
@@ -892,119 +882,6 @@ private function TrackDodgeTiming(PlayerController player, BTClient_ClientReplic
     }
 
     client.UpdateDodgeTiming(player);
-}
-
-private function ObserveCooldownFirePress(EInputKey key)
-{
-    local PlayerController player;
-    local WeaponFire mode;
-    local string binding, keyName;
-    local byte modeIndex;
-    local float timeLeft;
-
-    player = ViewportOwner.Actor;
-    if (!bShowWeaponCooldown || CooldownWeapon == none || player.Pawn == none
-        || player.Pawn.Weapon != CooldownWeapon || player.ViewTarget != player.Pawn
-        || player.Level.Pauser != none) {
-        return;
-    }
-
-    keyName = player.ConsoleCommand("KEYNAME" @ int(key));
-    binding = " " $ Caps(Repl(player.ConsoleCommand("KEYBINDING" @ keyName), "|", " ")) $ " ";
-    if (InStr(binding, " ALTFIRE ") >= 0) {
-        modeIndex = 1;
-    } else if (InStr(binding, " FIRE ") < 0) {
-        return;
-    }
-
-    mode = CooldownWeapon.GetFireMode(modeIndex);
-    if (mode != none) {
-        timeLeft = mode.NextFireTime - player.Level.TimeSeconds - mode.PreFireTime;
-        if (timeLeft > 0.0) {
-            FireTimingAt = player.Level.TimeSeconds;
-            FireTimingDelta = -timeLeft/player.Level.TimeDilation;
-            CooldownDeniedUntil = FireTimingAt + 0.25;
-        }
-    }
-}
-
-private function TrackWeaponCooldown(PlayerController player)
-{
-    local Weapon weapon;
-    local WeaponFire mode;
-    local int i;
-    local float now, deadline;
-    local bool bWeaponChanged, bFired;
-
-    if (player.Pawn != none
-        && player.Pawn.Health > 0
-        && player.ViewTarget == player.Pawn) {
-        weapon = player.Pawn.Weapon;
-    }
-    if (weapon == none || weapon.ClientState != WS_ReadyToFire) {
-        CooldownWeapon = none;
-        bShowWeaponCooldown = false;
-        return;
-    }
-
-    now = player.Level.TimeSeconds;
-    bWeaponChanged = weapon != CooldownWeapon;
-    if (bWeaponChanged) {
-        CooldownWeapon = weapon;
-        CooldownMode = 0;
-        FireTimingDelta = 0.0;
-        FireTimingAt = -1.0;
-        CooldownDeniedUntil = 0.0;
-        bShowWeaponCooldown = false;
-    }
-
-    for (i = 0; i < arraycount(WeaponFireTimings); ++i) {
-        mode = weapon.GetFireMode(i);
-        if (mode == none || (i == 1 && mode == weapon.GetFireMode(0))) {
-            continue;
-        }
-
-        deadline = mode.NextFireTime;
-        // Some modes reuse their fire counter or only advance the native cooldown deadline.
-        bFired = mode.FireCount > WeaponFireTimings[i].FireCount
-            || (deadline > WeaponFireTimings[i].ObservedDeadline && deadline > now + FMax(mode.PreFireTime, 0.01));
-        if (bWeaponChanged) {
-            WeaponFireTimings[i].ReadyAt = FMax(now, deadline);
-            WeaponFireTimings[i].CooldownLength = FMax(mode.FireRate, deadline - now);
-            if (deadline > now && (!bShowWeaponCooldown || deadline > WeaponFireTimings[CooldownMode].ReadyAt)) {
-                CooldownMode = i;
-                bShowWeaponCooldown = true;
-            }
-        } else if (bFired) {
-            FireTimingDelta = FMax(0.0, now - WeaponFireTimings[i].ReadyAt)/player.Level.TimeDilation;
-            FireTimingAt = now;
-            WeaponFireTimings[i].ReadyAt = FMax(now, deadline);
-            WeaponFireTimings[i].CooldownLength = FMax(deadline - now, 0.01);
-            CooldownMode = i;
-            bShowWeaponCooldown = true;
-        }
-        WeaponFireTimings[i].ObservedDeadline = deadline;
-        WeaponFireTimings[i].FireCount = mode.FireCount;
-    }
-}
-
-private function RelayWeaponCooldown(BTClient_ClientReplication client)
-{
-    local float now, readyAt;
-
-    now = client.Level.TimeSeconds;
-    readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
-    if (CooldownWeapon == none
-        || FireTimingAt < 0.0
-        || FireTimingAt <= LastRelayedFireTimingAt
-        || now < NextFireTimingRelayAt
-        || (now - FireTimingAt >= 1.0 && now - readyAt >= 0.35)) {
-        return;
-    }
-
-    LastRelayedFireTimingAt = FireTimingAt;
-    NextFireTimingRelayAt = now + 0.1;
-    client.PublishFireTiming(ViewportOwner.Actor.Pawn, FireTimingAt, readyAt, WeaponFireTimings[CooldownMode].CooldownLength, FireTimingDelta);
 }
 
 private function vector GetCrosshairBounds(Canvas C, PlayerController player, Weapon weapon)
@@ -1456,7 +1333,8 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
     local float eventAt, cooldownLength, timingDelta, deniedUntil, deniedOpacity;
     local int i, packed, remaining;
     local Pawn viewedPawn;
-    local BTClient_ClientReplication source;
+    local BTClient_ClientReplication source, localClient;
+    local BTClient_ClientReplication.sLocalFireTiming localFireTiming;
     local vector crosshairBounds;
     local string delayText;
     local byte oldStyle;
@@ -1471,14 +1349,19 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
 
     now = player.Level.TimeSeconds;
     if (viewedPawn == player.Pawn) {
-        if (!bShowWeaponCooldown || viewedPawn.Weapon != CooldownWeapon) {
+        if (MRI == none || MRI.CR == none || MRI.CR.bDeleteMe) {
             return;
         }
-        readyAt = WeaponFireTimings[CooldownMode].ReadyAt;
-        cooldownLength = WeaponFireTimings[CooldownMode].CooldownLength;
-        eventAt = FireTimingAt;
-        timingDelta = FireTimingDelta;
-        deniedUntil = CooldownDeniedUntil;
+        localClient = MRI.CR;
+        localFireTiming = localClient.GetLocalFireTiming();
+        if (!localFireTiming.bShow || viewedPawn.Weapon != localFireTiming.TrackedWeapon) {
+            return;
+        }
+        readyAt = localFireTiming.Modes[localFireTiming.CooldownMode].ReadyAt;
+        cooldownLength = localFireTiming.Modes[localFireTiming.CooldownMode].CooldownLength;
+        eventAt = localFireTiming.EventAt;
+        timingDelta = localFireTiming.Delta;
+        deniedUntil = localFireTiming.DeniedUntil;
     } else {
         source = class'BTClient_ClientReplication'.static.GetCRI(viewedPawn.PlayerReplicationInfo);
         if (source == none || source.SpectatorFireTiming.SourcePawn != viewedPawn
@@ -1857,7 +1740,6 @@ event NotifyLevelChange()
         KeyPickupsList[i] = none;
     }
     KeyPickupsList.Length = 0;
-    CooldownWeapon = none;
     SpeedMeter = none;
 
     // Restore the objective completed message!

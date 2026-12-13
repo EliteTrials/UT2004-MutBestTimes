@@ -34,6 +34,17 @@ final function BTGUI_TrialScoreboardView GetTrialView()
     return TrialView;
 }
 
+event Destroyed()
+{
+    if (TrialView != none) {
+        TrialView.ClearSource();
+        TrialView = none;
+    }
+    SortedPlayers.Length = 0;
+    SortedSpectators.Length = 0;
+    super.Destroyed();
+}
+
 function bool UpdateGRI()
 {
     local int i, team;

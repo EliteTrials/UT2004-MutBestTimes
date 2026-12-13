@@ -13,8 +13,8 @@ var private bool bSavedCheckpoint, bRetryHistory;
 
 event Free()
 {
-    super.Free();
     Client = none;
+    super.Free();
 }
 
 function InitComponent(GUIController myController, GUIComponent myOwner)

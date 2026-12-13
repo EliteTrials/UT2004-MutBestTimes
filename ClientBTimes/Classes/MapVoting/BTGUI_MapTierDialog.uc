@@ -45,8 +45,11 @@ final function Setup(BTClient_VRI source, BTClient_VRI.MapVoteItem item)
 event Free()
 {
     if (VoteRI != none) {
-        VoteRI.OnMapVoteTierResult = none;
+        if (!VoteRI.bDeleteMe) {
+            VoteRI.OnMapVoteTierResult = none;
+        }
     }
+    VoteRI = none;
     super.Free();
 }
 

@@ -22,6 +22,12 @@ var private string HoverIconHint;
 var private const Color PanelColor, HeaderColor, PlayerColumnHeaderColor, RowColor, OddRowColor, LocalRowColor,
     HoverRowColor, LabelColor, DetailColor;
 
+final function ClearSource()
+{
+    Source = none;
+    BTConfig = none;
+}
+
 final function Initialize(BTClient_TrialScoreBoard scoreboard)
 {
     Source = scoreboard;
@@ -39,6 +45,14 @@ final function ResetScroll()
 
 final function bool HandleScroll(float mouseX, float mouseY, int step, optional bool bPage)
 {
+    if (Source == none) {
+        return false;
+    }
+    if (Source.bDeleteMe) {
+        Source = none;
+        return false;
+    }
+
     if (!bPage && Contains(SpectatorPanel, mouseX, mouseY)) {
         FirstSpectator = Clamp(FirstSpectator + step, 0, Max(0, Source.SortedSpectators.Length - VisibleSpectators));
         return true;
@@ -61,6 +75,14 @@ final function bool IsCloseControl(float mouseX, float mouseY)
 final function PlayerReplicationInfo GetPlayerAt(float mouseX, float mouseY)
 {
     local int row;
+
+    if (Source == none) {
+        return none;
+    }
+    if (Source.bDeleteMe) {
+        Source = none;
+        return none;
+    }
 
     if (Contains(PlayerRows, mouseX, mouseY)) {
         row = DrawnFirstPlayer + int((mouseY - PlayerRows.Y)/(2*LineHeight + 2*VerticalInset));
@@ -97,6 +119,14 @@ final function DrawTrialScoreboard(
     local Color oldColor;
     local byte oldStyle;
     local float margin, gap, rightX, rightWidth, mapHeight, maxHeight, unused;
+
+    if (Source == none) {
+        return;
+    }
+    if (Source.bDeleteMe) {
+        Source = none;
+        return;
+    }
 
     bShowHover = bInteractive && bHoverEnabled;
     PointerX = mouseX;

@@ -10,6 +10,7 @@ class BTClient_TrailerInfo extends Info
     notplaceable;
 
 var Pawn Pawn, OldPawn;
+var private transient BTClient_PreviewTrailer PreviewCopy;
 struct sRankData
 {
     var string TrailerTexture;
@@ -19,6 +20,56 @@ var sRankData RankSkin;
 var Class<BTClient_RankTrailer> TrailerClass;
 
 var const name Bones[2];
+
+final simulated function BTClient_PreviewTrailer GetPreviewCopy()
+{
+    if (PreviewCopy == none) {
+        return none;
+    }
+    if (PreviewCopy.bDeleteMe || PreviewCopy.Level == none) {
+        PreviewCopy = none;
+        return none;
+    }
+    if (PreviewCopy.Level.bLevelChange) {
+        PreviewCopy = none;
+        return none;
+    }
+    return PreviewCopy;
+}
+
+final simulated function BTClient_PreviewTrailer CreatePreviewCopy()
+{
+    if (GetPreviewCopy() != none) {
+        return PreviewCopy;
+    }
+    if (Level == none) {
+        return none;
+    }
+    if (Level.bLevelChange) {
+        return none;
+    }
+
+    PreviewCopy = Spawn(class'BTClient_PreviewTrailer', self);
+    return PreviewCopy;
+}
+
+final simulated function DestroyPreviewCopy()
+{
+    local BTClient_PreviewTrailer preview;
+
+    preview = PreviewCopy;
+    PreviewCopy = none;
+    if (preview == none) {
+        return;
+    }
+    if (preview.bDeleteMe || preview.Level == none) {
+        return;
+    }
+    if (preview.Level.bLevelChange) {
+        return;
+    }
+    preview.Destroy();
+}
 
 replication
 {
@@ -112,6 +163,14 @@ Event Tick( float DeltaTime )
             return;
         }
     }
+}
+
+simulated event Destroyed()
+{
+    DestroyPreviewCopy();
+    Pawn = none;
+    OldPawn = none;
+    super.Destroyed();
 }
 
 DefaultProperties

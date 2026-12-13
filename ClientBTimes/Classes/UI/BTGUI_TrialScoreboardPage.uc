@@ -17,7 +17,9 @@ event Closed(GUIComponent sender, bool bCancelled)
     local PlayerController player;
 
     if (Source != none) {
-        Source.SetInteractive(false);
+        if (!Source.bDeleteMe) {
+            Source.SetInteractive(false);
+        }
         player = PlayerOwner();
         if (player != none && player.myHUD != none && player.myHUD.ScoreBoard == Source) {
             player.myHUD.bShowScoreBoard = false;
@@ -29,9 +31,30 @@ event Closed(GUIComponent sender, bool bCancelled)
     super.Closed(sender, bCancelled);
 }
 
+event Free()
+{
+    if (Source != none) {
+        if (!Source.bDeleteMe) {
+            Source.SetInteractive(false);
+        }
+    }
+    Source = none;
+    TrialView = none;
+    ContextPlayerId = 0;
+    super.Free();
+}
+
 private function bool DrawScoreboardPage(Canvas C)
 {
-    if (Source != none && TrialView != none && Source.UpdateGRI()) {
+    if (Source == none) {
+        return true;
+    }
+    if (Source.bDeleteMe) {
+        Source = none;
+        TrialView = none;
+        return true;
+    }
+    if (TrialView != none && Source.UpdateGRI()) {
         TrialView.DrawTrialScoreboard(C, true, Controller.ActivePage == self, Controller.MouseX, Controller.MouseY);
     }
     return true;

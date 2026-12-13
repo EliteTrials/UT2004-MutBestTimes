@@ -1,7 +1,5 @@
-//=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
-//=============================================================================
-class BTServer_HttpNotificator extends Object within MutBestTimes
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTServer_HttpNotificationClient extends Info
     config(MutBestTimes);
 
 const TrialMode = "TM";
@@ -19,13 +17,20 @@ var() globalconfig string Host;
 var() globalconfig string SecurityHash;
 var() globalconfig bool bStripNameColors;
 
-var protected HttpSock Socket;
+var private MutBestTimes BT;
+var private HttpSock Socket;
 var protected array<string> Params;
 
-final function Free()
+event PostBeginPlay()
+{
+    super.PostBeginPlay();
+    BT = MutBestTimes(Owner);
+}
+
+event Destroyed()
 {
     Disconnect();
-    Socket = none;
+    super.Destroyed();
 }
 
 /** Strips all color tags from A. */
@@ -60,6 +65,30 @@ function Send()
     local string URL;
     local int i;
 
+    if (BT.bDeleteMe) {
+        Params.Length = 0;
+        return;
+    }
+    if (Socket == none) {
+        Params.Length = 0;
+        return;
+    }
+    if (Socket.bDeleteMe) {
+        Socket = none;
+        Params.Length = 0;
+        return;
+    }
+    if (Socket.Level == none) {
+        Socket = none;
+        Params.Length = 0;
+        return;
+    }
+    if (Socket.Level.bLevelChange) {
+        Socket = none;
+        Params.Length = 0;
+        return;
+    }
+
     URL = Host;
     if( InStr( URL, "?" ) == -1 )
         URL $= "?";
@@ -75,7 +104,7 @@ function Send()
     Socket.Get( URL );
     Params.Length = 0;
 
-    FullLog( "HTTP:Sent" );
+    BT.FullLog("HTTP:Sent");
 }
 
 /** Notify the remote server to download the latest WebBTimes.html. */
@@ -89,12 +118,12 @@ function NotifyUpdate()
 function NotifyRecordSet( int mapIndex, int playerId, float newTime )
 {
     SetCode( RSetCode );
-    AddParam( TrialMode, CurMode.ModePrefix );                      // STR, GTR, RTR
-    AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
+    AddParam(TrialMode, BT.CurMode.ModePrefix);                      // STR, GTR, RTR
+    AddParam(TrialMapName, BT.RDat.Rec[mapIndex].TMN);
     AddParam( TrialMapTime, newTime );                              // in float i.e. 61323.74
-    //class'HttpUtil'.static.ReplaceChar( PDat.Player[playerId-1].PLNAME, "&", "&amp;");
-    AddParam( TrialPlayerName, Eval( bStripNameColors, %PDat.Player[playerId-1].PLNAME, PDat.Player[playerId-1].PLNAME ) );
-    AddParam( TrialPlayerGUID, PDat.Player[playerId-1].PLID );
+    //class'HttpUtil'.static.ReplaceChar( BT.PDat.Player[playerId-1].PLNAME, "&", "&amp;");
+    AddParam(TrialPlayerName, Eval(bStripNameColors, %BT.PDat.Player[playerId-1].PLNAME, BT.PDat.Player[playerId-1].PLNAME));
+    AddParam(TrialPlayerGUID, BT.PDat.Player[playerId-1].PLID);
     Send();
 }
 
@@ -102,7 +131,7 @@ function NotifyRecordSet( int mapIndex, int playerId, float newTime )
 function NotifyRecordDeleted( int mapIndex )
 {
     SetCode( RDelCode );
-    AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
+    AddParam(TrialMapName, BT.RDat.Rec[mapIndex].TMN);
     Send();
 }
 
@@ -110,8 +139,8 @@ function NotifyRecordDeleted( int mapIndex )
 function NotifySoloRecordDeleted( int mapIndex, int recordIndex )
 {
     SetCode( RDelCode );
-    AddParam( TrialMapName, RDat.Rec[mapIndex].TMN );
-    AddParam( TrialPlayerGUID, PDat.Player[RDat.Rec[mapIndex].PSRL[recordIndex].PLs-1].PLID );
+    AddParam(TrialMapName, BT.RDat.Rec[mapIndex].TMN);
+    AddParam(TrialPlayerGUID, BT.PDat.Player[BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs-1].PLID);
     Send();
 }
 
@@ -131,19 +160,50 @@ final function SetCode( byte code )
 
 final function Connect()
 {
-    Socket = Spawn( class'HttpSock' );
-    FullLog( "HTTP:Connected" );
+    if (Socket != none) {
+        if (!Socket.bDeleteMe && Socket.Level != none) {
+            if (Socket.Level == Level && !Socket.Level.bLevelChange) {
+                return;
+            }
+        }
+    }
+
+    if (BT.bDeleteMe) {
+        return;
+    }
+
+    if (Level.bLevelChange) {
+        return;
+    }
+
+    Socket = none;
+    Socket = Spawn(class'HttpSock', self);
+    if (Socket != none && !BT.bDeleteMe) {
+        BT.FullLog("HTTP:Connected");
+    }
 }
 
 final function Disconnect()
 {
-    if( Socket != none  )
-    {
-        Socket.Destroy();
-        FullLog( "HTTP:Disconnected" );
+    local HttpSock socketToDestroy;
+
+    socketToDestroy = Socket;
+    Socket = none;
+    if (socketToDestroy == none) {
+        return;
     }
+    if (socketToDestroy.bDeleteMe) {
+        return;
+    }
+    if (socketToDestroy.Level.bLevelChange) {
+        return;
+    }
+
+    socketToDestroy.Destroy();
+    BT.FullLog("HTTP:Disconnected");
 }
 
 defaultproperties
 {
+    RemoteRole=ROLE_None
 }

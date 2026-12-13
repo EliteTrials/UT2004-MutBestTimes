@@ -11,8 +11,8 @@ var private bool bPlay, bRace;
 
 event Free()
 {
-    super.Free();
     Client = none;
+    super.Free();
 }
 
 event InitComponent(GUIController controller, GUIComponent owner)

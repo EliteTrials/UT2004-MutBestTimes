@@ -73,12 +73,24 @@ function bool SystemMenuPreDraw(canvas Canvas)
 
 function Free()
 {
-    if (bBrowserReady && BTClient_VRI(MVRI) != none) {
-        BTClient_VRI(MVRI).OnMapVoteCatalogChanged = none;
-        BTClient_VRI(MVRI).OnMapVoteScoresChanged = none;
-        BTClient_VRI(MVRI).CloseMapVoteCatalog();
+    local BTClient_VRI voteRI;
+
+    voteRI = BTClient_VRI(MVRI);
+    if (bBrowserReady) {
+        if (voteRI != none) {
+            if (!voteRI.bDeleteMe) {
+                if (voteRI.Level != none) {
+                    if (!voteRI.Level.bLevelChange) {
+                        voteRI.OnMapVoteCatalogChanged = none;
+                        voteRI.OnMapVoteScoresChanged = none;
+                        voteRI.CloseMapVoteCatalog();
+                    }
+                }
+            }
+        }
     }
     bBrowserReady = false;
+    MVRI = none;
     super.Free();
 }
 

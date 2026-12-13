@@ -21,9 +21,9 @@ var private GUIToolTip PlayerIconToolTip;
 
 function Free()
 {
-    super.Free();
     Rankings = none;
     PlayerIconBounds.Length = 0;
+    super.Free();
 }
 
 function float InternalGetItemHeight( Canvas C )

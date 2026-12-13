@@ -10,8 +10,8 @@ var editconst noexport BTClient_ClientReplication CRI;
 
 event Free()
 {
-    super.Free();
     CRI = none;
+    super.Free();
 }
 
 function float InternalGetItemHeight( Canvas C )

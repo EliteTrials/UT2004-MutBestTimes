@@ -7,6 +7,12 @@ var private int ListRevision;
 var private int HoveredTitleOption;
 var private float TitleHoverStartedAt;
 
+event Free()
+{
+    Client = none;
+    super.Free();
+}
+
 event InitComponent(GUIController InController, GUIComponent InOwner)
 {
     super.InitComponent(InController, InOwner);

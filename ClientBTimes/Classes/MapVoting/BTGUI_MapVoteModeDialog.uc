@@ -8,6 +8,12 @@ var private BTClient_VRI VoteRI;
 var private int MapIndex;
 var private string MapName;
 
+event Free()
+{
+    VoteRI = none;
+    super.Free();
+}
+
 function Opened(GUIComponent sender)
 {
     super.Opened(sender);

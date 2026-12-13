@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 726;
+const BTServerBuildRevision             = 730;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -54,7 +54,7 @@ struct sRacer
 
 var const class<BTClient_TrailerInfo>               TrailerInfoClass;
 var const class<BTClient_RankTrailer>               RankTrailerClass;
-var const class<BTServer_HttpNotificator>           NotifyClass;
+var const class<BTServer_HttpNotificationClient>     NotifyClass;
 
 var array<GameObjective>                            Objectives;                 // An array containig all objectives for ClientSpawn performance
 var array<Triggers>                                 Triggers;                   // An array containig all triggers for ClientSpawn performance
@@ -104,7 +104,7 @@ var GroupManager                                    GroupManager;
 
 var BTServer_Mode                                   CurMode;
 var BTGameRules                                     ModeRules;
-var BTServer_HttpNotificator                        Notify;
+var BTServer_HttpNotificationClient                 Notify;
 var BTAchievements                                  AchievementsManager;
 var BTChallenges                                    ChallengesManager;
 var BTStore                                         Store;
@@ -2159,8 +2159,10 @@ event PostBeginPlay()
 
     if( NotifyClass.default.Host != "" )
     {
-        Notify = new(self) NotifyClass;
-        Notify.Connect();
+        Notify = Spawn(NotifyClass, self);
+        if (Notify != none) {
+            Notify.Connect();
+        }
     }
 
     AchievementsManager = class'BTAchievements'.static.Load();
@@ -4974,9 +4976,16 @@ private final function Free()
         RecentRecordsManager = none;
     }
 
-    if( Notify != none )
-    {
-        Notify.Free();
+    if (Notify != none) {
+        if (!Notify.bDeleteMe) {
+            Notify.Disconnect();
+            if (Notify.Level != none) {
+                if (!Notify.Level.bLevelChange) {
+                    Notify.Destroy();
+                }
+            }
+        }
+        Notify = none;
     }
 
     if( Store != none )
@@ -7908,7 +7917,7 @@ defaultproperties
 
     TrailerInfoClass=class'BTClient_TrailerInfo'
     RankTrailerClass=class'BTClient_RankTrailer'
-    NotifyClass=class'BTServer_HttpNotificator'
+    NotifyClass=class'BTServer_HttpNotificationClient'
 
     lzMapName="Map Name"
     lzPlayerName="Player Name"

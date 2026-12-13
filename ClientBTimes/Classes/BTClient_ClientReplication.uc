@@ -364,6 +364,23 @@ struct sDodgeTimingTrackerState
 
 var private transient sDodgeTimingTrackerState LocalDodgeTiming;
 
+struct sLocalFireModeTiming
+{
+    var int FireCount;
+    var float ObservedDeadline, ReadyAt, CooldownLength;
+};
+
+struct sLocalFireTiming
+{
+    var Weapon TrackedWeapon;
+    var sLocalFireModeTiming Modes[2];
+    var int CooldownMode;
+    var float Delta, EventAt, DeniedUntil, LastRelayedAt, NextRelayAt;
+    var bool bShow;
+};
+
+var private transient sLocalFireTiming LocalFireTiming;
+
 struct sLevelMenuEntry
 {
     var int MapIndex;
@@ -1003,6 +1020,151 @@ static final function int GetFireTimingRemaining(int packedCooldown)
     return remaining;
 }
 
+final simulated function sLocalFireTiming GetLocalFireTiming()
+{
+    return LocalFireTiming;
+}
+
+final simulated function ClearLocalFireTiming()
+{
+    local sLocalFireTiming emptyTiming;
+
+    LocalFireTiming.TrackedWeapon = none;
+    emptyTiming.TrackedWeapon = none;
+    LocalFireTiming = emptyTiming;
+}
+
+final simulated function UpdateLocalFireTiming(PlayerController player, bool bRelay)
+{
+    if (player == none) {
+        ClearLocalFireTiming();
+        return;
+    }
+    if (player.bDeleteMe || player.Level == none) {
+        ClearLocalFireTiming();
+        return;
+    }
+
+    TrackLocalFireTiming(player);
+    if (bRelay) {
+        RelayLocalFireTiming(player);
+    }
+}
+
+final simulated function ObserveLocalFirePress(PlayerController player, byte key)
+{
+    local WeaponFire mode;
+    local string binding, keyName;
+    local byte modeIndex;
+    local float timeLeft;
+
+    if (player == none || player.bDeleteMe || player.Level == none
+        || !LocalFireTiming.bShow || LocalFireTiming.TrackedWeapon == none
+        || player.Pawn == none || player.Pawn.Weapon != LocalFireTiming.TrackedWeapon
+        || player.ViewTarget != player.Pawn || player.Level.Pauser != none) {
+        return;
+    }
+
+    keyName = player.ConsoleCommand("KEYNAME" @ int(key));
+    binding = " " $ Caps(Repl(player.ConsoleCommand("KEYBINDING" @ keyName), "|", " ")) $ " ";
+    if (InStr(binding, " ALTFIRE ") >= 0) {
+        modeIndex = 1;
+    } else if (InStr(binding, " FIRE ") < 0) {
+        return;
+    }
+
+    mode = LocalFireTiming.TrackedWeapon.GetFireMode(modeIndex);
+    if (mode != none) {
+        timeLeft = mode.NextFireTime - player.Level.TimeSeconds - mode.PreFireTime;
+        if (timeLeft > 0.0) {
+            LocalFireTiming.EventAt = player.Level.TimeSeconds;
+            LocalFireTiming.Delta = -timeLeft/player.Level.TimeDilation;
+            LocalFireTiming.DeniedUntil = LocalFireTiming.EventAt + 0.25;
+        }
+    }
+}
+
+private simulated function TrackLocalFireTiming(PlayerController player)
+{
+    local Weapon weapon;
+    local WeaponFire mode;
+    local int i;
+    local float now, deadline;
+    local bool bWeaponChanged, bFired;
+
+    if (player.Pawn != none && player.Pawn.Health > 0 && player.ViewTarget == player.Pawn) {
+        weapon = player.Pawn.Weapon;
+    }
+    if (weapon == none || weapon.ClientState != WS_ReadyToFire) {
+        ClearLocalFireTiming();
+        return;
+    }
+
+    now = player.Level.TimeSeconds;
+    bWeaponChanged = weapon != LocalFireTiming.TrackedWeapon;
+    if (bWeaponChanged) {
+        LocalFireTiming.TrackedWeapon = weapon;
+        LocalFireTiming.CooldownMode = 0;
+        LocalFireTiming.Delta = 0.0;
+        LocalFireTiming.EventAt = -1.0;
+        LocalFireTiming.DeniedUntil = 0.0;
+        LocalFireTiming.bShow = false;
+        LocalFireTiming.LastRelayedAt = 0.0;
+        LocalFireTiming.NextRelayAt = 0.0;
+    }
+
+    for (i = 0; i < 2; ++i) {
+        mode = weapon.GetFireMode(i);
+        if (mode == none || (i == 1 && mode == weapon.GetFireMode(0))) {
+            continue;
+        }
+
+        deadline = mode.NextFireTime;
+        // Some modes reuse their fire counter or only advance the native cooldown deadline.
+        bFired = mode.FireCount > LocalFireTiming.Modes[i].FireCount
+            || (deadline > LocalFireTiming.Modes[i].ObservedDeadline
+                && deadline > now + FMax(mode.PreFireTime, 0.01));
+        if (bWeaponChanged) {
+            LocalFireTiming.Modes[i].ReadyAt = FMax(now, deadline);
+            LocalFireTiming.Modes[i].CooldownLength = FMax(mode.FireRate, deadline - now);
+            if (deadline > now && (!LocalFireTiming.bShow
+                || deadline > LocalFireTiming.Modes[LocalFireTiming.CooldownMode].ReadyAt)) {
+                LocalFireTiming.CooldownMode = i;
+                LocalFireTiming.bShow = true;
+            }
+        } else if (bFired) {
+            LocalFireTiming.Delta = FMax(0.0, now - LocalFireTiming.Modes[i].ReadyAt)/player.Level.TimeDilation;
+            LocalFireTiming.EventAt = now;
+            LocalFireTiming.Modes[i].ReadyAt = FMax(now, deadline);
+            LocalFireTiming.Modes[i].CooldownLength = FMax(deadline - now, 0.01);
+            LocalFireTiming.CooldownMode = i;
+            LocalFireTiming.bShow = true;
+        }
+        LocalFireTiming.Modes[i].ObservedDeadline = deadline;
+        LocalFireTiming.Modes[i].FireCount = mode.FireCount;
+    }
+}
+
+private simulated function RelayLocalFireTiming(PlayerController player)
+{
+    local float now, readyAt;
+
+    now = player.Level.TimeSeconds;
+    readyAt = LocalFireTiming.Modes[LocalFireTiming.CooldownMode].ReadyAt;
+    if (LocalFireTiming.TrackedWeapon == none
+        || LocalFireTiming.EventAt < 0.0
+        || LocalFireTiming.EventAt <= LocalFireTiming.LastRelayedAt
+        || now < LocalFireTiming.NextRelayAt
+        || (now - LocalFireTiming.EventAt >= 1.0 && now - readyAt >= 0.35)) {
+        return;
+    }
+
+    LocalFireTiming.LastRelayedAt = LocalFireTiming.EventAt;
+    LocalFireTiming.NextRelayAt = now + 0.1;
+    PublishFireTiming(player.Pawn, LocalFireTiming.EventAt, readyAt,
+        LocalFireTiming.Modes[LocalFireTiming.CooldownMode].CooldownLength, LocalFireTiming.Delta);
+}
+
 final simulated function PublishFireTiming(
     Pawn sourcePawn,
     float eventTime,
@@ -1103,6 +1265,7 @@ final simulated function ClearDodgeTiming()
 final simulated function ClearTimingReferences()
 {
     ClearDodgeTiming();
+    ClearLocalFireTiming();
     myPawn = none;
     SpectatorDodgeTiming.SourcePawn = none;
     SpectatorFireTiming.SourcePawn = none;

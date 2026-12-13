@@ -19,9 +19,9 @@ var private float HoverStartedAt;
 
 function Free()
 {
-    super.Free();
     CRI = none;
     RecordDisplayConfig = none;
+    super.Free();
 }
 
 function float InternalGetItemHeight( Canvas C )

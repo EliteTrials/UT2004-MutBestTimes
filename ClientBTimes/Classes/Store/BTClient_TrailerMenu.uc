@@ -20,8 +20,6 @@ var() vector Trailer_Offset;
 var() int Incr;
 var int A;
 
-var BTClient_PreviewTrailer TrailerCopy;
-
 // Used for saving.
 var editconst bool bCanSave;
 
@@ -32,6 +30,7 @@ Function InitializeTrailer()
     local Pawn P;
     local BTClient_TrailerInfo TrailerHandler;
 
+    myTrailerInfo = none;
     P = PlayerOwner().Pawn;
     if( P != None )
     {
@@ -113,28 +112,82 @@ Function Closed( GUIComponent Sender, bool bCancelled )
 {
     local int i;
 
-    if( TrailerCopy != None )
-    {
-        TrailerCopy.Destroy();
-        TrailerCopy = none;
-    }
+    ReleasePreviewActors();
+    ReleaseSliderColors();
+    Super.Closed(Sender,bCancelled);
+}
 
-    for( i = 0; i < 6; ++ i )
-    {
-        if( SlideColor[i] != None )
-        {
-            SlideColor[i].Material = SlideColor[i].Default.Material;
-            SlideColor[i].Color = SlideColor[i].Default.Color;
-            PlayerOwner().Level.ObjectPool.FreeObject( SlideColor[i] );
-            SlideColor[i] = None;
+event Free()
+{
+    ReleasePreviewActors();
+    ReleaseSliderColors();
+    super.Free();
+}
+
+private function ReleasePreviewActors()
+{
+    if (IsTrailerInfoUsable()) {
+        myTrailerInfo.DestroyPreviewCopy();
+    }
+    myTrailerInfo = none;
+}
+
+private function ReleaseSliderColors()
+{
+    local PlayerController player;
+    local LevelInfo previewLevel;
+    local int i;
+
+    player = PlayerOwner();
+    if (player != none) {
+        if (!player.bDeleteMe) {
+            previewLevel = player.Level;
         }
     }
-    Super.Closed(Sender,bCancelled);
+
+    for (i = 0; i < 6; ++i) {
+        if (SlideColor[i] == none) {
+            continue;
+        }
+        if (previewLevel != none) {
+            if (!previewLevel.bLevelChange) {
+                SlideColor[i].Material = SlideColor[i].Default.Material;
+                SlideColor[i].Color = SlideColor[i].Default.Color;
+                previewLevel.ObjectPool.FreeObject(SlideColor[i]);
+            }
+        }
+        SlideColor[i] = none;
+    }
+}
+
+private function BTClient_PreviewTrailer GetPreviewTrailer()
+{
+    if (!IsTrailerInfoUsable()) {
+        myTrailerInfo = none;
+        return none;
+    }
+    return myTrailerInfo.GetPreviewCopy();
+}
+
+private function bool IsTrailerInfoUsable()
+{
+    if (myTrailerInfo == none) {
+        return false;
+    }
+    if (myTrailerInfo.bDeleteMe) {
+        return false;
+    }
+    if (myTrailerInfo.Level == none) {
+        return false;
+    }
+    return !myTrailerInfo.Level.bLevelChange;
 }
 
 // Update ini config
 Function SaveData()
 {
+    local BTClient_PreviewTrailer preview;
+
     PlayerOwner().ServerMutate
     (
         "SetTrailerColor"
@@ -146,9 +199,13 @@ Function SaveData()
         @ s_Blue[1].Value
     );
 
-    if( (myTrailerInfo != none && myTrailerInfo.RankSkin.TrailerTexture != string(TrailerCopy.Skins[0])) || myTrailerInfo == none )
-    {
-        PlayerOwner().ServerMutate( "SetTrailerTexture "$string( TrailerCopy.Skins[0] ) );
+    preview = GetPreviewTrailer();
+    if (preview == none) {
+        return;
+    }
+
+    if (myTrailerInfo.RankSkin.TrailerTexture != string(preview.Skins[0])) {
+        PlayerOwner().ServerMutate("SetTrailerTexture " $ string(preview.Skins[0]));
     }
 }
 
@@ -167,16 +224,19 @@ Function UpdateSliderValues( color newvalue[2] )
 
 Function UpdateTrailer()
 {
+    local BTClient_PreviewTrailer preview;
     local int i;
 
-    if( TrailerCopy == None )
+    preview = GetPreviewTrailer();
+    if (preview == none) {
         return;
+    }
 
     for( i = 0; i < 2; ++ i )
     {
-        TrailerCopy.mColorRange[i].R = s_Red[i].Value;
-        TrailerCopy.mColorRange[i].G = s_Green[i].Value;
-        TrailerCopy.mColorRange[i].B = s_Blue[i].Value;
+        preview.mColorRange[i].R = s_Red[i].Value;
+        preview.mColorRange[i].G = s_Green[i].Value;
+        preview.mColorRange[i].B = s_Blue[i].Value;
     }
 }
 
@@ -192,6 +252,7 @@ Function UpdateSliderColors()
 
 Function bool InternalOnClick( GUIComponent Sender )
 {
+    local BTClient_PreviewTrailer preview;
     local int i;
 
     if( PlayerOwner().Level.TimeSeconds-LastSaveTime > 0.5 )
@@ -206,8 +267,12 @@ Function bool InternalOnClick( GUIComponent Sender )
     }
     else if( Sender == b_Reset )
     {
+        preview = GetPreviewTrailer();
+        if (preview == none) {
+            return false;
+        }
         TrailerTex.SetText( "None" );
-        TrailerCopy.Skins[0] = Texture'SpeedTrailTex';
+        preview.Skins[0] = Texture'SpeedTrailTex';
         for( i = 0; i < 2; i ++ )
         {
             s_Red[i].Value = 255;
@@ -224,18 +289,21 @@ Function bool InternalOnClick( GUIComponent Sender )
 Function InternalOnChange( GUIComponent Sender )
 {
     local Material M;
+    local BTClient_PreviewTrailer preview;
 
     if( Sender == TrailerTex )
     {
-        if( TrailerCopy == None )
+        preview = GetPreviewTrailer();
+        if (preview == none) {
             return;
+        }
 
         if( TrailerTex.GetText() == "None" )
-            TrailerCopy.Skins[0] = Texture'SpeedTrailTex';
+            preview.Skins[0] = Texture'SpeedTrailTex';
 
         M = Material( DynamicLoadObject( TrailerTex.GetText(), Class'Material', True ) );
         if( M != None )     // Only apply if valid!
-            TrailerCopy.Skins[0] = M;
+            preview.Skins[0] = M;
 
         return;
     }
@@ -249,16 +317,22 @@ Function InternalOnChange( GUIComponent Sender )
 
 Function InitializePreview()
 {
-    TrailerCopy = PlayerOwner().Spawn( Class'BTClient_PreviewTrailer', None );
-    if( TrailerCopy != None )
-    {
-        TrailerCopy.bHidden = True;
-        TrailerCopy.mColorRange[0] = myTrailerInfo.RankSkin.TrailerColor[0];
-        TrailerCopy.mColorRange[1] = myTrailerInfo.RankSkin.TrailerColor[1];
-        TrailerCopy.Skins[0] = Material(DynamicLoadObject( myTrailerInfo.RankSkin.TrailerTexture, class'Material', true ));
-        TrailerTex.SetText( myTrailerInfo.RankSkin.TrailerTexture );
+    local BTClient_PreviewTrailer preview;
 
-        UpdateSliderValues( TrailerCopy.mColorRange );
+    if (!IsTrailerInfoUsable()) {
+        myTrailerInfo = none;
+        return;
+    }
+
+    preview = myTrailerInfo.CreatePreviewCopy();
+    if (preview != none) {
+        preview.bHidden = true;
+        preview.mColorRange[0] = myTrailerInfo.RankSkin.TrailerColor[0];
+        preview.mColorRange[1] = myTrailerInfo.RankSkin.TrailerColor[1];
+        preview.Skins[0] = Material(DynamicLoadObject(myTrailerInfo.RankSkin.TrailerTexture, class'Material', true));
+        TrailerTex.SetText(myTrailerInfo.RankSkin.TrailerTexture);
+
+        UpdateSliderValues(preview.mColorRange);
     }
 }
 
@@ -286,15 +360,18 @@ Function bool InternalOnDraw( Canvas C )
 {
     local vector CamPos, X, Y, Z;
     local rotator CamRot;
+    local BTClient_PreviewTrailer preview;
 
-    if( TrailerCopy == None )
+    preview = GetPreviewTrailer();
+    if (preview == none) {
         return False;
+    }
 
     C.GetCameraLocation( CamPos, CamRot );
     GetAxes( CamRot, X, Y, Z );
     UpdateTrailerOffset();
-    TrailerCopy.SetLocation( CamPos + (Trailer_Offset.X * X) + (Trailer_Offset.Y * Y) + (Trailer_Offset.Z * Z));
-    C.DrawActorClipped( TrailerCopy, False, TrailerBounds.ActualLeft(), TrailerBounds.ActualTop(), TrailerBounds.ActualWidth(), TrailerBounds.ActualHeight(), True );
+    preview.SetLocation(CamPos + (Trailer_Offset.X * X) + (Trailer_Offset.Y * Y) + (Trailer_Offset.Z * Z));
+    C.DrawActorClipped(preview, False, TrailerBounds.ActualLeft(), TrailerBounds.ActualTop(), TrailerBounds.ActualWidth(), TrailerBounds.ActualHeight(), True);
     return True;
 }
 

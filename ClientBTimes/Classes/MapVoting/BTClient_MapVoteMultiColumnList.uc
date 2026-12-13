@@ -47,6 +47,12 @@ var private int LoadedSourceCount;
 var private int HoveredItemIndex;
 var private float HoverStartedAt;
 
+function Free()
+{
+    LocalMRI = none;
+    super.Free();
+}
+
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     super.InitComponent( MyController, MyOwner );
