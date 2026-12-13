@@ -4,7 +4,7 @@ function bool DrawTabButton(Canvas C, eMenuState MenuState, float left, float to
 {
     local float indicatorSize, stateIntensity;
     local byte oldStyle;
-    local Color oldColor;
+    local Color oldColor, idleLineColor, activeLineColor, underlineColor;
     local bool bHovered, bSelected;
     local eMenuState backgroundState;
     local Texture fadeTexture;
@@ -25,14 +25,23 @@ function bool DrawTabButton(Canvas C, eMenuState MenuState, float left, float to
     if (height >= width*0.65) {
         return true;
     }
-    if (!bSelected && !bHovered && stateIntensity <= 0.0) {
-        return true;
+
+    idleLineColor = C.MakeColor(42, 91, 112, 145);
+    activeLineColor = C.MakeColor(113, 201, 232, 255);
+    if (MenuState == MSAT_Disabled) {
+        idleLineColor = C.MakeColor(88, 105, 117, 130);
+        activeLineColor = idleLineColor;
     }
+    underlineColor = C.MakeColor(
+        byte(idleLineColor.R + (activeLineColor.R - idleLineColor.R)*stateIntensity),
+        byte(idleLineColor.G + (activeLineColor.G - idleLineColor.G)*stateIntensity),
+        byte(idleLineColor.B + (activeLineColor.B - idleLineColor.B)*stateIntensity),
+        byte(idleLineColor.A + (activeLineColor.A - idleLineColor.A)*stateIntensity));
 
     oldStyle = C.Style;
     oldColor = C.DrawColor;
     C.Style = 5;
-    C.DrawColor = C.MakeColor(113, 201, 232, byte(255.0*stateIntensity));
+    C.DrawColor = underlineColor;
     indicatorSize = FClamp(height*0.06, 2.0, 4.0);
     C.SetPos(left, top + height - indicatorSize);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, indicatorSize, 0, 0, 1, 1);
@@ -46,6 +55,8 @@ defaultproperties
 	KeyName="BTTabButton"
 	bDrawIdleUnderline=false
 	ButtonFadeTexture=Texture'TabButtonFadeInverted'
+	BorderOffsets(0)=12
+	BorderOffsets(2)=12
 
 	FontColors(2)=(R=232,G=181,B=72,A=255)
 	FontColors(3)=(R=232,G=181,B=72,A=255)
