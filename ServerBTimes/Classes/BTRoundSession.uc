@@ -14,7 +14,7 @@ struct sRoundPlayer
 
 var private MutBestTimes BT;
 var private array<sRoundPlayer> Players;
-var private bool bCheckpointRound;
+var private bool bCheckpointRound, bRegularCompletionSubmitted;
 
 final function Initialize(MutBestTimes mutator)
 {
@@ -24,6 +24,16 @@ final function Initialize(MutBestTimes mutator)
 final function bool IsCheckpointRound()
 {
     return bCheckpointRound;
+}
+
+final function bool TryClaimRegularCompletion()
+{
+    if (bRegularCompletionSubmitted) {
+        return false;
+    }
+
+    bRegularCompletionSubmitted = true;
+    return true;
 }
 
 final function int GetCheckpointUses(int playerId)

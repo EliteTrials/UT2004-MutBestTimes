@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 725;
+const BTServerBuildRevision             = 726;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords = 15;
 const MaxHistoryLength                  = 25;
@@ -6244,6 +6244,11 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
     local byte inNewTopRecord;
     local bool isDirty;
     local float playTime, previousLeadTime;
+
+    if (!RoundSession.TryClaimRegularCompletion()) {
+        FullLog("Ignoring duplicate map completion submission for" @ CurrentMapName);
+        return;
+    }
 
     playTime = Level.TimeSeconds - MRI.MatchStartTime;
     previousLeadTime = GetDisplacedLeadTime(myLevel.MapIndex, playTime);
