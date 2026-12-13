@@ -9,8 +9,7 @@ var private automated GUIImage MapSummaryCanvas;
 var private string PlayerId, MapId, RecordMapName, RecordPlayerName, RecordTimeText, RecordDateText;
 var private int RecordRank;
 var private Color SummaryTitleColor, SummaryAccentColor;
-var private Color SummaryCardBackgroundColor, SummaryCardBorderColor;
-var private Color SummaryCardLabelColor, SummaryCardValueColor, SummaryCardNoteColor;
+var private Color SummaryCardValueColor;
 
 function bool InternalOnPreDrawLayout(Canvas C)
 {
@@ -85,20 +84,6 @@ private function DrawRecordSummaryText(Canvas C, float X, float Y, float W, stri
     C.DrawTextClipped(text);
 }
 
-private function DrawRecordSummaryBlock(Canvas C, float X, float Y, float W, float H)
-{
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-}
-
-private function DrawRecordSummaryOutline(Canvas C, float X, float Y, float W, float H)
-{
-    DrawRecordSummaryBlock(C, X, Y, W, 1);
-    DrawRecordSummaryBlock(C, X, Y + H - 1, W, 1);
-    DrawRecordSummaryBlock(C, X, Y + 1, 1, H - 2);
-    DrawRecordSummaryBlock(C, X + W - 1, Y + 1, 1, H - 2);
-}
-
 private function DrawRecordSummaryCard(
     Canvas C, float X, float Y, float W, float H, string title, string value,
     string note, bool bRecordTime, Font labelFont, float labelHeight
@@ -106,17 +91,9 @@ private function DrawRecordSummaryCard(
 {
     local float valueWidth, valueHeight, valueTop, valueY, noteY, resolutionScale, labelWidth, valueX;
     local float titleY, lineStep, textHeight;
+    local float contentRight;
 
-    C.DrawColor = SummaryCardBackgroundColor;
-    if (!bRecordTime) {
-        C.DrawColor = class'Canvas'.static.MakeColor(25, 60, 85, 255);
-    }
-    DrawRecordSummaryBlock(C, X, Y, W, H);
-    C.DrawColor = SummaryCardBorderColor;
-    if (!bRecordTime) {
-        C.DrawColor = class'Canvas'.static.MakeColor(40, 124, 155, 255);
-    }
-    DrawRecordSummaryOutline(C, X, Y, W, H);
+    contentRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, W, H);
     C.Font = labelFont;
     if (bRecordTime) {
         resolutionScale = 1.0;
@@ -128,20 +105,20 @@ private function DrawRecordSummaryCard(
     } else {
         C.StrLen(value, valueWidth, valueHeight);
     }
-    valueWidth = FMin(valueWidth, W - 16.0);
-    valueX = X + W - 8.0 - valueWidth;
+    valueWidth = FMin(valueWidth, contentRight - X - 8.0);
+    valueX = contentRight - valueWidth;
     C.Font = labelFont;
     C.StrLen(title, labelWidth, textHeight);
     lineStep = labelHeight + 5.0;
     titleY = Y + FMax(5.0, (H - labelHeight - 2.0*lineStep)*0.5);
     valueTop = titleY + lineStep;
-    if (labelWidth + valueWidth + 26.0 <= W) {
+    if (labelWidth + valueWidth + 10.0 <= contentRight - X - 16.0) {
         titleY = Y + FMax(5.0, (H - labelHeight - lineStep)*0.5);
         valueTop = titleY;
     }
     noteY = valueTop + lineStep;
-    C.DrawColor = SummaryCardLabelColor;
-    DrawRecordSummaryText(C, X + 8, titleY, W - 16, title);
+    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    DrawRecordSummaryText(C, X + 8, titleY, contentRight - X - 16, title);
     valueY = valueTop + (labelHeight - valueHeight)*0.5;
     if (bRecordTime) {
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
@@ -154,8 +131,8 @@ private function DrawRecordSummaryCard(
 
     if (noteY + labelHeight <= Y + H - 4.0) {
         C.Font = labelFont;
-        C.DrawColor = SummaryCardNoteColor;
-        DrawRecordSummaryText(C, X + 8, noteY, W - 16, note);
+        C.DrawColor = class'BTStaticUtils'.default.StatCardNoteColor;
+        DrawRecordSummaryText(C, X + 8, noteY, contentRight - X - 16, note);
     }
 }
 
@@ -330,11 +307,7 @@ defaultproperties
 
     SummaryTitleColor=(R=241,G=246,B=252,A=255)
     SummaryAccentColor=(R=112,G=211,B=227,A=255)
-    SummaryCardBackgroundColor=(R=27,G=37,B=47,A=255)
-    SummaryCardBorderColor=(R=47,G=70,B=88,A=255)
-    SummaryCardLabelColor=(R=196,G=217,B=232,A=255)
     SummaryCardValueColor=(R=255,G=209,B=104,A=255)
-    SummaryCardNoteColor=(R=159,G=182,B=200,A=255)
 
     Begin Object Class=BTGUI_SectionPanel Name=oMapSectionBackground
         Caption="MAP"

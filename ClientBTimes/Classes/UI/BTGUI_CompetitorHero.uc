@@ -74,36 +74,18 @@ private function DrawSectionHeading(Canvas C, float X, float Y, float Width, str
 
 private function DrawStatCard(Canvas C, float X, float Y, float Width, float Height, string Caption, string Value, optional Material Icon)
 {
-    local float iconSize, valueRight, textWidth, textHeight, textY;
+    local float valueRight, textWidth, textHeight, textY;
 
-    C.DrawColor = #0x1B252FFF;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, Height, 0, 0, 1, 1);
-
-    C.DrawColor = #0x2F4658FF;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 1.0, 0, 0, 1, 1);
-
-    valueRight = X + Width - 12.0;
-    if (Icon != none) {
-        iconSize = FMin(32.0, Height - 8.0);
-        valueRight -= iconSize + 12.0;
-        C.DrawColor = #0x132D40FF;
-        C.SetPos(valueRight + 10.0, Y + 1.0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', iconSize + 14.0, Height - 2.0, 0, 0, 1, 1);
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        C.SetPos(X + Width - iconSize - 7.0, Y + (Height - iconSize)*0.5);
-        C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
-    }
+    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, Width, Height, Icon);
 
     C.TextSize(Value, textWidth, textHeight);
     textY = Y + (Height - textHeight)*0.5;
-    C.DrawColor = #0xB8C8D8FF;
+    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
     C.SetPos(X + 10.0, textY);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, Caption,
         FMax(0.0, valueRight - textWidth - X - 20.0),, true));
 
-    C.DrawColor = #0xC3E6FBFF;
+    C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
     C.SetPos(valueRight - textWidth, textY);
     C.DrawTextClipped(Value);
 }

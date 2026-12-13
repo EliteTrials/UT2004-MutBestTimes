@@ -227,7 +227,8 @@ struct sTrialBriefing
     var string CurrentMap, ImproveLevel, ImproveMedal;
     var bool bArrival, bImprove, bCanRacePersonalBest, bHasImproveRecord;
     var float ImprovePersonalTime, ImproveTargetTime;
-    var int RankedRecords, RequiredRecords, Rank, ImproveRank, WeeklyRank, WeeklyMapId, GhostPlayerId;
+    var int RankedRecords, RequiredRecords, Rank, RankedPlayersCount;
+    var int ImproveRank, WeeklyRank, WeeklyMapId, GhostPlayerId;
     var int DailyTrophiesResetSeconds;
     var float Rating, PersonalTime, TargetTime;
     var sBriefingRecap Recap;

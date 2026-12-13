@@ -27,7 +27,7 @@ var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyA
 var private string WeeklyPersonalBestValue;
 var private automated GUIImage RecapMetrics;
 var private string RecapStandingLabel, RecapStandingValue, RecapRatingValue, RecapMedalsValue;
-var private string RecapRankDelta, RecapRatingDelta, RecapMedalDelta;
+var private string RecapRankDelta, RecapRankPercent, RecapRatingDelta, RecapMedalDelta;
 var private int RecapRankChange, RecapRatingDirection, RecapMedalChange;
 var private int HoveredBriefingItem;
 var private float RecapLineHeight;
@@ -559,32 +559,44 @@ private function float GetRecapMetricsHeight(Canvas C, float availableWidth)
     oldFont = C.Font;
     C.Font = menuFont.GetFont(Controller.ResX);
     C.StrLen("Ag", textWidth, RecapLineHeight);
-    inset = FClamp(cardWidth*0.08, 3.0, 8.0);
+    inset = 10.0;
     iconSize = FMin(32.0, cardWidth*0.24);
     rankTextWidth = FMax(0.0, cardWidth - inset - 12.0);
     iconTextWidth = FMax(0.0, cardWidth - inset - iconSize - 24.0);
-    bStackRecapChanges = !RecapChangeFits(C, RecapStandingValue, RecapRankDelta, rankTextWidth)
-        || !RecapChangeFits(C, RecapRatingValue, RecapRatingDelta, iconTextWidth)
-        || !RecapChangeFits(C, RecapMedalsValue, RecapMedalDelta, iconTextWidth);
+    bStackRecapChanges = RecapMetricNeedsStack(C, RecapStandingLabel, RecapStandingValue,
+        RecapRankDelta, rankTextWidth, RecapRankPercent != "")
+        || RecapMetricNeedsStack(C, "Rating", RecapRatingValue, RecapRatingDelta, iconTextWidth, false)
+        || RecapMetricNeedsStack(C, "Medals", RecapMedalsValue, RecapMedalDelta, iconTextWidth, true);
     C.Font = oldFont;
     if (bStackRecapChanges) {
-        return 14.0 + 3.0*RecapLineHeight;
+        return 18.0 + 3.0*RecapLineHeight;
     }
 
-    return 11.0 + 2.0*RecapLineHeight;
+    return 15.0 + 2.0*RecapLineHeight;
 }
 
-private function bool RecapChangeFits(Canvas C, string value, string change, float width)
+private function bool RecapMetricNeedsStack(
+    Canvas C,
+    string label,
+    string value,
+    string change,
+    float width,
+    bool bForceWrap)
 {
-    local float valueWidth, changeWidth, textHeight;
+    local float labelWidth, valueWidth, changeWidth, textHeight;
 
     if (change == "") {
+        return false;
+    }
+
+    if (bForceWrap) {
         return true;
     }
 
+    C.StrLen(label, labelWidth, textHeight);
     C.StrLen(value, valueWidth, textHeight);
     C.StrLen(change, changeWidth, textHeight);
-    return valueWidth + 5.0 + changeWidth <= width;
+    return labelWidth + 5.0 + valueWidth + 5.0 + changeWidth > width;
 }
 
 private function bool DrawRecapMetrics(Canvas C)
@@ -616,13 +628,13 @@ private function bool DrawRecapMetrics(Canvas C)
     oldColor = C.DrawColor;
     oldStyle = C.Style;
     C.Font = menuFont.GetFont(Controller.ResX);
-    C.Style = 5;
+    C.Style = 1;
     DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue,
-        RecapRankDelta, RecapRankChange, true);
+        RecapRankDelta, RecapRankChange, true, none, RecapRankPercent != "", "TOP", RecapRankPercent);
     DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue,
         RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon');
     DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue,
-        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon);
+        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon, true);
     C.Font = oldFont;
     C.DrawColor = oldColor;
     C.Style = oldStyle;
@@ -640,72 +652,119 @@ private function DrawRecapMetric(
     string change,
     int direction,
     optional bool bStanding,
-    optional Material Icon)
+    optional Material Icon,
+    optional bool bForceWrapValue,
+    optional string rightLabel,
+    optional string rightValue)
 {
-    local float changeWidth, textHeight, inset, valueY, changeY, valueWidth, contentWidth, textWidth;
-    local float labelY;
-    local float iconSize, valueRight;
+    local float changeWidth, labelWidth, valueTextWidth, textHeight;
+    local float inset, labelY, valueY, changeY, valueWidth, contentWidth, valueRight;
+    local float valueX, labelAvailable, rightPanelWidth, rightPanelX, rightTextWidth;
+    local bool bWrapValue;
 
-    C.DrawColor = class'Canvas'.static.MakeColor(27, 37, 47, 255);
-    if (bStanding) {
-        C.DrawColor = class'Canvas'.static.MakeColor(25, 60, 85, 255);
+    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, x, y, width, height, Icon);
+    inset = 10.0;
+    if (rightValue != "") {
+        rightPanelWidth = FMin(58.0, width*0.36);
+        rightPanelX = x + width - rightPanelWidth;
+        C.DrawColor = class'BTStaticUtils'.default.StatCardIconBackgroundColor;
+        C.SetPos(rightPanelX, y + 1.0);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', rightPanelWidth, height - 2.0, 0, 0, 1, 1);
+        valueRight = rightPanelX - 10.0;
     }
-    C.SetPos(x, y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
-    C.DrawColor = class'Canvas'.static.MakeColor(47, 70, 88, 255);
-    if (bStanding) {
-        C.DrawColor = class'Canvas'.static.MakeColor(40, 124, 155, 255);
-    }
-    C.SetPos(x, y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1.0, 0, 0, 1, 1);
-
-    inset = FClamp(width*0.08, 3.0, 8.0);
-    valueRight = x + width - 12.0;
-    if (Icon != none) {
-        iconSize = FMin(32.0, FMin(height - 8.0, width*0.24));
-        if (iconSize > 0.0) {
-            valueRight -= iconSize + 12.0;
-            C.DrawColor = class'Canvas'.static.MakeColor(19, 45, 64, 255);
-            C.SetPos(valueRight + 10.0, y + 1.0);
-            C.DrawTileClipped(Texture'Engine.WhiteTexture', iconSize + 14.0, height - 2.0, 0, 0, 1, 1);
-            C.DrawColor = class'HUD'.default.WhiteColor;
-            C.SetPos(x + width - iconSize - 7.0, y + (height - iconSize)*0.5);
-            C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
-        }
-    }
-
-    valueWidth = FMax(0.0, valueRight - x - inset);
-    contentWidth = valueWidth;
-    C.StrLen(value, textWidth, textHeight);
-    labelY = y + 4.0;
-    valueY = labelY + RecapLineHeight + 3.0;
-    C.DrawColor = class'Canvas'.static.MakeColor(174, 200, 219, 255);
-    C.SetPos(x + inset, labelY);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, valueWidth));
+    contentWidth = FMax(0.0, valueRight - x - inset);
+    C.StrLen(label, labelWidth, textHeight);
+    C.StrLen(value, valueTextWidth, textHeight);
+    changeWidth = 0.0;
     if (change != "") {
+        C.StrLen(change, changeWidth, textHeight);
+    }
+
+    bWrapValue = bForceWrapValue || (labelWidth + 5.0 + valueTextWidth
+        + int(change != "")*(5.0 + changeWidth) > contentWidth);
+    if (bWrapValue) {
+        labelY = y + 8.0;
+        valueWidth = contentWidth;
+        if (change != "") {
+            valueY = labelY + RecapLineHeight + 3.0;
+            changeY = valueY + RecapLineHeight + 3.0;
+        } else {
+            valueY = y + height - RecapLineHeight - 4.0;
+            changeY = valueY;
+            if (change != "") {
+                valueWidth = FMax(0.0, valueRight - changeWidth - 5.0 - (x + inset));
+            }
+        }
+
+        C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+        C.SetPos(x + inset, labelY);
+        labelAvailable = contentWidth;
+        if (rightValue != "") {
+            C.StrLen(rightLabel, rightTextWidth, textHeight);
+            labelAvailable = FMax(0.0, contentWidth - rightTextWidth - 6.0);
+        }
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, labelAvailable));
+        if (rightValue != "") {
+            C.DrawColor = class'BTStaticUtils'.default.StatCardNoteColor;
+            rightLabel = class'BTStaticUtils'.static.FitMessageText(C, rightLabel, rightPanelWidth - 8.0);
+            C.StrLen(rightLabel, rightTextWidth, textHeight);
+            C.SetPos(rightPanelX + (rightPanelWidth - rightTextWidth)*0.5, labelY);
+            C.DrawTextClipped(rightLabel);
+        }
+
+        C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+        if (bStanding && Left(value, 1) == "#") {
+            C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
+        }
+        C.SetPos(x + inset, valueY);
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, valueWidth));
+
+        if (rightValue != "") {
+            C.DrawColor = class'BTStaticUtils'.default.StatCardNoteColor;
+            rightValue = class'BTStaticUtils'.static.FitMessageText(C, rightValue, rightPanelWidth - 8.0);
+            C.StrLen(rightValue, rightTextWidth, textHeight);
+            C.SetPos(rightPanelX + (rightPanelWidth - rightTextWidth)*0.5, valueY);
+            C.DrawTextClipped(rightValue);
+        }
+
+        if (change != "") {
+            if (direction > 0) {
+                C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
+            } else {
+                C.DrawColor = class'Canvas'.static.MakeColor(239, 156, 156, 255);
+            }
+            C.SetPos(x + inset, changeY);
+            C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, contentWidth));
+        }
+        return;
+    }
+
+    labelY = y + FMax(0.0, (height - RecapLineHeight)*0.5);
+    valueY = labelY;
+    valueX = valueRight - valueTextWidth;
+    if (change != "") {
+        valueX -= changeWidth + 5.0;
         C.StrLen(change, changeWidth, textHeight);
         if (direction > 0) {
             C.DrawColor = class'BTStaticUtils'.default.PersonalBestColor;
         } else {
             C.DrawColor = class'Canvas'.static.MakeColor(239, 156, 156, 255);
         }
-        if (bStackRecapChanges) {
-            changeY = valueY + RecapLineHeight + 3.0;
-        } else {
-            changeY = valueY;
-            valueWidth -= changeWidth + 5.0;
-        }
-        C.SetPos(FMax(x + inset, valueRight - changeWidth), changeY);
-        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, contentWidth));
+        C.SetPos(valueRight - changeWidth, valueY);
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, change, changeWidth));
     }
-    C.DrawColor = class'Canvas'.static.MakeColor(195, 230, 251, 255);
+
+    labelAvailable = FMax(0.0, valueX - (x + inset) - 5.0);
+    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    C.SetPos(x + inset, labelY);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, labelAvailable));
+
+    C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
     if (bStanding && Left(value, 1) == "#") {
         C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
     }
-    value = class'BTStaticUtils'.static.FitMessageText(C, value, valueWidth);
-    C.StrLen(value, textWidth, textHeight);
-    C.SetPos(x + inset + FMax(0.0, valueWidth - textWidth), valueY);
-    C.DrawTextClipped(value);
+    C.SetPos(FMax(x + inset, valueX), valueY);
+    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, value, valueTextWidth));
 }
 
 private function ReceiveBriefing()
@@ -715,6 +774,7 @@ private function ReceiveBriefing()
     local string text;
     local float medalGap;
     local int remaining;
+    local int topPercent;
     local bool bHasLink, bHasWeekly, bHasChanges;
 
     if (!bShowing || Client == none) {
@@ -732,6 +792,7 @@ private function ReceiveBriefing()
     RecapStandingValue = "Unranked";
     RecapRatingValue = "Pending";
     RecapRankDelta = "";
+    RecapRankPercent = "";
     RecapRatingDelta = "";
     RecapMedalDelta = "";
     RecapRankChange = briefing.Recap.RankChange;
@@ -743,6 +804,10 @@ private function ReceiveBriefing()
     if (briefing.Rank > 0) {
         RecapStandingValue = "#" $ briefing.Rank;
         RecapRatingValue = string(briefing.Rating);
+        if (briefing.RankedPlayersCount > 0) {
+            topPercent = Min((briefing.Rank*100 - 1)/briefing.RankedPlayersCount + 1, 100);
+            RecapRankPercent = string(topPercent) $ "%";
+        }
         if (RecapRankChange != 0) {
             RecapRankDelta = Eval(RecapRankChange < 0, "+", "") $ (-RecapRankChange);
         }

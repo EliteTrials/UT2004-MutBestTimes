@@ -1214,20 +1214,21 @@ private function DrawTimeCard(
     string title, float time, bool bHasTime, string note, bool bPersonalBest
 )
 {
-    local float valueY, timeWidth, timeHeight, resolutionScale, labelWidth, labelY, textHeight;
+    local float cardHeight, contentRight, valueY, timeWidth, timeHeight, resolutionScale;
+    local float labelWidth, labelY, textHeight;
     local string timeText;
     local Color labelColor, timeColor;
 
+    cardHeight = labelHeight*2 + valueHeight + 24;
+    contentRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, W, cardHeight);
     valueY = Y + labelHeight + 12;
-    labelColor = #0xC4D9E8FF;
+    labelColor = class'BTStaticUtils'.default.StatCardLabelColor;
     timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
     if (bPersonalBest) {
         labelColor = class'BTStaticUtils'.default.PersonalBestColor;
         timeColor = labelColor;
     }
     labelY = Y + 8.0;
-    DrawBlock(C, X, Y, W, labelHeight * 2 + valueHeight + 24, #0x1B252FFF);
-    DrawBlock(C, X, Y, W, 1, #0x2F4658FF);
     DrawLine(C, X + 8, labelY, W - 16, title, labelColor, bPersonalBest);
     if (bHasTime) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(time);
@@ -1238,18 +1239,20 @@ private function DrawTimeCard(
             class'BTClient_Interaction'.static.MenuRecordTimeTextSize(C, timeText, timeWidth, timeHeight, resolutionScale);
         }
         C.StrLen(title, labelWidth, textHeight);
-        timeWidth = FMin(timeWidth, W - 16.0);
-        if (labelWidth + timeWidth + 26.0 <= W) {
+        timeWidth = FMin(timeWidth, contentRight - X - 8.0);
+        if (labelWidth + timeWidth + 10.0 <= contentRight - X - 8.0) {
             labelY += (labelHeight - timeHeight)*0.5;
         } else {
             labelY = valueY + (valueHeight - timeHeight)*0.5;
         }
         class'BTClient_Interaction'.static.DrawMenuRecordTimeText(
-            C, X + W - 8.0 - timeWidth, labelY, timeText, timeColor, timeWidth, resolutionScale);
+            C, contentRight - timeWidth, labelY, timeText, timeColor, timeWidth, resolutionScale);
     } else {
-        DrawLine(C, X + 8, valueY + (valueHeight - labelHeight) * 0.5, W - 16, "No time yet", #0x9FB6C8FF);
+        DrawLine(C, X + 8, valueY + (valueHeight - labelHeight) * 0.5, contentRight - X - 16,
+            "No time yet", class'BTStaticUtils'.default.StatCardNoteColor);
     }
-    DrawLine(C, X + 8, valueY + valueHeight + 4, W - 16, note, #0x9FB6C8FF);
+    DrawLine(C, X + 8, valueY + valueHeight + 4, contentRight - X - 16, note,
+        class'BTStaticUtils'.default.StatCardNoteColor);
 }
 
 private function float DrawDetailsMessage(Canvas C, string message, float width, float Y, float labelHeight)
