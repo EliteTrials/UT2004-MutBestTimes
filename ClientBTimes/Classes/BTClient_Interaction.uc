@@ -7,7 +7,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 975;
+const BTClientBuildRevision = 980;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -117,7 +117,6 @@ var private array<vector> MarkerArrowRects;
 var private const Texture BackgroundTexture;
 var private const TexRotator MarkerArrow;
 
-var private transient BTClient_DodgeTiming DodgeTiming;
 var private transient BTClient_SpeedMeter SpeedMeter;
 var private bool bHideSpectatedDodgeTiming;
 var private bool bPromodeWasPerformed;
@@ -774,9 +773,11 @@ event Tick( float DeltaTime )
 
         if (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows) {
             // Dodge timing consumes the pawn's completed dodge direction.
-            TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
-        } else if (ViewportOwner.Actor.Level.NetMode == NM_Standalone) {
-            DodgeTiming = none;
+            if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+                TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
+            }
+        } else if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+            MRI.CR.ClearDodgeTiming();
         }
 
         if (BTConfig.bDisplayFireRate || ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
@@ -886,16 +887,11 @@ exec function TimeViewTarget()
 
 private function TrackDodgeTiming(PlayerController player, BTClient_ClientReplication client)
 {
-    local int packed, deltaMilliseconds;
+    if (player == none || player.bDeleteMe || client == none || client.bDeleteMe) {
+        return;
+    }
 
-    if (DodgeTiming == none) {
-        DodgeTiming = new(self) class'BTClient_DodgeTiming';
-    }
-    DodgeTiming.Update(player);
-    if (player.Level.NetMode != NM_Standalone
-        && DodgeTiming.BuildNetworkUpdate(player.Level, packed, deltaMilliseconds)) {
-        client.ServerUpdateDodgeTiming(DodgeTiming.Timing.SourcePawn, packed, deltaMilliseconds);
-    }
+    client.UpdateDodgeTiming(player);
 }
 
 private function ObserveCooldownFirePress(EInputKey key)
@@ -1126,8 +1122,8 @@ private function float RenderDodgeTiming(
         return rowHeight;
     }
     if (viewedPawn == player.Pawn) {
-        if (DodgeTiming != none) {
-            timing = DodgeTiming.Timing;
+        if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+            timing = MRI.CR.GetLocalDodgeTiming();
         }
     } else if (!bHideSpectatedDodgeTiming) {
         source = class'BTClient_ClientReplication'.static.GetCRI(viewedPawn.PlayerReplicationInfo);
@@ -1819,12 +1815,14 @@ event NotifyLevelChange()
 {
     local int i;
 
-    super.NotifyLevelChange();
-    if (DodgeTiming != none) {
-        DodgeTiming.Clear();
+    if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+        MRI.CR.ClearTimingReferences();
     }
     if (SpeedMeter != none) {
         SpeedMeter.Clear();
+    }
+    if (Master != none) {
+        Master.RemoveInteraction(self);
     }
     bOpenedArrivalBriefing = false;
     NextArrivalBriefingAttempt = 0.0;
@@ -1860,15 +1858,14 @@ event NotifyLevelChange()
     }
     KeyPickupsList.Length = 0;
     CooldownWeapon = none;
-    DodgeTiming = none;
     SpeedMeter = none;
-    Master.RemoveInteraction( self );
 
     // Restore the objective completed message!
     class'Message_Awards'.default.bComplexString = true;
     class'Message_Awards'.default.PosY = 0.242;
     Master = none;
     ViewportOwner = none;
+    super.NotifyLevelChange();
 }
 
 final function Color GetFadingColor( color FadingColor )

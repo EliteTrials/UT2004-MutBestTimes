@@ -59,9 +59,35 @@ function InitPawn3D()
 
 function DestroyPawn3D()
 {
+    if (Pawn3D == none) {
+        ForgetPlayerItemReferences();
+        return;
+    }
+    if (Pawn3D.bDeleteMe) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
+        return;
+    }
+    if (Pawn3D.Level == none) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
+        return;
+    }
+    if (Pawn3D.Level.bLevelChange) {
+        Pawn3D = none;
+        ForgetPlayerItemReferences();
+        return;
+    }
+
     ClearPlayerItem();
     if (Pawn3D != none) {
-        Pawn3D.Destroy();
+        if (!Pawn3D.bDeleteMe) {
+            if (Pawn3D.Level != none) {
+                if (!Pawn3D.Level.bLevelChange) {
+                    Pawn3D.Destroy();
+                }
+            }
+        }
     }
     Pawn3D = none;
 }
@@ -263,6 +289,28 @@ final function ClearPlayerItem()
         HeldWeaponModel.Destroy();
         HeldWeaponModel = none;
     }
+    ItemModels.Length = 0;
+    StandaloneModels.Length = 0;
+    ItemTrailers.Length = 0;
+    PreviewItemId = "";
+    bHasVisualPreview = false;
+    bShowingLoadout = false;
+}
+
+private function ForgetPlayerItemReferences()
+{
+    local int i;
+
+    for (i = 0; i < ItemModels.Length; ++i) {
+        ItemModels[i] = none;
+    }
+    for (i = 0; i < StandaloneModels.Length; ++i) {
+        StandaloneModels[i].Model = none;
+    }
+    for (i = 0; i < ItemTrailers.Length; ++i) {
+        ItemTrailers[i] = none;
+    }
+    HeldWeaponModel = none;
     ItemModels.Length = 0;
     StandaloneModels.Length = 0;
     ItemTrailers.Length = 0;
