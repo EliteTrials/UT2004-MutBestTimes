@@ -53,6 +53,8 @@ var private transient bool bPublishPending, bQualificationPending, bRankingsCach
 var private transient int PublishedPlayerCount;
 var private transient Controller RankUpdateCursor;
 
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
 event PostBeginPlay()
 {
     BT = MutBestTimes(Owner);

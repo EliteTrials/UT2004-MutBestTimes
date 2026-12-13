@@ -21,12 +21,13 @@ class MutBestTimes extends Mutator
 //  Major Version // Major modification
 //  Minor Version  // minor new features
 //  Revision // quick fix
-const BTVersion                         = "5.0.0";
-const BTServerBuildRevision             = 730;
+const BTVersion                         = "5.0.1";
+const BTServerBuildRevision             = 742;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
-const MaxRecentRecords = 15;
+const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
 const MaxRecentMaps                     = 20;
+
 const ACHIEVEMENT_MIGRATION_BATCH_PLAYERS = 64;
 const ACHIEVEMENT_MIGRATION_BATCH_MAPS = 16;
 
@@ -54,7 +55,7 @@ struct sRacer
 
 var const class<BTClient_TrailerInfo>               TrailerInfoClass;
 var const class<BTClient_RankTrailer>               RankTrailerClass;
-var const class<BTServer_HttpNotificationClient>     NotifyClass;
+var const class<BTHttpNotificationClient>           NotifyClass;
 
 var array<GameObjective>                            Objectives;                 // An array containig all objectives for ClientSpawn performance
 var array<Triggers>                                 Triggers;                   // An array containig all triggers for ClientSpawn performance
@@ -71,6 +72,8 @@ var array<sRacer>                                   Racers;
 // Checkpoints or ClientSpawns are considered disabled if this is set to none.
 var BTCheckpointHandler                             CheckPointHandler;
 var BTRoundSession                                  RoundSession;
+var private BTRoundStartListener                    RoundStartListener;
+var private bool                                    bRoundSessionPrepared;
 
 struct sTrailerInfo
 {
@@ -92,9 +95,9 @@ var() globalconfig int                              GhostPlaybackFPS;
 
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
-var private BTRecentRecordsDataManager RecentRecordsManager;
-var private BTServer_MapAchievementTracker MapAchievementTracker;
-var private BTServer_RankingsDataCache RankingsDataCache;
+var private BTRecentRecordsDataManager              RecentRecordsManager;
+var private BTServer_MapAchievementTracker          MapAchievementTracker;
+var private BTServer_RankingsDataCache              RankingsDataCache;
 
 var BTServer_PlayersData                            PDat;
 var BTPlayersDataManager                            PDatManager;
@@ -104,7 +107,7 @@ var GroupManager                                    GroupManager;
 
 var BTServer_Mode                                   CurMode;
 var BTGameRules                                     ModeRules;
-var BTServer_HttpNotificationClient                 Notify;
+var BTHttpNotificationClient                        Notify;
 var BTAchievements                                  AchievementsManager;
 var BTChallenges                                    ChallengesManager;
 var BTStore                                         Store;
@@ -360,11 +363,6 @@ private final static function bool IsInServerPackages()
         return true;
     }
     return false;
-}
-
-final function bool IsTrials()
-{
-    return ASGameInfo(Level.Game) != none;
 }
 
 final function NotifyObjectiveAccomplished( PlayerController PC, float score )
@@ -2151,7 +2149,10 @@ event PostBeginPlay()
 
     super.PostBeginPlay();
     CheckPointHandler = Spawn(Class'BTCheckpointHandler', self);
-    StartNewRoundSession();
+    PrepareRoundSession();
+    if (AssaultGame != none) {
+        RoundStartListener = Spawn(class'BTRoundStartListener', self, 'StartRound');
+    }
     CurMode.ModePostBeginPlay();
     if (MRI.MapLevel == none && MRI.BaseLevel != none) {
         LevelActivityTracker = Spawn(class'BTLevelActivityTracker', self);
@@ -3820,7 +3821,7 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             break;
 
         case "competitivemode":
-            if( IsCompetitiveModeActive() )
+            if( IsCompetitiveTeamModeActive() )
             {
                 break;
             }
@@ -4821,7 +4822,7 @@ final function bool AllowCompetitiveMode()
 }
 
 /** Returns TRUE if the Competitive Mode is active, FALSE if not. */
-final function bool IsCompetitiveModeActive()
+final function bool IsCompetitiveTeamModeActive()
 {
     return MRI.bCompetitiveMode;
 }
@@ -4977,15 +4978,7 @@ private final function Free()
     }
 
     if (Notify != none) {
-        if (!Notify.bDeleteMe) {
-            Notify.Disconnect();
-            if (Notify.Level != none) {
-                if (!Notify.Level.bLevelChange) {
-                    Notify.Destroy();
-                }
-            }
-        }
-        Notify = none;
+        Notify.Disconnect();
     }
 
     if( Store != none )
@@ -5009,6 +5002,29 @@ final function StartNewRoundSession()
 
     RoundSession = Spawn(class'BTRoundSession', self);
     RoundSession.Initialize(self);
+    bRoundSessionPrepared = true;
+}
+
+final function PrepareRoundSession()
+{
+    if (!bRoundSessionPrepared) {
+        StartNewRoundSession();
+    }
+}
+
+final function StartRoundSession()
+{
+    PrepareRoundSession();
+    bRoundSessionPrepared = false;
+    MRI.RecordState = RS_Active;
+    UpdateEndMsg("");
+
+    if (AssaultGame != none) {
+        ASGameReplicationInfo(AssaultGame.GameReplicationInfo).bStopCountDown = false;
+    }
+
+    SetMatchStartingTime(Level.TimeSeconds);
+    SetClientMatchStartingTime();
 }
 
 final function BalanceTeams()
@@ -5029,74 +5045,17 @@ final function BalanceTeams()
 function MatchStarting()
 {
     FullLog( "*** MatchStarting ***" );
-    StartNewRoundSession();
-    CurMode.ModeMatchStarting();
 
     if( UsedSlot != -1 )
     {
         ++ RDat.Rec[UsedSlot].Played;
+        RDatManager.MarkDirty();
     }
 
-    MRI.RecordState = RS_Active;
-    UpdateEndMsg( "" );   // Erase
+    PrepareRoundSession();
+    StartRoundSession();
 
-    if( AssaultGame != none )
-    {
-        ASGameReplicationInfo(Level.GRI).bStopCountDown = false;
-        if( IsCompetitiveModeActive() )
-        {
-            AssaultGame.bPlayersBalanceTeams = true;
-            BalanceTeams();
-        }
-
-        if( !AssaultGame.IsPracticeRound() )
-        {
-            SetMatchStartingTime( Level.TimeSeconds );
-            SetClientMatchStartingTime();
-            if( !IsCompetitiveModeActive() )
-            {
-                if( bEnhancedTime && Level.NetMode != NM_StandAlone )
-                {
-                    if( MRI.MapLevel != none )
-                    {
-                        if( MRI.MapLevel.TopTime == 0.00 )
-                        {
-                            SetRoundTimeLimit( 0 );
-                        }
-                        else if( MRI.MapLevel.TopTime < 60.00 )
-                        {
-                            SetRoundTimeLimit( 600*TimeScaling );
-                        }
-                        else SetRoundTimeLimit( FMin(int(Round(MRI.MapLevel.TopTime)*10)*TimeScaling, 3600.0) );
-                    }
-                }
-            }
-            else
-            {
-                SetRoundTimeLimit( CompetitiveTimeLimit*60.00*TimeScaling );
-                AssaultGame.bMustJoinBeforeStart = true;
-                Level.Game.Broadcast( self, "Players are no longer allowed to join, until the end of the round!" );
-            }
-        }
-        // FORCE MaxRounds override i.e. Assault makes the minimum rounds 2 which is only editable on runtime.
-        else if( !bMaxRoundSet )
-        {
-            // Trials only have 1 round!
-            -- ASGameReplicationInfo(AssaultGame.GameReplicationInfo).MaxRounds;
-            -- ASGameInfo(Level.Game).MaxRounds;
-            bMaxRoundSet = True;
-        }
-    }
-}
-
-// in seconds
-final function SetRoundTimeLimit( float timeLimit )
-{
-    local ASGameReplicationInfo gameRep;
-
-    gameRep = ASGameReplicationInfo(AssaultGame.GameReplicationInfo);
-    gameRep.RoundTimeLimit = timeLimit;
-    gameRep.NetUpdateTime = Level.TimeSeconds - 1;
+    CurMode.ModeMatchStarting();
 }
 
 final function SetMatchStartingTime( float t )
@@ -5105,6 +5064,7 @@ final function SetMatchStartingTime( float t )
         return;
 
     MRI.MatchStartTime = t;
+    MRI.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 
 final function SetClientMatchStartingTime()
@@ -5248,7 +5208,7 @@ function NotifyGameEnd( Actor other, Pawn eventInstigator )
     //  Round ended due time or the player was an idiot!
     //}
     FullLog("BT::NotifyGameEnd" @ other @ eventInstigator );
-    if( IsCompetitiveModeActive() && !AssaultGame.IsPracticeRound() )
+    if( IsCompetitiveTeamModeActive() && !AssaultGame.IsPracticeRound() )
     {
         FullLog( "* Round ended! *" );
         RewardWinningTeam();
@@ -5274,7 +5234,7 @@ function Trigger( Actor Other, Pawn EventInstigator )
         return;
     }
 
-    if( !IsTrials() )
+    if( ASGameInfo(Level.Game) == none )
         return;
 
     myLevel = GetObjectiveLevel( GameObjective(Other) );
@@ -7785,7 +7745,7 @@ Begin:
     {
         BTServer_VotingHandler(Level.Game.VotingHandler).DisableMidGameVote();
     }
-    StartNewRoundSession();
+    PrepareRoundSession();
     CurMode.PostRestartRound();
     if (GhostManager != none) {
         GhostManager.RestartAfterQuickStart();
@@ -7917,7 +7877,7 @@ defaultproperties
 
     TrailerInfoClass=class'BTClient_TrailerInfo'
     RankTrailerClass=class'BTClient_RankTrailer'
-    NotifyClass=class'BTServer_HttpNotificationClient'
+    NotifyClass=class'BTHttpNotificationClient'
 
     lzMapName="Map Name"
     lzPlayerName="Player Name"

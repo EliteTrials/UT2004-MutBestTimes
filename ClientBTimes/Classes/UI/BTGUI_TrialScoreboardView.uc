@@ -118,7 +118,7 @@ final function DrawTrialScoreboard(
     local Font oldFont, mainFont;
     local Color oldColor;
     local byte oldStyle;
-    local float margin, gap, rightX, rightWidth, mapHeight, maxHeight, unused;
+    local float margin, gap, rightX, rightWidth, mapHeight, maxHeight, unused, currentTime;
 
     if (Source == none) {
         return;
@@ -140,6 +140,7 @@ final function DrawTrialScoreboard(
     }
     bShowCheckpointLives = checkpointInfo != none && checkpointInfo.CheckpointLivesRemaining >= 0;
     Scale = BTConfig.GetHUDScale(player, BTConfig.ScoreboardHUDScale);
+    currentTime = player.Level.TimeSeconds;
     // Keep the side-by-side layout legible at small resolutions or high HUD scales.
     Scale = FMin(Scale, FMin(C.ClipX/520.0, C.ClipY/300.0));
     Inset = FMax(6.0, 12.0*Scale);
@@ -167,7 +168,7 @@ final function DrawTrialScoreboard(
     PlayerPanel.W = (C.ClipX - 2*margin - gap)*0.63;
     rightX = PlayerPanel.X + PlayerPanel.W + gap;
     rightWidth = C.ClipX - margin - rightX;
-    DrawPlayers(C, player.PlayerReplicationInfo, maxHeight, bInteractive);
+    DrawPlayers(C, player.PlayerReplicationInfo, maxHeight, bInteractive, currentTime);
 
     mapHeight = class'BTGUI_TrialScoreboardMap'.static.DrawMapCard(
         C,
@@ -186,7 +187,7 @@ final function DrawTrialScoreboard(
         SpectatorPanel.Y += gap;
     }
     SpectatorPanel.W = rightWidth;
-    DrawSpectators(C, player.PlayerReplicationInfo, C.ClipY - margin - SpectatorPanel.Y);
+    DrawSpectators(C, player.PlayerReplicationInfo, C.ClipY - margin - SpectatorPanel.Y, currentTime);
     if (HoverIconHint != "") {
         DrawIconTooltip(C);
     }
@@ -196,7 +197,12 @@ final function DrawTrialScoreboard(
     C.Font = oldFont;
 }
 
-private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, float maxHeight, bool bInteractive)
+private final function DrawPlayers(
+    Canvas C,
+    PlayerReplicationInfo localPlayer,
+    float maxHeight,
+    bool bInteractive,
+    float currentTime)
 {
     local PlayerReplicationInfo player;
     local float x, y, w, heading, headers, rowHeight, footerHeight, usableHeight, hoverAge;
@@ -267,9 +273,9 @@ private final function DrawPlayers(Canvas C, PlayerReplicationInfo localPlayer, 
     }
     if (hoveredRowIndex != HoveredPlayerRow) {
         HoveredPlayerRow = hoveredRowIndex;
-        PlayerRowHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+        PlayerRowHoverStartedAt = currentTime;
     }
-    hoverAge = PlayerOwner().Level.TimeSeconds - PlayerRowHoverStartedAt;
+    hoverAge = currentTime - PlayerRowHoverStartedAt;
 
     if (total == 0) {
         DrawBlock(C, x, y, w, rowHeight, PanelColor);
@@ -523,7 +529,11 @@ private final function string GetPlayerGroupName(PlayerReplicationInfo player)
     return "";
 }
 
-private final function DrawSpectators(Canvas C, PlayerReplicationInfo localPlayer, float maxHeight)
+private final function DrawSpectators(
+    Canvas C,
+    PlayerReplicationInfo localPlayer,
+    float maxHeight,
+    float currentTime)
 {
     local PlayerReplicationInfo player;
     local BTClient_ClientReplication CRI;
@@ -557,9 +567,9 @@ private final function DrawSpectators(Canvas C, PlayerReplicationInfo localPlaye
     }
     if (hoveredRowIndex != HoveredSpectatorRow) {
         HoveredSpectatorRow = hoveredRowIndex;
-        SpectatorRowHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+        SpectatorRowHoverStartedAt = currentTime;
     }
-    hoverAge = PlayerOwner().Level.TimeSeconds - SpectatorRowHoverStartedAt;
+    hoverAge = currentTime - SpectatorRowHoverStartedAt;
     if (total == 0) {
         DrawBlock(C, x, y, w, rowHeight, PanelColor);
         DrawLabel(C, x + Inset, y + VerticalInset, w - 2*Inset, "No spectators", DetailColor);

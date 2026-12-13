@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 991;
+const BTClientBuildRevision = 1008;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -89,6 +89,8 @@ var private bool bTimerPaused;
 var private bool bOpenedArrivalBriefing;
 var private float NextArrivalBriefingAttempt;
 var private float ElapsedTimer;
+var private float ElapsedTimerMatchStartTime;
+var private float ElapsedTimerClientMatchStartTime;
 var private BTClient_LevelReplication ElapsedTimerLevel;
 var private BTClient_ClientReplication ElapsedTimerClient;
 var private BTClient_LevelReplication CountdownTickLevel;
@@ -4278,14 +4280,20 @@ private function DrawTimerWidget(Canvas C)
     local float targetTime, timeLeft, timerX, timerY, timerWidth, timerHeight;
     local float tickDistance, tickPulse, hudScale;
     local string timeText;
+    local bool bTimerStartChanged;
     local Color timeColor, tickColor;
     local byte oldStyle;
     local Font oldFont;
 
+    bTimerStartChanged = ElapsedTimerMatchStartTime != MRI.MatchStartTime
+        || ElapsedTimerClientMatchStartTime != MRI.CR.ClientMatchStartTime;
     if (!bTimerPaused || (MRI.bSoloMap && SpectatedClient.RunTimer.bStopped)
-        || ElapsedTimerLevel != ActiveLevel || ElapsedTimerClient != SpectatedClient) {
+        || ElapsedTimerLevel != ActiveLevel || ElapsedTimerClient != SpectatedClient
+        || bTimerStartChanged) {
         ElapsedTimerLevel = ActiveLevel;
         ElapsedTimerClient = SpectatedClient;
+        ElapsedTimerMatchStartTime = MRI.MatchStartTime;
+        ElapsedTimerClientMatchStartTime = MRI.CR.ClientMatchStartTime;
         ElapsedTimer = GetElapsedRecordTime();
     }
 

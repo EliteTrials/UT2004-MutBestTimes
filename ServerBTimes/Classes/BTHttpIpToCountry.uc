@@ -13,6 +13,9 @@ var string PlayerIp;
 
 var protected HttpSock Sock;
 
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
+
 delegate OnCountryCodeReceived( BTHttpIpToCountry sender, string countryCode );
 
 final function GetCountryFromIp( int pIndex, string pIp )

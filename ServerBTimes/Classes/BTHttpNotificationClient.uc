@@ -1,5 +1,5 @@
 // Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTServer_HttpNotificationClient extends Info
+class BTHttpNotificationClient extends Info
     config(MutBestTimes);
 
 const TrialMode = "TM";
@@ -21,6 +21,8 @@ var private MutBestTimes BT;
 var private HttpSock Socket;
 var protected array<string> Params;
 
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
 event PostBeginPlay()
 {
     super.PostBeginPlay();

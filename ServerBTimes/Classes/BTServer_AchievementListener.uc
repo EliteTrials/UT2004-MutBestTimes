@@ -1,8 +1,16 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTServer_AchievementListener extends Info;
 
-function Trigger( Actor other, Pawn eventInstigator )
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
+event PostBeginPlay()
 {
-	MutBestTimes(Owner).OnMapAchievementTrigger( tag, eventInstigator );
+    Disable('Tick');
+}
+
+event Trigger(Actor other, Pawn eventInstigator)
+{
+	MutBestTimes(Owner).OnMapAchievementTrigger(Tag, eventInstigator);
 }
 
 defaultproperties

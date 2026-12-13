@@ -158,7 +158,7 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             if( PlayerController(Killed.Controller).Player == none )
                 return False;
 
-            if (!BT.IsCompetitiveModeActive() && !bSuicide)
+            if (!BT.IsCompetitiveTeamModeActive() && !bSuicide)
                 return super.PreventDeath(Killed,Killer,damageType,HitLocation);
 
             C = Killed.Controller;
@@ -308,7 +308,7 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
         {
             if( BT.bEnableInstigatorEmpathy && Instigatedby.GetTeam() != injured.GetTeam() )
             {
-                if( !BT.IsCompetitiveModeActive() )
+                if( !BT.IsCompetitiveTeamModeActive() )
                 {
                     instigatedBy.TakeDamage( Damage, instigatedBy, HitLocation, vect(0,0,0), damageType );
                 }

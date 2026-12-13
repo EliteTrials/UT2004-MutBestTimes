@@ -61,43 +61,20 @@ var private bool bDirty;
 var private array<PendingGhostDraft> GhostDraftQueue;
 var private array<string> RetiredGhostDrafts;
 
+var private BTCheckpointEventListener EventListener;
+
 // Don't need to call CheckReplacement.
 event PreBeginPlay();
-
-// Tag must be set at runtime.
 event PostBeginPlay()
 {
     BT = MutBestTimes(Owner);
     Disable('Tick');
+
     if (BTServer_SoloMode(BT.CurMode) != none) {
         // Hack for map placed checkpoints
-        // PhysicsVolume->Event => Tag
-        Tag = 'BTimes_SoloCheckPointVolume';
+        // PhysicsVolume->Event => 'BTimes_SoloCheckPointVolume'
+        EventListener = Spawn(Class'BTCheckpointEventListener', self, 'BTimes_SoloCheckPointVolume');
     }
-}
-
-// Someone entered a map-placed checkpoint!
-event Trigger(Actor other, Pawn pawn)
-{
-    local int index, i;
-
-    if (pawn == none || other == none
-        || PlayerController(pawn.Controller) == none
-        || pawn.Controller == MovingMapCheckpointPlayer
-        || ASGameInfo(Level.Game) == none) {
-        return;
-    }
-
-    index = FindActive(pawn.Controller);
-    if (index >= 0) {
-        for (i = 0; i < Active[index].UsedMapCheckpointVolumes.Length; ++i) {
-            if (Active[index].UsedMapCheckpointVolumes[i] == other) {
-                return;
-            }
-        }
-    }
-
-    SetMapCheckpoint(pawn.Controller, other);
 }
 
 // Clear checkpoints on new round.
@@ -129,6 +106,33 @@ event Reset()
     PendingCheckpointRelocations.Length = 0;
     Disable('Tick');
     ResetCheckpointLives();
+}
+
+event Destroyed()
+{
+    if (EventListener != none) {
+        EventListener.Destroy();
+    }
+}
+
+final function PlayerMapCheckpointTrigger(Actor other, Pawn pawn)
+{
+    local int index, i;
+
+    if (PlayerController(pawn.Controller) == none || pawn.Controller == MovingMapCheckpointPlayer) {
+        return;
+    }
+
+    index = FindActive(pawn.Controller);
+    if (index >= 0) {
+        for (i = 0; i < Active[index].UsedMapCheckpointVolumes.Length; ++i) {
+            if (Active[index].UsedMapCheckpointVolumes[i] == other) {
+                return;
+            }
+        }
+    }
+
+    SetMapCheckpoint(pawn.Controller, other);
 }
 
 final function bool UsesCheckpointLives()
@@ -216,18 +220,6 @@ final function CreditCheckpointObjective(PlayerReplicationInfo scorer, BTClient_
             NotifyCheckpointStateChanged(client, checkpointInfo);
         }
         return;
-    }
-}
-
-final function ClearObjectiveCredit(GameObjective objective)
-{
-    local int i;
-
-    for (i = 0; i < CreditedObjectiveTeams.Length; ++i) {
-        if (BT.Objectives[i] == objective) {
-            CreditedObjectiveTeams[i] = 0;
-            return;
-        }
     }
 }
 
@@ -1839,7 +1831,7 @@ private function string GetCheckpointResumeError(PlayerController player, int sa
 {
     local int current;
 
-    if (!SupportsCheckpointHistory() || BT.IsCompetitiveModeActive() || Level.Game.bGameEnded
+    if (!SupportsCheckpointHistory() || BT.IsCompetitiveTeamModeActive() || Level.Game.bGameEnded
         || (BT.bQuickStart && !bCheckingAvailability)) {
         return "Checkpoints cannot be resumed in this match state.";
     }

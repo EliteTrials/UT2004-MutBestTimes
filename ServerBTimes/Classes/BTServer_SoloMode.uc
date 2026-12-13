@@ -98,7 +98,7 @@ private function string InternalOnSelectTrialLevel(
     }
 
     if (bResumeCheckpoint) {
-        if (CheckPointHandler == none || bQuickStart || IsCompetitiveModeActive() || Level.Game.bGameEnded) {
+        if (CheckPointHandler == none || bQuickStart || IsCompetitiveTeamModeActive() || Level.Game.bGameEnded) {
             return "Checkpoints cannot be resumed in this match state.";
         }
         levelRep = CRI.PlayingLevel;
@@ -256,13 +256,31 @@ private function AddHubLevelPods()
 
 function ModeMatchStarting()
 {
-    super.ModeMatchStarting();
-    if( MRI.MapLevel == none ) // = Map with multiple levels
-    {
+    // Competitive "solo" starts with teams.
+    if (IsCompetitiveTeamModeActive()) {
+        // Allow teams if they were disabled before.
+        Level.Game.GameReplicationInfo.bNoTeamSkins = false;
+        Level.Game.GameReplicationInfo.bNoTeamChanges = false;
+
+        // Reset team times
+        MRI.TeamTime[0] = 0.0f;
+        MRI.TeamTime[1] = 0.0f;
+
+        // Distribute team players
+        AssaultGame.bPlayersBalanceTeams = true;
+        BalanceTeams();
+
+        SetRoundTimeLimit( CompetitiveTimeLimit*60.00*TimeScaling );
+        AssaultGame.bMustJoinBeforeStart = true;
+        Level.Game.Broadcast( Outer, "Players are no longer allowed to join, until the end of the round!" );
+    } else if (MRI.MapLevel == none) {
+        // Disable team features on hub maps.
         Level.Game.GameReplicationInfo.bNoTeamSkins = true;
-        Level.Game.GameReplicationInfo.bForceNoPlayerLights = true;
         Level.Game.GameReplicationInfo.bNoTeamChanges = true;
+        Level.Game.GameReplicationInfo.bForceNoPlayerLights = true;
     }
+
+    super.ModeMatchStarting();
 }
 
 function bool ClientExecuted( PlayerController sender, string command, array<string> params )
@@ -829,7 +847,7 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
         return;
     }
 
-    if( IsCompetitiveModeActive() )
+    if( IsCompetitiveTeamModeActive() )
     {
         TeamFinishedMap( player, playSeconds );
     }

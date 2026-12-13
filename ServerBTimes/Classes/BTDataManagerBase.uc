@@ -1,8 +1,16 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTDataManagerBase extends Info
     abstract;
 
 var private bool bDirty, bLocked;
 var protected const noexport string DataFileName;
+
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
+event PostBeginPlay()
+{
+    Disable('Tick');
+}
 
 final function bool Save(optional bool bOnlyIfDirty)
 {

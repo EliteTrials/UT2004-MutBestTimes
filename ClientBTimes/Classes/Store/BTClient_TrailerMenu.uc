@@ -110,8 +110,6 @@ Function Opened( GUIComponent Sender )
 
 Function Closed( GUIComponent Sender, bool bCancelled )
 {
-    local int i;
-
     ReleasePreviewActors();
     ReleaseSliderColors();
     Super.Closed(Sender,bCancelled);

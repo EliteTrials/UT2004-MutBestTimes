@@ -29,7 +29,7 @@ event Query( WebRequest request, WebResponse response )
     local int i;
     local string content;
 
-    if( request.UserName != "BTAdmin" || request.Password != class'BTServer_HttpNotificationClient'.default.SecurityHash )
+    if( request.UserName != "BTAdmin" || request.Password != class'BTHttpNotificationClient'.default.SecurityHash )
     {
         response.FailAuthentication( "BTAdmin" );
         return;

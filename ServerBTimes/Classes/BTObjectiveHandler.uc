@@ -1,3 +1,6 @@
+// Copyright 2010-2026 Eliot Van Uytfanghe. All Rights Reserved.
+// A proxy for objectives when BestTimes Competitive mode is activated.
+// Hijacks objectives so we can allow for defenders to complete objectives.
 class BTObjectiveHandler extends Actor;
 
 var GameObjective Target;
@@ -87,9 +90,6 @@ event Touch( Actor actor )
     // Let's just keep the defender index, it may be nice to see it swap colors :)
     // Target.DefenderTeamIndex = oldTeamIndex;
     Target.Reset();
-    if (MutBestTimes(Owner).CheckPointHandler != none) {
-        MutBestTimes(Owner).CheckPointHandler.ClearObjectiveCredit(Target);
-    }
     Target.DefenderTeamIndex = team.TeamIndex;
 
     if( ASGameInfo(Level.Game) != none )

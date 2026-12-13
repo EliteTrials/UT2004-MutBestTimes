@@ -3,11 +3,12 @@
 //=============================================================================
 class BTPracticeRoundDetector extends Info;
 
-var protected MutBestTimes BT;
+var private MutBestTimes BT;
 
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
 event PostBeginPlay()
 {
-    super.PostBeginPlay();
     BT = MutBestTimes(Owner);
     SetTimer( 0.2, true );
 }

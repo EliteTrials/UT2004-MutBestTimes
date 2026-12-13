@@ -1,3 +1,4 @@
+// Copyright 2014-2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTRecordsDataManager extends BTDataManagerBase;
 
 var private BTServer_RecordsData RDat;

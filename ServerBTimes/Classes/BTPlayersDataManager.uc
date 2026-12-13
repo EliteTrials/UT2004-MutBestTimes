@@ -1,3 +1,4 @@
+// Copyright 2014-2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTPlayersDataManager extends BTDataManagerBase
     dependson(BTServer_PlayersData);
 

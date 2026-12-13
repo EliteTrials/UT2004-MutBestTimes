@@ -50,7 +50,8 @@ replication
     reliable if( bNetDirty )
         MatchStartTime,
         RecordState, EndMsg,
-        bCompetitiveMode;
+        bCompetitiveMode,
+        PlayerRankingsRevision;
 
     // Only replicated once
     reliable if( bNetInitial )
@@ -60,9 +61,6 @@ replication
 
     reliable if( bNetDirty && bCompetitiveMode )
         TeamTime, Teams;
-
-    reliable if (Role == ROLE_Authority && bNetDirty)
-        PlayerRankingsRevision;
 }
 
 /** Queries the server for the all time, quarterly or daily player ranks. */
