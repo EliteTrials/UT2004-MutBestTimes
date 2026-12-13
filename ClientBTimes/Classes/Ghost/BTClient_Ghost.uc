@@ -9,6 +9,9 @@ const GhostSkinAlpha = 200;
 const GhostFadeNearDistance = 0.0; // zero, because a low alpha on the color modifier takes quite an amount to show up.
 const GhostFadeFarDistance = 256.0;
 const ReplayHealthPulseDuration = 0.35;
+const ReplayEffectHeal = 1;
+const ReplayEffectDamage = 2;
+const ReplayEffectShieldGain = 3;
 const ReplayVehicleFadeDuration = 0.18;
 
 var() const FadeColor PulseMaterial;
@@ -126,8 +129,12 @@ private simulated function UpdateSkinOpacity()
     tint = GetPulseTint() * 0.3;
     if (ReplayHealthPulseUntil > Level.TimeSeconds) {
         pulse = (ReplayHealthPulseUntil - Level.TimeSeconds)/ReplayHealthPulseDuration;
-        if (ReplayHealthEffect == 1) {
+        if (ReplayHealthEffect == ReplayEffectHeal) {
             tint.G = byte(Lerp(pulse, tint.G, 180));
+        } else if (ReplayHealthEffect == ReplayEffectShieldGain) {
+            tint.R = byte(Lerp(pulse, tint.R, 255));
+            tint.G = byte(Lerp(pulse, tint.G, 209));
+            tint.B = byte(Lerp(pulse, tint.B, 104));
         } else {
             tint.R = byte(Lerp(pulse, tint.R, 180));
         }
@@ -273,9 +280,11 @@ private simulated function UpdateReplayVehicleCollision()
 final function SetReplayHealth(int newHealth, float newShield, bool bShowEffect)
 {
     if (bShowEffect && bHasReplayHealth && (newHealth != Health || newShield != ShieldStrength)) {
-        ReplayHealthEffect = 1;
+        ReplayHealthEffect = ReplayEffectHeal;
         if (newHealth < Health || newShield < ShieldStrength) {
-            ReplayHealthEffect = 2;
+            ReplayHealthEffect = ReplayEffectDamage;
+        } else if (newShield > ShieldStrength) {
+            ReplayHealthEffect = ReplayEffectShieldGain;
         }
         ++ReplayHealthSerial;
     }

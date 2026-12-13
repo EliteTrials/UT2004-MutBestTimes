@@ -1,15 +1,22 @@
 //=============================================================================
 // Copyright 2005-2026 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
 //=============================================================================
-class BTGhostData extends Object;
+class BTGhostData extends Object
+    dependson(BTGhostDeltaCodec);
 
 // Data structure changelog:
 //      Version 6:
 //          Stores move indices and changed-only velocity, acceleration, and rotation values.
 //      Version 7:
-//          Adds a timestamped event stream over indexed movement samples.
-const Version = 7;
+//          Adds a timestamped event stream over indexed movement samples. Health lives in that stream.
+//      Version 8:
+//          Stores positions in a native vector array and packs the movement channel indices.
+//      Version 9:
+//          Positions and rotation channels may use lossless blocks of deltas.
+const Version = 9;
+const PackedMoveVersion = 8;
 const IndexedMoveVersion = 6;
+const TimelineVersion = 7;
 const FrameBufferGrowth = 256;
 const EventIndexMask = 0x00FFFFFF;
 const PhysicsCrouchBit = 0x100;
@@ -41,14 +48,12 @@ struct sGhostMoveDataType
     var Vector P;                                                               // Position changes are usually unique per sample.
     // Rotator is serialized as three tagless ints: Pitch=velocity, Yaw=acceleration, Roll=rotation.
     var Rotator ChannelIndices;
-    var int H;                                                                  // Health remains inline; indexing costs as much as the value.
 };
 
 struct sGhostFrameDataType
 {
     var Vector Location, Velocity, Acceleration;
     var Rotator Rotation;
-    var int Health;
 };
 
 // The ordinal is part of the on-disk format. Add new types at the end.
@@ -140,6 +145,13 @@ var array<sGhostMoveDataType> Moves;
 var array<Vector> VelocityFrames, AccelerationFrames;
 var array<Rotator> RotationFrames;
 
+// Zero index bytes means either a constant channel or one entry per move in order.
+var array<Vector> PackedMoveLocations;
+var array<byte> PackedMoveIndices;
+var byte PackedVelocityBytes, PackedAccelerationBytes, PackedRotationBytes;
+var BTGhostDeltaCodec.sPositionDeltas DeltaPositions;
+var BTGhostDeltaCodec.sRotationDeltas DeltaRotations;
+
 // (Version 6+) The final delta move to represent the last move of an uneven interval.
 var sGhostMoveDataType DeltaMove;
 var bool bHasDeltaMove;
@@ -148,8 +160,10 @@ var sGhostTimelineData Timeline;
 var transient rotator RelativeSpawnDir;
 var transient bool bIsDirty;
 var private transient array<float> MoveTimes;
-var private transient array<int> StateEventIndices;
+var private transient array<int> StateEventIndices, HealthEventIndices;
 var private transient bool bTimelineCached;
+var private transient BTGhostDeltaCodec.sPositionCursor PositionCursor;
+var private transient BTGhostDeltaCodec.sRotationCursor RotationCursor;
 
 final function vector GetStartLocation()
 {
@@ -174,6 +188,12 @@ final function GetFrame(int frameIndex, out vector location, out rotator rotatio
 
 final function int GetMoveCount()
 {
+    if (DeltaPositions.Count > 0) {
+        return DeltaPositions.Count;
+    }
+    if (PackedMoveLocations.Length != 0) {
+        return PackedMoveLocations.Length;
+    }
     if (DataVersion >= IndexedMoveVersion) {
         return Moves.Length;
     }
@@ -184,14 +204,27 @@ final function int GetMoveCount()
 final function GetMoveData(int frameIndex, out sGhostFrameDataType move)
 {
     local sGhostMoveDataType indexedMove;
+    local int offset;
 
+    if (PackedMoveLocations.Length != 0 || DeltaPositions.Count > 0) {
+        offset = frameIndex*(int(PackedVelocityBytes) + int(PackedAccelerationBytes) + int(PackedRotationBytes));
+        if (DeltaPositions.Count > 0) {
+            move.Location = class'BTGhostDeltaCodec'.static.ReadPosition(DeltaPositions, PositionCursor, frameIndex);
+        } else {
+            move.Location = PackedMoveLocations[frameIndex];
+        }
+        move.Velocity = VelocityFrames[ReadPackedIndex(offset, PackedVelocityBytes, VelocityFrames.Length, frameIndex)];
+        move.Acceleration = AccelerationFrames[
+            ReadPackedIndex(offset, PackedAccelerationBytes, AccelerationFrames.Length, frameIndex)];
+        move.Rotation = GetSavedRotation(ReadPackedIndex(offset, PackedRotationBytes, GetSavedRotationCount(), frameIndex));
+        return;
+    }
     if (DataVersion >= IndexedMoveVersion) {
         indexedMove = Moves[frameIndex];
         move.Location = indexedMove.P;
         move.Velocity = VelocityFrames[indexedMove.ChannelIndices.Pitch];
         move.Acceleration = AccelerationFrames[indexedMove.ChannelIndices.Yaw];
-        move.Rotation = RotationFrames[indexedMove.ChannelIndices.Roll];
-        move.Health = indexedMove.H;
+        move.Rotation = GetSavedRotation(indexedMove.ChannelIndices.Roll);
         return;
     }
 
@@ -199,29 +232,161 @@ final function GetMoveData(int frameIndex, out sGhostFrameDataType move)
     move.Velocity = MO[frameIndex].V;
     move.Acceleration = MO[frameIndex].A;
     move.Rotation = DecodeLegacyRotation(MO[frameIndex].R);
-    move.Health = MO[frameIndex].H;
+}
+
+final function int GetSavedRotationCount()
+{
+    if (DeltaRotations.Count > 0) {
+        return DeltaRotations.Count;
+    }
+    return RotationFrames.Length;
+}
+
+private final function rotator GetSavedRotation(int index)
+{
+    if (DeltaRotations.Count > 0) {
+        return class'BTGhostDeltaCodec'.static.ReadRotation(DeltaRotations, RotationCursor, index);
+    }
+    return RotationFrames[index];
+}
+
+final function InitPackedMoves(int moveCount, bool bVelocityInOrder, bool bAccelerationInOrder, bool bRotationInOrder)
+{
+    PackedVelocityBytes = GetPackedIndexBytes(VelocityFrames.Length, bVelocityInOrder);
+    PackedAccelerationBytes = GetPackedIndexBytes(AccelerationFrames.Length, bAccelerationInOrder);
+    PackedRotationBytes = GetPackedIndexBytes(RotationFrames.Length, bRotationInOrder);
+    PackedMoveLocations.Length = moveCount;
+    PackedMoveIndices.Length = moveCount*(int(PackedVelocityBytes) + int(PackedAccelerationBytes) + int(PackedRotationBytes));
+}
+
+private static final function byte GetPackedIndexBytes(int count, bool bInOrder)
+{
+    if (count <= 1 || bInOrder) {
+        return 0;
+    }
+    if (count <= 256) {
+        return 1;
+    }
+    if (count <= 65536) {
+        return 2;
+    }
+    if (count <= 16777216) {
+        return 3;
+    }
+    return 4;
+}
+
+final function WritePackedMove(int frameIndex, sGhostMoveDataType move)
+{
+    local int offset;
+
+    offset = frameIndex*(int(PackedVelocityBytes) + int(PackedAccelerationBytes) + int(PackedRotationBytes));
+    PackedMoveLocations[frameIndex] = move.P;
+    if (PackedVelocityBytes != 0) {
+        WritePackedIndex(offset, PackedVelocityBytes, move.ChannelIndices.Pitch);
+    }
+    if (PackedAccelerationBytes != 0) {
+        WritePackedIndex(offset, PackedAccelerationBytes, move.ChannelIndices.Yaw);
+    }
+    if (PackedRotationBytes != 0) {
+        WritePackedIndex(offset, PackedRotationBytes, move.ChannelIndices.Roll);
+    }
+}
+
+private final function WritePackedIndex(out int offset, int width, int index)
+{
+    local int shift;
+
+    for (shift = 0; shift < width*8; shift += 8) {
+        PackedMoveIndices[offset++] = byte(index >>> shift);
+    }
+}
+
+private final function int ReadPackedIndex(out int offset, int width, int count, int frameIndex)
+{
+    local int shift, index;
+
+    if (width == 0) {
+        if (count == 1) {
+            return 0;
+        }
+        return frameIndex;
+    }
+    for (shift = 0; shift < width*8; shift += 8) {
+        index = index | (int(PackedMoveIndices[offset++]) << shift);
+    }
+    return index;
+}
+
+final function ClearPackedMoves()
+{
+    local BTGhostDeltaCodec.sPositionDeltas emptyPositions;
+    local BTGhostDeltaCodec.sRotationDeltas emptyRotations;
+
+    PackedMoveLocations.Length = 0;
+    PackedMoveIndices.Length = 0;
+    PackedVelocityBytes = 0;
+    PackedAccelerationBytes = 0;
+    PackedRotationBytes = 0;
+    DeltaPositions = emptyPositions;
+    DeltaRotations = emptyRotations;
+    PositionCursor.bReady = false;
+    RotationCursor.bReady = false;
+}
+
+final function int GetFrameHealth(int frameIndex)
+{
+    local int low, high, middle, packed;
+    local float timeStamp;
+
+    if (DataVersion < IndexedMoveVersion) {
+        return Max(0, MO[frameIndex].H);
+    }
+    if (DataVersion == IndexedMoveVersion) {
+        return class'BTClient_Ghost'.default.Health;
+    }
+
+    timeStamp = GetMoveTime(frameIndex);
+    high = HealthEventIndices.Length;
+    while (low < high) {
+        middle = low + (high - low)/2;
+        if (Timeline.Deltas[HealthEventIndices[middle]] <= timeStamp) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low > 0) {
+        packed = Timeline.PackedIndices[HealthEventIndices[low - 1]];
+        if (EMoveDeltaFrameType(packed >>> 24) == FT_Died) {
+            return 0;
+        }
+        return Timeline.HealthFrames[packed & EventIndexMask].Health;
+    }
+
+    return 0;
 }
 
 final function bool GetDeltaMoveData(out sGhostFrameDataType move)
 {
     if (!bHasDeltaMove || DeltaMove.ChannelIndices.Pitch < 0 || DeltaMove.ChannelIndices.Pitch >= VelocityFrames.Length
         || DeltaMove.ChannelIndices.Yaw < 0 || DeltaMove.ChannelIndices.Yaw >= AccelerationFrames.Length
-        || DeltaMove.ChannelIndices.Roll < 0 || DeltaMove.ChannelIndices.Roll >= RotationFrames.Length) {
+        || DeltaMove.ChannelIndices.Roll < 0 || DeltaMove.ChannelIndices.Roll >= GetSavedRotationCount()) {
         return false;
     }
 
     move.Location = DeltaMove.P;
     move.Velocity = VelocityFrames[DeltaMove.ChannelIndices.Pitch];
     move.Acceleration = AccelerationFrames[DeltaMove.ChannelIndices.Yaw];
-    move.Rotation = RotationFrames[DeltaMove.ChannelIndices.Roll];
-    move.Health = DeltaMove.H;
+    move.Rotation = GetSavedRotation(DeltaMove.ChannelIndices.Roll);
     return true;
 }
 
 final function bool UpgradeData()
 {
-    local int i;
+    local int i, health, previousHealth;
     local int velocityCount, accelerationCount, rotationCount;
+    local float timeStamp;
     local sGhostFrameDataType move;
 
     if (DataVersion >= IndexedMoveVersion) {
@@ -232,8 +397,24 @@ final function bool UpgradeData()
     VelocityFrames.Length = 0;
     AccelerationFrames.Length = 0;
     RotationFrames.Length = 0;
+    ResetTimeline();
+    previousHealth = -1;
     for (i = 0; i < MO.Length; ++i) {
         GetMoveData(i, move);
+        timeStamp = GetSampleTime(i);
+        health = Max(0, MO[i].H);
+        if (health != previousHealth) {
+            if (health == 0) {
+                AppendEvent(timeStamp, FT_Died);
+            } else {
+                if (previousHealth <= 0) {
+                    AppendEvent(timeStamp, FT_Spawn, i);
+                }
+                AppendHealth(timeStamp, health, 0.0);
+            }
+            previousHealth = health;
+        }
+        AppendEvent(timeStamp, FT_Move, i);
         AppendCompressedMove(
             Moves,
             VelocityFrames,
@@ -252,7 +433,7 @@ final function bool UpgradeData()
     AccelerationFrames.Length = accelerationCount;
     RotationFrames.Length = rotationCount;
     MO.Length = 0;
-    DataVersion = IndexedMoveVersion;
+    DataVersion = TimelineVersion;
     return true;
 }
 
@@ -319,11 +500,13 @@ final function int GetStateEventIndex(int stateIndex)
 
 final function float GetMoveTime(int frameIndex)
 {
-    if (DataVersion > IndexedMoveVersion && frameIndex >= 0 && frameIndex < Moves.Length) {
+    if (DataVersion > IndexedMoveVersion && frameIndex >= 0) {
         if (!bTimelineCached) {
             CacheTimeline();
         }
-        return MoveTimes[frameIndex];
+        if (frameIndex < MoveTimes.Length) {
+            return MoveTimes[frameIndex];
+        }
     }
     return GetSampleTime(frameIndex);
 }
@@ -343,12 +526,16 @@ private function CacheTimeline()
     local EMoveDeltaFrameType type;
 
     StateEventIndices.Length = 0;
-    MoveTimes.Length = Moves.Length;
+    HealthEventIndices.Length = 0;
+    MoveTimes.Length = GetMoveCount();
     eventCount = GetEventCount();
     for (i = 0; i < eventCount; ++i) {
         packed = Timeline.PackedIndices[i];
         type = EMoveDeltaFrameType(packed >>> 24);
         if (type != FT_Move) {
+            if (type == FT_Died || (type == FT_HealthChange && (packed & EventIndexMask) < Timeline.HealthFrames.Length)) {
+                HealthEventIndices[HealthEventIndices.Length] = i;
+            }
             if (type == FT_Spawn || type == FT_Died || type == FT_HealthChange || type == FT_PhysicsChange
                 || type == FT_EnterVehicle || type == FT_ExitVehicle || type == FT_SwitchWeapon || type == FT_BehindView) {
                 StateEventIndices[StateEventIndices.Length] = i;
@@ -501,6 +688,15 @@ final function CopyRecordingFrom(BTGhostData source)
 {
     MO = source.MO;
     Moves = source.Moves;
+    PackedMoveLocations = source.PackedMoveLocations;
+    PackedMoveIndices = source.PackedMoveIndices;
+    PackedVelocityBytes = source.PackedVelocityBytes;
+    PackedAccelerationBytes = source.PackedAccelerationBytes;
+    PackedRotationBytes = source.PackedRotationBytes;
+    DeltaPositions = source.DeltaPositions;
+    DeltaRotations = source.DeltaRotations;
+    PositionCursor.bReady = false;
+    RotationCursor.bReady = false;
     VelocityFrames = source.VelocityFrames;
     AccelerationFrames = source.AccelerationFrames;
     RotationFrames = source.RotationFrames;
@@ -603,7 +799,6 @@ static final function AppendCompressedMove(
     }
 
     indexedMove.P = frame.Location;
-    indexedMove.H = frame.Health;
     if (moveIndex > 0) {
         previousMove = moves[moveIndex - 1];
     }
@@ -692,5 +887,11 @@ static final function Rotator DecodeLegacyRotation(sTinyRot TR)
 
 final function Init()
 {
-    DataVersion = Version;
+    DataVersion = TimelineVersion;
+    if (PackedMoveLocations.Length != 0) {
+        DataVersion = PackedMoveVersion;
+    }
+    if (DeltaPositions.Count > 0 || DeltaRotations.Count > 0) {
+        DataVersion = Version;
+    }
 }

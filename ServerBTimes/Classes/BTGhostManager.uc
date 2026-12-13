@@ -15,6 +15,7 @@ var() const class<BTGhostPlayback> GhostPlaybackClass;
 // The ghosts that we are currently playing, if a ghost is missing from this array, then it will be deleted from the package on the next save.
 var array<BTGhostPlayback> Ghosts, CustomGhosts;
 var BTGhostSaver Saver;
+var private transient bool bQuickStartPrepared;
 
 var private MutBestTimes BT;
 
@@ -387,6 +388,40 @@ private function bool MapHasGhosts( string mapName )
 private function AddGhost( BTGhostPlayback playback )
 {
     Ghosts[Ghosts.Length] = playback;
+}
+
+final function PrepareForQuickStart()
+{
+    local int i;
+
+    bQuickStartPrepared = true;
+    for (i = CustomGhosts.Length - 1; i >= 0; --i) {
+        if (CustomGhosts[i] == none || CustomGhosts[i].bDeleteMe) {
+            continue;
+        }
+
+        RestoreWatchView(CustomGhosts[i]);
+        CustomGhosts[i].Destroy();
+    }
+    CustomGhosts.Length = 0;
+
+    for (i = 0; i < Ghosts.Length; ++i) {
+        if (Ghosts[i] != none && !Ghosts[i].bDeleteMe) {
+            Ghosts[i].ClearControllerForQuickStart();
+        }
+    }
+}
+
+final function RestartAfterQuickStart()
+{
+    local int i;
+
+    bQuickStartPrepared = false;
+    for (i = 0; i < Ghosts.Length; ++i) {
+        if (Ghosts[i] != none && !Ghosts[i].bDeleteMe) {
+            Ghosts[i].RestartPlay();
+        }
+    }
 }
 
 // knownGhostRank: 0 means lookup; -1 means lookup completed with no record.
@@ -837,7 +872,7 @@ final function bool FindClosestGhostMarker(
     nearestGhost.GhostData.GetMoveData(nearestFrame, move);
     velocity = move.Velocity;
     acceleration = move.Acceleration;
-    health = move.Health;
+    health = nearestGhost.GhostData.GetFrameHealth(nearestFrame);
     physics = nearestGhost.GetFramePhysics(nearestFrame);
     elapsedTime = nearestGhost.GhostData.GetMoveTime(nearestFrame);
 
@@ -979,6 +1014,10 @@ function Reset()
     local int i;
 
     super.Reset();
+
+    if (bQuickStartPrepared) {
+        return;
+    }
 
     // BT.FullLog( "Ghost::GhostsRespawn" );
     for( i = 0; i < Ghosts.Length; ++ i )

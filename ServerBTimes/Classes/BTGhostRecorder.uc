@@ -182,7 +182,6 @@ private function CaptureMove(float timeStamp, Pawn body)
 {
     local BTGhostData.sGhostFrameDataType frame;
 
-    frame.Health = body.Health;
     frame.Location = body.Location;
     frame.Velocity = body.Velocity;
     frame.Acceleration = body.Acceleration;

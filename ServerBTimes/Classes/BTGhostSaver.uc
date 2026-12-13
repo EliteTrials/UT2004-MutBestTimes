@@ -5,16 +5,17 @@ class BTGhostSaver extends Info
     dependson(BTGhostData);
 
 const MaxGhostFramesPerTick = 16;
+const MaxGhostEventsPerTick = 128;
 
 struct sGhostInfo
 {
     var BTGhostRecorder Recorder;
-    var BTGhostData Data, StagedData;
+    var BTGhostData Data;
+    var BTGhostSaveCompression StagedData;
     var int PlayerIndex, MapIndex;
     var int RecordDate;
     var string MapName, PlayerGuid;
     var float RecordTime;
-    var int SavedMovesCount, SavedVelocityCount, SavedAccelerationCount, SavedRotationCount;
     var int SaveAttempts;
     var float RetryAt;
     var bool bPrepared;
@@ -233,9 +234,7 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
 
 event Tick(float deltaTime)
 {
-    local BTGhostData staging;
-    local BTGhostRecorder recorder;
-    local int frameIndex, framesCopied;
+    local BTGhostSaveCompression staging;
 
     if (SaveQueue.Length == 0) {
         Disable('Tick');
@@ -245,43 +244,21 @@ event Tick(float deltaTime)
         return;
     }
 
-    recorder = SaveQueue[0].Recorder;
-    frameIndex = SaveQueue[0].SavedMovesCount;
-    if (frameIndex < recorder.FrameCount) {
+    if (!SaveQueue[0].bPrepared) {
         staging = SaveQueue[0].StagedData;
         if (staging == none) {
             // Keep the package's current recording intact until the new frames are complete.
-            staging = new(self) class'BTGhostData';
-            staging.Moves.Length = recorder.FrameCount;
-            staging.VelocityFrames.Length = recorder.VelocityFrameCount;
-            staging.AccelerationFrames.Length = recorder.AccelerationFrameCount;
-            staging.RotationFrames.Length = recorder.RotationFrameCount;
+            staging = new(self) class'BTGhostSaveCompression';
+            staging.Initialize(SaveQueue[0].Recorder);
             SaveQueue[0].StagedData = staging;
         }
-
-        while (framesCopied < MaxGhostFramesPerTick && frameIndex < recorder.FrameCount) {
-            staging.Moves[frameIndex] = recorder.Frames[frameIndex];
-            if (recorder.Frames[frameIndex].ChannelIndices.Pitch == SaveQueue[0].SavedVelocityCount) {
-                staging.VelocityFrames[SaveQueue[0].SavedVelocityCount] = recorder.VelocityFrames[SaveQueue[0].SavedVelocityCount];
-                ++SaveQueue[0].SavedVelocityCount;
-            }
-            if (recorder.Frames[frameIndex].ChannelIndices.Yaw == SaveQueue[0].SavedAccelerationCount) {
-                staging.AccelerationFrames[SaveQueue[0].SavedAccelerationCount] = recorder.AccelerationFrames[SaveQueue[0].SavedAccelerationCount];
-                ++SaveQueue[0].SavedAccelerationCount;
-            }
-            if (recorder.Frames[frameIndex].ChannelIndices.Roll == SaveQueue[0].SavedRotationCount) {
-                staging.RotationFrames[SaveQueue[0].SavedRotationCount] = recorder.RotationFrames[SaveQueue[0].SavedRotationCount];
-                ++SaveQueue[0].SavedRotationCount;
-            }
-            ++SaveQueue[0].SavedMovesCount;
-            ++framesCopied;
-            ++frameIndex;
+        if (!staging.CopyBatch(SaveQueue[0].Recorder, MaxGhostFramesPerTick, MaxGhostEventsPerTick)) {
+            return;
         }
     }
-    if (SaveQueue[0].SavedMovesCount == recorder.FrameCount) {
-        FinishNextGhost();
-        FinishQueue(false);
-    }
+
+    FinishNextGhost();
+    FinishQueue(false);
 }
 
 final function FlushSaveQueue(optional bool bLeavingMap)
@@ -311,6 +288,7 @@ private function FinishNextGhost(optional bool bCopyAllFrames, optional bool bLe
         if (!SaveQueue[0].bPrepared) {
             // Use native array copies when there are no more ticks before travel.
             if (bCopyAllFrames) {
+                data.ClearPackedMoves();
                 data.Moves = recorder.Frames;
                 data.Moves.Length = recorder.FrameCount;
                 data.VelocityFrames = recorder.VelocityFrames;
@@ -319,14 +297,11 @@ private function FinishNextGhost(optional bool bCopyAllFrames, optional bool bLe
                 data.AccelerationFrames.Length = recorder.AccelerationFrameCount;
                 data.RotationFrames = recorder.RotationFrames;
                 data.RotationFrames.Length = recorder.RotationFrameCount;
+                data.SetTimeline(recorder.Timeline.Timeline);
             } else {
-                data.Moves = staging.Moves;
-                data.VelocityFrames = staging.VelocityFrames;
-                data.AccelerationFrames = staging.AccelerationFrames;
-                data.RotationFrames = staging.RotationFrames;
+                data.CopyRecordingFrom(staging);
             }
             data.MO.Length = 0;
-            data.SetTimeline(recorder.Timeline.Timeline);
             data.Init();
             data.UsedGhostFPS = recorder.FramesPerSecond;
             data.RelativeStartTime = recorder.RelativeStartTime;
@@ -360,6 +335,8 @@ private function FinishNextGhost(optional bool bCopyAllFrames, optional bool bLe
         staging.VelocityFrames.Length = 0;
         staging.AccelerationFrames.Length = 0;
         staging.RotationFrames.Length = 0;
+        staging.ClearPackedMoves();
+        staging.ResetTimeline();
     }
     recorder.Destroy();
     SaveQueue.Remove(0, 1);

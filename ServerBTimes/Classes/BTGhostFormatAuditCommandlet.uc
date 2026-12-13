@@ -130,7 +130,8 @@ event int Main(string Parms)
                 }
                 for (j = 0; j < moveCounts[i]; ++j) {
                     ghostData[i].GetMoveData(j, frame);
-                    legacyChecksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X + frame.Rotation.Yaw + frame.Health;
+                    legacyChecksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X
+                        + frame.Rotation.Yaw + ghostData[i].GetFrameHealth(j);
                 }
             }
         }
@@ -158,7 +159,8 @@ event int Main(string Parms)
                 }
                 for (j = 0; j < moveCounts[i]; ++j) {
                     ghostData[i].GetMoveData(j, frame);
-                    v6Checksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X + frame.Rotation.Yaw + frame.Health;
+                    v6Checksum += frame.Location.X + frame.Velocity.X + frame.Acceleration.X
+                        + frame.Rotation.Yaw + ghostData[i].GetFrameHealth(j);
                 }
             }
         }
@@ -175,14 +177,15 @@ event int Main(string Parms)
         Log("AUDIT|EQUIVALENCE|Matches=" $ string(legacyChecksum == v6Checksum));
         for (i = 0; i < loadedCount; ++i) {
             ghost = ghostData[i];
-            velocityCount = class'BTGhostData'.static.GetVelocityFrameCount(ghost.Moves, ghost.Moves.Length);
-            accelerationCount = class'BTGhostData'.static.GetAccelerationFrameCount(
-                ghost.Moves,
-                ghost.Moves.Length
-            );
-            rotationCount = class'BTGhostData'.static.GetRotationFrameCount(ghost.Moves, ghost.Moves.Length);
-            newPayloadBytes = ghost.Moves.Length * 28 + velocityCount * 12 + accelerationCount * 12
-                + rotationCount * 12;
+            velocityCount = ghost.VelocityFrames.Length;
+            accelerationCount = ghost.AccelerationFrames.Length;
+            rotationCount = ghost.GetSavedRotationCount();
+            newPayloadBytes = ghost.Moves.Length * 24 + ghost.PackedMoveLocations.Length * 12
+                + ghost.PackedMoveIndices.Length + velocityCount * 12 + accelerationCount * 12
+                + ghost.RotationFrames.Length * 12 + ghost.GetEventCount() * 8 + ghost.Timeline.HealthFrames.Length * 8
+                + ghost.DeltaPositions.Bytes.Length + ghost.DeltaRotations.Bytes.Length
+                + 4*(ghost.DeltaPositions.ByteOffsets.Length + ghost.DeltaPositions.LiteralOffsets.Length
+                    + ghost.DeltaPositions.Literals.Length + ghost.DeltaRotations.ByteOffsets.Length);
             if (legacyPayloadBytes[i] > 0) {
                 payloadRatio = float(newPayloadBytes) / float(legacyPayloadBytes[i]);
             } else {

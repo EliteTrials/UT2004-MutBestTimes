@@ -25,7 +25,7 @@ var private float TimelineStartTime, TimelineSeekTime;
 var private vector SpawnOffset;
 var private bool bOwnsMarkers, bSkipStartDelay;
 var private bool bTimelineStarted, bRestoreTimeline;
-var private bool bTimelineHasPresence, bTimelineHasHealth, bTimelineHasPhysics;
+var private bool bTimelineHasPhysics;
 
 delegate OnGhostEndPlay( BTGhostPlayback playback );
 
@@ -190,7 +190,6 @@ final function int FindClosestMarkerFrame(vector location, out float distance)
     local int i, nearestFrame, lastFrame, step, low, high, moveCount;
     local float candidateDistance;
     local vector delta;
-    local BTGhostData.sGhostFrameDataType move;
 
     distance = float(MaxInt);
     nearestFrame = -1;
@@ -211,14 +210,9 @@ final function int FindClosestMarkerFrame(vector location, out float distance)
             if (marker.bDeleteMe || i < 0 || i >= moveCount) {
                 continue;
             }
-            GhostData.GetMoveData(i, move);
-            if (move.Health <= 0) {
-                continue;
-            }
-
             delta = marker.Location - location;
             candidateDistance = delta Dot delta;
-            if (nearestFrame < 0 || candidateDistance < distance) {
+            if ((nearestFrame < 0 || candidateDistance < distance) && GhostData.GetFrameHealth(i) > 0) {
                 nearestFrame = i;
                 distance = candidateDistance;
             }
@@ -258,13 +252,9 @@ private function ConsiderFrame(int i, vector location, out int nearestFrame, out
     local BTGhostData.sGhostFrameDataType move;
 
     GhostData.GetMoveData(i, move);
-    if (move.Health <= 0) {
-        return;
-    }
-
     delta = move.Location + SpawnOffset - location;
     candidateDistance = delta Dot delta;
-    if (nearestFrame < 0 || candidateDistance < distance) {
+    if ((nearestFrame < 0 || candidateDistance < distance) && GhostData.GetFrameHealth(i) > 0) {
         nearestFrame = i;
         distance = candidateDistance;
     }
@@ -432,6 +422,15 @@ final function PausePlay()
     }
 }
 
+final function ClearControllerForQuickStart()
+{
+    PausePlay();
+    if (Controller != none && !Controller.bDeleteMe) {
+        Controller.Destroy();
+    }
+    Controller = none;
+}
+
 final function RestartPlay(optional int frameIndex, optional bool bSeek)
 {
     if (GhostData == none || GhostData.GetMoveCount() == 0) {
@@ -597,12 +596,8 @@ private function ApplyMove(int frameIndex, BTClient_Ghost p, vector spawnOffset,
     GhostData.GetMoveData(frameIndex, move);
     if (bLegacy) {
         p.ReplayPhysics = PHYS_None;
-    }
-    if (bLegacy || !bTimelineHasHealth) {
-        p.Health = move.Health;
-        if (bLegacy || !bTimelineHasPresence) {
-            p.bHidden = p.Health <= 0;
-        }
+        p.Health = GhostData.GetFrameHealth(frameIndex);
+        p.bHidden = p.Health <= 0;
     }
 
     rot = move.Rotation;
@@ -756,8 +751,6 @@ private function RestoreTimelineState(BTClient_Ghost p, float timeStamp)
         }
     }
     // Applying a crouch transition can move the pawn's collision cylinder.
-    bTimelineHasPresence = bHasPresence;
-    bTimelineHasHealth = bHasHealth;
     bTimelineHasPhysics = bHasPhysics;
     ApplyMove(NextFrameIndex, p, SpawnOffset, false);
     if (p.bHidden) {
@@ -768,8 +761,6 @@ private function RestoreTimelineState(BTClient_Ghost p, float timeStamp)
 
 private function ClearTimelineState()
 {
-    bTimelineHasPresence = false;
-    bTimelineHasHealth = false;
     bTimelineHasPhysics = false;
 }
 
@@ -827,7 +818,6 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFram
         case FT_Spawn:
             p.ResetReplayState();
             ClearTimelineState();
-            bTimelineHasPresence = true;
             NextFrameIndex = stateValue;
             // The vehicle snapshot follows a spawn at the same timestamp.
             if (GhostData.GetEvent(NextEventIndex, nextTime, nextType, nextValue)
@@ -844,8 +834,8 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFram
             break;
 
         case FT_Died:
-            bTimelineHasPresence = true;
             p.bHidden = true;
+            p.Health = 0;
             p.SetReplayPose(PHYS_None, false);
             p.Velocity = vect(0,0,0);
             p.SetPhysics(PHYS_None);
@@ -854,7 +844,6 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFram
         case FT_HealthChange:
             p.SetReplayHealth(GhostData.Timeline.HealthFrames[stateValue].Health,
                 GhostData.Timeline.HealthFrames[stateValue].Shield, true);
-            bTimelineHasHealth = true;
             break;
 
         case FT_PhysicsChange:

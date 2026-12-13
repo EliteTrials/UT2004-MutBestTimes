@@ -4902,6 +4902,7 @@ final function Revoted()
     }
 
     if (GhostManager != none) {
+        GhostManager.PrepareForQuickStart();
         GhostManager.Saver.EndRecording();
     }
     KillAllPawns();
@@ -7772,6 +7773,9 @@ Begin:
     }
     StartNewRoundSession();
     CurMode.PostRestartRound();
+    if (GhostManager != none) {
+        GhostManager.RestartAfterQuickStart();
+    }
     UpdateEndMsg( "" );
     GotoState( '' );
 }
