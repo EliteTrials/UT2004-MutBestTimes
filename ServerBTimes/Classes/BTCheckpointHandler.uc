@@ -952,6 +952,15 @@ final function bool ClearPlayerCheckpoint(PlayerController player)
     return true;
 }
 
+final function ClearPlayerSetCheckpointOnObjective(PlayerController player)
+{
+    if (!UsesCheckpointLives() || !HasCommandCheckpoint(player)) {
+        return;
+    }
+
+    RemoveSavedCheckpoint(player, false, true);
+}
+
 final function ClearMapCheckpointOnSuicide(Controller player)
 {
     local int index;
