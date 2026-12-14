@@ -77,7 +77,7 @@ cp -f "$project_dir/Resources/InventoryCheckedIcon.tga" "$build_dir/Resources/In
 cp -f "$project_dir/Resources/InventoryInactiveIcon.tga" "$build_dir/Resources/InventoryInactiveIcon.tga"
 cp -f "$project_dir/Resources/LiandriCreditsIcon.tga" "$build_dir/Resources/LiandriCreditsIcon.tga"
 cp -f "$project_dir/Resources/AccoladePointsIcon.tga" "$build_dir/Resources/AccoladePointsIcon.tga"
-for texture_name in BTTimerFontTiny BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14 BTTimerFont17 BTTimerFont21 BTTimerFont24 BTTimerFont29 BTTimerFont37; do
+for texture_name in BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14 BTTimerFont17 BTTimerFont21 BTTimerFont24 BTTimerFont29 BTTimerFont37; do
     cp -f "$project_dir/Resources/$texture_name.bmp" "$build_dir/Resources/$texture_name.bmp"
 done
 for texture_name in BTTimerFontBold8 BTTimerFontBold10 BTTimerFontBold12 BTTimerFontBold14 BTTimerFontBold17 BTTimerFontBold21 BTTimerFontBold24 BTTimerFontBold29 BTTimerFontBold37; do

@@ -96,7 +96,7 @@ copy /Y "Resources\LiandriCreditsIcon.tga" "..\..\%compiledPackageName%\Resource
 if errorlevel 1 exit /b 1
 copy /Y "Resources\AccoladePointsIcon.tga" "..\..\%compiledPackageName%\Resources\AccoladePointsIcon.tga" >NUL
 if errorlevel 1 exit /b 1
-for %%T in (BTTimerFontTiny BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14 BTTimerFont17 BTTimerFont21 BTTimerFont24 BTTimerFont29 BTTimerFont37) do (
+for %%T in (BTTimerFont8 BTTimerFont10 BTTimerFont12 BTTimerFont14 BTTimerFont17 BTTimerFont21 BTTimerFont24 BTTimerFont29 BTTimerFont37) do (
     copy /Y "Resources\%%T.bmp" "..\..\%compiledPackageName%\Resources\%%T.bmp" >NUL
     if errorlevel 1 exit /b 1
 )

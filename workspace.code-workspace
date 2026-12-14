@@ -5,9 +5,6 @@
             "path": "./"
         },
         {
-            "path": "../Stock Scripts"
-        },
-        {
             "path": "../TrialGroup"
         },
         {
@@ -15,9 +12,28 @@
         },
         {
             "path": "../LibHTTP4"
+        },
+        {
+            "path": "D:/Projecten/UE3/UT2004_3369"
+        },
+        {
+            "path": "../System"
+        },
+        {
+            "path": "../Animations"
+        },
+        {
+            "path": "../Sounds"
+        },
+        {
+            "path": "../StaticMeshes"
+        },
+        {
+            "path": "../Textures"
         }
     ],
     "settings": {
-        "[unrealscript]": {}
+        "[unrealscript]": {},
+        "unrealscript.enableOldUnrealPointerSyntax": true
     }
 }

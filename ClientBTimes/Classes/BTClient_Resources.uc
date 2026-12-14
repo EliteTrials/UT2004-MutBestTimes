@@ -69,7 +69,6 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=GhostFace01235Black file="Resources/Ghost/Face01235_Black.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=GhostFace4BillyDotOutline file="Resources/Ghost/Face4_BillyDotOutline.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 
-#exec font import file="Resources/BTTimerFontTiny.bmp" name=BTTimerFontTiny
 #exec font import file="Resources/BTTimerFont8.bmp" name=BTTimerFont8
 #exec font import file="Resources/BTTimerFont10.bmp" name=BTTimerFont10
 #exec font import file="Resources/BTTimerFont12.bmp" name=BTTimerFont12
