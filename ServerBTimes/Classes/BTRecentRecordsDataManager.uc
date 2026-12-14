@@ -6,15 +6,15 @@ class BTRecentRecordsDataManager extends BTDataManagerBase
 
 const PlayerHistoryLimit = 5;
 const LostRecordDetailLimit = 5;
-const SnapshotRowsPerTick = 32;
-const SnapshotRowsPerClientPerTick = 8;
-const SnapshotInterval = 0.10;
+const PageRowsPerTick = 32;
+const PageRowsPerClientPerTick = 8;
+const PageSendInterval = 0.10;
 
 struct sSubscriber
 {
     var BTClient_ClientReplication Client;
-    var int SubscriptionId, TopCursor, PersonalCursor;
-    var bool bSendingSnapshot, bStarted;
+    var int SubscriptionId, TopCursor, PersonalCursor, PageRowsRemaining;
+    var bool bTopOnly, bStarted;
 };
 
 var private MutBestTimes BT;
@@ -23,7 +23,7 @@ var private array<sSubscriber> Subscribers;
 var private int NextSubscriber;
 var private int PlayerHistoryBuckets[1024];
 var private array<int> NextPlayerHistory;
-var private bool bPumpingSnapshots;
+var private bool bSendingPages;
 
 final function Init()
 {
@@ -400,7 +400,7 @@ private function AppendTopRecord(BTServer_RecentRecordsData.sRecentRecord entry)
 
 final function AddRecord(BTServer_RecentRecordsData.sRecentRecord entry, optional float previousTime, optional float previousLeadTime)
 {
-    local int slot;
+    local int slot, evictedSequence;
 
     if (History == none) {
         return;
@@ -412,16 +412,23 @@ final function AddRecord(BTServer_RecentRecordsData.sRecentRecord entry, optiona
 
     // Separate rings keep the #1 feed deep enough on a busy server.
     if (entry.Rank == 1) {
+        slot = History.TopCount % History.RingCapacity;
+        if (slot < History.TopEntries.Length) {
+            evictedSequence = History.TopEntries[slot].Sequence;
+        }
         AppendTopRecord(entry);
     } else {
         slot = History.PersonalCount % History.RingCapacity;
+        if (slot < History.PersonalEntries.Length) {
+            evictedSequence = History.PersonalEntries[slot].Sequence;
+        }
         History.PersonalEntries[slot] = entry;
         ++History.PersonalCount;
     }
     MarkDirty();
 
     if (Subscribers.Length != 0) {
-        BroadcastRecord(MakeClientRow(entry));
+        BroadcastRecord(MakeClientRow(entry), true, evictedSequence);
         if (previousTime > 0) {
             RefreshMatchingRows(History.TopEntries, entry.MapName, entry.PlayerId, previousTime);
             RefreshMatchingRows(History.PersonalEntries, entry.MapName, entry.PlayerId, previousTime);
@@ -522,20 +529,46 @@ private function RefreshMatchingRows(
     }
 }
 
-private function BroadcastRecord(BTClient_ClientReplication.sRecentRecordRow row)
+private function int GetRecentRecordsTotal(bool bTopOnly)
 {
-    local int i;
+    if (History == none) {
+        return 0;
+    }
+    if (bTopOnly) {
+        return History.TopEntries.Length;
+    }
+
+    return History.TopEntries.Length + History.PersonalEntries.Length;
+}
+
+private function BroadcastRecord(
+    BTClient_ClientReplication.sRecentRecordRow row,
+    optional bool bNewRecord,
+    optional int evictedSequence)
+{
+    local int i, total, topTotal, subscriberTotal;
+    local bool bTopRecord;
+
+    bTopRecord = row.Rank == 1;
+    if (bNewRecord) {
+        total = GetRecentRecordsTotal(false);
+        topTotal = GetRecentRecordsTotal(true);
+    }
 
     for (i = Subscribers.Length - 1; i >= 0; --i) {
         if (Subscribers[i].Client == none || Subscribers[i].Client.bDeleteMe) {
             Subscribers.Remove(i, 1);
-        } else if (Subscribers[i].bStarted) {
-            Subscribers[i].Client.ClientAddRecentRecord(Subscribers[i].SubscriptionId, row);
+        } else if (Subscribers[i].bStarted && (!Subscribers[i].bTopOnly || bTopRecord)) {
+            subscriberTotal = total;
+            if (Subscribers[i].bTopOnly) {
+                subscriberTotal = topTotal;
+            }
+            Subscribers[i].Client.ClientUpdateRecentRecord(Subscribers[i].SubscriptionId, row, subscriberTotal, evictedSequence);
         }
     }
 }
 
-final function SetSubscription(BTClient_ClientReplication client, bool bSubscribe, int subscriptionId)
+final function QueryRecentRecords(BTClient_ClientReplication client, int subscriptionId, bool bTopOnly, bool bUnsubscribe)
 {
     local int i;
 
@@ -544,26 +577,29 @@ final function SetSubscription(BTClient_ClientReplication client, bool bSubscrib
     }
 
     i = FindSubscriber(client);
-    if (!bSubscribe) {
+    if (bUnsubscribe) {
         if (i < Subscribers.Length && Subscribers[i].SubscriptionId == subscriptionId) {
             Subscribers.Remove(i, 1);
         }
         return;
     }
-    if (i < Subscribers.Length && Subscribers[i].SubscriptionId == subscriptionId) {
-        return;
-    }
 
     if (i == Subscribers.Length) {
         Subscribers.Length = i + 1;
+        Subscribers[i].Client = client;
     }
-    Subscribers[i].Client = client;
-    Subscribers[i].SubscriptionId = subscriptionId;
-    Subscribers[i].bStarted = false;
-    Subscribers[i].bSendingSnapshot = true;
-    if (!bPumpingSnapshots) {
-        bPumpingSnapshots = true;
-        SetTimer(SnapshotInterval, true);
+    if (Subscribers[i].SubscriptionId != subscriptionId) {
+        Subscribers[i].SubscriptionId = subscriptionId;
+        Subscribers[i].bTopOnly = bTopOnly;
+        Subscribers[i].bStarted = false;
+    } else if (Subscribers[i].PageRowsRemaining > 0) {
+        return;
+    }
+
+    Subscribers[i].PageRowsRemaining = Max(1, BT.MaxRankedPlayers);
+    if (!bSendingPages) {
+        bSendingPages = true;
+        SetTimer(PageSendInterval, true);
     }
 }
 
@@ -600,30 +636,30 @@ event Timer()
         }
     }
 
-    budget = SnapshotRowsPerTick;
+    budget = PageRowsPerTick;
     while (budget > 0 && visited < Subscribers.Length) {
         if (NextSubscriber >= Subscribers.Length) {
             NextSubscriber = 0;
         }
-        for (rowsSent = 0; rowsSent < SnapshotRowsPerClientPerTick && budget > 0
-            && Subscribers[NextSubscriber].bSendingSnapshot; ++rowsSent) {
-            SendNextSnapshotRow(Subscribers[NextSubscriber]);
+        for (rowsSent = 0; rowsSent < PageRowsPerClientPerTick && budget > 0
+            && Subscribers[NextSubscriber].PageRowsRemaining > 0; ++rowsSent) {
+            SendNextPageRow(Subscribers[NextSubscriber]);
             --budget;
         }
-        bMoreWork = bMoreWork || Subscribers[NextSubscriber].bSendingSnapshot;
+        bMoreWork = bMoreWork || Subscribers[NextSubscriber].PageRowsRemaining > 0;
         ++NextSubscriber;
         ++visited;
     }
     if (visited >= Subscribers.Length && !bMoreWork) {
-        bPumpingSnapshots = false;
+        bSendingPages = false;
         SetTimer(0.0, false);
     }
 }
 
-private function SendNextSnapshotRow(out sSubscriber subscriber)
+private function SendNextPageRow(out sSubscriber subscriber)
 {
     local bool bTop, bPersonal;
-    local int serverTimestamp, topSlot, personalSlot;
+    local int topSlot, personalSlot;
 
     if (!subscriber.bStarted) {
         subscriber.bStarted = true;
@@ -631,13 +667,13 @@ private function SendNextSnapshotRow(out sSubscriber subscriber)
             subscriber.TopCursor = History.TopCount;
             subscriber.PersonalCursor = History.PersonalCount;
         }
-        serverTimestamp = BT.GetCurrentTimestamp();
-        subscriber.Client.ClientBeginRecentRecords(subscriber.SubscriptionId, serverTimestamp);
+        subscriber.Client.ClientBeginRecentRecords(subscriber.SubscriptionId, BT.GetCurrentTimestamp());
     }
 
     if (History != none) {
         bTop = subscriber.TopCursor > History.TopCount - History.TopEntries.Length;
-        bPersonal = subscriber.PersonalCursor > History.PersonalCount - History.PersonalEntries.Length;
+        bPersonal = !subscriber.bTopOnly
+            && subscriber.PersonalCursor > History.PersonalCount - History.PersonalEntries.Length;
         if (bTop) {
             topSlot = (subscriber.TopCursor - 1) % History.RingCapacity;
         }
@@ -649,12 +685,17 @@ private function SendNextSnapshotRow(out sSubscriber subscriber)
     if (bTop && (!bPersonal || History.TopEntries[topSlot].Sequence > History.PersonalEntries[personalSlot].Sequence)) {
         subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, MakeClientRow(History.TopEntries[topSlot]));
         --subscriber.TopCursor;
+        --subscriber.PageRowsRemaining;
     } else if (bPersonal) {
         subscriber.Client.ClientAddRecentRecord(subscriber.SubscriptionId, MakeClientRow(History.PersonalEntries[personalSlot]));
         --subscriber.PersonalCursor;
+        --subscriber.PageRowsRemaining;
     } else {
-        subscriber.bSendingSnapshot = false;
-        subscriber.Client.ClientEndRecentRecords(subscriber.SubscriptionId);
+        subscriber.PageRowsRemaining = 0;
+    }
+
+    if (subscriber.PageRowsRemaining == 0) {
+        subscriber.Client.ClientEndRecentRecords(subscriber.SubscriptionId, GetRecentRecordsTotal(subscriber.bTopOnly));
     }
 }
 

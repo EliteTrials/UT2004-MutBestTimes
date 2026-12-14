@@ -66,10 +66,6 @@ final function RefreshRows()
     VisibleRecords.Length = 0;
     if (Client != none) {
         for (i = 0; i < Client.RecentRecordRows.Length; ++i) {
-            if (bTopOnly && Client.RecentRecordRows[i].Rank != 1) {
-                continue;
-            }
-
             rowIndex = VisibleRecords.Length;
             VisibleRecords.Length = rowIndex + 1;
             VisibleRecords[rowIndex].SourceIndex = i;

@@ -6405,7 +6405,7 @@ function bool CheckReplacement( Actor Other, out byte bSuperRelevant )
             CR.OnRequestTrialBriefing = InternalOnRequestTrialBriefing;
             CR.OnRequestMedalTarget = MedalTarget.Request;
             if (RecentRecordsManager != none) {
-                CR.OnRecentRecordsSubscription = RecentRecordsManager.SetSubscription;
+                CR.OnQueryRecentRecords = RecentRecordsManager.QueryRecentRecords;
             }
             CR.OnMedalTargetAction = MedalTarget.Act;
             CR.OnFinishTrialBriefing = InternalOnFinishTrialBriefing;
@@ -6586,7 +6586,7 @@ private function ProcessPlayerLogout( PlayerController player )
         }
         if (RecentRecordsManager != none) {
             RecentRecordsManager.RemoveSubscriber(client);
-            client.OnRecentRecordsSubscription = none;
+            client.OnQueryRecentRecords = none;
         }
     }
 

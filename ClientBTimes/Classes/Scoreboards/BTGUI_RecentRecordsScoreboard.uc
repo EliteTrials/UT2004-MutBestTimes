@@ -6,6 +6,7 @@ var private automated moCheckBox TopOnly;
 var private automated BTGUI_Footer Footer;
 var private BTGUI_RecentRecordsList RecordsList;
 var private BTClient_ClientReplication Client;
+var private bool bRefreshingRows;
 
 delegate OnViewMapRecords(string mapName);
 
@@ -21,6 +22,7 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
     }
     if (RecordsList != none) {
         RecordsList.OnDblClick = InternalOnRowAction;
+        RecordsList.OnAdjustTop = InternalOnScroll;
     }
     class'BTStaticUtils'.static.ApplyCompactScrollBars(self, myController);
 }
@@ -33,7 +35,7 @@ final function Connect(BTClient_ClientReplication source)
     Disconnect();
     Client = source;
     Client.OnRecentRecordsChanged = InternalOnRecentRecordsChanged;
-    Client.SetRecentRecordsSubscribed(true);
+    Client.SetRecentRecordsSubscribed(true, TopOnly.IsChecked());
     RecordsList.SetSource(Client);
     UpdateStatus();
 }
@@ -49,18 +51,21 @@ final function Disconnect()
     RecordsList.SetSource(none);
 }
 
-private function InternalOnRecentRecordsChanged(
-    optional BTClient_ClientReplication.sRecentRecordRow row,
-    optional bool bLive)
+private function InternalOnRecentRecordsChanged()
 {
     if (Client != none) {
+        bRefreshingRows = true;
         RecordsList.RefreshRows();
+        bRefreshingRows = false;
         UpdateStatus();
     }
 }
 
 private function InternalOnTopOnlyChanged(GUIComponent sender)
 {
+    if (Client != none) {
+        Client.SetRecentRecordsSubscribed(true, TopOnly.IsChecked());
+    }
     RecordsList.SetTopOnly(TopOnly.IsChecked());
     UpdateStatus();
 }
@@ -125,25 +130,26 @@ private function bool InternalOnRowAction(GUIComponent sender)
 
 private function UpdateStatus()
 {
-    local string status;
+    local string emptyReason;
 
-    if (Client != none && !Client.bRecentRecordsLoaded) {
-        status = "Loading recent records...";
-    } else if (RecordsList.ItemCount == 0) {
-        if (TopOnly.IsChecked()) {
-            status = "No recent #1 records.";
-        } else {
-            status = "No recent records.";
+    if (Client == none || Client.RecentRecordsTotal < 0) {
+        emptyReason = "Loading recent records...";
+        Footer.SetText(emptyReason);
+    } else {
+        Footer.SetText(RecordsList.ItemCount @ "/" @ Client.RecentRecordsTotal @ "recent records");
+        if (RecordsList.ItemCount == 0) {
+            emptyReason = Eval(TopOnly.IsChecked(), "No recent #1 records.", "No recent records.");
         }
     }
+    SetEmptyListText(emptyReason);
+}
 
-    SetEmptyListText(status);
-    if (status != "") {
-        Footer.SetText(status);
-    } else if (RecordsList.ItemCount == 1) {
-        Footer.SetText("1 recent record");
-    } else {
-        Footer.SetText(string(RecordsList.ItemCount) @ "recent records");
+private function InternalOnScroll(GUIComponent sender)
+{
+    if (!bRefreshingRows && Client != none && sender == RecordsList
+        && RecordsList.Top > 0 && RecordsList.ItemsPerPage > 0
+        && RecordsList.Top + RecordsList.ItemsPerPage >= RecordsList.ItemCount) {
+        Client.RequestNextRecentRecordsPage();
     }
 }
 
@@ -153,6 +159,11 @@ function bool InternalOnPreDrawLayout(Canvas C)
 
     bHandled = super.InternalOnPreDrawLayout(C);
     LayoutStatusFooter(RecordsListBox, Footer);
+    if (Client != none && bVisible && Controller.ActivePage == PageOwner
+        && RecordsList.ItemCount > 0 && RecordsList.ItemCount <= RecordsList.ItemsPerPage
+        && RecordsList.ItemCount < Client.RecentRecordsTotal) {
+        Client.RequestNextRecentRecordsPage();
+    }
     return bHandled;
 }
 

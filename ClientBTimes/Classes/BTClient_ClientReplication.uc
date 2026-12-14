@@ -184,9 +184,8 @@ struct sRecentRecordRow
 };
 
 var transient array<sRecentRecordRow> RecentRecordRows;
-var private transient array<sRecentRecordRow> PendingRecentRecordRows;
-var transient bool bRecentRecordsLoading, bRecentRecordsLoaded;
-var private transient bool bRecentRecordsSubscribed;
+var transient int RecentRecordsTotal;
+var private transient bool bRecentRecordsSubscribed, bRecentRecordsTopOnly, bRecentRecordsPagePending;
 var private transient int RecentRecordsSubscriptionId;
 var private transient int RecentRecordsServerTimestamp;
 var private transient float RecentRecordsServerTimeSeconds;
@@ -546,7 +545,7 @@ replication
     reliable if (Role == ROLE_Authority && bNetOwner)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientBriefingActionResult,
-        ClientBeginRecentRecords, ClientAddRecentRecord, ClientEndRecentRecords,
+        ClientBeginRecentRecords, ClientAddRecentRecord, ClientUpdateRecentRecord, ClientEndRecentRecords,
         ClientBeginMedalTargetPage, ClientAddMedalTargetRow, ClientEndMedalTargetPage,
         ClientMedalTargetActionResult, ClientAddMedalTargetDifficulty,
         ClientOpenCheckpointMenu, ClientCheckpointLifeNotice,
@@ -567,7 +566,7 @@ replication
         ServerUnequipAllPlayerItems,
         ServerRequestTrialBriefing, ServerFinishTrialBriefing,
         ServerPlayBriefingTrial, ServerRequestMedalTarget, ServerMedalTargetAction,
-        ServerRequestPlayerRanks, ServerRequestRecordRanks, ServerSetRecentRecordsSubscribed,
+        ServerRequestPlayerRanks, ServerRequestRecordRanks, ServerQueryRecentRecords,
         ServerPerformQuery,
         ServerRequestLevelMenu, ServerSelectTrialLevel,
         ServerRequestCheckpointHistory, ServerRestoreCheckpointHistory, ServerClearCheckpoint;
@@ -617,27 +616,39 @@ delegate OnAddMedalTargetRow(int requestId, sMedalTargetRow row);
 delegate OnEndMedalTargetPage(int requestId);
 delegate OnMedalTargetActionResult(int requestId, string status, bool bPinned);
 
-delegate OnRecentRecordsSubscription(BTClient_ClientReplication client, bool bSubscribe, int subscriptionId);
-delegate OnRecentRecordsChanged(optional sRecentRecordRow row, optional bool bLive);
+delegate OnQueryRecentRecords(BTClient_ClientReplication client, int subscriptionId, bool bTopOnly, bool bUnsubscribe);
+delegate OnRecentRecordsChanged();
 
 static final function int GetRecentRecordLimit()
 {
     return RecentRecordLimit;
 }
 
-final simulated function SetRecentRecordsSubscribed(bool bSubscribe)
+final simulated function SetRecentRecordsSubscribed(bool bSubscribe, optional bool bTopOnly)
 {
-    if (bRecentRecordsSubscribed == bSubscribe) {
+    if (bRecentRecordsSubscribed == bSubscribe && (!bSubscribe || bRecentRecordsTopOnly == bTopOnly)) {
         return;
     }
 
     bRecentRecordsSubscribed = bSubscribe;
-    bRecentRecordsLoading = bSubscribe;
-    PendingRecentRecordRows.Length = 0;
+    bRecentRecordsTopOnly = bTopOnly;
+    bRecentRecordsPagePending = bSubscribe;
+    RecentRecordRows.Length = 0;
+    RecentRecordsTotal = -1;
     if (bSubscribe) {
         ++RecentRecordsSubscriptionId;
     }
-    ServerSetRecentRecordsSubscribed(bSubscribe, RecentRecordsSubscriptionId);
+    ServerQueryRecentRecords(RecentRecordsSubscriptionId, bTopOnly, !bSubscribe);
+}
+
+final simulated function RequestNextRecentRecordsPage()
+{
+    if (!bRecentRecordsSubscribed || bRecentRecordsPagePending || RecentRecordRows.Length >= RecentRecordsTotal) {
+        return;
+    }
+
+    bRecentRecordsPagePending = true;
+    ServerQueryRecentRecords(RecentRecordsSubscriptionId, bRecentRecordsTopOnly, false);
 }
 
 final simulated function int GetRecentRecordsReferenceTimestamp()
@@ -649,84 +660,70 @@ final simulated function int GetRecentRecordsReferenceTimestamp()
     return RecentRecordsServerTimestamp + Max(0, int(Level.TimeSeconds - RecentRecordsServerTimeSeconds));
 }
 
-final function ServerSetRecentRecordsSubscribed(bool bSubscribe, int subscriptionId)
+final function ServerQueryRecentRecords(int subscriptionId, bool bTopOnly, bool bUnsubscribe)
 {
     if (Owner != none && subscriptionId > 0) {
-        OnRecentRecordsSubscription(self, bSubscribe, subscriptionId);
+        OnQueryRecentRecords(self, subscriptionId, bTopOnly, bUnsubscribe);
     }
 }
 
 final simulated function ClientBeginRecentRecords(int subscriptionId, int serverTimestamp)
 {
     if (bRecentRecordsSubscribed && RecentRecordsSubscriptionId == subscriptionId) {
-        PendingRecentRecordRows.Length = 0;
-        bRecentRecordsLoading = true;
         RecentRecordsServerTimestamp = serverTimestamp;
-        if (Level != none) {
-            RecentRecordsServerTimeSeconds = Level.TimeSeconds;
-        }
+        RecentRecordsServerTimeSeconds = Level.TimeSeconds;
     }
 }
 
 final simulated function ClientAddRecentRecord(int subscriptionId, sRecentRecordRow row)
 {
-    if (!bRecentRecordsSubscribed || RecentRecordsSubscriptionId != subscriptionId || row.Sequence <= 0) {
-        return;
-    }
-
-    if (bRecentRecordsLoading) {
-        InsertRecentRecord(PendingRecentRecordRows, row);
-    } else if (InsertRecentRecord(RecentRecordRows, row)) {
-        OnRecentRecordsChanged(row, true);
+    if (bRecentRecordsSubscribed && RecentRecordsSubscriptionId == subscriptionId && bRecentRecordsPagePending) {
+        // The server walks both retained rings from newest to oldest.
+        RecentRecordRows[RecentRecordRows.Length] = row;
     }
 }
 
-final simulated function ClientEndRecentRecords(int subscriptionId)
+final simulated function ClientUpdateRecentRecord(int subscriptionId, sRecentRecordRow row, int total, int evictedSequence)
 {
-    if (!bRecentRecordsSubscribed || RecentRecordsSubscriptionId != subscriptionId || !bRecentRecordsLoading) {
+    local int i;
+
+    if (!bRecentRecordsSubscribed || RecentRecordsSubscriptionId != subscriptionId) {
         return;
     }
 
-    RecentRecordRows = PendingRecentRecordRows;
-    PendingRecentRecordRows.Length = 0;
-    bRecentRecordsLoading = false;
-    bRecentRecordsLoaded = true;
+    if (total > 0) {
+        // A newly accepted record precedes every row in the in-flight page.
+        RecentRecordRows.Insert(0, 1);
+        RecentRecordRows[0] = row;
+        for (i = RecentRecordRows.Length - 1; i > 0 && evictedSequence > 0; --i) {
+            if (RecentRecordRows[i].Sequence == evictedSequence) {
+                RecentRecordRows.Remove(i, 1);
+                break;
+            }
+        }
+        RecentRecordsTotal = total;
+    } else {
+        for (i = 0; i < RecentRecordRows.Length; ++i) {
+            if (RecentRecordRows[i].Sequence == row.Sequence) {
+                RecentRecordRows[i] = row;
+                break;
+            }
+        }
+        if (i == RecentRecordRows.Length) {
+            return;
+        }
+    }
+
     OnRecentRecordsChanged();
 }
 
-private final simulated function bool InsertRecentRecord(out array<sRecentRecordRow> rows, sRecentRecordRow row)
+final simulated function ClientEndRecentRecords(int subscriptionId, int total)
 {
-    local int index, i, count;
-    local bool bTopRecord;
-
-    while (index < rows.Length && rows[index].Sequence > row.Sequence) {
-        ++index;
+    if (bRecentRecordsSubscribed && RecentRecordsSubscriptionId == subscriptionId && bRecentRecordsPagePending) {
+        RecentRecordsTotal = total;
+        bRecentRecordsPagePending = false;
+        OnRecentRecordsChanged();
     }
-    if (index < rows.Length && rows[index].Sequence == row.Sequence) {
-        if (rows[index].Flags == row.Flags && rows[index].MedalMask == row.MedalMask
-            && rows[index].PlayerName == row.PlayerName && rows[index].CountryCode == row.CountryCode) {
-            return false;
-        }
-        rows[index] = row;
-        return true;
-    }
-
-    rows.Insert(index, 1);
-    rows[index] = row;
-
-    // Keep room for recent top records even when personal bests arrive more often.
-    bTopRecord = row.Rank == 1;
-    for (i = 0; i < rows.Length; ++i) {
-        if ((rows[i].Rank == 1) == bTopRecord) {
-            ++count;
-            if (count > RecentRecordLimit) {
-                rows.Remove(i, 1);
-                return i != index;
-            }
-        }
-    }
-
-    return true;
 }
 
 final function ServerRequestMedalTarget(int requestId, int page, byte tier, byte difficulty, bool bPinned)
