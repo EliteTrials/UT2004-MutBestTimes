@@ -11,6 +11,7 @@ struct sPlayerRank
 	var float PointsChange;
 
     var int Stars, MedalCount;
+    var byte MedalMask;
 };
 
 var() array<sPlayerRank> PlayerRanks;

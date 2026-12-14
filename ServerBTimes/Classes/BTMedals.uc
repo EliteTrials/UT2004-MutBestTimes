@@ -14,6 +14,8 @@ enum ERecordMedal
     RM_Dev
 };
 
+var private float DisplayWeights[7];
+
 struct MedalBenchmark
 {
     var int First, Excluded, Count;
@@ -89,6 +91,29 @@ final function int GetPlayerMedalTotal(int playerIndex)
         total += RDat.PlayerMedalTotals[playerIndex].Tiers[i];
     }
     return total;
+}
+
+final function GetFeaturedMedal(int playerIndex, out int count, out byte mask)
+{
+    local int tier, owned;
+    local float score, bestScore;
+
+    count = 0;
+    mask = 0;
+    if (playerIndex < 0 || playerIndex >= RDat.PlayerMedalTotals.Length) {
+        return;
+    }
+
+    // Visit the highest tier first so it wins equal scores.
+    for (tier = ArrayCount(DisplayWeights) - 1; tier >= 0; --tier) {
+        owned = RDat.PlayerMedalTotals[playerIndex].Tiers[tier];
+        score = owned*DisplayWeights[tier];
+        if (score > bestScore) {
+            bestScore = score;
+            count = owned;
+            mask = 1 << tier;
+        }
+    }
 }
 
 final function int GetPlayerMedalTierTotal(int playerIndex, int tierIndex)
@@ -445,6 +470,15 @@ private function int AwardMedals(int mapIndex, int recordIndex)
 
 defaultproperties
 {
+    // Leaderboard display only, Sapphire through Dev.
+    DisplayWeights(0)=0.25
+    DisplayWeights(1)=0.5
+    DisplayWeights(2)=1.0
+    DisplayWeights(3)=1.5
+    DisplayWeights(4)=3.0
+    DisplayWeights(5)=10.0
+    DisplayWeights(6)=20.0
+
     // Sapphire through Gold, capped against the front of the field.
     MedalRules(0)=(Percentile=0.80,PaceLimit=1.80)
     MedalRules(1)=(Percentile=0.65,PaceLimit=1.55)

@@ -134,7 +134,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local float xl, yl, arrowSize, arrowWidth, changeWidth, changeHeight;
     local float CellLeft, CellWidth;
     local float value;
-    local float ratingWidth, ratingHeight, changeX;
+    local float ratingWidth, ratingHeight, changeX, medalWidth;
     local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
     local Color changeColor;
@@ -295,7 +295,16 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         string(Rankings.PlayerRanks[sortItem].Stars), FontScale );
 
-    GetCellLeftWidth( 4, CellLeft, CellWidth );
+    GetCellLeftWidth(4, CellLeft, CellWidth);
+    if (Rankings.PlayerRanks[sortItem].MedalMask != 0) {
+        DrawStyle.TextSize(C, MenuState, string(Rankings.PlayerRanks[sortItem].MedalCount), xl, yl, FontScale);
+        medalWidth = FMin(CellWidth - xl - 10.0, (H - 2.0)*2.0);
+        if (medalWidth > 0.0) {
+            CellWidth -= medalWidth + 6.0;
+            class'BTStaticUtils'.static.DrawRecordMedals(C, Rankings.PlayerRanks[sortItem].MedalMask,
+                CellLeft + CellWidth, Y + 1.0, medalWidth, H - 2.0, class'HUD'.default.WhiteColor);
+        }
+    }
     DrawStyle.FontColors[0] = GetColumnColor( 4 );
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         string(Rankings.PlayerRanks[sortItem].MedalCount), FontScale );
@@ -411,7 +420,7 @@ defaultproperties
     ColumnHeadingHints(1)="Player name."
     ColumnHeadingHints(2)="Performance Rating. A players rating is determined by your best performance on competitive maps that are rated by comparison to other performers."
     ColumnHeadingHints(3)="Stars are the amount of top records a player has, i.e. #1 time."
-    ColumnHeadingHints(4)="Total record medals earned across all maps."
+    ColumnHeadingHints(4)="Shows the medal tier with the highest weighted count across all maps. Higher tiers win ties."
 
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight

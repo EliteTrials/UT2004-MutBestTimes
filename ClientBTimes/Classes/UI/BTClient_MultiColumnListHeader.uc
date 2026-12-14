@@ -1,6 +1,7 @@
 class BTClient_MultiColumnListHeader extends GUIMultiColumnListHeader;
 
 var() array<Material> HeadingIcons;
+var() int MedalStackColumn;
 var private GUIToolTip ColumnToolTip;
 
 function InitComponent(GUIController myController, GUIComponent myOwner)
@@ -114,7 +115,15 @@ function bool InternalOnDraw(Canvas C)
         if (i < HeadingIcons.Length) {
             icon = HeadingIcons[i];
         }
-        if (icon != none && icon.MaterialVSize() > 0) {
+        if (i == MedalStackColumn && i < MyList.ColumnHeadings.Length) {
+            Style.TextSize(C, MSAT_Blurry, MyList.ColumnHeadings[i], measuredWidth, textHeight, FNS_Small);
+            iconWidth = FMin(48.0, textWidth - measuredWidth - 4.0);
+            if (iconWidth >= 24.0) {
+                textWidth -= iconWidth + 4.0;
+                class'BTStaticUtils'.static.DrawRecordMedals(C, 0x3F, x + padding + textWidth + 4.0,
+                    y + 2.0, iconWidth, height - 4.0, class'HUD'.default.WhiteColor, 0, true);
+            }
+        } else if (icon != none && icon.MaterialVSize() > 0) {
             iconHeight = FMin(20.0, height - 4.0);
             iconWidth = iconHeight*icon.MaterialUSize()/icon.MaterialVSize();
             if (textWidth > iconWidth + 14.0 && iconHeight > 0.0) {
@@ -159,6 +168,7 @@ function bool InternalOnDraw(Canvas C)
 
 defaultproperties
 {
+    MedalStackColumn=-1
     Begin Object Class=GUIToolTip Name=oColumnToolTip
         bMultiLine=true
     End Object

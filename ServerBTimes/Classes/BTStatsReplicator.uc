@@ -95,7 +95,7 @@ final function SendPlayerRank( int rankIndex )
     }
     playerRank.Stars = PlayersSource.Player[playerIndex].PLTopRecords[RanksList.RanksTable];
     if (MedalManager != none) {
-        playerRank.MedalCount = MedalManager.GetPlayerMedalTotal(playerIndex);
+        MedalManager.GetFeaturedMedal(playerIndex, playerRank.MedalCount, playerRank.MedalMask);
     }
 
     Client.ClientAddPlayerRank( playerRank );

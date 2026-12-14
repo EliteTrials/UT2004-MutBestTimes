@@ -75,7 +75,7 @@ defaultproperties
         HeadingIcons(1)=none
         HeadingIcons(2)=none
         HeadingIcons(3)=Texture'TopRecordIcon'
-        HeadingIcons(4)=none
+        MedalStackColumn=4
     End Object
     Header=MyHeader
 
