@@ -317,7 +317,7 @@ defaultproperties
 
     Begin Object Class=GUIButton Name=oRestoreButton
         Caption="Restore Checkpoint"
-        StyleName="BTButton"
+        StyleName="BTPrimaryButton"
         FontScale=FNS_Small
         bAutoShrink=false
         bScaleToParent=true

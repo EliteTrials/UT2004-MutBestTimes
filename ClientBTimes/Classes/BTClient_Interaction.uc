@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1008;
+const BTClientBuildRevision = 1038;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -2045,13 +2045,14 @@ private function RenderLevelNotice(
     string detail,
     float opacity,
     optional string keyLabel,
-    optional string alternate)
+    optional string alternate,
+    optional bool bCheckpointNotice)
 {
     local float X, Y, W, H, titleWidth, titleHeight, detailWidth, detailHeight, keyWidth, textWidth;
     local float alternateWidth, alternateHeight, keyHeight;
     local float oldX, oldY, oldYL;
-    local Font oldFont, titleFont;
-    local Color oldColor;
+    local Font oldFont, titleFont, detailFont, keyFont;
+    local Color oldColor, bracketColor;
     local byte oldStyle;
     local bool bOldCenter;
 
@@ -2066,11 +2067,17 @@ private function RenderLevelNotice(
 
     textWidth = FMin(520.0*scale, C.ClipX*0.80) - 28.0*scale;
     titleFont = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, class'UT2MidGameFont'.static.GetMidGameFont(C.SizeX), scale);
+    detailFont = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
+    keyFont = GetScreenFont(C, scale);
+    bracketColor = C.MakeColor(40, 137, 185, 255);
+    if (bCheckpointNotice) {
+        bracketColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+    }
     C.Font = titleFont;
     title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth);
     C.TextSize(title, titleWidth, titleHeight);
 
-    C.Font = GetScreenFont(C, scale);
+    C.Font = keyFont;
     if (keyLabel != "") {
         keyLabel = class'BTStaticUtils'.static.FitMessageText(C, keyLabel, textWidth*0.38);
         C.TextSize(keyLabel, keyWidth, keyHeight);
@@ -2079,8 +2086,8 @@ private function RenderLevelNotice(
         title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth - keyWidth);
         C.TextSize(title, titleWidth, titleHeight);
         titleHeight = FMax(titleHeight, keyHeight);
-        C.Font = GetScreenFont(C, scale);
     }
+    C.Font = detailFont;
     detail = class'BTStaticUtils'.static.FitMessageText(C, detail, textWidth);
     C.TextSize(detail, detailWidth, detailHeight);
     if (alternate != "") {
@@ -2094,31 +2101,18 @@ private function RenderLevelNotice(
     X = (C.ClipX - W)*0.5;
     Y = C.ClipY*0.60 - H*0.5;
     C.Style = 5;
-    C.DrawColor = #0x071A2AF4;
-    C.DrawColor.A = byte(244.0*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-    C.DrawColor = #0x2CCF9AFF;
-    C.DrawColor.A = byte(255.0*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3.0*scale, H, 0, 0, 1, 1);
+    DrawMarkerPanel(C, X, Y, W, H, opacity, bracketColor);
 
     C.Font = titleFont;
     C.DrawColor = #0xF1F6FCFF;
     C.DrawColor.A = byte(255.0*opacity);
     C.SetPos(X + 14.0*scale, Y + 8.0*scale);
     C.DrawTextClipped(title);
-    C.Font = GetScreenFont(C, scale);
+    C.Font = keyFont;
     if (keyLabel != "") {
-        C.DrawColor = #0x1D465FFF;
-        C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + W - keyWidth - 6.0*scale, Y + 6.0*scale);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', keyWidth - 8.0*scale, keyHeight + 4.0*scale, 0, 0, 1, 1);
-        C.DrawColor = #0xF1F6FCFF;
-        C.DrawColor.A = byte(255.0*opacity);
-        C.SetPos(X + W - keyWidth + 2.0*scale, Y + 8.0*scale);
-        C.DrawTextClipped(keyLabel);
+        DrawBracketedKeyHint(C, keyLabel, X + W - keyWidth + 2.0*scale, Y + 8.0*scale, scale, opacity);
     }
+    C.Font = detailFont;
     C.DrawColor = #0xBBD2E4FF;
     C.DrawColor.A = byte(255.0*opacity);
     C.SetPos(X + 14.0*scale, Y + titleHeight + 13.0*scale);
@@ -2137,6 +2131,126 @@ private function RenderLevelNotice(
     C.bCenter = bOldCenter;
 }
 
+private function DrawMarkerPanel(Canvas C, float X, float Y, float W, float H, float opacity, Color bracketColor)
+{
+    local float oldX, oldY, oldYL;
+    local byte oldStyle;
+    local Color oldColor;
+
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+
+    C.Style = 5;
+    C.DrawColor = #0x071A2AF4;
+    C.DrawColor.A = byte(244.0*opacity);
+    C.SetPos(X, Y);
+    C.DrawTileClipped(Texture'ButtonFade', W, H, 0, 0, 512, 64);
+    DrawFrameCornerBrackets(C, X, Y, W, H, bracketColor, opacity);
+
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
+private function DrawFrameCornerBrackets(Canvas C, float X, float Y, float W, float H, Color bracketColor, float opacity)
+{
+    local float cornerSize, thickness, outset, outerWidth, outerHeight;
+    local float oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local byte oldStyle;
+    local Color oldColor;
+
+    cornerSize = FClamp(W*0.02, 18.0, 30.0);
+    thickness = 2.0;
+    outset = thickness;
+    outerWidth = W + 2.0*outset;
+    outerHeight = H + 2.0*outset;
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+
+    C.SetOrigin(X - outset, Y - outset);
+    C.SetClip(outerWidth, outerHeight);
+    C.Style = 5;
+    C.DrawColor = bracketColor;
+    C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
+    C.SetPos(0.0, 0.0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cornerSize, thickness, 0, 0, 1, 1);
+    C.SetPos(0.0, 0.0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, cornerSize, 0, 0, 1, 1);
+    C.SetPos(outerWidth - cornerSize, outerHeight - thickness);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cornerSize, thickness, 0, 0, 1, 1);
+    C.SetPos(outerWidth - thickness, outerHeight - cornerSize);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, cornerSize, 0, 0, 1, 1);
+
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
+private function DrawBracketedKeyHint(Canvas C, string label, float X, float Y, float scale, float opacity)
+{
+    local string leftBracket, word, rightBracket;
+    local float leftWidth, wordWidth, rightWidth, leftHeight, wordHeight, rightHeight, textHeight, tileWidth;
+    local float oldX, oldY, oldYL;
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (Len(label) >= 2 && Left(label, 1) == "[" && Right(label, 1) == "]") {
+        leftBracket = Left(label, 1);
+        word = Mid(label, 1, Len(label) - 2);
+        rightBracket = Right(label, 1);
+    } else {
+        word = label;
+    }
+
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldYL = C.CurYL;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.TextSize(leftBracket, leftWidth, leftHeight);
+    C.TextSize(word, wordWidth, wordHeight);
+    C.TextSize(rightBracket, rightWidth, rightHeight);
+    textHeight = FMax(leftHeight, FMax(wordHeight, rightHeight));
+    tileWidth = leftWidth + wordWidth + rightWidth + 16.0*scale;
+
+    C.Style = 5;
+    C.DrawColor = C.MakeColor(29, 70, 95, byte(255.0*opacity));
+    C.SetPos(X - 8.0*scale, Y - 2.0*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', tileWidth, textHeight + 4.0*scale, 0, 0, 1, 1);
+
+    C.DrawColor = C.MakeColor(241, 246, 252, byte(255.0*opacity));
+    C.SetPos(X, Y);
+    C.DrawTextClipped(leftBracket);
+    C.DrawColor = C.MakeColor(232, 181, 72, byte(255.0*opacity));
+    C.SetPos(X + leftWidth, Y);
+    C.DrawTextClipped(word);
+    C.DrawColor = C.MakeColor(241, 246, 252, byte(255.0*opacity));
+    C.SetPos(X + leftWidth + wordWidth, Y);
+    C.DrawTextClipped(rightBracket);
+
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.CurYL = oldYL;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
 private function float GetWorldMarkerOpacity(float viewerDistance, float cameraDistance)
 {
     return FMin(FClamp((viewerDistance - 24.0)/104.0, 0.0, 1.0),
@@ -2147,26 +2261,29 @@ private function RenderLevelMarker(
     Canvas C,
     vector screen,
     string title,
-    bool bActive,
     float opacity,
     float scale,
     optional string useHint)
 {
     local float X, Y, W, H, textWidth, textHeight, iconSize, oldX, oldY, oldYL, hintWidth, unused;
     local byte oldStyle;
-    local Color oldColor, accent;
+    local Font oldFont;
+    local Color oldColor;
     local bool bOldCenter;
 
     if (screen.X < 8.0 || screen.X > C.ClipX - 8.0 || screen.Y > C.ClipY - 4.0) {
         return;
     }
 
+    oldFont = C.Font;
+    C.Font = GetScreenFont(C, scale);
     if (useHint != "") {
         C.TextSize(useHint, hintWidth, unused);
-        hintWidth += 12.0*scale;
+        hintWidth += 24.0*scale;
     }
     title = class'BTStaticUtils'.static.FitMessageText(C, title, FMin(264.0*scale, C.ClipX*0.4) - 36.0*scale - hintWidth);
     if (title == "") {
+        C.Font = oldFont;
         return;
     }
 
@@ -2177,6 +2294,7 @@ private function RenderLevelMarker(
     X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
     Y = screen.Y - H - 12.0*scale;
     if (Y < 6.0) {
+        C.Font = oldFont;
         return;
     }
 
@@ -2189,19 +2307,9 @@ private function RenderLevelMarker(
     C.bCenter = false;
     C.Style = 5;
 
-    accent = #0x55B2D3FF;
-    if (bActive) {
-        accent = #0x2CCF9AFF;
-    }
+    DrawMarkerPanel(C, X, Y, W, H, opacity, C.MakeColor(40, 137, 185, 255));
 
-    C.DrawColor = #0x071A2AED;
-    C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-    C.DrawColor = accent;
-    C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, H, 0, 0, 1, 1);
+    C.DrawColor = C.MakeColor(232, 181, 72, byte(255.0*opacity));
     C.SetPos(screen.X - scale, Y + H);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, 10.0*scale, 0, 0, 1, 1);
     C.SetPos(screen.X - 2.0*scale, screen.Y - 2.0*scale);
@@ -2216,10 +2324,8 @@ private function RenderLevelMarker(
     C.SetPos(X + 14.0*scale + iconSize, Y + (H - textHeight)*0.5);
     C.DrawTextClipped(title);
     if (useHint != "") {
-        C.DrawColor = accent;
-        C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - hintWidth + 4.0*scale, Y + (H - textHeight)*0.5);
-        C.DrawTextClipped(useHint);
+        DrawBracketedKeyHint(C, useHint, X + W - hintWidth + 8.0*scale,
+            Y + (H - textHeight)*0.5, scale, opacity);
     }
 
     C.CurX = oldX;
@@ -2227,6 +2333,7 @@ private function RenderLevelMarker(
     C.CurYL = oldYL;
     C.Style = oldStyle;
     C.DrawColor = oldColor;
+    C.Font = oldFont;
     C.bCenter = bOldCenter;
 }
 
@@ -2293,9 +2400,9 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
         levelTitle = class'BTStaticUtils'.static.FormatTrialLevelTitle(level.GetLevelName());
         if (bShowLocalHints && VSize(level.MyTeleporter.Location - player.Pawn.Location) < MaxLevelInfoDistance) {
             UpdateLevelUseKey(player, player.Level.TimeSeconds);
-            RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale, LevelUseKey);
+            RenderLevelMarker(C, screen, levelTitle, opacity, scale, LevelUseKey);
         } else {
-            RenderLevelMarker(C, screen, levelTitle, level == ActiveLevel, opacity, scale);
+            RenderLevelMarker(C, screen, levelTitle, opacity, scale);
         }
     }
 
@@ -2362,7 +2469,8 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
         UpdateLevelUseKey(player, now);
         if (LevelUseKey != "") {
             bLevelPodNoticePending = false;
-            RenderLevelNotice(C, scale, "Saved checkpoint", "Open checkpoint menu", 1.0, LevelUseKey);
+            RenderLevelNotice(C, scale, "Saved checkpoint", "Open checkpoint menu", 1.0,
+                LevelUseKey, "", true);
             return;
         }
     }
@@ -2416,10 +2524,10 @@ private function RenderCheckpointMarker(
     local float X, Y, W, H, textWidth, textHeight, statusWidth, statusHeight;
     local float deleteWidth, deleteHeight, useWidth, useHeight, contentX, contentWidth;
     local float iconSize, discSize, leaderHeight, countWidth, countHeight, textY, oldX, oldY, oldYL;
-    local float titleMaxWidth, statusMaxWidth;
+    local float titleMaxWidth, statusMaxWidth, titleRowWidth;
     local byte oldStyle;
     local Font oldFont, titleFont, hintFont;
-    local Color oldColor, accent;
+    local Color oldColor;
     local bool bOldCenter;
 
     if (checkpointInfo == none || screen.X < 8.0 || screen.X > C.ClipX - 8.0 || screen.Y > C.ClipY - 4.0) {
@@ -2427,14 +2535,17 @@ private function RenderCheckpointMarker(
     }
 
     title = "Checkpoint";
+    if (checkpointInfo.bCheckpointPractice) {
+        title = "Practice";
+    }
     if (checkpointInfo.CheckpointNumber > 0) {
         title @= "#" $ checkpointInfo.CheckpointNumber;
     }
     statusText = "Checkpoint active";
     if (checkpointInfo.bCheckpointPractice) {
-        statusText = "Practice: no records or triggers";
+        statusText = "No records or triggers";
         if (checkpointInfo.bCheckpointWillRespawn) {
-            statusText = "Practice respawn here";
+            statusText = "Respawn here";
         }
     } else if (checkpointInfo.CheckpointLivesRemaining == 0) {
         statusText = "Checkpoint depleted";
@@ -2442,10 +2553,13 @@ private function RenderCheckpointMarker(
         statusText = "Respawn here on elimination";
     }
     if (SpectatedClient == MRI.CR) {
-        deleteHint = "Delete: clear";
+        deleteHint = "[Delete]";
     }
     if (useKey != "") {
         useHint = useKey;
+    }
+    if (useHint != "") {
+        deleteHint = "";
     }
     if (checkpointInfo.bCheckpointHasLocation || checkpointInfo.bCheckpointPractice
         || checkpointInfo.CheckpointNumber > 0 || checkpointInfo.CheckpointUses > 0) {
@@ -2475,7 +2589,7 @@ private function RenderCheckpointMarker(
     contentX = 14.0*scale + iconSize;
     contentWidth = W - contentX - 12.0*scale;
 
-    C.Font = hintFont;
+    C.Font = titleFont;
     deleteHint = class'BTStaticUtils'.static.FitMessageText(C, deleteHint, contentWidth*0.42);
     C.TextSize(deleteHint, deleteWidth, deleteHeight);
     useHint = class'BTStaticUtils'.static.FitMessageText(C, useHint, contentWidth*0.42);
@@ -2484,9 +2598,9 @@ private function RenderCheckpointMarker(
     C.Font = titleFont;
     titleMaxWidth = contentWidth;
     if (useWidth > 0.0) {
-        titleMaxWidth -= useWidth + 10.0*scale;
+        titleMaxWidth -= useWidth + 26.0*scale;
     } else if (deleteWidth > 0.0) {
-        titleMaxWidth -= deleteWidth + 10.0*scale;
+        titleMaxWidth -= deleteWidth + 26.0*scale;
     }
     title = class'BTStaticUtils'.static.FitMessageText(C, title, titleMaxWidth);
     C.TextSize(title, textWidth, textHeight);
@@ -2494,12 +2608,16 @@ private function RenderCheckpointMarker(
 
     C.Font = hintFont;
     statusMaxWidth = contentWidth;
-    if (useWidth > 0.0) {
-        statusMaxWidth -= deleteWidth + 10.0*scale;
-    }
     statusText = class'BTStaticUtils'.static.FitMessageText(C, statusText, statusMaxWidth);
     C.TextSize(statusText, statusWidth, statusHeight);
-    H = FMax(40.0*scale, textHeight + statusHeight + 12.0*scale);
+    titleRowWidth = textWidth;
+    if (useWidth > 0.0) {
+        titleRowWidth += useWidth + 24.0*scale;
+    } else if (deleteWidth > 0.0) {
+        titleRowWidth += deleteWidth + 24.0*scale;
+    }
+    W = FMin(W, contentX + FMax(titleRowWidth, statusWidth) + 12.0*scale);
+    H = FMax(40.0*scale, textHeight + statusHeight + 15.0*scale);
     X = FClamp(screen.X - W*0.5, 6.0, C.ClipX - W - 6.0);
     Y = screen.Y - H - 6.0*scale - discSize;
     if (Y < 6.0) {
@@ -2513,24 +2631,13 @@ private function RenderCheckpointMarker(
         return;
     }
 
-    textY = Y + (H - textHeight - statusHeight)*0.5 - scale;
-    accent = #0x2CCF9AFF;
-    if (checkpointInfo.bCheckpointPractice) {
-        accent = #0xFFD17CFF;
-    }
-
+    textY = Y + (H - textHeight - statusHeight - 5.0*scale)*0.5;
     C.bCenter = false;
     C.Style = 5;
-    C.DrawColor = #0x071A2A99;
-    C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H, 0, 0, 1, 1);
-    C.DrawColor = accent;
-    C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, H, 0, 0, 1, 1);
+    DrawMarkerPanel(C, X, Y, W, H, opacity, class'BTClient_Resources'.default.CheckpointDiscColor);
 
     leaderHeight = FMax(0.0, screen.Y - discSize*0.5 - (Y + H));
+    C.DrawColor = C.MakeColor(232, 181, 72, byte(255.0*opacity));
     C.SetPos(screen.X - scale, Y + H);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, leaderHeight, 0, 0, 1, 1);
 
@@ -2561,26 +2668,20 @@ private function RenderCheckpointMarker(
     C.SetPos(X + contentX, textY);
     C.DrawTextClipped(title);
 
-    C.Font = hintFont;
+    C.Font = titleFont;
     if (deleteHint != "") {
-        C.DrawColor = #0x55BFDFFF;
-        C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        if (useHint != "") {
-            C.SetPos(X + W - deleteWidth - 10.0*scale, textY + textHeight + 2.0*scale + (statusHeight - deleteHeight)*0.5);
-        } else {
-            C.SetPos(X + W - deleteWidth - 10.0*scale, textY + (textHeight - deleteHeight)*0.5);
-        }
-        C.DrawTextClipped(deleteHint);
+        DrawBracketedKeyHint(C, deleteHint, X + contentX + textWidth + 16.0*scale,
+            textY + (textHeight - deleteHeight)*0.5, scale, opacity);
     }
+    C.Font = hintFont;
     C.DrawColor = #0xBBD2E4FF;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-    C.SetPos(X + contentX, textY + textHeight + 2.0*scale);
+    C.SetPos(X + contentX, textY + textHeight + 5.0*scale);
     C.DrawTextClipped(statusText);
     if (useHint != "") {
-        C.DrawColor = #0x55BFDFFF;
-        C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
-        C.SetPos(X + W - useWidth - 10.0*scale, textY + (textHeight - useHeight)*0.5);
-        C.DrawTextClipped(useHint);
+        C.Font = titleFont;
+        DrawBracketedKeyHint(C, useHint, X + contentX + textWidth + 16.0*scale,
+            textY + (textHeight - useHeight)*0.5, scale, opacity);
     }
 
     C.CurX = oldX;
@@ -2795,11 +2896,14 @@ private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplicat
     local bool bScroll, bOldCenter, bOldForceAlpha;
     local byte oldStyle;
     local Color oldColor;
+    local Font oldFont;
     local string title;
 
     title = client.Title;
+    oldFont = C.Font;
+    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetFontSize(C), scale, -1);
     C.TextSize(title, textWidth, height);
-    width = FMin(FMax(120.0*scale, textWidth), FMin(280.0*scale, C.ClipX*0.4));
+    width = FMin(FMax(120.0*scale, textWidth), FMin(420.0*scale, C.ClipX*0.45));
     bScroll = client.PersonalTitleEffectType == TET_Scroll && textWidth > width;
     x = screen.X - width*0.5;
     y = screen.Y - height*0.5;
@@ -2845,6 +2949,7 @@ private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplicat
     C.DrawColor = oldColor;
     C.bForceAlpha = bOldForceAlpha;
     C.bCenter = bOldCenter;
+    C.Font = oldFont;
     C.SetPos(oldX, oldY);
     C.CurYL = oldYL;
 }
@@ -4063,6 +4168,9 @@ private function float RenderCheckpointWidget(Canvas C, float drawY, bool bShowR
         || checkpointInfo.bCheckpointPractice
         || checkpointInfo.bCheckpointWillRespawn
         || checkpointInfo.CheckpointUses > 0)) {
+        if (checkpointInfo.bCheckpointPractice) {
+            label = "Practice";
+        }
         if (checkpointInfo.CheckpointLivesRemaining >= 0) {
             if (checkpointInfo.CheckpointLivesRemaining == 0) {
                 label = "Checkpoint depleted";

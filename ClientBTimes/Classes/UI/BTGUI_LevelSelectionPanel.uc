@@ -1391,7 +1391,7 @@ defaultproperties
     Begin Object Class=GUIButton Name=oPlayButton
         Caption="Play Level"
         Hint="Enter the selected level. You can also double click its card or press Enter on it."
-        StyleName="BTButton"
+        StyleName="BTPrimaryButton"
         FontScale=FNS_Small
         bAutoShrink=false
         bVisible=false
