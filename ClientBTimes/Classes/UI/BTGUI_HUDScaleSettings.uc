@@ -93,6 +93,7 @@ defaultproperties
         WinTop=0.092
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -108,6 +109,7 @@ defaultproperties
         WinTop=0.287
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -123,6 +125,7 @@ defaultproperties
         WinTop=0.287
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -138,6 +141,7 @@ defaultproperties
         WinTop=0.377
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -153,6 +157,7 @@ defaultproperties
         WinTop=0.377
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -168,6 +173,7 @@ defaultproperties
         WinTop=0.467
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -183,6 +189,7 @@ defaultproperties
         WinTop=0.467
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -198,6 +205,7 @@ defaultproperties
         WinTop=0.557
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -213,6 +221,7 @@ defaultproperties
         WinTop=0.557
         WinWidth=0.459
         WinHeight=0.060
+        FontScale=FNS_Small
         CaptionWidth=0.72
         MinValue=50
         MaxValue=200
@@ -221,7 +230,7 @@ defaultproperties
     End Object
     ScoreboardHUDScale=oScoreboardHUDScale
 
-    Begin Object Class=moCheckBox Name=oShowRecordIcons
+    Begin Object Class=BTGUI_SmallCheckBox Name=oShowRecordIcons
         Caption="Show Record Medals"
         Hint="Show medals and record indicators. Ghost race rows always keep their ghost icon."
         WinTop=0.678
@@ -233,7 +242,7 @@ defaultproperties
     End Object
     ShowRecordIcons=oShowRecordIcons
 
-    Begin Object Class=moCheckBox Name=oShowRecordDeltas
+    Begin Object Class=BTGUI_SmallCheckBox Name=oShowRecordDeltas
         Caption="Show Record Deltas"
         Hint="Show time differences for other records. Your personal best and first place always keep their deltas."
         WinTop=0.678
@@ -245,7 +254,7 @@ defaultproperties
     End Object
     ShowRecordDeltas=oShowRecordDeltas
 
-    Begin Object Class=moCheckBox Name=oShowPersonalBestNeighbors
+    Begin Object Class=BTGUI_SmallCheckBox Name=oShowPersonalBestNeighbors
         Caption="Show Records Around Personal Best"
         Hint="Show the records immediately above and below your personal best in the HUD."
         WinTop=0.735
@@ -257,7 +266,7 @@ defaultproperties
     End Object
     ShowPersonalBestNeighbors=oShowPersonalBestNeighbors
 
-    Begin Object Class=moCheckBox Name=oShowHUDRecordDeltas
+    Begin Object Class=BTGUI_SmallCheckBox Name=oShowHUDRecordDeltas
         Caption="Show HUD Record Gaps"
         Hint="Compare top records to first place and nearby records to your personal best."
         WinTop=0.792

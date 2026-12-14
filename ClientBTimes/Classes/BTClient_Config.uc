@@ -6,7 +6,7 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 1.8;
+const CONFIG_VERSION = 2.1;
 const MinHUDScale = 0.5;
 const MaxHUDScale = 2.0;
 
@@ -24,7 +24,10 @@ var globalconfig float
     WorldMarkersHUDScale,
     NotificationsHUDScale,
     StatusHUDScale,
-    ScoreboardHUDScale;
+    ScoreboardHUDScale,
+    GhostFadeDistance,
+    GhostFadeTransitionDistance,
+    GhostOpacityScaling;
 
 var() globalconfig
     bool
@@ -39,6 +42,7 @@ var() globalconfig
     bDisplayFullTime,
     bProfesionalMode,
     bAutoBehindView,
+    bGhostPulsing,
     bNoTrailers,
     bRenderPathTimers,
     bRenderPathTimerIndex,
@@ -112,6 +116,19 @@ private static function PatchSavedData( BTClient_Config cfg )
     if (cfg.SavedWithVersion < 1.8 && cfg.BestTimesHUDScale == default.BestTimesHUDScale) {
         cfg.BestTimesHUDScale = ClampHUDScale(1.0 + (cfg.ScreenFontSize - 1)*0.15);
     }
+
+    if (cfg.SavedWithVersion < 1.9) {
+        cfg.GhostFadeDistance = default.GhostFadeDistance;
+    }
+
+    if (cfg.SavedWithVersion < 2.0) {
+        cfg.GhostOpacityScaling = default.GhostOpacityScaling;
+        cfg.bGhostPulsing = default.bGhostPulsing;
+    }
+
+    if (cfg.SavedWithVersion < 2.1) {
+        cfg.GhostFadeTransitionDistance = default.GhostFadeTransitionDistance;
+    }
 }
 
 static final function float ClampHUDScale(float scale)
@@ -170,6 +187,10 @@ final function ResetSavedData()
     NotificationsHUDScale           = default.NotificationsHUDScale;
     StatusHUDScale                  = default.StatusHUDScale;
     ScoreboardHUDScale              = default.ScoreboardHUDScale;
+    GhostFadeDistance               = default.GhostFadeDistance;
+    GhostFadeTransitionDistance     = default.GhostFadeTransitionDistance;
+    GhostOpacityScaling             = default.GhostOpacityScaling;
+    bGhostPulsing                   = default.bGhostPulsing;
     bPlayTickSounds                 = default.bPlayTickSounds;
     bShowZoneActors                 = default.bShowZoneActors;
     bShowGhostMarkerArrows          = default.bShowGhostMarkerArrows;
@@ -219,6 +240,10 @@ defaultproperties
     NotificationsHUDScale=1.0
     StatusHUDScale=1.0
     ScoreboardHUDScale=1.0
+    GhostFadeDistance=16.0
+    GhostFadeTransitionDistance=256.0
+    GhostOpacityScaling=0.5
+    bGhostPulsing=true
 
     bBaseTimeLeftOnPersonal=true
     bTimeCountDown=true

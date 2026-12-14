@@ -92,6 +92,10 @@ done
 for texture_name in CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon CompetitorAccoladesIcon CompetitorLockerIcon MedalChallengesIcon TrialActionIcon TrialActionIcons MapVoteTierIcon; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
+mkdir -p "$build_dir/Resources/Ghost"
+for texture_name in Face01235_Black Face4_BillyDotOutline; do
+    cp -f "$project_dir/Resources/Ghost/$texture_name.tga" "$build_dir/Resources/Ghost/$texture_name.tga"
+done
 
 mkdir -p "$build_dir/Classes"
 rm -f "$build_dir/Classes/"*.uc "$build_dir/Classes/"*.uci

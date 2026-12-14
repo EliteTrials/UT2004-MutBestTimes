@@ -124,3 +124,4 @@ The resulting `out/` directory uses the UT2004 installation layout: `System/` co
 * [Marco](https://github.com/Marco888) a.k.a **.:..:** for developing the original `bTimesMute` circa 2005; single-top-time per RTR map, a message showdown leaderboard of players with the most accumulated points (5 points for top record), and the ghost prototype.
 * [elmuerte](https://github.com/elmuerte) for the [LibHTTP4.u](https://github.com/elmuerte/UE2-LibHTTP) package.
 * Štefan 'Ktj' Kunstelj for developing the Player ELO rating algorithm (BTRanks.uc which implements this algorithm)
+* Haydon Jamieson for providing the Ghost's edge highlight materials.

@@ -653,6 +653,7 @@ private function ShowCompetitorPanel(class<GUITabPanel> panelClass)
 private function TickProMode()
 {
     local xPawn p;
+    local BTClient_Ghost ghost;
 
     foreach ViewportOwner.Actor.DynamicActors( class'xPawn', p )
     {
@@ -668,6 +669,23 @@ private function TickProMode()
                 p.SoundVolume = p.default.SoundVolume;
                 p.bHidden = false;
             }
+            ghost = BTClient_Ghost(p);
+            if (ghost != none) {
+                ghost.bHiddenByProMode = false;
+            }
+            continue;
+        }
+
+        ghost = BTClient_Ghost(p);
+        if (ghost != none && ghost.ReplayRequester == ViewportOwner.Actor.PlayerReplicationInfo
+            && !ghost.bWatchReplay) {
+            if (ghost.bHiddenByProMode) {
+                if (ghost.Health > 0) {
+                    ghost.SoundVolume = ghost.default.SoundVolume;
+                    ghost.bHidden = false;
+                }
+                ghost.bHiddenByProMode = false;
+            }
             continue;
         }
 
@@ -675,12 +693,18 @@ private function TickProMode()
         {
             p.SoundVolume = 0;
             p.bHidden = true;
+            if (ghost != none) {
+                ghost.bHiddenByProMode = true;
+            }
             bPromodeWasPerformed = true;
         }
         else if( !BTConfig.bProfesionalMode && bPromodeWasPerformed )
         {
             p.SoundVolume = p.default.SoundVolume;
             p.bHidden = false;
+            if (ghost != none) {
+                ghost.bHiddenByProMode = false;
+            }
         }
     }
 

@@ -116,6 +116,11 @@ for %%T in (CompetitorDossierIcon CompetitorSettingsIcon CompetitorTrophyIcon Co
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )
+if not exist "..\..\%compiledPackageName%\Resources\Ghost" mkdir "..\..\%compiledPackageName%\Resources\Ghost"
+for %%T in (Face01235_Black Face4_BillyDotOutline) do (
+    copy /Y "Resources\Ghost\%%T.tga" "..\..\%compiledPackageName%\Resources\Ghost\%%T.tga" >NUL
+    if errorlevel 1 exit /b 1
+)
 
 if not exist "..\..\%compiledPackageName%\Classes" (
     mkdir "..\..\%compiledPackageName%\Classes"

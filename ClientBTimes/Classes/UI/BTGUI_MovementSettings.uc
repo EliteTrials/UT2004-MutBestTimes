@@ -69,7 +69,7 @@ defaultproperties
     End Object
     SpeedHeading=oSpeedHeading
 
-    Begin Object Class=moCheckBox Name=DisplaySpeed
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplaySpeed
         WinTop=0.085
         WinLeft=0.014
         WinWidth=0.467
@@ -81,7 +81,7 @@ defaultproperties
     End Object
     cb_DisplaySpeed=DisplaySpeed
 
-    Begin Object Class=moCheckBox Name=DisplaySpeedZUnit
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplaySpeedZUnit
         WinTop=0.145
         WinLeft=0.014
         WinWidth=0.467
@@ -93,7 +93,7 @@ defaultproperties
     End Object
     cb_DisplaySpeedZUnit=DisplaySpeedZUnit
 
-    Begin Object Class=moCheckBox Name=DisplaySpeedDeltas
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplaySpeedDeltas
         WinTop=0.205
         WinLeft=0.014
         WinWidth=0.467
@@ -116,7 +116,7 @@ defaultproperties
     End Object
     JumpHeading=oJumpHeading
 
-    Begin Object Class=moCheckBox Name=DisplayJumpTiming
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayJumpTiming
         WinTop=0.380
         WinLeft=0.014
         WinWidth=0.467
@@ -128,7 +128,7 @@ defaultproperties
     End Object
     cb_DisplayJumpTiming=DisplayJumpTiming
 
-    Begin Object Class=moCheckBox Name=ShowDoubleJumpWindow
+    Begin Object Class=BTGUI_SmallCheckBox Name=ShowDoubleJumpWindow
         WinTop=0.440
         WinLeft=0.014
         WinWidth=0.467
@@ -140,7 +140,7 @@ defaultproperties
     End Object
     cb_ShowDoubleJumpWindow=ShowDoubleJumpWindow
 
-    Begin Object Class=moCheckBox Name=DisplayLandingDistance
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayLandingDistance
         WinTop=0.500
         WinLeft=0.014
         WinWidth=0.467
@@ -163,7 +163,7 @@ defaultproperties
     End Object
     DodgeHeading=oDodgeHeading
 
-    Begin Object Class=moCheckBox Name=DisplayDodgeTiming
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayDodgeTiming
         WinTop=0.085
         WinLeft=0.519
         WinWidth=0.467
@@ -175,7 +175,7 @@ defaultproperties
     End Object
     cb_DisplayDodgeTiming=DisplayDodgeTiming
 
-    Begin Object Class=moCheckBox Name=DodgeTimerAboveSpeed
+    Begin Object Class=BTGUI_SmallCheckBox Name=DodgeTimerAboveSpeed
         WinTop=0.145
         WinLeft=0.519
         WinWidth=0.467
@@ -187,7 +187,7 @@ defaultproperties
     End Object
     cb_DodgeTimerAboveSpeed=DodgeTimerAboveSpeed
 
-    Begin Object Class=moCheckBox Name=ShowDodgeDirectionalArrows
+    Begin Object Class=BTGUI_SmallCheckBox Name=ShowDodgeDirectionalArrows
         WinTop=0.205
         WinLeft=0.519
         WinWidth=0.467
@@ -210,7 +210,7 @@ defaultproperties
     End Object
     WeaponHeading=oWeaponHeading
 
-    Begin Object Class=moCheckBox Name=DisplayFireRate
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayFireRate
         WinTop=0.380
         WinLeft=0.519
         WinWidth=0.467

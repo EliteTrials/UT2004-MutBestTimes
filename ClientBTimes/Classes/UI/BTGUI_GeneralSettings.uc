@@ -6,7 +6,6 @@ var private automated GUILabel ToggleKeyLabel;
 
 var private automated moCheckBox
     cb_ShowZoneActors,
-    cb_ShowGhostMarkerArrows,
     cb_FadeTextColors,
     cb_OIF,
     cb_OTied,
@@ -17,8 +16,6 @@ var private automated moCheckBox
     cb_DFT,
     cb_PM,
     cb_ABV,
-    cb_RenderPathTimers,
-    cb_RenderPathTimerIndexes,
     cb_DisplayPlayerExperience;
 
 var private automated GUIEditBox eb_ToggleKey;
@@ -40,7 +37,6 @@ function InternalOnChange(GUIComponent sender)
 final function LoadBTConfig(BTClient_Config btConfig)
 {
     cb_ShowZoneActors.Checked( btConfig.bShowZoneActors );
-    cb_ShowGhostMarkerArrows.Checked(btConfig.bShowGhostMarkerArrows);
     cb_FadeTextColors.Checked( btConfig.bFadeTextColors );
     cb_OIF.Checked( btConfig.bPlayMissedCue );
     cb_OTied.Checked(btConfig.bPlayTiedCue);
@@ -54,15 +50,12 @@ final function LoadBTConfig(BTClient_Config btConfig)
 
     eb_ToggleKey.SetText( class'Interactions'.static.GetFriendlyName( btConfig.RankingTableKey ) );
 
-    cb_RenderPathTimers.Checked( btConfig.bRenderPathTimers );
-    cb_RenderPathTimerIndexes.Checked( btConfig.bRenderPathTimerIndex );
     cb_DisplayPlayerExperience.Checked(btConfig.bDisplayPlayerExperience);
 }
 
 final function SaveBTConfig(BTClient_Config btConfig)
 {
     btConfig.bShowZoneActors = cb_ShowZoneActors.IsChecked();
-    btConfig.bShowGhostMarkerArrows = cb_ShowGhostMarkerArrows.IsChecked();
     btConfig.bFadeTextColors = cb_FadeTextColors.IsChecked();
     btConfig.bPlayMissedCue = cb_OIF.IsChecked();
     btConfig.bPlayTiedCue = cb_OTied.IsChecked();
@@ -74,8 +67,6 @@ final function SaveBTConfig(BTClient_Config btConfig)
     btConfig.bProfesionalMode = cb_PM.IsChecked();
     btConfig.bAutoBehindView = cb_ABV.IsChecked();
     btConfig.RankingTableKey = class'BTClient_Config'.static.ConvertToKey(eb_ToggleKey.GetText());
-    btConfig.bRenderPathTimers = cb_RenderPathTimers.IsChecked();
-    btConfig.bRenderPathTimerIndex = cb_RenderPathTimerIndexes.IsChecked();
     btConfig.bDisplayPlayerExperience = cb_DisplayPlayerExperience.IsChecked();
 }
 
@@ -86,17 +77,17 @@ defaultproperties
         WinLeft=0.000
         WinTop=0.015
         WinWidth=0.495
-        WinHeight=0.420
+        WinHeight=0.330
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     TimersHeading=oTimersHeading
 
-    Begin Object Class=moCheckBox Name=TimeCountDown
+    Begin Object Class=BTGUI_SmallCheckBox Name=TimeCountDown
         WinTop=0.085
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Countdown Timer"
         Hint="Show the remaining time to the map's best time, or your personal best on solo trials when enabled below."
         bAutoSizeCaption=true
@@ -104,11 +95,11 @@ defaultproperties
     End Object
     cb_TimeCountDown=TimeCountDown
 
-    Begin Object class=moCheckBox name=PT
-        WinTop=0.132
+    Begin Object Class=BTGUI_SmallCheckBox Name=PT
+        WinTop=0.145
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Use Personal Best as Target"
         Hint="When Countdown Timer is enabled, count down to your personal best on any trial where you have one; otherwise show elapsed time."
         bAutoSizeCaption=True
@@ -116,11 +107,11 @@ defaultproperties
     End Object
     cb_PT=PT
 
-    Begin Object class=moCheckBox name=DFT
-        WinTop=0.179
+    Begin Object Class=BTGUI_SmallCheckBox Name=DFT
+        WinTop=0.205
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Render Full Timer"
         Hint="Show hours even when zero, for example 00:00:10.410 for records."
         bAutoSizeCaption=True
@@ -128,11 +119,11 @@ defaultproperties
     End Object
     cb_DFT=DFT
 
-    Begin Object class=moCheckBox name=FadeTextColors
-        WinTop=0.226
+    Begin Object Class=BTGUI_SmallCheckBox Name=FadeTextColors
+        WinTop=0.265
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Animate Timer Colors"
         Hint="Timer colors will be animated"
         bAutoSizeCaption=True
@@ -140,58 +131,22 @@ defaultproperties
     End Object
     cb_FadeTextColors=FadeTextColors
 
-    Begin Object class=moCheckBox name=cbRenderPathTimers
-        WinTop=0.273
-        WinLeft=0.014
-        WinWidth=0.467
-        WinHeight=0.043
-        Caption="Draw Path Timers"
-        Hint="Path Timers of the #1 Ghost's path will be drawn"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_RenderPathTimers=cbRenderPathTimers
-
-    Begin Object class=moCheckBox name=cbRenderPathTimerIndex
-        WinTop=0.320
-        WinLeft=0.014
-        WinWidth=0.467
-        WinHeight=0.043
-        Caption="Draw Path Timer Index"
-        Hint="Path Timers will be drawn with their index number next to its time"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_RenderPathTimerIndexes=cbRenderPathTimerIndex
-
-    Begin Object class=moCheckBox name=ShowGhostMarkerArrows
-        WinTop=0.367
-        WinLeft=0.014
-        WinWidth=0.467
-        WinHeight=0.043
-        Caption="Draw Path Timer Directional Arrows"
-        Hint="Show the direction of travel above ghost path timers"
-        bAutoSizeCaption=True
-        OnChange=InternalOnChange
-    End Object
-    cb_ShowGhostMarkerArrows=ShowGhostMarkerArrows
-
     Begin Object Class=BTGUI_SectionPanel Name=oDisplayHeading
         Caption="DISPLAY"
         WinLeft=0.000
-        WinTop=0.450
+        WinTop=0.365
         WinWidth=0.495
-        WinHeight=0.185
+        WinHeight=0.205
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     DisplayHeading=oDisplayHeading
 
-    Begin Object class=moCheckBox name=ShowZoneActors
-        WinTop=0.520
+    Begin Object Class=BTGUI_SmallCheckBox Name=ShowZoneActors
+        WinTop=0.435
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Show Zone Actors"
         Hint="Common invisible actors within your current zone will be drawn in wireframe or as an icon if no mesh is available"
         bAutoSizeCaption=True
@@ -199,11 +154,11 @@ defaultproperties
     End Object
     cb_ShowZoneActors=ShowZoneActors
 
-    Begin Object class=moCheckBox name=DisplayPlayerExperience
-        WinTop=0.575
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayPlayerExperience
+        WinTop=0.495
         WinLeft=0.014
         WinWidth=0.467
-        WinHeight=0.043
+        WinHeight=0.050
         Caption="Show Level and Experience"
         Hint="Display the player's level, experience progress, and recent experience changes"
         bAutoSizeCaption=True
@@ -216,17 +171,17 @@ defaultproperties
         WinLeft=0.505
         WinTop=0.015
         WinWidth=0.495
-        WinHeight=0.455
+        WinHeight=0.330
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     SoundHeading=oSoundHeading
 
-    Begin Object class=moCheckBox name=PTS
+    Begin Object Class=BTGUI_SmallCheckBox Name=PTS
         WinTop=0.085
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="Play Tick Sounds"
         Hint="Play a tick sound for every second of the last 10 seconds"
         bAutoSizeCaption=True
@@ -234,11 +189,11 @@ defaultproperties
     End Object
     cb_PTS=PTS
 
-    Begin Object class=moCheckBox name=OIF
-        WinTop=0.175
+    Begin Object Class=BTGUI_SmallCheckBox Name=OIF
+        WinTop=0.145
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="Record Missed"
         Hint="Record failure notifications will play a sound"
         bAutoSizeCaption=True
@@ -246,11 +201,11 @@ defaultproperties
     End Object
     cb_OIF=OIF
 
-    Begin Object class=moCheckBox name=OIN
-        WinTop=0.265
+    Begin Object Class=BTGUI_SmallCheckBox Name=OIN
+        WinTop=0.205
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="New Record"
         Hint="New record notifications will play a sound"
         bAutoSizeCaption=True
@@ -258,11 +213,11 @@ defaultproperties
     End Object
     cb_OIN=OIN
 
-    Begin Object class=moCheckBox name=OTied
-        WinTop=0.355
+    Begin Object Class=BTGUI_SmallCheckBox Name=OTied
+        WinTop=0.265
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="Record Tied"
         Hint="Tied record notifications will play a sound"
         bAutoSizeCaption=True
@@ -273,19 +228,19 @@ defaultproperties
     Begin Object Class=BTGUI_SectionPanel Name=oGameplayHeading
         Caption="GAMEPLAY"
         WinLeft=0.505
-        WinTop=0.485
+        WinTop=0.365
         WinWidth=0.495
-        WinHeight=0.260
+        WinHeight=0.310
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
     GameplayHeading=oGameplayHeading
 
-    Begin Object class=moCheckBox name=PM
-        WinTop=0.555
+    Begin Object Class=BTGUI_SmallCheckBox Name=PM
+        WinTop=0.435
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="Professional Mode"
         Hint="Hides all players and mutes most player caused sounds"
         bAutoSizeCaption=True
@@ -293,14 +248,14 @@ defaultproperties
     End Object
     cb_PM=PM
 
-    Begin Object class=moCheckBox name=ABV
-        WinTop=0.615
+    Begin Object Class=BTGUI_SmallCheckBox Name=ABV
+        WinTop=0.495
         WinLeft=0.519
         WinWidth=0.467
-        WinHeight=0.048125
+        WinHeight=0.050
         Caption="Auto Behind View"
-        Hint="Will automatically switch your camera to \"BehindView\" on spawn"
-        bAutoSizeCaption=True
+        Hint="Automatically switch to behind view when you spawn."
+        bAutoSizeCaption=true
         OnChange=InternalOnChange
     End Object
     cb_ABV=ABV
@@ -308,7 +263,7 @@ defaultproperties
     Begin Object Class=GUILabel Name=oToggleKeyLabel
         Caption="Leaderboard Key"
         WinLeft=0.519
-        WinTop=0.675
+        WinTop=0.555
         WinWidth=0.165
         WinHeight=0.05
         TextAlign=TXTA_Left
@@ -321,7 +276,7 @@ defaultproperties
     Begin Object class=GUIEditBox name=ToggleKey
         bScaleToParent=True
         bBoundToParent=True
-        WinTop=0.675
+        WinTop=0.555
         WinLeft=0.695
         WinWidth=0.291
         WinHeight=0.050000

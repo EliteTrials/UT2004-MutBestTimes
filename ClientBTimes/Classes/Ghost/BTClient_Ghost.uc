@@ -5,20 +5,28 @@
 class BTClient_Ghost extends xPawn
     config(ClientBTimes);
 
-const GhostSkinAlpha = 200;
-const GhostFadeNearDistance = 0.0; // zero, because a low alpha on the color modifier takes quite an amount to show up.
-const GhostFadeFarDistance = 256.0;
+const GhostSkinAlpha = 255;
+const GhostPulseDilation = 0.33;
 const ReplayHealthPulseDuration = 0.35;
 const ReplayEffectHeal = 1;
 const ReplayEffectDamage = 2;
 const ReplayEffectShieldGain = 3;
 const ReplayVehicleFadeDuration = 0.18;
 
-var() const FadeColor PulseMaterial;
+var() const Color PulseTint;
 
-var private transient FinalBlend BodyBlend, HeadBlend;
+struct sGhostSkinMaterialChain
+{
+    var FinalBlend Blend;
+    var ColorModifier Tint;
+    var Combiner EdgeAdd, ExistingCombined, EdgeHighlight;
+    var TexEnvMap Environment;
+    var ConstantColor EdgeColor;
+    var Cubemap Cubemap;
+};
+
+var private transient sGhostSkinMaterialChain BodySkinMaterial, HeadSkinMaterial;
 var private transient Material BodySkin, HeadSkin;
-var private transient ColorModifier BodyColor, HeadColor;
 
 var PlayerReplicationInfo ReplayRequester;
 var int ReplayMapIndex, ReplayPlayerId;
@@ -42,6 +50,7 @@ var private byte ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodg
 var private byte ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
 var private transient byte RenderedJumpSerial, RenderedDodgeSerial, RenderedFireSerial, RenderedHealthSerial;
 var private transient bool bReplayActionsReady;
+var transient bool bHiddenByProMode;
 var private transient float ReplayHealthPulseUntil, ReplayVehicleFadeUntil;
 var private transient BTClient_GhostProp VehicleProp, FadingVehicleProp, WeaponProp;
 var private transient string RenderedVehicleClass, RenderedWeaponClass;
@@ -76,8 +85,8 @@ simulated final function Texture GetReplayCountryFlag()
 
 simulated function TickFX( float DeltaTime )
 {
-    if (BodyBlend != none && HeadBlend != none && Skins.Length >= 2
-        && Skins[0] == BodyBlend && Skins[1] == HeadBlend) {
+    if (BodySkinMaterial.Blend != none && HeadSkinMaterial.Blend != none && Skins.Length >= 2
+        && Skins[0] == BodySkinMaterial.Blend && Skins[1] == HeadSkinMaterial.Blend) {
         UpdateSkinOpacity();
         return;
     }
@@ -87,24 +96,22 @@ simulated function TickFX( float DeltaTime )
     Skins.Length = Max(Skins.Length, 2);
     BodySkin = Skins[0];
     HeadSkin = Skins[1];
-    BodyBlend = CreateSkinBlend(BodySkin);
-    BodyColor = ColorModifier(BodyBlend.Material);
-    HeadBlend = CreateSkinBlend(HeadSkin);
-    HeadColor = ColorModifier(HeadBlend.Material);
-    Skins[0] = BodyBlend;
-    Skins[1] = HeadBlend;
+    BodySkinMaterial = CreateSkinBlend(BodySkin);
+    HeadSkinMaterial = CreateSkinBlend(HeadSkin);
+    Skins[0] = BodySkinMaterial.Blend;
+    Skins[1] = HeadSkinMaterial.Blend;
 
     UpdateSkinOpacity();
 }
 
-private simulated function float GetProximityOpacity(PlayerController player)
+private simulated function float GetProximityOpacity(PlayerController player, BTClient_Config config)
 {
     if (player == none || player.Pawn == none || player.ViewTarget != player.Pawn) {
         return 1.0;
     }
 
     return FClamp(
-        (VSize(player.Pawn.Location - Location) - GhostFadeNearDistance)/(GhostFadeFarDistance - GhostFadeNearDistance),
+        (VSize(player.Pawn.Location - Location) - config.GhostFadeDistance)/config.GhostFadeTransitionDistance,
         0.0,
         1.0
     );
@@ -116,17 +123,20 @@ private simulated function UpdateSkinOpacity()
     local byte opacity;
     local color tint;
     local PlayerController player;
+    local BTClient_Config config;
     local FinalBlend.EFrameBufferBlending blendMode;
 
     player = Level.GetLocalPlayerController();
+    config = class'BTClient_Config'.static.FindSavedData();
     if (ReplayCameraViewer != none && (player != ReplayCameraViewer || player.ViewTarget != self)) {
         ReplayCameraViewer = none;
     }
     if (!bHidden) {
-        proximity = GetProximityOpacity(player);
+        proximity = GetProximityOpacity(player, config);
     }
 
-    tint = GetPulseTint() * 0.3;
+    tint = GetPulseTint() * config.GhostOpacityScaling;
+
     if (ReplayHealthPulseUntil > Level.TimeSeconds) {
         pulse = (ReplayHealthPulseUntil - Level.TimeSeconds)/ReplayHealthPulseDuration;
         if (ReplayHealthEffect == ReplayEffectHeal) {
@@ -138,6 +148,10 @@ private simulated function UpdateSkinOpacity()
         } else {
             tint.R = byte(Lerp(pulse, tint.R, 180));
         }
+    } else if (config.bGhostPulsing) {
+        pulse = Sin(Level.TimeSeconds / GhostPulseDilation);
+        pulse = 0.5 * (1.0 + pulse);
+        tint = tint * (1.0 - pulse) + (PulseTint * config.GhostOpacityScaling) * pulse;
     }
 
     opacity = byte(GhostSkinAlpha*proximity);
@@ -155,19 +169,17 @@ private simulated function UpdateSkinOpacity()
         blendMode = FB_Invisible;
     }
 
-    BodyColor.Color = tint;
-    HeadColor.Color = tint;
-    BodyBlend.FrameBufferBlending = blendMode;
-    HeadBlend.FrameBufferBlending = blendMode;
-    BodyBlend.ZWrite = opacity > 0.0;
-    HeadBlend.ZWrite = BodyBlend.ZWrite;
+    BodySkinMaterial.Tint.Color = tint;
+    HeadSkinMaterial.Tint.Color = tint;
+    BodySkinMaterial.Blend.FrameBufferBlending = blendMode;
+    HeadSkinMaterial.Blend.FrameBufferBlending = blendMode;
+    BodySkinMaterial.Blend.ZWrite = opacity > 0.0;
+    HeadSkinMaterial.Blend.ZWrite = BodySkinMaterial.Blend.ZWrite;
 }
 
-private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
+private simulated function sGhostSkinMaterialChain CreateSkinBlend(Material originalSkin)
 {
-    local Combiner combined;
-    local FinalBlend blend;
-    local ColorModifier colorModified;
+    local sGhostSkinMaterialChain skinMaterial;
     local Material diffuse;
 
     diffuse = originalSkin;
@@ -181,62 +193,146 @@ private simulated function FinalBlend CreateSkinBlend(Material originalSkin)
         diffuse = Texture'Engine.WhiteTexture';
     }
 
-    combined = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
-    combined.Material1 = PulseMaterial;
-    combined.Material2 = diffuse;
-    combined.Mask = none;
-    combined.InvertMask = false;
-    combined.Modulate2X = false;
-    combined.Modulate4X = false;
-    combined.CombineOperation = CO_ADD;
-    combined.AlphaOperation = AO_USE_MASK;
-    combined.FallbackMaterial = diffuse;
+    skinMaterial.Cubemap = Cubemap(Level.ObjectPool.AllocateObject(class'Cubemap'));
+    skinMaterial.Cubemap.Faces[0] = Texture'GhostFace01235Black';
+    skinMaterial.Cubemap.Faces[1] = Texture'GhostFace01235Black';
+    skinMaterial.Cubemap.Faces[2] = Texture'GhostFace01235Black';
+    skinMaterial.Cubemap.Faces[3] = Texture'GhostFace01235Black';
+    skinMaterial.Cubemap.Faces[4] = Texture'GhostFace4BillyDotOutline';
+    skinMaterial.Cubemap.Faces[5] = Texture'GhostFace01235Black';
+
+    skinMaterial.Environment = TexEnvMap(Level.ObjectPool.AllocateObject(class'TexEnvMap'));
+    skinMaterial.Environment.Material = skinMaterial.Cubemap;
+    skinMaterial.Environment.EnvMapType = EM_CameraSpace;
+    skinMaterial.Environment.TexCoordSource = TCS_CameraEnvMapCoords;
+    skinMaterial.Environment.TexCoordCount = TCN_3DCoords;
+    skinMaterial.Environment.TexCoordProjected = false;
+
+    skinMaterial.EdgeColor = ConstantColor(Level.ObjectPool.AllocateObject(class'ConstantColor'));
+    skinMaterial.EdgeColor.Color = class'HUD'.default.WhiteColor;
+
+    skinMaterial.EdgeHighlight = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
+    skinMaterial.EdgeHighlight.Material1 = skinMaterial.Environment;
+    skinMaterial.EdgeHighlight.Material2 = skinMaterial.EdgeColor;
+    skinMaterial.EdgeHighlight.Mask = none;
+    skinMaterial.EdgeHighlight.InvertMask = false;
+    skinMaterial.EdgeHighlight.Modulate2X = false;
+    skinMaterial.EdgeHighlight.Modulate4X = false;
+    skinMaterial.EdgeHighlight.CombineOperation = CO_MULTIPLY;
+    skinMaterial.EdgeHighlight.AlphaOperation = AO_USE_ALPHA_FROM_MATERIAL2;
+
+    // skinMaterial.ExistingCombined = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
+    // skinMaterial.ExistingCombined.Material1 = PulseMaterial;
+    // skinMaterial.ExistingCombined.Material2 = diffuse;
+    // skinMaterial.ExistingCombined.Mask = none;
+    // skinMaterial.ExistingCombined.InvertMask = false;
+    // skinMaterial.ExistingCombined.Modulate2X = false;
+    // skinMaterial.ExistingCombined.Modulate4X = false;
+    // skinMaterial.ExistingCombined.CombineOperation = CO_ADD;
+    // skinMaterial.ExistingCombined.AlphaOperation = AO_USE_MASK;
+    // skinMaterial.ExistingCombined.FallbackMaterial = diffuse;
+
+    skinMaterial.EdgeAdd = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
+    skinMaterial.EdgeAdd.Material1 = skinMaterial.EdgeHighlight;
+    skinMaterial.EdgeAdd.Material2 = diffuse;//skinMaterial.ExistingCombined;
+    skinMaterial.EdgeAdd.Mask = none;
+    skinMaterial.EdgeAdd.InvertMask = false;
+    skinMaterial.EdgeAdd.Modulate2X = false;
+    skinMaterial.EdgeAdd.Modulate4X = false;
+    skinMaterial.EdgeAdd.CombineOperation = CO_ADD;
+    skinMaterial.EdgeAdd.AlphaOperation = AO_USE_ALPHA_FROM_MATERIAL2;
+    skinMaterial.EdgeAdd.FallbackMaterial = skinMaterial.ExistingCombined;
 
     // Keep the skin visible if the render device rejects the Combiner.
-    colorModified = ColorModifier(Level.ObjectPool.AllocateObject(class'ColorModifier'));
-    colorModified.Material = combined;
-    colorModified.Color = class'ColorModifier'.default.Color;
-    colorModified.AlphaBlend = true;
-    colorModified.RenderTwoSided = false;
-    colorModified.FallbackMaterial = diffuse;
+    skinMaterial.Tint = ColorModifier(Level.ObjectPool.AllocateObject(class'ColorModifier'));
+    skinMaterial.Tint.Material = skinMaterial.EdgeAdd;
+    skinMaterial.Tint.Color = class'ColorModifier'.default.Color;
+    skinMaterial.Tint.AlphaBlend = true;
+    skinMaterial.Tint.RenderTwoSided = false;
+    skinMaterial.Tint.FallbackMaterial = diffuse;
 
-    blend = FinalBlend(Level.ObjectPool.AllocateObject(class'FinalBlend'));
-    blend.FrameBufferBlending = FB_Brighten;
-    blend.ZWrite = true;
-    blend.ZTest = true;
-    blend.AlphaTest = false;
-    blend.AlphaRef = 0;
-    blend.TwoSided = false;
-    blend.Material = colorModified;
-    blend.FallbackMaterial = diffuse;
+    skinMaterial.Blend = FinalBlend(Level.ObjectPool.AllocateObject(class'FinalBlend'));
+    skinMaterial.Blend.FrameBufferBlending = FB_Brighten;
+    skinMaterial.Blend.ZWrite = true;
+    skinMaterial.Blend.ZTest = true;
+    skinMaterial.Blend.AlphaTest = false;
+    skinMaterial.Blend.AlphaRef = 0;
+    skinMaterial.Blend.TwoSided = false;
+    skinMaterial.Blend.Material = skinMaterial.Tint;
+    skinMaterial.Blend.FallbackMaterial = diffuse;
 
-    return blend;
+    return skinMaterial;
 }
 
-private simulated function FreeSkinBlend(FinalBlend blend)
+private simulated function FreeSkinBlend(out sGhostSkinMaterialChain skinMaterial)
 {
-    local ColorModifier tint;
-    local Combiner combined;
+    local sGhostSkinMaterialChain emptySkinMaterial;
 
-    if (blend == none) {
-        return;
+    if (skinMaterial.Blend != none) {
+        skinMaterial.Blend.Material = none;
+        skinMaterial.Blend.FallbackMaterial = none;
+    }
+    if (skinMaterial.Tint != none) {
+        skinMaterial.Tint.Material = none;
+        skinMaterial.Tint.FallbackMaterial = none;
+        skinMaterial.Tint.Color = class'ColorModifier'.default.Color;
+        skinMaterial.Tint.RenderTwoSided = class'ColorModifier'.default.RenderTwoSided;
+    }
+    if (skinMaterial.EdgeAdd != none) {
+        skinMaterial.EdgeAdd.Material1 = none;
+        skinMaterial.EdgeAdd.Material2 = none;
+        skinMaterial.EdgeAdd.FallbackMaterial = none;
+    }
+    if (skinMaterial.ExistingCombined != none) {
+        skinMaterial.ExistingCombined.Material1 = none;
+        skinMaterial.ExistingCombined.Material2 = none;
+        skinMaterial.ExistingCombined.Mask = none;
+        skinMaterial.ExistingCombined.FallbackMaterial = none;
+    }
+    if (skinMaterial.EdgeHighlight != none) {
+        skinMaterial.EdgeHighlight.Material1 = none;
+        skinMaterial.EdgeHighlight.Material2 = none;
+        skinMaterial.EdgeHighlight.Mask = none;
+        skinMaterial.EdgeHighlight.FallbackMaterial = none;
+    }
+    if (skinMaterial.Environment != none) {
+        skinMaterial.Environment.Material = none;
+    }
+    if (skinMaterial.Cubemap != none) {
+        skinMaterial.Cubemap.Faces[0] = none;
+        skinMaterial.Cubemap.Faces[1] = none;
+        skinMaterial.Cubemap.Faces[2] = none;
+        skinMaterial.Cubemap.Faces[3] = none;
+        skinMaterial.Cubemap.Faces[4] = none;
+        skinMaterial.Cubemap.Faces[5] = none;
     }
 
-    tint = ColorModifier(blend.Material);
-    combined = Combiner(tint.Material);
-    blend.Material = none;
-    blend.FallbackMaterial = none;
-    tint.Material = none;
-    tint.FallbackMaterial = none;
-    tint.Color = class'ColorModifier'.default.Color;
-    tint.RenderTwoSided = class'ColorModifier'.default.RenderTwoSided;
-    combined.Material1 = none;
-    combined.Material2 = none;
-    combined.FallbackMaterial = none;
+    if (skinMaterial.Blend != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.Blend);
+    }
+    if (skinMaterial.Tint != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.Tint);
+    }
+    if (skinMaterial.EdgeAdd != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.EdgeAdd);
+    }
+    if (skinMaterial.ExistingCombined != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.ExistingCombined);
+    }
+    if (skinMaterial.EdgeHighlight != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.EdgeHighlight);
+    }
+    if (skinMaterial.Environment != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.Environment);
+    }
+    if (skinMaterial.EdgeColor != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.EdgeColor);
+    }
+    if (skinMaterial.Cubemap != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.Cubemap);
+    }
 
-    Level.ObjectPool.FreeObject(blend);
-    Level.ObjectPool.FreeObject(tint);
-    Level.ObjectPool.FreeObject(combined);
+    skinMaterial = emptySkinMaterial;
 }
 
 private simulated function color GetPulseTint()
@@ -508,21 +604,17 @@ private simulated function BTClient_GhostProp CreateReplayProp(class<Actor> visu
 
 simulated function RemoveSkins()
 {
-    if (BodyBlend != none && Skins.Length > 0 && Skins[0] == BodyBlend) {
+    if (BodySkinMaterial.Blend != none && Skins.Length > 0 && Skins[0] == BodySkinMaterial.Blend) {
         Skins[0] = BodySkin;
     }
-    if (HeadBlend != none && Skins.Length > 1 && Skins[1] == HeadBlend) {
+    if (HeadSkinMaterial.Blend != none && Skins.Length > 1 && Skins[1] == HeadSkinMaterial.Blend) {
         Skins[1] = HeadSkin;
     }
 
-    FreeSkinBlend(BodyBlend);
-    FreeSkinBlend(HeadBlend);
+    FreeSkinBlend(BodySkinMaterial);
+    FreeSkinBlend(HeadSkinMaterial);
     BodySkin = none;
-    BodyBlend = none;
-    BodyColor = none;
     HeadSkin = none;
-    HeadBlend = none;
-    HeadColor = none;
 }
 
 simulated function Destroyed()
@@ -538,7 +630,7 @@ simulated function Destroyed()
     if (WeaponProp != none) {
         WeaponProp.Destroy();
     }
-    if (BodyBlend != none || HeadBlend != none) {
+    if (BodySkinMaterial.Blend != none || HeadSkinMaterial.Blend != none) {
         RemoveSkins();
     }
 }
@@ -646,7 +738,8 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
         return;
     }
 
-    opacity = GetProximityOpacity(player);
+    config = class'BTClient_Config'.static.FindSavedData();
+    opacity = GetProximityOpacity(player, config);
     if (opacity <= 0.0) {
         return;
     }
@@ -659,7 +752,6 @@ simulated event PostRender2D(Canvas C, float ScreenLocX, float ScreenLocY)
     oldStyle = C.Style;
     bOldCenter = C.bCenter;
 
-    config = class'BTClient_Config'.static.FindSavedData();
     scale = config.GetHUDScale(player, config.WorldMarkersHUDScale);
     C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
     C.bCenter = false;
@@ -782,13 +874,7 @@ state Dying
 
 defaultproperties
 {
-    Begin object Class=FadeColor name=oFadeColor
-        FadePeriod=0.33
-        ColorFadeType=FC_Sinusoidal
-        Color1=(R=0,G=0,B=30,A=255)
-        Color2=(R=0,G=0,B=230,A=255)
-    End Object
-    PulseMaterial=oFadeColor
+    PulseTint=(R=0,G=0,B=230,A=255)
 
     bScriptPostRender=true
     bSpecialCalcView=true
