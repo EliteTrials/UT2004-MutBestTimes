@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1038;
+const BTClientBuildRevision = 1040;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -4247,10 +4247,11 @@ private function float GetHUDRecordWidth(Canvas C, float scale)
 private function float DrawRecordsWidget(Canvas C, float scale, out float recordWidth)
 {
     local BTClient_LevelReplication.sPersonalLevelRecords personalRecords;
-    local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRecord;
+    local BTClient_LevelReplication.sLevelPlayerRecord row;
+    local BTClient_LevelReplication.sPodium podium;
     local float x, y, now, testFlashAlpha, referenceTime, personalReferenceTime;
-    local int place, tiedIndex, flashIndex;
-    local bool bPersonalOnPodium, bOldCenter, bFallbackTop;
+    local int place, flashIndex;
+    local bool bPersonalOnPodium, bOldCenter;
 
     now = ViewportOwner.Actor.Level.TimeSeconds;
     if (HUDRecordFlashLevel != ActiveLevel) {
@@ -4276,47 +4277,28 @@ private function float DrawRecordsWidget(Canvas C, float scale, out float record
     y = COLUMN_PADDING_Y*scale;
 
     if (ActiveLevel != none) {
-        if (BTConfig.bShowHUDRecordDeltas) {
-            referenceTime = ActiveLevel.GetTopRecord(0, 0).RecordTime;
-        }
+        // Keep the podium and personal neighbors from the same server update.
         if (MRI.CR.PersonalLevelRecords.MapIndex == ActiveLevel.MapIndex) {
             personalRecords = MRI.CR.PersonalLevelRecords;
-            if (BTConfig.bShowHUDRecordDeltas) {
-                personalReferenceTime = personalRecords.PersonalBest.RecordTime;
-            }
+            podium = personalRecords.Podium;
+        } else {
+            podium = ActiveLevel.Podium;
+        }
+        if (BTConfig.bShowHUDRecordDeltas) {
+            referenceTime = podium.First.RecordTime;
+            personalReferenceTime = personalRecords.PersonalBest.RecordTime;
         }
 
         for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
-            row = ActiveLevel.GetTopRecord(place, 0);
-            bFallbackTop = false;
+            switch (place) {
+                case 0: row = podium.First; break;
+                case 1: row = podium.Second; break;
+                case 2: row = podium.Third; break;
+            }
             if (row.Rank <= 0) {
-                if (place != 0 || ActiveLevel.TopTime <= 0.0) {
-                    break;
-                }
-                // The record owner can receive their personal row ahead of the level's podium.
-                if (personalRecords.PersonalBest.Rank == 1
-                    && personalRecords.PersonalBest.RecordTime == ActiveLevel.TopTime) {
-                    row = personalRecords.PersonalBest;
-                }
-                if (ActiveLevel.TopRanks != "") {
-                    row.PlayerName = ActiveLevel.TopRanks;
-                }
-                if (row.PlayerName == "") {
-                    break;
-                }
-                row.Rank = 1;
-                row.RecordTime = ActiveLevel.TopTime;
-                bFallbackTop = true;
+                break;
             }
-
             bPersonalOnPodium = bPersonalOnPodium || row.RecordTime == personalRecords.PersonalBest.RecordTime;
-            for (tiedIndex = 1; !bFallbackTop && tiedIndex < class'BTClient_LevelReplication'.default.TopRecordTieSlots; ++tiedIndex) {
-                tiedRecord = ActiveLevel.GetTopRecord(place, tiedIndex);
-                if (tiedRecord.Rank <= 0) {
-                    break;
-                }
-                row.PlayerName $= ", " $ tiedRecord.PlayerName;
-            }
             y = DrawHUDRecordRow(C, row, x, y, recordWidth, scale,,,,,
                 GetHUDRecordGapReference(row.RecordTime, personalRecords.PersonalBest.RecordTime, referenceTime),
                 FMax(TrackHUDRecordRow(row, now), testFlashAlpha));

@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 744;
+const BTServerBuildRevision             = 746;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -7167,6 +7167,7 @@ private function bool ReplicateLevelState( BTClient_ClientReplication CRI, BTCli
     if (myLevel != none) {
         mapIndex = myLevel.MapIndex;
         records.MapIndex = mapIndex;
+        records.Podium = myLevel.Podium;
         recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
     }
 
@@ -7356,6 +7357,8 @@ private function BTClient_LevelReplication.sLevelPlayerRecord BuildHUDRecord(
 final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
 {
     local int mapIndex, i, place, firstIndex, tiedCount;
+    local BTClient_LevelReplication.sPodium podium;
+    local BTClient_LevelReplication.sLevelPlayerRecord row, tiedRow;
     local float time;
 
     mapIndex = myLevel.MapIndex;
@@ -7366,7 +7369,6 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
         myLevel.TopTime = RDat.Rec[mapIndex].PSRL[0].SRT;
     }
 
-    myLevel.ClearTopRecords();
     for (place = 0; place < class'BTClient_LevelReplication'.default.TopRecordPlaces; ++place) {
         if (i >= myLevel.NumRecords) {
             continue;
@@ -7376,12 +7378,21 @@ final function RefreshLevelTopRecords(BTClient_LevelReplication myLevel)
         time = RDat.Rec[mapIndex].PSRL[i].SRT;
         while (i < myLevel.NumRecords && RDat.Rec[mapIndex].PSRL[i].SRT == time) {
             tiedCount = i - firstIndex;
-            if (tiedCount < class'BTClient_LevelReplication'.default.TopRecordTieSlots) {
-                myLevel.SetTopRecord(place, tiedCount, BuildHUDRecord(myLevel, i, firstIndex + 1));
+            if (tiedCount == 0) {
+                row = BuildHUDRecord(myLevel, i, firstIndex + 1);
+            } else if (tiedCount < class'BTClient_LevelReplication'.default.TopRecordTieSlots) {
+                tiedRow = BuildHUDRecord(myLevel, i, firstIndex + 1);
+                row.PlayerName $= ", " $ tiedRow.PlayerName;
             }
             ++i;
         }
+        switch (place) {
+            case 0: podium.First = row; break;
+            case 1: podium.Second = row; break;
+            case 2: podium.Third = row; break;
+        }
     }
+    myLevel.Podium = podium;
     myLevel.NetUpdateTime = Level.TimeSeconds - 1.0;
 }
 

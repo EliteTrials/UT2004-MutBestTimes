@@ -35,8 +35,14 @@ struct sLevelPlayerRecord
     var bool bCheckpointTime;
 };
 
+struct sPodium
+{
+    var sLevelPlayerRecord First, Second, Third;
+};
+
 struct sPersonalLevelRecords
 {
+    var sPodium Podium;
     var int MapIndex;
     var sLevelPlayerRecord Better;
     var sLevelPlayerRecord PersonalBest;
@@ -45,8 +51,7 @@ struct sPersonalLevelRecords
 
 // Space for 3 top records shown at all times, if any.
 var const int TopRecordPlaces, TopRecordTieSlots;
-// Replicate each row directly so clearing any tie slot is visible to clients.
-var sLevelPlayerRecord TopRecords[18];
+var sPodium Podium;
 
 // Retained for the level menu, countdown and round results.
 var string TopRanks;
@@ -67,27 +72,7 @@ replication
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,
-        TopRecords;
-}
-
-final simulated function sLevelPlayerRecord GetTopRecord(int place, int tieIndex)
-{
-    return TopRecords[place*TopRecordTieSlots + tieIndex];
-}
-
-final function SetTopRecord(int place, int tieIndex, sLevelPlayerRecord record)
-{
-    TopRecords[place*TopRecordTieSlots + tieIndex] = record;
-}
-
-final function ClearTopRecords()
-{
-    local int row;
-    local sLevelPlayerRecord emptyRecord;
-
-    for (row = 0; row < ArrayCount(TopRecords); ++row) {
-        TopRecords[row] = emptyRecord;
-    }
+        Podium;
 }
 
 event PostBeginPlay()
