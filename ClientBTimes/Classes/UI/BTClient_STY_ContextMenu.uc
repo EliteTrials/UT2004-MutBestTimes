@@ -4,10 +4,17 @@ defaultproperties
 {
     KeyName="BTContextMenu"
 
-    BorderOffsets(0)=10
-    BorderOffsets(1)=6
-    BorderOffsets(2)=10
-    BorderOffsets(3)=6
+    BorderOffsets(0)=16
+    BorderOffsets(1)=8
+    BorderOffsets(2)=16
+    BorderOffsets(3)=8
+
+    // The native menu measures these rows. The labels use UT2SmallFont.
+    FontNames(5)="UT2MenuFont"
+    FontNames(6)="UT2MenuFont"
+    FontNames(7)="UT2MenuFont"
+    FontNames(8)="UT2MenuFont"
+    FontNames(9)="UT2MenuFont"
 
     Images(0)=Texture'Engine.WhiteTexture'
     Images(1)=Texture'Engine.WhiteTexture'

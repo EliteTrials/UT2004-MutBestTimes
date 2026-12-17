@@ -12,9 +12,11 @@ defaultproperties
     StyleName="BTHUD"
     SelectedStyleName="BTListSelection"
 
-    Begin Object Class=GUIContextMenu Name=oRecentRecordsContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oRecentRecordsContextMenu
         ContextItems(0)="Vote for this Map"
-        ContextItems(1)="View Records"
+        ContextItems(1)="View Map Records"
+        ContextItems(2)="View Player Records"
+        ContextItems(3)="Ping in Chat"
         StyleName="BTContextMenu"
         SelectionStyleName="BTContextSelection"
     End Object

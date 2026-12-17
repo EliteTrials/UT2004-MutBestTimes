@@ -9,6 +9,7 @@ var private BTClient_ClientReplication Client;
 var private bool bRefreshingRows;
 
 delegate OnViewMapRecords(string mapName);
+delegate OnViewPlayerRecords(string playerId);
 
 event InitComponent(GUIController myController, GUIComponent myOwner)
 {
@@ -21,6 +22,7 @@ event InitComponent(GUIController myController, GUIComponent myOwner)
         RecordsListBox.ContextMenu.OnSelect = InternalOnContext;
     }
     if (RecordsList != none) {
+        RecordsList.OnClick = PingRankingClick;
         RecordsList.OnDblClick = InternalOnRowAction;
         RecordsList.OnAdjustTop = InternalOnScroll;
     }
@@ -81,6 +83,12 @@ private function bool InternalOnOpenContext(GUIContextMenu sender)
     }
 
     sender.ContextItems[0] = Eval(player.Level.NetMode == NM_Standalone, "Play Map", "Vote for this Map");
+    sender.ContextItems.Length = 1;
+    sender.AddItem("View Map Records");
+    if (row.PlayerId > 0) {
+        sender.AddItem("View Player Records");
+    }
+    sender.AddItem("Ping in Chat");
     return true;
 }
 
@@ -90,6 +98,9 @@ private function InternalOnContext(GUIContextMenu sender, int clickIndex)
     local PlayerController player;
     local string status;
 
+    if (HandleRankingPing(sender, clickIndex, RecordsList)) {
+        return;
+    }
     if (RecordsList == none || !RecordsList.GetSelectedRecord(row)) {
         return;
     }
@@ -114,6 +125,11 @@ private function InternalOnContext(GUIContextMenu sender, int clickIndex)
         case 1:
             OnViewMapRecords(row.MapName);
             break;
+        case 2:
+            if (row.PlayerId > 0) {
+                OnViewPlayerRecords(string(row.PlayerId));
+            }
+            break;
     }
 }
 
@@ -121,6 +137,9 @@ private function bool InternalOnRowAction(GUIComponent sender)
 {
     local BTClient_ClientReplication.sRecentRecordRow row;
 
+    if (Controller.ShiftPressed) {
+        return true;
+    }
     if (RecordsList != none && RecordsList.GetSelectedRecord(row)) {
         OnViewMapRecords(row.MapName);
     }

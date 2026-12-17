@@ -327,9 +327,11 @@ private function RebuildRows()
 
 private function int GetSelectedItem()
 {
-    local int row;
+    return ResolveItem(ItemsListBox.List.GetItem());
+}
 
-    row = ItemsListBox.List.GetItem();
+private function int ResolveItem(int row)
+{
     if (CRI == none || row < 0) {
         return -1;
     }
@@ -534,6 +536,10 @@ private function bool InternalOnListClick(GUIComponent sender)
     if (!ItemsListBox.List.InternalOnClick(sender)) {
         return false;
     }
+    if (Controller.ShiftPressed && !bOpeningItemMenu) {
+        PingSelection(ItemsListBox.List);
+        return true;
+    }
     return bOpeningItemMenu || ActivateRow();
 }
 
@@ -592,8 +598,13 @@ private function bool InternalOnOpenItemMenu(GUIContextMenu sender)
 
     bOpeningItemMenu = false;
 
-    if (bShowingLocker || bRowsDirty) {
+    if (bRowsDirty) {
         return false;
+    }
+    if (bShowingLocker) {
+        sender.ContextItems.Length = 1;
+        sender.ContextItems[0] = "Ping in Chat";
+        return GetSelectedItem() >= 0;
     }
     index = GetSelectedItem();
     if (index < 0) {
@@ -602,13 +613,17 @@ private function bool InternalOnOpenItemMenu(GUIContextMenu sender)
     if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[index].Access)) {
         sender.ContextItems.Length = 1;
         sender.ContextItems[0] = "Destroy Item";
+        sender.AddItem("Ping in Chat");
         return true;
     }
-    sender.ContextItems.Length = 4;
-    sender.ContextItems[1] = "Edit Item (if available)";
-    sender.ContextItems[2] = "Sell Item to Vendor";
-    sender.ContextItems[3] = "Destroy Item";
-    sender.ContextItems[0] = Eval(CRI.PlayerItems[index].bEnabled, "Unequip Item", "Equip Item");
+    sender.ContextItems.Length = 0;
+    sender.AddItem(Eval(CRI.PlayerItems[index].bEnabled, "Unequip Item", "Equip Item"));
+    if (class'BTClient_Interaction'.static.CanEditItem(CRI.PlayerItems[index].Id, PlayerOwner())) {
+        sender.AddItem("Edit Item");
+    }
+    sender.AddItem("Sell Item to Vendor");
+    sender.AddItem("Destroy Item");
+    sender.AddItem("Ping in Chat");
     return true;
 }
 
@@ -617,6 +632,10 @@ private function InternalOnSelect(GUIContextMenu sender, int clickIndex)
     local int index;
 
     index = GetSelectedItem();
+    if (!bRowsDirty && clickIndex >= 0 && clickIndex < sender.ContextItems.Length && sender.ContextItems[clickIndex] == "Ping in Chat") {
+        PingSelection(ItemsListBox.List);
+        return;
+    }
     if (bShowingLocker || bRowsDirty || index < 0) {
         return;
     }
@@ -626,17 +645,18 @@ private function InternalOnSelect(GUIContextMenu sender, int clickIndex)
         }
         return;
     }
-    switch (clickIndex) {
-        case 0:
+    switch (sender.ContextItems[clickIndex]) {
+        case "Equip Item":
+        case "Unequip Item":
             ChangeEquipment(index, !CRI.PlayerItems[index].bEnabled);
             break;
-        case 1:
+        case "Edit Item":
             PlayerOwner().ConsoleCommand("Store Edit" @ CRI.PlayerItems[index].Id);
             break;
-        case 2:
+        case "Sell Item to Vendor":
             CRI.ServerSellItem(CRI.PlayerItems[index].Id);
             break;
-        case 3:
+        case "Destroy Item":
             CRI.ServerDestroyItem(CRI.PlayerItems[index].Id);
             break;
     }
@@ -724,6 +744,18 @@ function bool InternalOnClick(GUIComponent sender)
 }
 
 #include classes/BTColorHashUtil.uci
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target != ItemsListBox.List) {
+        return "";
+    }
+    index = ResolveItem(index);
+    if (index >= 0) {
+        return "[Locker]" @ CRI.PlayerItems[index].Name;
+    }
+    return "";
+}
 
 defaultproperties
 {

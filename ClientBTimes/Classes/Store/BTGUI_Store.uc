@@ -263,6 +263,7 @@ function InitComponent( GUIController MyController, GUIComponent MyOwner )
     HoveredStoreItemIndex = -1;
     ItemsSearchBox.OnChange = InternalOnFilterChanged;
     lb_ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
+    lb_ItemsListBox.List.OnClick = OnPingListClick;
     lb_ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
     lb_ItemsListBox.List.OnRightClick = InternalOnListRightClick;
     lb_ItemsListBox.List.bAllowEmptyItems = true;
@@ -288,7 +289,7 @@ private function Material GetCategoryIcon(string categoryName)
 
 function bool InternalOnDblClick( GUIComponent sender )
 {
-    return BuySelectedItem();
+    return Controller.ShiftPressed || BuySelectedItem();
 }
 
 function InternalOnSelect( GUIContextMenu sender, int clickIndex )
@@ -297,6 +298,9 @@ function InternalOnSelect( GUIContextMenu sender, int clickIndex )
     {
         case 0:
             BuySelectedItem();
+            break;
+        case 1:
+            PingSelection(lb_ItemsListBox.List);
             break;
     }
 }
@@ -334,7 +338,7 @@ function bool InternalOnClick( GUIComponent Sender )
 
     if( Sender == b_Buy )
     {
-        return BuySelectedItem();
+        return Controller.ShiftPressed || BuySelectedItem();
     }
     else if( Sender == b_RedeemKey )
     {
@@ -512,6 +516,14 @@ function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float
 }
 
 #include classes/BTColorHashUtil.uci
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target == lb_ItemsListBox.List && CRI != none && index >= 0 && index < CRI.Items.Length) {
+        return "[Liandri Exchange]" @ CRI.Items[index].Name @ "-" @ CRI.Items[index].Cost @ "LC";
+    }
+    return "";
+}
 
 defaultproperties
 {

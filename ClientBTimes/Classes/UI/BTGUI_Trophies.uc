@@ -69,10 +69,12 @@ private function SetupTrophyPreview()
 function InitComponent( GUIController InController, GUIComponent InOwner )
 {
     super.InitComponent( InController, InOwner );
+    TrophiesListBox.List.OnClick = OnPingListClick;
     TrophiesListBox.List.OnDrawItem = InternalOnDrawTrophyItem;
     TrophiesListBox.List.OnChange = InternalOnTrophySelected;
     TrophiesListBox.List.OnPreDraw = InternalOnTrophyListPreDraw;
     TrophiesListBox.List.bDrawSelectionBorder = false;
+    TrophiesListBox.ContextMenu.OnSelect = OnPingMenuSelect;
     HoveredTrophyIndex = -1;
 
 }
@@ -298,6 +300,21 @@ function bool InternalOnClick( GUIComponent Sender )
     return false;
 }
 
+private function OnPingMenuSelect(GUIContextMenu sender, int index)
+{
+    if (index == 0) {
+        PingSelection(TrophiesListBox.List);
+    }
+}
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target == TrophiesListBox.List && CRI != none && index >= 0 && index < CRI.Trophies.Length) {
+        return "[Master Trophy]" @ CRI.Trophies[index].Title;
+    }
+    return "";
+}
+
 defaultproperties
 {
     TrophyIcon=Texture'CompetitorTrophyIcon'
@@ -314,7 +331,14 @@ defaultproperties
     End Object
     TrophiesBackground=oTrophiesBackground
 
+    Begin Object Class=BTGUI_ContextMenu Name=oPingMenu
+        ContextItems(0)="Ping in Chat"
+        StyleName="BTContextMenu"
+        SelectionStyleName="BTContextSelection"
+    End Object
+
     Begin Object class=BTGUI_VertImageListBox name=oTrophiesListBox
+        ContextMenu=oPingMenu
         WinWidth=0.670000
         WinHeight=0.750000
         WinLeft=0.015000

@@ -115,6 +115,7 @@ protected function InternalOnChangeRankingsCategory( GUIComponent sender )
 private function BindRankingsListActions()
 {
     RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
+    RankingsListBox.List.OnClick = PingRankingClick;
     RankingsListBox.List.OnDblClick = InternalOnRowAction;
     RankingsListBox.List.OnAdjustTop = InternalOnScroll;
 }
@@ -184,11 +185,17 @@ protected function InternalOnScroll(GUIComponent sender)
 
 protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
 {
+    if (HandleRankingPing(sender, clickIndex, RankingsListBox.List)) {
+        return;
+    }
     switch( clickIndex )
     {
         // Player
         case 0:
             ViewPlayer( RankingsListBox.List.CurrentListId() );
+            break;
+        case 1:
+            ViewPlayerRecords( RankingsListBox.List.CurrentListId() );
             break;
     }
 }
@@ -205,6 +212,9 @@ protected function bool InternalOnRowAction( GUIComponent sender )
 {
     local int itemIndex;
 
+    if (Controller.ShiftPressed) {
+        return true;
+    }
     itemIndex = RankingsListBox.List.CurrentListId();
     ViewPlayerRecords(itemIndex);
     return false;

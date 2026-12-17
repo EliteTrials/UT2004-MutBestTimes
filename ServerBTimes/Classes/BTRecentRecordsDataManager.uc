@@ -461,6 +461,7 @@ private function BTClient_ClientReplication.sRecentRecordRow MakeClientRow(out B
     local int playerIndex, mapIndex, slot;
 
     row.Sequence = entry.Sequence;
+    row.PlayerId = entry.PlayerId;
     row.Rank = entry.Rank;
     row.MapName = entry.MapName;
     row.RecordTime = entry.RecordTime;

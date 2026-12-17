@@ -94,9 +94,13 @@ final function RefreshRows()
 
 final function bool GetSelectedRecord(out BTClient_ClientReplication.sRecentRecordRow row)
 {
-    local int sourceIndex, itemIndex;
+    return GetRecordAt(CurrentListId(), row);
+}
 
-    itemIndex = CurrentListId();
+final function bool GetRecordAt(int itemIndex, out BTClient_ClientReplication.sRecentRecordRow row)
+{
+    local int sourceIndex;
+
     if (Client == none || itemIndex < 0 || itemIndex >= VisibleRecords.Length) {
         return false;
     }

@@ -15,6 +15,30 @@ static function BTClient_ClientReplication GetCRI(PlayerReplicationInfo PRI)
 
 delegate OnQueryPlayer(coerce string playerId);
 
+protected function bool PingRankingClick(GUIComponent sender)
+{
+    local GUIMultiColumnList list;
+
+    list = GUIMultiColumnList(sender);
+    // OnClick replaces GUIVertList.InternalOnClick, which sets the selected row.
+    if (list == none || !list.InternalOnClick(sender)) {
+        return false;
+    }
+    if (Controller.ShiftPressed) {
+        class'BTGUI_ChatPing'.static.Send(self, class'BTGUI_ChatPing'.static.RankingPing(list, list.Index));
+    }
+    return true;
+}
+
+protected function bool HandleRankingPing(GUIContextMenu menu, int index, GUIMultiColumnList list)
+{
+    if (index < 0 || index >= menu.ContextItems.Length || menu.ContextItems[index] != "Ping in Chat") {
+        return false;
+    }
+    class'BTGUI_ChatPing'.static.Send(self, class'BTGUI_ChatPing'.static.RankingPing(list, list.Index));
+    return true;
+}
+
 function InitPanel()
 {
     MyButton.Style = Controller.GetStyle("BTTabButton", MyButton.FontScale);

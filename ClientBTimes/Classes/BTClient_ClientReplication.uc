@@ -176,7 +176,7 @@ const RecentRecordLimit = 50;
 
 struct sRecentRecordRow
 {
-    var int Sequence, Rank, Flags;
+    var int Sequence, Rank, Flags, PlayerId;
     var string MapName, PlayerName, CountryCode;
     var float RecordTime, TimeDelta, Rating;
     var int RecordedAt;

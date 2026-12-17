@@ -26,6 +26,8 @@ var private automated BTGUI_OutlineActionIcon MedalTargetActionIcon;
 var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
 var private string WeeklyPersonalBestValue;
 var private automated GUIImage RecapMetrics;
+var private automated BTGUI_StatCard RankRecapCard, RatingRecapCard, MedalsRecapCard;
+var private BTGUI_StatCard SelectedRecapCard;
 var private string RecapStandingLabel, RecapStandingValue, RecapRatingValue, RecapMedalsValue;
 var private string RecapRankDelta, RecapRankPercent, RecapRatingDelta, RecapMedalDelta;
 var private int RecapRankChange, RecapRatingDirection, RecapMedalChange;
@@ -64,10 +66,16 @@ final function SetArrivalPresentation()
 function InitComponent(GUIController myController, GUIComponent myOwner)
 {
     super.InitComponent(myController, myOwner);
+    RankRecapCard.OnSelectCard = SelectRecapCard;
+    RatingRecapCard.OnSelectCard = SelectRecapCard;
+    MedalsRecapCard.OnSelectCard = SelectRecapCard;
     TrophyList.List.OnChange = SelectBriefingItem;
+    TrophyList.List.OnClick = OnPingListClick;
     TrophyList.List.OnPreDraw = UpdateBriefingItemHover;
     TrophyList.List.OnDrawItem = DrawBriefingItem;
     TrophyList.List.bDrawSelectionBorder = false;
+    TrophyList.List.ContextMenu.OnOpen = OpenBriefingItemMenu;
+    TrophyList.List.ContextMenu.OnSelect = PingBriefingItem;
     HoveredBriefingItem = -1;
     class'BTStaticUtils'.static.ApplyCompactScrollBar(TrophyList.MyScrollBar, myController);
     class'BTStaticUtils'.static.ApplyCompactScrollBars(RecapText, myController);
@@ -90,6 +98,74 @@ function InitComponent(GUIController myController, GUIComponent myOwner)
     CurrentTrialFrame.SetVisibility(false);
     WeeklyActionButton.DisableMe();
     WeeklyRecordsButton.DisableMe();
+}
+
+private function SelectRecapCard(BTGUI_StatCard card)
+{
+    if (SelectedRecapCard != none) {
+        SelectedRecapCard.bSelectedCard = false;
+    }
+    SelectedRecapCard = card;
+    card.bSelectedCard = true;
+}
+
+private function UpdateRecapCardValues()
+{
+    local string prefix;
+
+    prefix = "[BestTimes]" @ PlayerOwner().PlayerReplicationInfo.PlayerName $ ":";
+    RankRecapCard.StatLabel = RecapStandingLabel;
+    RankRecapCard.StatValue = RecapStandingValue;
+    RankRecapCard.StatPingText = prefix @ RecapStandingLabel @ RecapStandingValue;
+    if (RecapRankPercent != "") {
+        RankRecapCard.StatPingText $= " (Top " $ RecapRankPercent $ ")";
+    }
+    RatingRecapCard.StatLabel = "Rating";
+    RatingRecapCard.StatValue = RecapRatingValue;
+    RatingRecapCard.StatPingText = prefix @ "Rating" @ RecapRatingValue;
+    MedalsRecapCard.StatLabel = "Medals";
+    MedalsRecapCard.StatValue = RecapMedalsValue;
+    MedalsRecapCard.StatPingText = prefix @ "Medals" @ RecapMedalsValue;
+}
+
+private function bool OpenBriefingItemMenu(GUIContextMenu sender)
+{
+    local GUIVertImageList list;
+    local int index;
+
+    list = TrophyList.List;
+    index = list.CalculateIndex(true);
+    if (!list.IsInClientBounds() || list.ItemsPerPage == 0 || index < 0) {
+        return false;
+    }
+    list.SetIndex(index);
+    return GetChatPing(list, list.GetItem()) != "";
+}
+
+private function PingBriefingItem(GUIContextMenu sender, int index)
+{
+    if (index == 0) {
+        class'BTGUI_ChatPing'.static.Send(self, GetChatPing(TrophyList.List, TrophyList.List.GetItem()));
+    }
+}
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    local BTClient_ClientReplication.sAchievementState achievement;
+    local int trophyIndex;
+
+    if (target != TrophyList.List || Client == none || index < 0) {
+        return "";
+    }
+    if (index < Client.BriefingAchievements.Length) {
+        achievement = Client.BriefingAchievements[index];
+        return "[Achievement]" @ achievement.Title @ "-" @ achievement.Description;
+    }
+    trophyIndex = index - Client.BriefingAchievements.Length;
+    if (trophyIndex < Client.DailyTrophies.Length) {
+        return "[Master Trophy]" @ class'BTStaticUtils'.static.TrophyCardTitle(Client.DailyTrophies[trophyIndex].MapName);
+    }
+    return "";
 }
 
 private function bool UpdateBriefingItemHover(Canvas C)
@@ -271,6 +347,7 @@ private function LayoutBriefing(Canvas C)
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
     local float summaryHeight, serverHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth, layoutScale;
     local float textTop, textBottom, challengeHeight, metricHeight, metricTop, contentRowHeight, welcomeWidth;
+    local float cardWidth, cardGap, cardLeft;
     local bool bShowWelcome, bShowServerFrame;
 
     panelWidth = ActualWidth();
@@ -341,6 +418,12 @@ private function LayoutBriefing(Canvas C)
     textBottom = RecapFrame.WinTop + summaryHeight - insetY;
     metricTop = textTop;
     RecapMetrics.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX, metricHeight);
+    cardGap = 6.0/panelWidth;
+    cardLeft = rightX + insetX;
+    cardWidth = (rightWidth - 2.0*insetX - 2.0*cardGap)/3.0;
+    LayoutRecapCard(RankRecapCard, cardLeft, metricTop, cardWidth, metricHeight);
+    LayoutRecapCard(RatingRecapCard, cardLeft + cardWidth + cardGap, metricTop, cardWidth, metricHeight);
+    LayoutRecapCard(MedalsRecapCard, cardLeft + 2.0*(cardWidth + cardGap), metricTop, cardWidth, metricHeight);
     metricTop += metricHeight + gapY;
     RecapText.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX,
         FMax(0.0, textBottom - metricTop));
@@ -401,6 +484,14 @@ private function LayoutBriefing(Canvas C)
     } else {
         CurrentTrialFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop);
         LayoutCurrentTrial(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
+    }
+}
+
+private function LayoutRecapCard(BTGUI_StatCard card, float x, float y, float width, float height)
+{
+    card.SetPosition(x, y, width, height);
+    if (card.bVisible != (DisplayedBriefingSerial != 0)) {
+        card.SetVisibility(DisplayedBriefingSerial != 0);
     }
 }
 
@@ -841,6 +932,7 @@ private function ReceiveBriefing()
         text = "No ranking changes since your last visit.";
     }
     RecapText.MyScrollText.SetContent(text);
+    UpdateRecapCardValues();
 
     text = briefing.ServerName;
     if (briefing.Headline != "") {
@@ -1662,6 +1754,18 @@ defaultproperties
     End Object
     RecapMetrics=oRecapMetrics
 
+    Begin Object Class=BTGUI_StatCard Name=oRankRecapCard
+    End Object
+    RankRecapCard=oRankRecapCard
+
+    Begin Object Class=BTGUI_StatCard Name=oRatingRecapCard
+    End Object
+    RatingRecapCard=oRatingRecapCard
+
+    Begin Object Class=BTGUI_StatCard Name=oMedalsRecapCard
+    End Object
+    MedalsRecapCard=oMedalsRecapCard
+
     Begin Object Class=GUIScrollTextBox Name=oRecapText
         WinLeft=0.586
         WinTop=0.102
@@ -1704,7 +1808,7 @@ defaultproperties
     End Object
     LinkButton=oLinkButton
 
-    Begin Object Class=BTGUI_LevelItemsListBox Name=oTrophyList
+    Begin Object Class=BTGUI_BriefingItemsListBox Name=oTrophyList
         WinLeft=0.028
         WinTop=0.477
         WinWidth=0.514

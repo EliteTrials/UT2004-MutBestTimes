@@ -31,11 +31,13 @@ function InitComponent(GUIController inController, GUIComponent inOwner)
     DifficultyFilter.SetIndex(0);
     MedalFilter.OnChange = FiltersChanged;
     DifficultyFilter.OnChange = FiltersChanged;
+    Trials.List.OnClick = OnPingListClick;
     Trials.List.OnDrawItem = DrawTrial;
     Trials.List.GetItemHeight = TrialHeight;
     Trials.List.OnChange = SelectionChanged;
     Trials.List.OnDblClick = UseAction;
     Trials.List.OnPreDraw = UpdateTrialHover;
+    Trials.ContextMenu.OnSelect = OnPingMenuSelect;
     HoveredTrialIndex = -1;
     class'BTStaticUtils'.static.ApplyCompactScrollBar(Trials.MyScrollBar, inController);
     UpdateButtons();
@@ -267,6 +269,9 @@ private function bool UseAction(GUIComponent sender)
 {
     local int selected;
 
+    if (sender == Trials.List && Controller.ShiftPressed) {
+        return true;
+    }
     selected = Trials.List.Index;
     if (Client == none || QueryId != 0 || ActionId != 0 || bQueued || selected < 0 || selected >= Rows.Length) {
         return false;
@@ -452,6 +457,23 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
 #include classes/BTColorHashUtil.uci
 #include classes/BTStringColorUtils.uci
 
+private function OnPingMenuSelect(GUIContextMenu sender, int index)
+{
+    if (index == 0) {
+        PingSelection(Trials.List);
+    }
+}
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target != Trials.List || index < 0 || index >= Rows.Length) {
+        return "";
+    }
+    return "[Medal Target]" @ Rows[index].MapName @ "-" @ class'BTStaticUtils'.static.GetRecordMedalName(Rows[index].TargetTier)
+        @ class'BTClient_Interaction'.static.FormatTimeCompact(Rows[index].TargetTime)
+        @ "(Personal Best" @ class'BTClient_Interaction'.static.FormatTimeCompact(Rows[index].PersonalTime) $ ")";
+}
+
 defaultproperties
 {
     OnTimer=PollRequest
@@ -516,7 +538,14 @@ defaultproperties
     End Object
     RefreshButton=oRefreshButton
 
+    Begin Object Class=BTGUI_ContextMenu Name=oPingMenu
+        ContextItems(0)="Ping in Chat"
+        StyleName="BTContextMenu"
+        SelectionStyleName="BTContextSelection"
+    End Object
+
     Begin Object Class=GUIListBox Name=oTargetTrials
+        ContextMenu=oPingMenu
         StyleName="NoBackground"
         SelectedStyleName="BTListSelection"
         bVisibleWhenEmpty=true

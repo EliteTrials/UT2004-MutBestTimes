@@ -33,6 +33,7 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     AchievementsListBox.List.bDrawSelectionBorder = false;
     HoveredAchievementItem = -1;
     AchievementsListBox.List.OnChange = InternalOnAchievementSelected;
+    AchievementsListBox.List.OnClick = OnPingListClick;
     AchievementsListBox.List.OnRightClick = InternalOnAchievementRightClick;
     AchievementsListBox.ContextMenu.OnOpen = InternalOnAchievementContextOpen;
     AchievementsListBox.ContextMenu.OnSelect = InternalOnAchievementContextSelect;
@@ -345,12 +346,15 @@ private function bool InternalOnAchievementContextOpen(GUIContextMenu sender)
     local int index;
 
     index = AchievementsListBox.List.GetItem();
-    if (CRI == none || index < 0 || index >= CRI.AchievementsStates.Length
-        || !CRI.AchievementsStates[index].bEarned) {
+    if (CRI == none || index < 0 || index >= CRI.AchievementsStates.Length) {
         return false;
     }
 
     sender.ContextItems.Length = 0;
+    if (!CRI.AchievementsStates[index].bEarned) {
+        sender.AddItem("Ping in Chat");
+        return true;
+    }
     if (CRI.Title ~= CRI.AchievementsStates[index].Title) {
         sender.AddItem("Remove Personal Title");
     } else {
@@ -362,13 +366,18 @@ private function bool InternalOnAchievementContextOpen(GUIContextMenu sender)
         }
     }
 
-    return sender.ContextItems.Length > 0;
+    sender.AddItem("Ping in Chat");
+    return true;
 }
 
 private function InternalOnAchievementContextSelect(GUIContextMenu sender, int clickIndex)
 {
     local int index;
 
+    if (clickIndex >= 0 && clickIndex < sender.ContextItems.Length && sender.ContextItems[clickIndex] == "Ping in Chat") {
+        PingSelection(AchievementsListBox.List);
+        return;
+    }
     index = AchievementsListBox.List.GetItem();
     if (CRI == none || index < 0 || index >= CRI.AchievementsStates.Length
         || !CRI.AchievementsStates[index].bEarned) {
@@ -1300,6 +1309,18 @@ static final function DrawAchievementCard(
     C.bCenter = oldCenter;
 }
 
+function string GetChatPing(GUIComponent target, int index)
+{
+    local BTClient_ClientReplication.sAchievementState achievement;
+
+    if (target != AchievementsListBox.List || CRI == none || index < 0 || index >= CRI.AchievementsStates.Length) {
+        return "";
+    }
+    achievement = CRI.AchievementsStates[index];
+    return "[Achievement]" @ achievement.Title @ "-" @ GetAchievementStatusText(
+        achievement.bEarned, achievement.Progress, achievement.Count);
+}
+
 defaultproperties
 {
     OnKeyEvent=OnKeyEvent
@@ -1466,7 +1487,7 @@ defaultproperties
     End Object
     RecentNextButton=oRecentNextButton
 
-    Begin Object Class=GUIContextMenu Name=oAchievementContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oAchievementContextMenu
         StyleName="BTContextMenu"
         SelectionStyleName="BTContextSelection"
     End Object

@@ -18,7 +18,7 @@ defaultproperties
     End Object
     Header=MyHeader
 
-    Begin Object Class=GUIContextMenu Name=oContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oContextMenu
         ContextItems(0)="Buy this item"
     End Object
     ContextMenu=oContextMenu

@@ -9,6 +9,8 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     DefaultListClass = string(class'BTClient_MapVoteMultiColumnList');
     super.Initcomponent(MyController, MyOwner);
+    ContextMenu.OnOpen = OpenMapContextMenu;
+    ContextMenu.OnSelect = InternalOnClick;
     if (List != none && List.MyScrollBar == none) {
         // The stock map list skips this setup for its initial list.
         super(GUIListBoxBase).InitBaseList(List);
@@ -60,11 +62,9 @@ defaultproperties
 {
     DefaultListClass=""
 
-    Begin Object Class=GUIContextMenu Name=oRCMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oRCMenu
         ContextItems(0)="Vote for this Map"
         ContextItems(1)="View Records"
-        OnOpen=OpenMapContextMenu
-        OnSelect=InternalOnClick
         StyleName="BTContextMenu"
         SelectionStyleName="BTContextSelection"
     End Object

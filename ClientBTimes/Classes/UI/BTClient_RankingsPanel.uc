@@ -322,6 +322,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_RecentRecordsScoreboard Name=oRecentRecordsPanel
         OnViewMapRecords=InternalOnQueryMapRecords
+        OnViewPlayerRecords=ShowPlayerRecords
     End Object
     RecentRecordsScoreboard=oRecentRecordsPanel
 

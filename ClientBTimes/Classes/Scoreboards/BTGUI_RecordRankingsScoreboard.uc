@@ -29,6 +29,7 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
     RankingsListBox.List.OnAdjustTop = InternalOnScroll;
     RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
     RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
+    RankingsListBox.List.OnClick = PingRankingClick;
     RankingsListBox.List.OnDblClick = InternalOnRowAction;
 
     if (SourceCombo.ItemCount() == 0) {
@@ -458,6 +459,9 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
     local BTClient_ClientReplication CRI;
     local int itemIndex;
 
+    if (HandleRankingPing(sender, clickIndex, RankingsListBox.List)) {
+        return;
+    }
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
     itemIndex = RankingsListBox.List.CurrentListId();
     if (!IsValidRecordIndex(CRI, itemIndex)) {
@@ -484,7 +488,7 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
             break;
 
         // Erase
-        case 2:
+        case 3:
             ErasePlayerRecord( RankingsListBox.List.CurrentListId() );
             break;
     }
@@ -515,6 +519,9 @@ protected function bool InternalOnRowAction(GUIComponent sender)
     local BTClient_ClientReplication CRI;
     local int itemIndex;
 
+    if (Controller.ShiftPressed) {
+        return true;
+    }
     CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
     itemIndex = RankingsListBox.List.CurrentListId();
     if (!IsValidRecordIndex(CRI, itemIndex) || CRI.RecordsPRI.bPagePending) {

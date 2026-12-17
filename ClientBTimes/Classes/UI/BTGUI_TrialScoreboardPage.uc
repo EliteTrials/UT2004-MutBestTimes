@@ -4,6 +4,14 @@ class BTGUI_TrialScoreboardPage extends GUIPage;
 var private BTClient_TrialScoreBoard Source;
 var private BTGUI_TrialScoreboardView TrialView;
 var private int ContextPlayerId;
+var private string ContextStats;
+
+function InitComponent(GUIController inController, GUIComponent inOwner)
+{
+    super.InitComponent(inController, inOwner);
+    ContextMenu.OnOpen = OpenPlayerContextMenu;
+    ContextMenu.OnSelect = SelectPlayerContextAction;
+}
 
 final function BindScoreboard(BTClient_TrialScoreBoard scoreboard)
 {
@@ -60,8 +68,38 @@ private function bool DrawScoreboardPage(Canvas C)
     return true;
 }
 
+private function string PlayerStats(PlayerReplicationInfo player)
+{
+    local ASPlayerReplicationInfo assaultPlayer;
+    local BTClient_ClientReplication client;
+    local string message;
+
+    if (player == none) {
+        return "";
+    }
+    message = "[Trial]" @ player.PlayerName @ "- Score" @ int(player.Score) @ "| Deaths" @ int(player.Deaths);
+    assaultPlayer = ASPlayerReplicationInfo(player);
+    if (assaultPlayer != none) {
+        message @= "| Objectives" @ (assaultPlayer.DisabledObjectivesCount + assaultPlayer.DisabledFinalObjective);
+    }
+    client = class'BTClient_ClientReplication'.static.GetCRI(player);
+    if (client != none && client.PersonalTime > 0) {
+        message @= "| Personal Best" @ class'BTClient_Interaction'.static.FormatTimeCompact(client.PersonalTime);
+    }
+    return message;
+}
+
 private function bool OnScoreboardClick(GUIComponent sender)
 {
+    local PlayerReplicationInfo player;
+
+    if (TrialView != none && Controller.ShiftPressed) {
+        player = TrialView.GetPlayerAt(Controller.MouseX, Controller.MouseY);
+        if (player != none) {
+            class'BTGUI_ChatPing'.static.Send(self, PlayerStats(player));
+            return true;
+        }
+    }
     if (TrialView != none && TrialView.IsCloseControl(Controller.MouseX, Controller.MouseY)) {
         Controller.CloseMenu(false);
         return true;
@@ -80,12 +118,17 @@ private function bool OpenPlayerContextMenu(GUIContextMenu sender)
     }
 
     player = TrialView.GetPlayerAt(Controller.MouseX, Controller.MouseY);
-    CRI = class'BTClient_ClientReplication'.static.GetCRI(player);
-    if (CRI == none || CRI.PlayerId <= 0) {
+    if (player == none) {
         return false;
     }
-
-    ContextPlayerId = CRI.PlayerId;
+    ContextStats = PlayerStats(player);
+    sender.ContextItems.Length = 0;
+    CRI = class'BTClient_ClientReplication'.static.GetCRI(player);
+    if (CRI != none && CRI.PlayerId > 0) {
+        ContextPlayerId = CRI.PlayerId;
+        sender.AddItem("View Player Records");
+    }
+    sender.AddItem("Ping in Chat");
     return true;
 }
 
@@ -94,6 +137,10 @@ private function SelectPlayerContextAction(GUIContextMenu sender, int index)
     local BTGUI_RankingsMenu rankings;
     local int playerId;
 
+    if (index >= 0 && index < sender.ContextItems.Length && sender.ContextItems[index] == "Ping in Chat") {
+        class'BTGUI_ChatPing'.static.Send(self, ContextStats);
+        return;
+    }
     playerId = ContextPlayerId;
     ContextPlayerId = 0;
     if (index != 0 || playerId <= 0 || !Controller.OpenMenu(string(class'BTGUI_RankingsMenu'))) {
@@ -159,12 +206,9 @@ defaultproperties
     OnClick=OnScoreboardClick
     OnKeyEvent=ScoreboardKeyEvent
 
-    Begin Object Class=GUIContextMenu Name=oPlayerContextMenu
-        ContextItems(0)="View Player Records"
+    Begin Object Class=BTGUI_ContextMenu Name=oPlayerContextMenu
         StyleName="BTContextMenu"
         SelectionStyleName="BTContextSelection"
-        OnOpen=OpenPlayerContextMenu
-        OnSelect=SelectPlayerContextAction
     End Object
     ContextMenu=oPlayerContextMenu
 }

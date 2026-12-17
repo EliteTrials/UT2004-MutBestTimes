@@ -20,11 +20,6 @@ function UsedBy(Pawn other)
     PlayerController(other.Controller).ClientOpenMenu(string(class'BTGUI_LevelMenu'), false);
 }
 
-simulated function RenderOverlays(Canvas c)
-{
-    // TODO: Render a USE ME overlay
-}
-
 defaultproperties
 {
     bHidden=true

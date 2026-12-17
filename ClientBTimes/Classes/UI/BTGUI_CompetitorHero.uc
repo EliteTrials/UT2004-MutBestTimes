@@ -4,6 +4,9 @@
 class BTGUI_CompetitorHero extends BTGUI_TabBase;
 
 var private const string MedalTierLabels[7];
+var private array<BTGUI_StatCard> StatCards;
+var private int CardCount;
+var private BTGUI_StatCard SelectedCard;
 
 var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
@@ -13,19 +16,53 @@ var private automated GUIButton MedalTargetButton;
 var private BTClient_ClientReplication StatsClient;
 var private float LastStatsRequestTime, StatsLoadingSince;
 
+private function PlaceCard(float x, float y, float width, float height, string label, string value)
+{
+    local BTGUI_StatCard card;
+
+    card = StatCards[CardCount++];
+    card.StatLabel = label;
+    card.StatValue = value;
+    card.SetPosition(StatsCanvas.ActualLeft() + x, StatsCanvas.ActualTop() + y, width, height, true);
+    if (!card.bVisible) {
+        card.Show();
+    }
+}
+
+final function SelectCard(BTGUI_StatCard card)
+{
+    if (SelectedCard != none) {
+        SelectedCard.bSelectedCard = false;
+    }
+    SelectedCard = card;
+    card.bSelectedCard = true;
+}
+
 event Free()
 {
     if (PawnPreview != none) {
         PawnPreview.DestroyPawn3D();
     }
 
+    SelectedCard = none;
+    StatCards.Length = 0;
     StatsClient = none;
     super.Free();
 }
 
 function PostInitPanel()
 {
+    local int i;
+
     super.PostInitPanel();
+    // Nine cards in each column, followed by the individual medal counts.
+    if (StatCards.Length == 0) {
+        StatCards.Length = 18 + ArrayCount(MedalTierLabels);
+        for (i = 0; i < StatCards.Length; ++i) {
+            StatCards[i] = BTGUI_StatCard(AddComponent(string(class'BTGUI_StatCard')));
+            StatCards[i].OnSelectCard = SelectCard;
+        }
+    }
     StatsClient = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
 }
 
@@ -76,6 +113,7 @@ private function DrawStatCard(Canvas C, float X, float Y, float Width, float Hei
 {
     local float valueRight, textWidth, textHeight, textY;
 
+    PlaceCard(X, Y, Width, Height, Caption, Value);
     valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, Width, Height, Icon);
 
     C.TextSize(Value, textWidth, textHeight);
@@ -116,6 +154,7 @@ private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
         C.SetPos(rowX + 32, rowY + 2);
         C.DrawTextClipped(MedalTierLabels[tier]);
         count = class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.MedalsByTier[tier]);
+        PlaceCard(rowX, rowY, columnWidth, 16, MedalTierLabels[tier] $ " medals", count);
         C.TextSize(count, textWidth, textHeight);
         C.DrawColor = #0xDCEBF5FF;
         C.SetPos(rowX + columnWidth - textWidth - 6, rowY + 2);
@@ -166,6 +205,7 @@ private function DrawServerRankBadge(Canvas C, float X, float Y, float Width, fl
     C.DrawColor = #0xFFD45CFF;
     C.SetPos(X + 11, Y + 21);
     C.DrawTextClipped(rankText);
+    PlaceCard(X, Y, Width, Height, "Trial rank", rankText @ percentText);
 
     if (percentText != "") {
         C.TextSize(percentText, textWidth, textHeight);
@@ -192,6 +232,7 @@ function bool InternalOnDrawStats(Canvas C)
     local string playerName, message;
     local PlayerReplicationInfo PRI;
 
+    CardCount = 0;
     width = StatsCanvas.ActualWidth();
     height = StatsCanvas.ActualHeight();
     oldClipX = C.ClipX;
@@ -381,6 +422,13 @@ function bool InternalOnDrawStats(Canvas C)
             class'BTClient_Resources'.default.MedalsEarnedIcon
         );
         DrawMedalCounts(C, rightX, y + cardHeight + 5, columnWidth);
+    }
+
+    while (CardCount < StatCards.Length) {
+        if (StatCards[CardCount].bVisible) {
+            StatCards[CardCount].Hide();
+        }
+        ++CardCount;
     }
 
     if ((StatsClient == none || !StatsClient.CompetitorStats.bReady)

@@ -84,8 +84,10 @@ defaultproperties
     End Object
     MyScrollBar=TheScrollbar
 
-    Begin Object Class=GUIContextMenu Name=oContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oContextMenu
         ContextItems(0)="View Player Details"
+        ContextItems(1)="View Player Records"
+        ContextItems(2)="Ping in Chat"
         // OnOpen=InternalOnOpen
         // OnClose=InternalOnClose
         StyleName="BTContextMenu"

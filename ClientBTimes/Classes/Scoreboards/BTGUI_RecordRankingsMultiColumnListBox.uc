@@ -7,6 +7,8 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
 	DefaultListClass = string(class'BTGUI_RecordRankingsMultiColumnList');
     super.InitComponent( MyController, MyOwner );
+    ContextMenu.OnOpen = InternalOnOpen;
+    ContextMenu.OnClose = InternalOnClose;
 }
 
 function bool InternalOnOpen( GUIContextMenu Sender )
@@ -24,11 +26,13 @@ function bool InternalOnOpen( GUIContextMenu Sender )
     ContextMenu.ContextItems.Length = 0;
     if (CRI.RecordsPRI.RecordsSource == "Levels") {
         ContextMenu.AddItem("View Map Details");
+        ContextMenu.AddItem("Ping in Chat");
         return true;
     }
 
     ContextMenu.AddItem("View Record Details");
     ContextMenu.AddItem("View Player Details");
+    ContextMenu.AddItem("Ping in Chat");
     if( PlayerOwner().PlayerReplicationInfo.bAdmin || PlayerOwner().Level.NetMode == NM_Standalone )
     {
         ContextMenu.AddItem( EraseRecordName );
@@ -81,11 +85,9 @@ defaultproperties
     End Object
     MyScrollBar=TheScrollbar
 
-    Begin Object Class=GUIContextMenu Name=oContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oContextMenu
         ContextItems(0)="View Record Details"
         ContextItems(1)="View Player Details"
-        OnOpen=InternalOnOpen
-        OnClose=InternalOnClose
         StyleName="BTContextMenu"
         SelectionStyleName="BTContextSelection"
     End Object

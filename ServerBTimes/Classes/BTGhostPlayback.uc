@@ -459,7 +459,7 @@ final function RestartPlay(optional int frameIndex, optional bool bSeek)
 
 private function bool IsDisabled()
 {
-    return GhostData == none || GhostDisabled || (BT.RDat != none && BT.RDat.Rec[BT.UsedSlot].TMGhostDisabled);
+    return GhostData == none || GhostDisabled || (BT.RDat.Rec[BT.UsedSlot].TMGhostDisabled);
 }
 
 private function PlayNextFrame()

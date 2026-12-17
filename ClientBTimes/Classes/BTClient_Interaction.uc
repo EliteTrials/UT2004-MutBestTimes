@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1040;
+const BTClientBuildRevision = 1053;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -180,6 +180,16 @@ exec function Store( string command )
             ViewportOwner.Actor.ServerMutate( "toggleitem" @ params[1] );
             break;
     }
+}
+
+static final function bool CanEditItem(string itemId, PlayerController player)
+{
+    if (itemId ~= "Trailer" && player.Pawn == none) {
+        return false;
+    }
+
+    // Store Edit dispatches to an edit_<item ID> exec function on this interaction.
+    return FindObject(string(class'BTClient_Interaction') $ ".edit_" $ itemId, class'Function') != none;
 }
 
 exec function TradeMoney( string playerName, int amount )
