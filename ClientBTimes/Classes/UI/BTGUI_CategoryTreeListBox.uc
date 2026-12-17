@@ -23,6 +23,16 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
     HoveredCategoryIndex = -1;
 }
 
+function SelectCategory(string categoryId)
+{
+    local int categoryIndex;
+
+    categoryIndex = List.FindIndexByValue(categoryId, true);
+    if (categoryIndex >= 0 && List.Index != categoryIndex) {
+        List.SilentSetIndex(categoryIndex);
+    }
+}
+
 private function bool InternalOnCategoryPreDraw(Canvas C)
 {
     local int hoveredIndex;

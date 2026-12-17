@@ -108,9 +108,6 @@ protected function LoadData()
     }
 
     CRI.SelectStoreCategory(storeFilter);
-    if (CRI.bStoreItemsPending) {
-        DisableComponent(CategoriesListBox);
-    }
     RefreshItemsList();
 }
 
@@ -155,7 +152,6 @@ protected function LoadComplete()
         list.SetIndex(0);
     }
     UpdateItemsCount();
-    EnableComponent(CategoriesListBox);
 }
 
 protected function RefreshItemsList()
@@ -241,9 +237,16 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
     local BTClient_Config options;
     local string categoryName;
 
+    if (CRI == none) {
+        return true;
+    }
+    if (CRI.bStoreItemsPending) {
+        CategoriesListBox.SelectCategory(CRI.StoreItemsCategory);
+        return true;
+    }
     options = class'BTClient_Config'.static.FindSavedData();
     categoryName = CategoriesListBox.List.GetValue();
-    if (CRI == none || CRI.bStoreItemsPending || categoryName == "" || categoryName ~= CRI.StoreItemsCategory)
+    if (categoryName == "" || categoryName ~= CRI.StoreItemsCategory)
     {
         return true;
     }

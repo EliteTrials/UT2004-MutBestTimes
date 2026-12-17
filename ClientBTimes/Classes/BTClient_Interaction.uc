@@ -1554,6 +1554,7 @@ final function ClientInitialized( BTClient_MutatorReplicationInfo mutRep )
 
     // Process reset keys before other local interactions without replacing their player binds.
     SetFocus();
+    class'BTGUI_WheelInteraction'.static.Install(Master, GUIController(ViewportOwner.GUIController));
 
     myHUD = ViewportOwner.Actor.myHUD;
     if (myHUD != none && myHUD.IsA('HUD_Assault')) {

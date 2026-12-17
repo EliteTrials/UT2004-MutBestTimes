@@ -210,6 +210,7 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
     val = CategoriesListBox.List.GetValue();
 
     if (bWaitingForResponse) {
+        CategoriesListBox.SelectCategory(CurrentCategoryId);
         return true;
     }
 
@@ -253,7 +254,6 @@ private function RequestCategoryAchievements(string categoryId)
     CRI.AchievementsStates.Length = 0;
 
     bWaitingForResponse = true;
-    DisableComponent(CategoriesListBox);
     CRI.OnAchievementStateReceived = InternalOnAchievementStateReceived;
     CRI.OnAchievementStatesCompleted = InternalOnAchievementStatesCompleted;
     CRI.ServerRequestAchievementsByCategory(categoryId);
@@ -280,7 +280,6 @@ function InternalOnAchievementStatesCompleted( string categoryId )
     if( categoryId ~= CurrentCategoryId )
     {
         bWaitingForResponse = false;
-        EnableComponent( CategoriesListBox );
         RebuildAchievementsList();
     }
 }
