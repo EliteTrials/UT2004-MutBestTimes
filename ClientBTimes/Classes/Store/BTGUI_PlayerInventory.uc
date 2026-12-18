@@ -27,7 +27,7 @@ var automated BTGUI_CurrencyDisplay CurrencyDisplay;
 var automated GUILabel ItemsCountLabel;
 var automated GUIEditBox ItemsSearchBox;
 
-var private automated GUIButton LockerButton, AllItemsButton, UnequipButton;
+var private automated GUIButton LockerButton, AllItemsButton, UnequipButton, TransferCreditsButton;
 var private automated GUILabel EmptyItemsLabel, PreviewTitle;
 var private automated GUIScrollTextBox PreviewDetails;
 var private automated GUIImage PreviewIcon;
@@ -235,9 +235,10 @@ private function OpenPage(bool bLocker, optional string slotKey)
         AllItemsButton.WinLeft = 0.485;
     }
     ItemsSearchBox.SetVisibility(!bLocker);
+    TransferCreditsButton.SetVisibility(bLocker || slotKey == "");
     if (slotKey == "") {
         ItemsSearchBox.WinLeft = 0.485;
-        ItemsSearchBox.WinWidth = 0.50;
+        ItemsSearchBox.WinWidth = 0.28;
     } else {
         ItemsSearchBox.WinLeft = 0.605;
         ItemsSearchBox.WinWidth = 0.38;
@@ -737,6 +738,8 @@ function bool InternalOnClick(GUIComponent sender)
         }
     } else if (sender == b_ColorDialog) {
         PlayerOwner().ConsoleCommand("PreferedColorDialog");
+    } else if (sender == TransferCreditsButton) {
+        return Controller.OpenMenu(string(class'BTGUI_CreditTransferDialog'));
     } else {
         return false;
     }
@@ -812,7 +815,7 @@ defaultproperties
     ItemsBackground=oItemsBackground
 
     begin object class=BTGUI_PlayerItemsListBox name=oItemsListBox
-        WinHeight=0.745000
+        WinHeight=0.695000
         WinLeft=0.325000
         WinTop=0.125000
         WinWidth=0.660000
@@ -859,15 +862,29 @@ defaultproperties
     Begin Object Class=GUIButton Name=oUnequipButton
         Caption="Unequip All"
         StyleName="BTSecondaryButton"
-        WinLeft=0.590
-        WinTop=0.892
-        WinWidth=0.180
+        WinLeft=0.555
+        WinTop=0.910
+        WinWidth=0.200
         WinHeight=0.043
         bBoundToParent=true
         bScaleToParent=true
         OnClick=InternalOnClick
     End Object
     UnequipButton=oUnequipButton
+
+    Begin Object Class=GUIButton Name=oTransferCredits
+        Caption="Transfer Credits"
+        StyleName="BTSecondaryButton"
+        WinLeft=0.780
+        WinTop=0.065
+        WinWidth=0.205
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+        Hint="Send Liandri Credits to another player."
+    End Object
+    TransferCreditsButton=oTransferCredits
 
     Begin Object Class=GUILabel Name=oEmptyItemsLabel
         TextColor=(R=174,G=198,B=218,A=255)
@@ -930,7 +947,7 @@ defaultproperties
         WinWidth=0.360000
         WinHeight=0.045000
         WinLeft=0.325000
-        WinTop=0.90
+        WinTop=0.85
         bBoundToParent=true
         bScaleToParent=true
     End Object
@@ -956,7 +973,7 @@ defaultproperties
         WinWidth=0.20
         WinHeight=0.045
         WinLeft=0.780
-        WinTop=0.90
+        WinTop=0.85
         bAlignRight=true
     End Object
     CurrencyDisplay=oCurrencyDisplay

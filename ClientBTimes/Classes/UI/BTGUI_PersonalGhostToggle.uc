@@ -7,10 +7,29 @@ final function float GetPreferredWidth(float height)
     return FMax(80.0, height*2.5);
 }
 
+function bool IsToggleEnabled()
+{
+    return bRacePersonalBest;
+}
+
+function SetToggleEnabled(bool bEnabled)
+{
+    bRacePersonalBest = bEnabled;
+    SetHint(Eval(bEnabled, "Race your personal best ghost (on)", "Race your personal best ghost (off)"));
+}
+
+function DrawToggleIcon(Canvas C, float x, float y, float size)
+{
+    local Texture icon;
+
+    icon = Texture'RecordGhostIcon';
+    C.SetPos(x, y);
+    C.DrawTile(icon, size, size, 0, 0, icon.USize, icon.VSize);
+}
+
 private function bool ToggleGhost(GUIComponent sender)
 {
-    bRacePersonalBest = !bRacePersonalBest;
-    SetHint(Eval(bRacePersonalBest, "Race your personal best ghost (on)", "Race your personal best ghost (off)"));
+    SetToggleEnabled(!IsToggleEnabled());
     return true;
 }
 
@@ -22,7 +41,6 @@ private function bool DrawGhostToggle(Canvas C)
     local byte oldStyle;
     local Color oldColor;
     local Color outlineColor, stateColor;
-    local Texture icon;
     local Font oldFont;
 
     if (!bVisible) {
@@ -57,7 +75,7 @@ private function bool DrawGhostToggle(Canvas C)
     C.DrawColor = class'Canvas'.static.MakeColor(9, 32, 49, 245);
     C.SetPos(x, y);
     C.DrawTile(Texture'Engine.WhiteTexture', w, h, 0, 0, 1, 1);
-    if (bRacePersonalBest) {
+    if (IsToggleEnabled()) {
         stateColor = class'BTStaticUtils'.default.PersonalBestColor;
         outlineColor = stateColor;
     } else {
@@ -65,7 +83,7 @@ private function bool DrawGhostToggle(Canvas C)
         outlineColor = class'Canvas'.static.MakeColor(78, 113, 132, 220);
     }
     if (MenuState == MSAT_Watched || MenuState == MSAT_Focused) {
-        if (bRacePersonalBest) {
+        if (IsToggleEnabled()) {
             outlineColor = class'Canvas'.static.MakeColor(116, 250, 164, 255);
         } else {
             outlineColor = class'Canvas'.static.MakeColor(132, 184, 202, 255);
@@ -81,13 +99,11 @@ private function bool DrawGhostToggle(Canvas C)
     C.SetPos(x + w - 1, y);
     C.DrawTile(Texture'Engine.WhiteTexture', 1, h, 0, 0, 1, 1);
 
-    icon = Texture'RecordGhostIcon';
     C.DrawColor = stateColor;
-    C.SetPos(iconLeft, y + (h - size)*0.5);
-    C.DrawTile(icon, size, size, 0, 0, icon.USize, icon.VSize);
+    DrawToggleIcon(C, iconLeft, y + (h - size)*0.5, size);
     if (bShowState) {
         C.Style = 1;
-        stateText = Eval(bRacePersonalBest, "ON", "OFF");
+        stateText = Eval(IsToggleEnabled(), "ON", "OFF");
         C.StrLen(stateText, textWidth, textHeight);
         C.SetPos(iconLeft + size + 6.0 + (labelWidth - textWidth)*0.5, y + (h - textHeight)*0.5);
         C.DrawTextClipped(stateText);

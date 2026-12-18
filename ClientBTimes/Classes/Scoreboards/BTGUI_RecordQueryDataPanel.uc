@@ -2,6 +2,7 @@
 class BTGUI_RecordQueryDataPanel extends BTGUI_QueryDataPanel;
 
 var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton, WatchGhostButton;
+var private automated BTGUI_GhostLoopToggle LoopGhostToggle;
 var private automated BTGUI_SectionPanel MapSectionBackground;
 var private automated BTGUI_SectionPanel RecordInfoBackground;
 var private automated GUIImage MapSummaryCanvas;
@@ -16,6 +17,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
     local float x, y, width, height, buttonHeight, buttonWidth, profileWidth, rowsHeight;
     local float mapSectionHeight, infoTop, infoHeight, footerHeight, footerTop, footerInset;
     local float availableFooterHeight, rowsTop;
+    local float loopWidth, watchWidth, watchLeft;
     local int actionRows;
     local bool bStackProfiles;
 
@@ -27,7 +29,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
         return false;
     }
 
-    bStackProfiles = width < 260;
+    bStackProfiles = width < 360;
     actionRows = 2 + 2*int(bStackProfiles);
     footerInset = 8;
     mapSectionHeight = FMin(FClamp(C.SizeY * 0.18 + 18, 162, 194), height * 0.42);
@@ -64,15 +66,22 @@ function bool InternalOnPreDrawLayout(Canvas C)
         ViewPlayerButton.SetPosition(x + footerInset, y, buttonWidth, buttonHeight, true);
         y += buttonHeight + 6;
         ViewGhostButton.SetPosition(x + footerInset, y, buttonWidth, buttonHeight, true);
-        WatchGhostButton.SetPosition(x + footerInset, y + buttonHeight + 6, buttonWidth, buttonHeight, true);
+        y += buttonHeight + 6;
+        watchWidth = buttonWidth;
+        watchLeft = x + footerInset;
     } else {
         profileWidth = (width - 2*footerInset - 6) * 0.5;
         ViewMapButton.SetPosition(x + footerInset, y, profileWidth, buttonHeight, true);
         ViewPlayerButton.SetPosition(x + footerInset + profileWidth + 6, y, profileWidth, buttonHeight, true);
         y += buttonHeight + 6;
         ViewGhostButton.SetPosition(x + footerInset, y, profileWidth, buttonHeight, true);
-        WatchGhostButton.SetPosition(x + footerInset + profileWidth + 6, y, profileWidth, buttonHeight, true);
+        watchWidth = profileWidth;
+        watchLeft = x + footerInset + profileWidth + 6;
     }
+
+    loopWidth = FMin(LoopGhostToggle.GetPreferredWidth(buttonHeight), watchWidth*0.36);
+    WatchGhostButton.SetPosition(watchLeft, y, watchWidth - loopWidth - 6, buttonHeight, true);
+    LoopGhostToggle.SetPosition(watchLeft + watchWidth - loopWidth, y, loopWidth, buttonHeight, true);
 
     return false;
 }
@@ -255,9 +264,11 @@ function ApplyData( BTQueryDataReplicationInfo queryRI )
     if (myQueryRI.GhostId > 0 && myQueryRI.bIsCurrentMap) {
         ViewGhostButton.EnableMe();
         WatchGhostButton.EnableMe();
+        LoopGhostToggle.EnableMe();
     } else {
         ViewGhostButton.DisableMe();
         WatchGhostButton.DisableMe();
+        LoopGhostToggle.DisableMe();
     }
 
     PlayerId = myQueryRI.PlayerId;
@@ -375,4 +386,9 @@ defaultproperties
         OnClick=InternalOnClick
     End Object
     WatchGhostButton=oWatchGhostButton
+
+    Begin Object Class=BTGUI_GhostLoopToggle Name=oLoopGhostToggle
+        FontScale=FNS_Small
+    End Object
+    LoopGhostToggle=oLoopGhostToggle
 }

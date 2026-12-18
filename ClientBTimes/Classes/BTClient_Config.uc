@@ -43,6 +43,7 @@ var() globalconfig
     bProfesionalMode,
     bAutoBehindView,
     bGhostPulsing,
+    bLoopGhostWatch,
     bNoTrailers,
     bRenderPathTimers,
     bRenderPathTimerIndex,
@@ -191,6 +192,7 @@ final function ResetSavedData()
     GhostFadeTransitionDistance     = default.GhostFadeTransitionDistance;
     GhostOpacityScaling             = default.GhostOpacityScaling;
     bGhostPulsing                   = default.bGhostPulsing;
+    bLoopGhostWatch                 = default.bLoopGhostWatch;
     bPlayTickSounds                 = default.bPlayTickSounds;
     bShowZoneActors                 = default.bShowZoneActors;
     bShowGhostMarkerArrows          = default.bShowGhostMarkerArrows;
@@ -244,6 +246,7 @@ defaultproperties
     GhostFadeTransitionDistance=256.0
     GhostOpacityScaling=0.5
     bGhostPulsing=true
+    bLoopGhostWatch=false
 
     bBaseTimeLeftOnPersonal=true
     bTimeCountDown=true

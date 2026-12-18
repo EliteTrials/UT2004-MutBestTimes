@@ -598,11 +598,12 @@ private function bool CmdGhost(
     if (sender.Pawn != none) {
         summonLocation = sender.Pawn.Location;
     }
+    bWatchReplay = bWatchReplay || isSpectating;
     playback = GhostManager.SetCustomGhostsFor(
         RDat.Rec[mapIndex].TMN, mapIndex, playerGuids,
         sender, true,
         summonLocation,
-        bPersonalBest, bWatchReplay
+        bPersonalBest, bWatchReplay, CRI.bLoopGhostWatch
     );
     if (playback == none) {
         SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");

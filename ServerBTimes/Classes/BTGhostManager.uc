@@ -669,7 +669,8 @@ final function BTGhostPlayback SetCustomGhostsFor(
     optional bool bFromCheckpoint,
     optional vector startLocation,
     optional bool bPersonalBest,
-    optional bool bWatchReplay)
+    optional bool bWatchReplay,
+    optional bool bLoopWatch)
 {
     local int i, j, frameIndex, playerId;
     local float distance;
@@ -697,6 +698,7 @@ final function BTGhostPlayback SetCustomGhostsFor(
         playback.CustomController = player;
         playback.bPersonalBest = bPersonalBest;
         playback.bWatchReplay = bWatchReplay;
+        playback.bLoopWatch = bWatchReplay && bLoopWatch;
         newGhosts[newGhosts.Length] = playback;
     }
 
@@ -717,6 +719,9 @@ final function BTGhostPlayback SetCustomGhostsFor(
             if (playback.Controller == none || playback.Controller.Pawn == none) {
                 KillGhostFor(player, true);
                 return none;
+            }
+            if (bLoopWatch) {
+                playback.OnGhostEndPlay = InternalOnWatchEndPlay;
             }
         }
 
@@ -790,6 +795,10 @@ final function bool KillGhostFor(
 
 private function InternalOnWatchEndPlay(BTGhostPlayback playback)
 {
+    if (playback.bLoopWatch) {
+        playback.RestartPlay(0, true);
+        return;
+    }
     KillGhostFor(playback.CustomController, true);
 }
 

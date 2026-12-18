@@ -77,9 +77,14 @@ function bool InternalOnSave(GUIComponent sender)
 function bool InternalOnReset(GUIComponent sender)
 {
     local BTClient_Config config;
+    local BTClient_ClientReplication client;
 
     config = class'BTClient_Config'.static.FindSavedData();
     config.ResetSavedData();
+    client = class'BTClient_ClientReplication'.static.GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (client != none) {
+        client.ServerSetLoopGhostWatch(config.bLoopGhostWatch);
+    }
     LoadSettings(config);
     PlayerOwner().ConsoleCommand("UpdateToggleKey");
 

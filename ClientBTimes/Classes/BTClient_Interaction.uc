@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1053;
+const BTClientBuildRevision = 1066;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -194,7 +194,7 @@ static final function bool CanEditItem(string itemId, PlayerController player)
 
 exec function TradeMoney( string playerName, int amount )
 {
-    BT( "TradeMoney" @ playerName @ amount );
+    BT( "TradeCurrency" @ playerName @ amount );
 }
 
 exec function ActivateKey( string key )

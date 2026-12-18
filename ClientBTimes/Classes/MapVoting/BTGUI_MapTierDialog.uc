@@ -134,10 +134,12 @@ defaultproperties
         bDrawBorder=false
         BodyTint=(R=6,G=24,B=43,A=255)
         GradientTint=(R=14,G=43,B=64,A=255)
-        WinLeft=0.01
-        WinTop=0.06
-        WinWidth=0.98
-        WinHeight=0.93
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
         RenderWeight=0.05
     End Object
     WindowBackground=oWindowBackground
@@ -145,9 +147,8 @@ defaultproperties
     Begin Object Class=BTGUI_SectionPanel Name=oTierFrame
         Caption="DIFFICULTY"
         HeaderHeight=26
-        bUseGradient=true
-        BodyTint=(R=6,G=24,B=43,A=255)
-        GradientTint=(R=14,G=43,B=64,A=255)
+        bUseGradient=false
+        bDrawBody=true
         WinLeft=0.04
         WinTop=0.17
         WinWidth=0.92

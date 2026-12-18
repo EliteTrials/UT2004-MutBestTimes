@@ -287,11 +287,11 @@ function bool InternalOnDrawStats(Canvas C)
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
 
-    C.DrawColor = #0x0C4770F5;
+    C.DrawColor = #0x514122F5;
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 30, 0, 0, 1, 1);
 
-    C.DrawColor = #0x46A7D7B8;
+    C.DrawColor = #0xE8B548C8;
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
     C.SetPos(0, 29);
@@ -311,7 +311,7 @@ function bool InternalOnDrawStats(Canvas C)
     }
 
     C.TextSize("BESTTIMES CARD", textWidth, textHeight);
-    C.DrawColor = #0xEDF5FCFF;
+    C.DrawColor = #0xFFD168FF;
     C.SetPos((width - textWidth) * 0.5, (30 - textHeight) * 0.5);
     C.DrawTextClipped("BESTTIMES CARD");
     C.DrawColor = #0xF2F6FCFF;

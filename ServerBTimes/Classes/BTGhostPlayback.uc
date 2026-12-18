@@ -14,7 +14,7 @@ var int                 GhostPlayerId;
 var int                 GhostPlayerIndex;
 var BTGhostData         GhostData;
 var bool                GhostDisabled;
-var bool                bPersonalBest, bWatchReplay, bControlsWatchView;
+var bool                bPersonalBest, bWatchReplay, bControlsWatchView, bLoopWatch;
 var string              GhostPackageName, GhostMapName;
 var int                 GhostMapIndex;
 
@@ -568,6 +568,9 @@ private function PlayNextFrame()
     // Give the final watched frame one interval before returning the camera.
     if (eventCount > 0 && (bWatchReplay || remaining > 0.0)) {
         SetTimer(FMax(PlayFPS(), remaining), false);
+    } else if (bLoopWatch && eventCount == 0) {
+        // Let the final legacy frame display before the next tick restarts the watch.
+        SetTimer(PlayFPS(), false);
     } else if (!bWatchReplay) {
         FinishPlayback();
     }

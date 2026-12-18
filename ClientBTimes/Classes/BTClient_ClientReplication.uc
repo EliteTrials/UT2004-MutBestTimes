@@ -432,6 +432,8 @@ var string CountryCode;
 var transient Texture CountryFlag;
 
 var Color PreferedColor;
+// Server-side preference for this player's subsequent ghost watches.
+var bool bLoopGhostWatch;
 
 /** Percentage progress of the next level. */
 var float BTExperience;
@@ -557,7 +559,7 @@ replication
         ClientStoreCategoriesCompleted, ClientBeginStoreItems;
 
     reliable if( Role < ROLE_Authority )
-        ServerSetPreferedColor,
+        ServerSetPreferedColor, ServerSetLoopGhostWatch,
         ServerRequestAchievementCategories, ServerRequestAchievementsByCategory,
         ServerSetPersonalTitle, ServerRequestPersonalTitles,
         ServerRequestAchievementSummary, ServerRequestCompetitorStats,
@@ -860,6 +862,7 @@ simulated function InitializeClient( optional BTClient_Interaction myInter )
     }
 
     ServerSetPreferedColor( Options.PreferedColor );
+    ServerSetLoopGhostWatch( Options.bLoopGhostWatch );
 }
 
 function bool SetActiveLevel( BTClient_LevelReplication myLevel )
@@ -888,6 +891,11 @@ function bool SetActiveLevel( BTClient_LevelReplication myLevel )
 function ServerSetPreferedColor( Color newPreferedColor )
 {
     PreferedColor = newPreferedColor;
+}
+
+function ServerSetLoopGhostWatch(bool bEnabled)
+{
+    bLoopGhostWatch = bEnabled;
 }
 
 simulated function ClientSendMessage(
