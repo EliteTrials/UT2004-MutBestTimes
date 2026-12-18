@@ -2,6 +2,8 @@
 class BTDiscordRecordNotifier extends Info;
 
 var private HttpSock Sock;
+var private BTHttpsBridge HttpsBridge;
+var private int HttpsHandle;
 var private string Body, Reply;
 var private bool bBusy, bHasReply;
 var private float StartedAt;
@@ -19,6 +21,29 @@ private final function Send()
     if (!class'BTDiscordAuth'.static.IsConfigured())
     {
         Destroy();
+        return;
+    }
+
+    if (class'BTDiscordAuth'.default.bUseNativeHttps)
+    {
+        if (HttpsBridge == none)
+            HttpsBridge = class'BTHttpsBridge'.static.Create();
+        if (HttpsBridge == none)
+        {
+            Log("Native HTTPS package is unavailable.", 'DiscordRecords');
+            Destroy();
+            return;
+        }
+        if (HttpsHandle != 0)
+            HttpsBridge.CancelRequest(HttpsHandle);
+        bBusy = true;
+        bHasReply = false;
+        StartedAt = Level.TimeSeconds;
+        ++Attempts;
+        HttpsHandle = HttpsBridge.BeginRequest(class'BTDiscordAuth'.default.Host $ "/record",
+            Body, class'BTDiscordAuth'.default.ApiKey);
+        if (HttpsHandle == 0)
+            Retry();
         return;
     }
 
@@ -121,6 +146,31 @@ function OnResolveFailed(HttpSock sender, string hostname)
 
 event Timer()
 {
+    local string reply, body;
+    local int status;
+
+    if (HttpsHandle != 0 && HttpsBridge != none)
+    {
+        reply = HttpsBridge.PollRequest(HttpsHandle);
+        if (reply != "pending")
+        {
+            HttpsHandle = 0;
+            bBusy = false;
+            if (!class'BTHttpsBridge'.static.DecodeReply(reply, status, body))
+                Retry();
+            else if ((status == 200 || status == 202)
+                && (body == "queued" || body == "duplicate" || body == "skipped"))
+                Destroy();
+            else if (status >= 500)
+                Retry();
+            else
+            {
+                Log("Discord record notification rejected: HTTP " $ status, 'DiscordRecords');
+                Destroy();
+            }
+            return;
+        }
+    }
     if (bBusy)
     {
         if (bHasReply)
@@ -136,6 +186,8 @@ event Destroyed()
 {
     if (Sock != none)
         Sock.Destroy();
+    if (HttpsBridge != none && HttpsHandle != 0)
+        HttpsBridge.CancelRequest(HttpsHandle);
 
     super.Destroyed();
 }

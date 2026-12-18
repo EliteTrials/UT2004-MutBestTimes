@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 746;
+const BTServerBuildRevision             = 770;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -2557,8 +2557,12 @@ final private function bool ClientExecuted( PlayerController sender, string comm
     local BTClient_ClientReplication Rep;
     local string S;
     local Controller C;
+    local PlayerController creditRecipient;
+    local BTClient_ClientReplication recipientRep;
     local array<string> output;
-    local int playerIndex;
+    local int playerIndex, creditAmount, matchingPlayers;
+    local string recipientName, candidateName;
+    local bool bExactCreditMatch;
 
     switch( command )
     {
@@ -3337,51 +3341,72 @@ final private function bool ClientExecuted( PlayerController sender, string comm
 
         case "tradecurrency":
             Rep = GetRep( sender );
-            if( params.Length == 0 )
-            {
-                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify a playername!" );
+            if (Rep == none) {
+                break;
+            }
+            if (params.Length < 2) {
+                SendErrorMessage(sender, "Specify a player name and an amount of Liandri Credits.");
+                break;
+            }
+            creditAmount = int(params[params.Length - 1]);
+            if (creditAmount <= 0) {
+                SendErrorMessage(sender, "You cannot transfer less than 1 Liandri Credit.");
+                break;
+            }
+            if (!PDat.HasCurrencyPoints(Rep.PlayerIndex, creditAmount)) {
+                SendErrorMessage(sender, "You do not have that many Liandri Credits.");
                 break;
             }
 
-            if( params.Length < 2 || (params.Length > 1 && int(params[1]) == 0) )
-            {
-                sender.ClientMessage( Class'HUD'.default.RedColor $ "Please specify the amount of Liandri Credits!" );
+            recipientName = params[0];
+            for (i = 1; i < params.Length - 1; ++i) {
+                recipientName @= params[i];
+            }
+            recipientName = Caps(Level.Game.StripColor(recipientName));
+            if (recipientName == "") {
+                SendErrorMessage(sender, "Specify a player name.");
                 break;
             }
-
-            if( int(params[1]) <= 0 )
-            {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "You cannot transfer less than 1 Liandri Credit!" );
-                break;
-            }
-
-            if( !PDat.HasCurrencyPoints( Rep.PlayerIndex, int(params[1]) ) )
-            {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "You do not have that many Liandri Credits!" );
-                break;
-            }
-
-            S = Caps( params[0] );
-            for( C = Level.ControllerList; C != None; C = C.NextController )
-            {
-                if( PlayerController(C) != None && C.PlayerReplicationInfo != None )
-                {
-                    if( InStr( Caps( C.PlayerReplicationInfo.PlayerName ), S )  != -1 )
-                    {
-                        sender.ClientMessage( class'HUD'.default.GoldColor $ "20% of your transfer was deducted as a fee!" );
-
-                        PDat.SpendCurrencyPoints( self, Rep.PlayerIndex, int(params[1]) );
-                        sender.ClientMessage( class'HUD'.default.GoldColor $ "You transferred" @ int(params[1])*0.80 @ "Liandri Credits to" @ PlayerController(C).GetHumanReadableName() $ "!" );
-
-                        PDat.GiveCurrencyPoints( self, GetRep( PlayerController(C) ).PlayerIndex, int(params[1])*0.80, true );
-                        if( PlayerController(C) != sender )
-                        {
-                            PlayerController(C).ClientMessage( class'HUD'.default.GoldColor $ sender.GetHumanReadableName() @ "transferred" @ int(params[1])*0.80 @ "Liandri Credits to you!" );
-                        }
-                        break;
+            creditRecipient = none;
+            matchingPlayers = 0;
+            bExactCreditMatch = false;
+            for (C = Level.ControllerList; C != none; C = C.NextController) {
+                if (PlayerController(C) == none || C.PlayerReplicationInfo == none) {
+                    continue;
+                }
+                candidateName = Caps(Level.Game.StripColor(C.PlayerReplicationInfo.PlayerName));
+                if (candidateName == recipientName) {
+                    creditRecipient = PlayerController(C);
+                    if (!bExactCreditMatch) {
+                        matchingPlayers = 0;
                     }
+                    bExactCreditMatch = true;
+                    ++matchingPlayers;
+                } else if (!bExactCreditMatch && InStr(candidateName, recipientName) != -1) {
+                    creditRecipient = PlayerController(C);
+                    ++matchingPlayers;
                 }
             }
+            if (matchingPlayers != 1) {
+                SendErrorMessage(sender, Eval(matchingPlayers == 0,
+                    "Player not found.", "Multiple players match. Enter the full player name."));
+                break;
+            }
+            if (creditRecipient == sender) {
+                SendErrorMessage(sender, "Choose another player to receive the credits.");
+                break;
+            }
+            recipientRep = GetRep(creditRecipient);
+            if (recipientRep == none) {
+                SendErrorMessage(sender, "The recipient's account is not ready.");
+                break;
+            }
+            PDat.SpendCurrencyPoints(self, Rep.PlayerIndex, creditAmount);
+            PDat.GiveCurrencyPoints(self, recipientRep.PlayerIndex, creditAmount*0.80, true);
+            SendSucceedMessage(sender, "You transferred" @ int(creditAmount*0.80)
+                @ "Liandri Credits to" @ creditRecipient.GetHumanReadableName() $ ". A 20% fee applies.");
+            SendSucceedMessage(creditRecipient, sender.GetHumanReadableName() @ "transferred"
+                @ int(creditAmount*0.80) @ "Liandri Credits to you!");
             break;
 
         case "activatekey":
@@ -4689,6 +4714,17 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 private function InternalOnDiscordLogin(PlayerController player, string ticket)
 {
     class'BTDiscordUtils'.static.OnLogin(self, player, ticket);
+}
+
+private function string InternalGetDiscordInviteCode()
+{
+    local string code;
+
+    code = class'BTDiscordAuth'.default.DiscordInviteCode;
+    if (class'BTDiscordAuth'.static.IsConfigured()
+        && class'BTClient_ClientReplication'.static.IsDiscordInviteCode(code))
+        return code;
+    return "";
 }
 
 function Mutate( string MutateString, PlayerController Sender )
@@ -6320,7 +6356,7 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
         playerId = RDat.Rec[mapIndex].PSRL[i].PLs;
         if (playerId > 0 && playerId <= PDat.Player.Length) {
             if (RecentRecordsManager != none) {
-            RecentRecordsManager.AddLostRecord(playerId, record);
+                RecentRecordsManager.AddLostRecord(playerId, record);
             }
             if (record.NewHolderId > 0 && record.NewHolderId <= PDat.Player.Length) {
                 class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, 0, record.NewHolderId - 1,
@@ -7100,6 +7136,11 @@ function GetServerDetails( out GameInfo.ServerResponseLine ServerState )
     local string versionString;
     local array<string> recentRecords;
 
+    // Advertise separate counts even when spectators are included in CurrentPlayers.
+    Level.Game.AddServerDetail(ServerState, "BTPlayers", Level.Game.NumPlayers);
+    Level.Game.AddServerDetail(ServerState, "BTMaxPlayers", Level.Game.MaxPlayers);
+    Level.Game.AddServerDetail(ServerState, "BTSpectators", Level.Game.NumSpectators);
+
     if( CurMode != None )
     {
         CurMode.GetServerDetails( ServerState );
@@ -7231,6 +7272,7 @@ private function InitClientReplication( PlayerController player, BTClient_Client
 
     playerIndex = client.PlayerIndex; // initialized before this call!
     client.OnDiscordLogin = InternalOnDiscordLogin;
+    client.OnDiscordInviteRequest = InternalGetDiscordInviteCode;
     class'BTDiscordUtils'.static.InitReplication(self, player, client);
 
     if (CheckPointHandler != none) {

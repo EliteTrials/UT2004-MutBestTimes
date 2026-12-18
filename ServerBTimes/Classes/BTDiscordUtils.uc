@@ -129,8 +129,9 @@ static final function InitReplication(MutBestTimes mutator, PlayerController pla
     if (rep == none)
         return;
     rep.bDiscordAvailable = class'BTDiscordAuth'.static.IsConfigured();
-    if (rep.bDiscordAvailable)
+    if (rep.bDiscordAvailable) {
         rep.ClientReadDiscordLogin();
+    }
 }
 
 // A lost record targets the previous holder. Player IDs in record rows are one-based.

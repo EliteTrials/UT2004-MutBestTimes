@@ -4,8 +4,10 @@ class BTDiscordAuth extends Info
 
 var() globalconfig bool bEnabled;
 var() globalconfig bool bNotifyRecords;
+var() globalconfig bool bUseNativeHttps;
 var() globalconfig string Host;
 var() globalconfig string ApiKey;
+var() globalconfig string DiscordInviteCode;
 
 var PlayerController Requester;
 var string PlayerGuid, Handle, DiscordId, DiscordName;
@@ -19,6 +21,8 @@ var private bool bCopyCode;
 var private string LinkCode;
 var private float RequestStarted, NextPoll, ExpiresAt, LastVerified;
 var private HttpSock Sock;
+var private BTHttpsBridge HttpsBridge;
+var private int HttpsHandle;
 var private string ConnectionStage;
 var private string ResponseLine;
 var private bool bHasResponse;
@@ -100,6 +104,10 @@ static final function bool IsDigits(string value)
 static final function bool IsConfigured()
 {
     local string port;
+
+    if (default.bUseNativeHttps)
+        return default.bEnabled && IsHex(default.ApiKey, 64)
+            && Left(default.Host, 8) == "https://" && Right(default.Host, 1) != "/";
 
     port = Mid(default.Host, 17);
 
@@ -205,37 +213,10 @@ private final function SendRequest(string operation)
     local string body;
     local BTClient_ClientReplication rep;
 
-    if (Sock != none)
-        Sock.Destroy();
-
-    Sock = Spawn(class'HttpSock', self);
-    if (Sock == none)
-    {
-        Fail("Discord authentication service unavailable.");
-        return;
-    }
-
-    // Do not expose the API key to redirects, proxies, cookies, or verbose logs.
-    Sock.iVerbose = 0;
-    Sock.bUseProxy = false;
-    Sock.bFollowRedirect = false;
-    Sock.bSendCookies = false;
-    Sock.bProcCookies = false;
-    Sock.fConnectTimout = 5.0;
-    Sock.OnComplete = OnComplete;
-    Sock.OnError = OnError;
-    Sock.OnConnectError = OnConnectError;
-    Sock.OnConnectionTimeout = OnConnectionTimeout;
-    Sock.OnResolveFailed = OnResolveFailed;
-    Sock.OnPreConnect = OnPreConnect;
-    Sock.OnReturnCode = OnReturnCode;
-    Sock.OnResponseBody = OnResponseBody;
-    Sock.AddHeader("Authorization", "Bearer " $ ApiKey);
-
     Action = operation;
     ResponseLine = "";
     bHasResponse = false;
-    ConnectionStage = "resolving local relay address";
+    ConnectionStage = "connecting to the Trials service";
 
     body = "guid=" $ PlayerGuid;
     if (Handle != "")
@@ -260,6 +241,48 @@ private final function SendRequest(string operation)
     if (operation != "status")
         Log("Starting " $ operation $ " request to " $ Host, 'DiscordAuth');
 
+    if (bUseNativeHttps)
+    {
+        if (HttpsBridge == none)
+            HttpsBridge = class'BTHttpsBridge'.static.Create();
+        if (HttpsBridge == none)
+        {
+            Fail("Native HTTPS package is unavailable.");
+            return;
+        }
+        if (HttpsHandle != 0)
+            HttpsBridge.CancelRequest(HttpsHandle);
+        HttpsHandle = HttpsBridge.BeginRequest(Host $ "/" $ operation, body, ApiKey);
+        if (HttpsHandle == 0)
+            Fail("Could not start the native HTTPS request. Check the Trials URL and configuration.");
+        return;
+    }
+
+    if (Sock != none)
+        Sock.Destroy();
+    Sock = Spawn(class'HttpSock', self);
+    if (Sock == none)
+    {
+        Fail("Discord authentication service unavailable.");
+        return;
+    }
+    // Keep credentials away from redirects, proxies, cookies, and logs.
+    Sock.iVerbose = 0;
+    Sock.bUseProxy = false;
+    Sock.bFollowRedirect = false;
+    Sock.bSendCookies = false;
+    Sock.bProcCookies = false;
+    Sock.fConnectTimout = 5.0;
+    Sock.OnComplete = OnComplete;
+    Sock.OnError = OnError;
+    Sock.OnConnectError = OnConnectError;
+    Sock.OnConnectionTimeout = OnConnectionTimeout;
+    Sock.OnResolveFailed = OnResolveFailed;
+    Sock.OnPreConnect = OnPreConnect;
+    Sock.OnReturnCode = OnReturnCode;
+    Sock.OnResponseBody = OnResponseBody;
+    Sock.AddHeader("Authorization", "Bearer " $ ApiKey);
+    ConnectionStage = "resolving local relay address";
     if (!Sock.Post(Host $ "/" $ operation, body))
         Fail("Discord authentication service unavailable.");
 }
@@ -267,15 +290,25 @@ private final function SendRequest(string operation)
 function OnComplete(HttpSock sender)
 {
     local string result;
-    local array<string> fields;
-    local BTClient_ClientReplication rep;
 
     if (!bBusy || sender != Sock)
         return;
 
+    if (bHasResponse)
+        result = ResponseLine;
+    else
+        result = class'BTActivateKey'.static.FixReturnData(sender);
+    CompleteRequest(sender.LastStatus, result);
+}
+
+private final function CompleteRequest(int status, string result)
+{
+    local array<string> fields;
+    local BTClient_ClientReplication rep;
+
     bBusy = false;
-    if (Action != "status" || sender.LastStatus != 200)
-        Log(Action $ " response: HTTP " $ sender.LastStatus, 'DiscordAuth');
+    if (Action != "status" || status != 200)
+        Log(Action $ " response: HTTP " $ status, 'DiscordAuth');
 
     if (bEnding)
     {
@@ -289,17 +322,16 @@ function OnComplete(HttpSock sender)
         return;
     }
 
-    if (bHasResponse)
-        result = ResponseLine;
-    else
-        result = class'BTActivateKey'.static.FixReturnData(Sender);
-
     bHasResponse = false;
     Split(result, "|", fields);
-    if (fields.Length < 1 || sender.LastStatus != 200)
+    if (fields.Length < 1 || status != 200)
     {
-        if (sender.LastStatus == 401)
-            Fail("Discord API key mismatch. Match ApiKey to TRIALS_DISCORD_GAME_KEY on the relay and web host.");
+        if (status == 401 && result == "error|Authorization header missing.")
+            Fail("The web host did not receive the Discord Authorization header.");
+        else if (status == 401 && result == "error|Game key rejected.")
+            Fail("The web host rejected the Discord game key. Check its active configuration.");
+        else if (status == 401)
+            Fail("Discord authorization rejected. Check the game key and web host Authorization forwarding.");
         else if (fields.Length == 2 && fields[0] == "error")
             Fail(fields[1]);
         else
@@ -318,8 +350,10 @@ function OnComplete(HttpSock sender)
         rep = MutBestTimes(Owner).GetRep(Requester);
         if (rep != none && bCopyCode)
         {
+            if (class'BTClient_ClientReplication'.static.IsDiscordInviteCode(default.DiscordInviteCode))
+                Message("Join the Trials Discord: https://discord.gg/" $ default.DiscordInviteCode);
             rep.ClientCopyDiscordCommand("/link code:" $ fields[2]);
-            Message("Copied to clipboard: /link code:" $ fields[2] $ ". Paste into Discord within 3 minutes. Keep this code private.");
+            Message("Copied to clipboard: /link code:" $ fields[2] $ ". Paste into a channel on the Trials Discord within 3 minutes. Keep this code private.");
         }
         else
             Message("Enter /link code:" $ fields[2] $ " in Discord within 3 minutes. Keep this code private.");
@@ -458,6 +492,29 @@ private final function Fail(string message)
 
 event Timer()
 {
+    local string reply, body;
+    local int status;
+
+    if (HttpsHandle != 0 && HttpsBridge != none)
+    {
+        reply = HttpsBridge.PollRequest(HttpsHandle);
+        if (reply != "pending")
+        {
+            HttpsHandle = 0;
+            if (!class'BTHttpsBridge'.static.DecodeReply(reply, status, body))
+            {
+                if (bEnding)
+                    Destroy();
+                else if (Left(reply, 6) == "error|")
+                    Fail("Native HTTPS: " $ Mid(reply, 6));
+                else
+                    Fail("Native HTTPS request failed. Check TLS trust and the Trials endpoint.");
+                return;
+            }
+            CompleteRequest(status, body);
+            return;
+        }
+    }
     if (bEnding)
     {
         if (Level.TimeSeconds - RequestStarted > 10.0)
@@ -512,6 +569,8 @@ event Destroyed()
 
     if (Sock != none)
         Sock.Destroy();
+    if (HttpsBridge != none && HttpsHandle != 0)
+        HttpsBridge.CancelRequest(HttpsHandle);
 
     super.Destroyed();
 }
@@ -520,6 +579,7 @@ defaultproperties
 {
     bEnabled=false
     bNotifyRecords=true
+    bUseNativeHttps=false
     Host="http://127.0.0.1:8765"
     RemoteRole=ROLE_None
 }

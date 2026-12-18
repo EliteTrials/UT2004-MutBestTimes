@@ -12,6 +12,7 @@ struct sDiscordProfile
 };
 var sDiscordProfile DiscordProfile;
 var bool bDiscordAvailable;
+var string DiscordInviteCode;
 
 // Private account UI state, delivered only through the owning connection.
 // 0=unlinked, 1=requesting, 2=code ready, 3=approved, 4=authenticated, 5=error.
@@ -20,6 +21,31 @@ var string DiscordLinkMessage, DiscordLinkCode;
 var float DiscordCodeExpiresAt;
 
 delegate OnDiscordLogin(PlayerController requester, string ticket);
+delegate string OnDiscordInviteRequest();
+
+static function bool IsDiscordInviteCode(string code)
+{
+    local int i;
+
+    if (Len(code) < 2 || Len(code) > 32) {
+        return false;
+    }
+    for (i = 0; i < Len(code); ++i) {
+        if (InStr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", Mid(code, i, 1)) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static function bool OpenDiscordInvite(PlayerController player, string code)
+{
+    if (player == none || !IsDiscordInviteCode(code)) {
+        return false;
+    }
+    player.ConsoleCommand("open discord://-/invite/" $ code);
+    return true;
+}
 
 // Discord IDs are decimal snowflakes. Only pass validated IDs to the console.
 static function bool OpenDiscordProfile(PlayerController player, string userId)
@@ -50,10 +76,25 @@ replication
     reliable if (Role == ROLE_Authority)
         ClientCopyDiscordCommand,
         ClientReadDiscordLogin,
+        ClientReceiveDiscordInvite,
         ClientDiscordLinkState;
 
     reliable if (Role < ROLE_Authority)
-        ServerDiscordLogin;
+        ServerDiscordLogin,
+        ServerRequestDiscordInvite;
+}
+
+simulated function ClientReceiveDiscordInvite(string code)
+{
+    DiscordInviteCode = "";
+    if (IsDiscordInviteCode(code)) {
+        DiscordInviteCode = code;
+    }
+}
+
+function ServerRequestDiscordInvite()
+{
+    ClientReceiveDiscordInvite(OnDiscordInviteRequest());
 }
 
 simulated function ClientCopyDiscordCommand(string cmd)

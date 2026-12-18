@@ -2,10 +2,11 @@
 class BTGUI_DiscordLinkDialog extends BTGUI_ScoreboardBase;
 
 var private automated BTGUI_SectionPanel WindowBackground, LinkFrame;
-var private automated GUILabel StatusLabel, InstructionOne, InstructionTwo, DetailLabel;
+var private automated GUILabel StatusLabel, InstructionOne, InstructionTwo, DetailLabel, InviteLabel;
 var private automated GUIEditBox CommandField;
-var private automated GUIButton PrimaryButton, CancelButton, CloseButton;
+var private automated GUIButton PrimaryButton, CancelButton, CloseButton, InviteButton;
 var private BTClient_ClientReplication Client;
+var private bool bInviteRequested;
 
 function Opened(GUIComponent sender)
 {
@@ -13,7 +14,7 @@ function Opened(GUIComponent sender)
 
     super.Opened(sender);
     width = FMin(600.0, Controller.ResX - 24.0);
-    height = FMin(350.0, Controller.ResY - 24.0);
+    height = FMin(410.0, Controller.ResY - 24.0);
     SetPosition((Controller.ResX - width)*0.5, (Controller.ResY - height)*0.5, width, height, true);
     bInit = false;
 }
@@ -21,6 +22,7 @@ function Opened(GUIComponent sender)
 final function Setup(BTClient_ClientReplication client)
 {
     Client = client;
+    bInviteRequested = false;
 }
 
 private function SetVisible(GUIComponent component, bool bVisible)
@@ -63,12 +65,18 @@ private function SetErrorDetail(string message)
 
 private function bool UpdateDialog(Canvas C)
 {
-    local bool bPending, bCode;
+    local bool bPending, bCode, bInvite;
     local int seconds;
     local string command;
 
     if (Client == none || Client.bDeleteMe) {
         Client = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+        bInviteRequested = false;
+    }
+    if (Client != none && Client.bDiscordAvailable && Client.DiscordProfile.Username == "" && !bInviteRequested) {
+        bInviteRequested = true;
+        Client.DiscordInviteCode = "";
+        Client.ServerRequestDiscordInvite();
     }
     bPending = Client != none && Client.DiscordLinkState >= 1 && Client.DiscordLinkState <= 3;
     bCode = Client != none && Client.DiscordLinkState == 2 && Client.DiscordLinkCode != "";
@@ -80,6 +88,13 @@ private function bool UpdateDialog(Canvas C)
         && !(Client.DiscordLinkState == 2 && !bCode));
     SetVisible(CommandField, bCode);
     SetVisible(DetailLabel, bCode);
+    bInvite = Client != none && Client.bDiscordAvailable && Client.DiscordProfile.Username == ""
+        && class'BTClient_DiscordLinkReplication'.static.IsDiscordInviteCode(Client.DiscordInviteCode);
+    SetVisible(InviteLabel, bInvite);
+    SetVisible(InviteButton, bInvite);
+    if (bInvite) {
+        InviteLabel.Caption = "https://discord.gg/" $ Client.DiscordInviteCode;
+    }
     if (bCode) {
         command = "/link code:" $ Client.DiscordLinkCode;
         if (CommandField.GetText() != command) {
@@ -109,7 +124,7 @@ private function bool UpdateDialog(Canvas C)
     } else if (bCode) {
         StatusLabel.Caption = "Code ready";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
-        InstructionOne.Caption = "Copy the command below and submit it in Discord.";
+        InstructionOne.Caption = "Paste the command into a channel on the Trials Discord.";
         InstructionTwo.Caption = "Return here after Discord approves the code.";
         SetPrimary("Copy command", true, true);
     } else if (Client.DiscordLinkState == 3) {
@@ -143,6 +158,9 @@ private function bool HandleButton(GUIComponent sender)
     if (sender == CloseButton) {
         Controller.CloseMenu(true);
         return true;
+    }
+    if (sender == InviteButton && Client != none) {
+        return class'BTClient_DiscordLinkReplication'.static.OpenDiscordInvite(PlayerOwner(), Client.DiscordInviteCode);
     }
     if (sender == PrimaryButton && Client != none && Client.DiscordProfile.Username != "") {
         return class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), Client.DiscordProfile.UserId);
@@ -186,7 +204,7 @@ defaultproperties
     WinLeft=0.30
     WinTop=0.35
     WinWidth=600
-    WinHeight=350
+    WinHeight=410
     bAllowedAsLast=true
     bResizeWidthAllowed=false
     bResizeHeightAllowed=false
@@ -217,7 +235,7 @@ defaultproperties
         WinLeft=0.04
         WinTop=0.13
         WinWidth=0.92
-        WinHeight=0.61
+        WinHeight=0.68
         RenderWeight=0.10
     End Object
     LinkFrame=oLinkFrame
@@ -261,9 +279,9 @@ defaultproperties
 
     Begin Object Class=GUIEditBox Name=oCommand
         WinLeft=0.07
-        WinTop=0.56
+        WinTop=0.53
         WinWidth=0.86
-        WinHeight=0.10
+        WinHeight=0.085
         bReadOnly=true
         FontScale=FNS_Small
         StyleName="BTEditBox"
@@ -275,21 +293,45 @@ defaultproperties
         TextColor=(R=158,G=197,B=214,A=255)
         FontScale=FNS_Small
         WinLeft=0.07
-        WinTop=0.67
+        WinTop=0.62
         WinWidth=0.86
-        WinHeight=0.08
+        WinHeight=0.07
     End Object
     DetailLabel=oDetail
+
+    Begin Object Class=GUILabel Name=oInviteLabel
+        TextColor=(R=112,G=211,B=227,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        WinLeft=0.07
+        WinTop=0.72
+        WinWidth=0.61
+        WinHeight=0.075
+    End Object
+    InviteLabel=oInviteLabel
+
+    Begin Object Class=GUIButton Name=oInvite
+        Caption="Open Discord"
+        FontScale=FNS_Small
+        StyleName="BTSecondaryButton"
+        WinLeft=0.69
+        WinTop=0.715
+        WinWidth=0.27
+        WinHeight=0.085
+        TabOrder=0
+        OnClick=HandleButton
+    End Object
+    InviteButton=oInvite
 
     Begin Object Class=GUIButton Name=oPrimary
         Caption="Link Discord"
         FontScale=FNS_Small
         StyleName="BTPrimaryButton"
         WinLeft=0.04
-        WinTop=0.81
-        WinWidth=0.29
-        WinHeight=0.12
-        TabOrder=0
+        WinTop=0.85
+        WinWidth=0.42
+        WinHeight=0.11
+        TabOrder=1
         OnClick=HandleButton
     End Object
     PrimaryButton=oPrimary
@@ -298,11 +340,11 @@ defaultproperties
         Caption="Cancel request"
         FontScale=FNS_Small
         StyleName="BTSecondaryButton"
-        WinLeft=0.35
-        WinTop=0.81
-        WinWidth=0.26
-        WinHeight=0.12
-        TabOrder=1
+        WinLeft=0.48
+        WinTop=0.85
+        WinWidth=0.23
+        WinHeight=0.11
+        TabOrder=2
         OnClick=HandleButton
     End Object
     CancelButton=oCancel
@@ -312,10 +354,10 @@ defaultproperties
         FontScale=FNS_Small
         StyleName="BTSecondaryButton"
         WinLeft=0.73
-        WinTop=0.81
+        WinTop=0.85
         WinWidth=0.23
-        WinHeight=0.12
-        TabOrder=2
+        WinHeight=0.11
+        TabOrder=3
         OnClick=HandleButton
     End Object
     CloseButton=oClose
