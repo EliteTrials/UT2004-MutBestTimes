@@ -12,6 +12,7 @@ var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
 var private automated GUIButton MedalTargetButton;
+var private automated GUIButton DiscordButton;
 
 var private BTClient_ClientReplication StatsClient;
 var private float LastStatsRequestTime, StatsLoadingSince;
@@ -95,6 +96,36 @@ function ShowPanel(bool bShow)
 private function bool OpenMedalTarget(GUIComponent sender)
 {
     PlayerOwner().ConsoleCommand("ShowMedalTarget");
+    return true;
+}
+
+private function bool UpdateDiscordButton(Canvas C)
+{
+    if (StatsClient == none || StatsClient.bDeleteMe) {
+        StatsClient = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    }
+
+    if (StatsClient == none || !StatsClient.bDiscordAvailable) {
+        DiscordButton.Caption = "Discord unavailable";
+    } else if (StatsClient.DiscordProfile.Username != "") {
+        DiscordButton.Caption = "Discord linked";
+    } else {
+        DiscordButton.Caption = "Discord not linked";
+    }
+    return true;
+}
+
+private function bool OpenDiscordLink(GUIComponent sender)
+{
+    local BTGUI_DiscordLinkDialog dialog;
+
+    if (!Controller.OpenMenu(string(class'BTGUI_DiscordLinkDialog'))) {
+        return false;
+    }
+    dialog = BTGUI_DiscordLinkDialog(Controller.TopPage());
+    if (dialog != none) {
+        dialog.Setup(class'BTClient_ClientReplication'.static.GetRep(PlayerOwner()));
+    }
     return true;
 }
 
@@ -484,6 +515,21 @@ defaultproperties
         bScaleToParent=true
     End Object
     PawnPreview=oPawnPreview
+
+    Begin Object Class=GUIButton Name=oDiscord
+        Caption="Discord not linked"
+        StyleName="BTSecondaryButton"
+        WinLeft=0.025
+        WinTop=0.78
+        WinWidth=0.25
+        WinHeight=0.06
+        bBoundToParent=true
+        bScaleToParent=true
+        Hint="View your Discord link or connect your account."
+        OnPreDraw=UpdateDiscordButton
+        OnClick=OpenDiscordLink
+    End Object
+    DiscordButton=oDiscord
 
     Begin Object Class=GUIButton Name=oMedalTarget
         Caption="View Medal Challenges"

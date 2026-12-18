@@ -459,6 +459,16 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
     local BTClient_ClientReplication CRI;
     local int itemIndex;
 
+    if (clickIndex >= 0 && clickIndex < sender.ContextItems.Length) {
+        if (sender.ContextItems[clickIndex] == "View Discord Profile") {
+            class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), RankingsListBox.ContextDiscordId);
+            return;
+        }
+        if (sender.ContextItems[clickIndex] == RankingsListBox.EraseRecordName) {
+            ErasePlayerRecord(RankingsListBox.List.CurrentListId());
+            return;
+        }
+    }
     if (HandleRankingPing(sender, clickIndex, RankingsListBox.List)) {
         return;
     }
@@ -487,10 +497,6 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
             ViewPlayer( RankingsListBox.List.CurrentListId() );
             break;
 
-        // Erase
-        case 3:
-            ErasePlayerRecord( RankingsListBox.List.CurrentListId() );
-            break;
     }
 }
 

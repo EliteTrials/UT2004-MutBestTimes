@@ -8,6 +8,7 @@ var automated BTGUI_PlayerRankingsMultiColumnListBox RankingsListBox;
 var private automated BTGUI_Footer Footer;
 var private BTGUI_PlayerRankingsReplicationInfo ActiveRanks;
 var private float NextRankRefreshAt;
+var private string ContextDiscordId;
 
 delegate OnQueryPlayerRecords(coerce string playerId);
 
@@ -31,6 +32,7 @@ event InitComponent( GUIController myController, GUIComponent myOwner )
 
     super.InitComponent(myController, myOwner);
     RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
+    RankingsListBox.ContextMenu.OnOpen = OpenPlayerContext;
     BindRankingsListActions();
     if (RankingsCombo.ItemCount() == 0) {
         RankingsCombo.OnChange = none;
@@ -185,6 +187,11 @@ protected function InternalOnScroll(GUIComponent sender)
 
 protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
 {
+    if (clickIndex >= 0 && clickIndex < sender.ContextItems.Length
+        && sender.ContextItems[clickIndex] == "View Discord Profile") {
+        class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), ContextDiscordId);
+        return;
+    }
     if (HandleRankingPing(sender, clickIndex, RankingsListBox.List)) {
         return;
     }
@@ -198,6 +205,27 @@ protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
             ViewPlayerRecords( RankingsListBox.List.CurrentListId() );
             break;
     }
+}
+
+private function bool OpenPlayerContext(GUIContextMenu sender)
+{
+    local int itemIndex;
+
+    ContextDiscordId = "";
+    itemIndex = RankingsListBox.List.CurrentListId();
+    if (ActiveRanks == none || itemIndex < 0 || itemIndex >= ActiveRanks.PlayerRanks.Length) {
+        return false;
+    }
+    sender.ContextItems.Length = 0;
+    sender.AddItem("View Player Details");
+    sender.AddItem("View Player Records");
+    sender.AddItem("Ping in Chat");
+    ContextDiscordId = class'BTClient_ClientReplication'.static.GetOnlineDiscordId(
+        PlayerOwner(), ActiveRanks.PlayerRanks[itemIndex].PlayerId);
+    if (ContextDiscordId != "") {
+        sender.AddItem("View Discord Profile");
+    }
+    return true;
 }
 
 protected function InternalOnRowSelectionChanged(GUIComponent sender)

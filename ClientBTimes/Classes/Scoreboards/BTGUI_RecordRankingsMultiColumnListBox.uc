@@ -2,6 +2,7 @@
 class BTGUI_RecordRankingsMultiColumnListBox extends GUIMultiColumnListBox;
 
 var() const localized string EraseRecordName;
+var string ContextDiscordId;
 
 event InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
@@ -17,6 +18,7 @@ function bool InternalOnOpen( GUIContextMenu Sender )
     local int itemIndex;
 
     CRI = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    ContextDiscordId = "";
     itemIndex = List.CurrentListId();
     if (CRI == none || CRI.RecordsPRI == none
         || itemIndex < 0 || itemIndex >= CRI.RecordsPRI.RecordRanks.Length) {
@@ -33,6 +35,11 @@ function bool InternalOnOpen( GUIContextMenu Sender )
     ContextMenu.AddItem("View Record Details");
     ContextMenu.AddItem("View Player Details");
     ContextMenu.AddItem("Ping in Chat");
+    ContextDiscordId = class'BTClient_ClientReplication'.static.GetOnlineDiscordId(
+        PlayerOwner(), CRI.RecordsPRI.RecordRanks[itemIndex].PlayerId);
+    if (ContextDiscordId != "") {
+        ContextMenu.AddItem("View Discord Profile");
+    }
     if( PlayerOwner().PlayerReplicationInfo.bAdmin || PlayerOwner().Level.NetMode == NM_Standalone )
     {
         ContextMenu.AddItem( EraseRecordName );

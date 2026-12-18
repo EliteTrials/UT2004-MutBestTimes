@@ -4686,6 +4686,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
 }
 
 // Check if the player typed one of our console commands
+private function InternalOnDiscordLogin(PlayerController player, string ticket)
+{
+    class'BTDiscordUtils'.static.OnLogin(self, player, ticket);
+}
+
 function Mutate( string MutateString, PlayerController Sender )
 {
     local array<string> ss, ss2;
@@ -4695,6 +4700,9 @@ function Mutate( string MutateString, PlayerController Sender )
 
     // lol this happens to be true sometimes...
     if( Sender == none )
+        return;
+
+    if (class'BTDiscordUtils'.static.HandleMutate(self, MutateString, Sender))
         return;
 
     // Name was changed( called by the unofficial UT2K4 server patch )
@@ -5905,6 +5913,7 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
         SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
+        class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (Ranks != none) {
             if (bFirstRecord) {
                 previousSlot = -1;
@@ -6142,6 +6151,7 @@ private function bool SubmitDisconnectedPlayerTime(
     playerRecordIndex = RDat.OpenRecordSlot(RDat.Rec[mapIndex].PSRL, playTime);
     RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
     SetSoloRecordTime(none, mapIndex, playerRecordIndex, playTime);
+    class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (Ranks != none) {
         if (bFirstRecord) {
             previousSlot = -1;
@@ -6269,7 +6279,7 @@ private function float GetDisplacedLeadTime(int mapIndex, float playTime)
 {
     local float bestTime;
 
-    if (RecentRecordsManager != none && mapIndex >= 0 && mapIndex < RDat.Rec.Length
+    if (mapIndex >= 0 && mapIndex < RDat.Rec.Length
         && RDat.Rec[mapIndex].PSRL.Length > 0) {
         bestTime = RDat.Rec[mapIndex].PSRL[0].SRT;
         if (bestTime > playTime) {
@@ -6309,7 +6319,13 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
     while (i < count && RDat.Rec[mapIndex].PSRL[i].SRT == previousLeadTime) {
         playerId = RDat.Rec[mapIndex].PSRL[i].PLs;
         if (playerId > 0 && playerId <= PDat.Player.Length) {
+            if (RecentRecordsManager != none) {
             RecentRecordsManager.AddLostRecord(playerId, record);
+            }
+            if (record.NewHolderId > 0 && record.NewHolderId <= PDat.Player.Length) {
+                class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, 0, record.NewHolderId - 1,
+                    newLeadTime, 0, playerId, previousLeadTime);
+            }
         }
         ++i;
     }
@@ -6654,6 +6670,7 @@ private function ProcessPlayerLogout( PlayerController player )
 
 function NotifyLogout( Controller Exiting )
 {
+    class'BTDiscordUtils'.static.NotifyLogout(self, PlayerController(Exiting));
     super.NotifyLogout( exiting );
 
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
@@ -7213,6 +7230,8 @@ private function InitClientReplication( PlayerController player, BTClient_Client
     local int playerIndex;
 
     playerIndex = client.PlayerIndex; // initialized before this call!
+    client.OnDiscordLogin = InternalOnDiscordLogin;
+    class'BTDiscordUtils'.static.InitReplication(self, player, client);
 
     if (CheckPointHandler != none) {
         CheckPointHandler.InitializeClient(client, player.Pawn);

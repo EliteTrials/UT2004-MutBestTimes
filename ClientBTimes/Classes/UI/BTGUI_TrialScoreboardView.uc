@@ -333,6 +333,11 @@ private final function DrawPlayer(
     }
     nameX = DrawPlayerName(C, player, CRI, x + Inset, top, scoreX - x - 2*Inset);
     nameWidth = scoreX - nameX - Inset;
+    if (CRI != none && CRI.DiscordProfile.Username != ""
+        && CRI.DiscordProfile.DisplayName != "") {
+        SetIconTooltip("Discord: " $ CRI.DiscordProfile.DisplayName,
+            nameX, top, nameWidth, 2*LineHeight);
+    }
     if (player.bReadyToPlay && !player.bIsSpectator) {
         badges = badges @ ("[" $ class'ScoreBoardDeathMatch'.default.ReadyText $ "]");
     }
@@ -352,6 +357,16 @@ private final function DrawPlayer(
             subtitle $= " | ";
         }
         subtitle $= groupName;
+    }
+    if (CRI != none && CRI.DiscordProfile.Username != "") {
+        if (personalTitle != "") {
+            subtitleTail $= " | @" $ CRI.DiscordProfile.Username;
+        } else {
+            if (subtitle != "") {
+                subtitle $= " | ";
+            }
+            subtitle $= "@" $ CRI.DiscordProfile.Username;
+        }
     }
     if (Left(badges, 1) == " ") {
         badges = Mid(badges, 1);
@@ -804,10 +819,46 @@ private final function SetIconTooltip(string hint, float x, float y, float width
     }
 }
 
+private final function WrapTooltip(Canvas C, string text, float maxWidth, out array<string> lines)
+{
+    local int i, lastSpace, splitAt;
+    local float width, height;
+
+    lines.Length = 0;
+    while (text != "") {
+        C.TextSize(text, width, height);
+        if (width <= maxWidth) {
+            lines[lines.Length] = text;
+            return;
+        }
+        lastSpace = -1;
+        for (i = 1; i <= Len(text); ++i) {
+            if (Mid(text, i - 1, 1) == " ") {
+                lastSpace = i - 1;
+            }
+            C.TextSize(Left(text, i), width, height);
+            if (width > maxWidth) {
+                break;
+            }
+        }
+        splitAt = Max(1, i - 1);
+        if (lastSpace > 0) {
+            splitAt = lastSpace;
+        }
+        lines[lines.Length] = Left(text, splitAt);
+        text = Mid(text, splitAt);
+        while (Left(text, 1) == " ") {
+            text = Mid(text, 1);
+        }
+    }
+}
+
 private final function DrawIconTooltip(Canvas C)
 {
-    local float x, y, width, height, textWidth, textHeight;
+    local float x, y, width, height, textWidth, textHeight, lineWidth, maxWidth;
     local float oldCurX, oldCurY, oldCurYL;
+    local array<string> lines;
+    local int i;
     local byte oldStyle;
     local Color oldColor;
     local Font oldFont;
@@ -826,9 +877,17 @@ private final function DrawIconTooltip(Canvas C)
     oldCenter = C.bCenter;
     C.Font = SecondaryHeaderFont;
     C.bCenter = false;
-    C.TextSize(HoverIconHint, textWidth, textHeight);
-    width = FMin(C.ClipX - 16.0, textWidth + 16.0);
-    height = textHeight + 12.0;
+    maxWidth = FMax(1.0, FMin(480.0*Scale, C.ClipX - 32.0));
+    WrapTooltip(C, HoverIconHint, maxWidth, lines);
+    C.TextSize("Ag", textWidth, textHeight);
+    textWidth = 0.0;
+    for (i = 0; i < lines.Length; ++i) {
+        C.TextSize(lines[i], lineWidth, height);
+        textWidth = FMax(textWidth, lineWidth);
+        textHeight = FMax(textHeight, height);
+    }
+    width = textWidth + 16.0;
+    height = textHeight*lines.Length + 12.0;
     x = PointerX + 12.0;
     if (x + width > C.ClipX - 8.0) {
         x = PointerX - width - 12.0;
@@ -854,8 +913,10 @@ private final function DrawIconTooltip(Canvas C)
     C.SetPos(x + width - 1.0, y);
     C.DrawTile(Texture'Engine.WhiteTexture', 1.0, height, 0, 0, 1, 1);
     C.DrawColor = class'Canvas'.static.MakeColor(220, 235, 245, 255);
-    C.SetPos(x + 8.0, y + 6.0);
-    C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, HoverIconHint, width - 16.0));
+    for (i = 0; i < lines.Length; ++i) {
+        C.SetPos(x + 8.0, y + 6.0 + i*textHeight);
+        C.DrawTextClipped(lines[i]);
+    }
 
     C.CurX = oldCurX;
     C.CurY = oldCurY;

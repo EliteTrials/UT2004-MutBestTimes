@@ -1,7 +1,7 @@
 //==============================================================================
 // Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
-class BTClient_ClientReplication extends LinkedReplicationInfo
+class BTClient_ClientReplication extends BTClient_DiscordLinkReplication
     dependson(BTClient_LevelReplication)
     dependson(BTClient_DodgeTiming)
     dependson(BTLevelCompletionEventInfo);
@@ -2693,6 +2693,26 @@ static function BTClient_ClientReplication GetRep( PlayerController PC )
         }
     }
     return none;
+}
+
+// Discord profiles are replicated for connected players only.
+static function string GetOnlineDiscordId(PlayerController viewer, int playerId)
+{
+    local PlayerReplicationInfo pri;
+    local BTClient_ClientReplication client;
+    local int i;
+
+    if (viewer == none || viewer.GameReplicationInfo == none || playerId <= 0) {
+        return "";
+    }
+    for (i = 0; i < viewer.GameReplicationInfo.PRIArray.Length; ++i) {
+        pri = viewer.GameReplicationInfo.PRIArray[i];
+        client = GetCRI(pri);
+        if (client != none && client.PlayerId == playerId) {
+            return client.DiscordProfile.UserId;
+        }
+    }
+    return "";
 }
 
 event Tick( float deltaTime )

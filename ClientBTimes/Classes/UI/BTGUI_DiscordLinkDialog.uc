@@ -1,0 +1,322 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTGUI_DiscordLinkDialog extends BTGUI_ScoreboardBase;
+
+var private automated BTGUI_SectionPanel WindowBackground, LinkFrame;
+var private automated GUILabel StatusLabel, InstructionOne, InstructionTwo, DetailLabel;
+var private automated GUIEditBox CommandField;
+var private automated GUIButton PrimaryButton, CancelButton, CloseButton;
+var private BTClient_ClientReplication Client;
+
+function Opened(GUIComponent sender)
+{
+    local float width, height;
+
+    super.Opened(sender);
+    width = FMin(600.0, Controller.ResX - 24.0);
+    height = FMin(350.0, Controller.ResY - 24.0);
+    SetPosition((Controller.ResX - width)*0.5, (Controller.ResY - height)*0.5, width, height, true);
+    bInit = false;
+}
+
+final function Setup(BTClient_ClientReplication client)
+{
+    Client = client;
+}
+
+private function SetVisible(GUIComponent component, bool bVisible)
+{
+    if (component.bVisible != bVisible) {
+        component.SetVisibility(bVisible);
+    }
+}
+
+private function SetPrimary(string caption, bool bEnabled, bool bVisible)
+{
+    PrimaryButton.Caption = caption;
+    SetVisible(PrimaryButton, bVisible);
+    if (bEnabled && PrimaryButton.MenuState == MSAT_Disabled) {
+        PrimaryButton.EnableMe();
+    } else if (!bEnabled && PrimaryButton.MenuState != MSAT_Disabled) {
+        PrimaryButton.DisableMe();
+    }
+}
+
+private function SetErrorDetail(string message)
+{
+    local int splitAt, i;
+
+    if (Len(message) <= 68) {
+        InstructionOne.Caption = message;
+        InstructionTwo.Caption = "";
+        return;
+    }
+    splitAt = 68;
+    for (i = splitAt; i > 40; --i) {
+        if (Mid(message, i, 1) == " ") {
+            splitAt = i;
+            break;
+        }
+    }
+    InstructionOne.Caption = Left(message, splitAt);
+    InstructionTwo.Caption = Mid(message, splitAt + 1, 68);
+}
+
+private function bool UpdateDialog(Canvas C)
+{
+    local bool bPending, bCode;
+    local int seconds;
+    local string command;
+
+    if (Client == none || Client.bDeleteMe) {
+        Client = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+    }
+    bPending = Client != none && Client.DiscordLinkState >= 1 && Client.DiscordLinkState <= 3;
+    bCode = Client != none && Client.DiscordLinkState == 2 && Client.DiscordLinkCode != "";
+    if (bCode) {
+        seconds = Max(0, int(Client.DiscordCodeExpiresAt - PlayerOwner().Level.TimeSeconds));
+        bCode = seconds > 0;
+    }
+    SetVisible(CancelButton, bPending && Client != none && Client.DiscordProfile.Username == ""
+        && !(Client.DiscordLinkState == 2 && !bCode));
+    SetVisible(CommandField, bCode);
+    SetVisible(DetailLabel, bCode);
+    if (bCode) {
+        command = "/link code:" $ Client.DiscordLinkCode;
+        if (CommandField.GetText() != command) {
+            CommandField.SetText(command);
+        }
+        DetailLabel.Caption = "Code expires in " $ seconds $ "s. Keep it private.";
+    }
+
+    if (Client == none || !Client.bDiscordAvailable) {
+        StatusLabel.Caption = "Discord linking unavailable";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(255, 190, 90, 255);
+        InstructionOne.Caption = "This server has not enabled Discord linking.";
+        InstructionTwo.Caption = "Ask the server administrator to configure the Trials relay.";
+        SetPrimary("Link Discord", false, false);
+    } else if (Client.DiscordProfile.Username != "") {
+        StatusLabel.Caption = "Discord linked";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
+        InstructionOne.Caption = Client.DiscordProfile.DisplayName $ " (@" $ Client.DiscordProfile.Username $ ")";
+        InstructionTwo.Caption = "Manage record DMs with /notifications in Discord.";
+        SetPrimary("View Discord Profile", Client.DiscordProfile.UserId != "", true);
+    } else if (Client.DiscordLinkState == 1) {
+        StatusLabel.Caption = "Requesting a code";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(158, 197, 214, 255);
+        InstructionOne.Caption = "Connecting to the Trials Discord service...";
+        InstructionTwo.Caption = "";
+        SetPrimary("Link Discord", false, true);
+    } else if (bCode) {
+        StatusLabel.Caption = "Code ready";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
+        InstructionOne.Caption = "Copy the command below and submit it in Discord.";
+        InstructionTwo.Caption = "Return here after Discord approves the code.";
+        SetPrimary("Copy command", true, true);
+    } else if (Client.DiscordLinkState == 3) {
+        StatusLabel.Caption = "Approval received";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
+        SetErrorDetail(Client.DiscordLinkMessage);
+        SetPrimary("Confirm link", true, true);
+    } else if (Client.DiscordLinkState == 5 || (Client.DiscordLinkState == 2 && !bCode)) {
+        StatusLabel.Caption = "Link request ended";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(255, 190, 90, 255);
+        if (Client.DiscordLinkState == 5) {
+            SetErrorDetail(Client.DiscordLinkMessage);
+            SetPrimary("Link Discord", true, true);
+        } else {
+            InstructionOne.Caption = "The code has expired.";
+            InstructionTwo.Caption = "Cancel this request to get a new code.";
+            SetPrimary("Cancel request", true, true);
+        }
+    } else {
+        StatusLabel.Caption = "Discord not linked";
+        StatusLabel.TextColor = class'Canvas'.static.MakeColor(238, 244, 250, 255);
+        InstructionOne.Caption = "Link your competitor profile to your Discord account.";
+        InstructionTwo.Caption = "Receive private record notifications and restore your link on join.";
+        SetPrimary("Link Discord", true, true);
+    }
+    return true;
+}
+
+private function bool HandleButton(GUIComponent sender)
+{
+    if (sender == CloseButton) {
+        Controller.CloseMenu(true);
+        return true;
+    }
+    if (sender == PrimaryButton && Client != none && Client.DiscordProfile.Username != "") {
+        return class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), Client.DiscordProfile.UserId);
+    }
+    if (Client == none || !Client.bDiscordAvailable || Client.DiscordProfile.Username != "") {
+        return false;
+    }
+    if (sender == CancelButton) {
+        PlayerOwner().ConsoleCommand("mutate discordcancel");
+        return true;
+    }
+    if (sender != PrimaryButton) {
+        return false;
+    }
+    if (Client.DiscordLinkState == 2 && Client.DiscordLinkCode != "") {
+        if (Client.DiscordCodeExpiresAt <= PlayerOwner().Level.TimeSeconds) {
+            PlayerOwner().ConsoleCommand("mutate discordcancel");
+        } else {
+            PlayerOwner().CopyToClipboard("/link code:" $ Client.DiscordLinkCode);
+        }
+    } else if (Client.DiscordLinkState == 3) {
+        PlayerOwner().ConsoleCommand("mutate discordconfirm");
+    } else if (Client.DiscordLinkState != 1) {
+        Client.DiscordLinkState = 1;
+        Client.DiscordLinkMessage = "Requesting a Discord code...";
+        Client.DiscordLinkCode = "";
+        PlayerOwner().ConsoleCommand("mutate discordlinkui");
+    }
+    return true;
+}
+
+event Free()
+{
+    Client = none;
+    super.Free();
+}
+
+defaultproperties
+{
+    WindowName="Competitor Discord Link"
+    WinLeft=0.30
+    WinTop=0.35
+    WinWidth=600
+    WinHeight=350
+    bAllowedAsLast=true
+    bResizeWidthAllowed=false
+    bResizeHeightAllowed=false
+    bMoveAllowed=false
+    OnPreDraw=UpdateDialog
+
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        HeaderHeight=0
+        bUseGradient=true
+        bDrawBorder=false
+        BodyTint=(R=6,G=24,B=43,A=255)
+        GradientTint=(R=14,G=43,B=64,A=255)
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    WindowBackground=oWindowBackground
+
+    Begin Object Class=BTGUI_SectionPanel Name=oLinkFrame
+        Caption="DISCORD ACCOUNT"
+        HeaderHeight=26
+        bUseGradient=false
+        bDrawBody=true
+        WinLeft=0.04
+        WinTop=0.13
+        WinWidth=0.92
+        WinHeight=0.61
+        RenderWeight=0.10
+    End Object
+    LinkFrame=oLinkFrame
+
+    Begin Object Class=GUILabel Name=oStatus
+        Caption="Discord not linked"
+        TextColor=(R=238,G=244,B=250,A=255)
+        FontScale=FNS_Small
+        WinLeft=0.07
+        WinTop=0.24
+        WinWidth=0.86
+        WinHeight=0.09
+    End Object
+    StatusLabel=oStatus
+
+    Begin Object Class=GUILabel Name=oInstructionOne
+        TextColor=(R=183,G=199,B=213,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        bMultiLine=true
+        VertAlign=TXTA_Left
+        WinLeft=0.07
+        WinTop=0.34
+        WinWidth=0.86
+        WinHeight=0.10
+    End Object
+    InstructionOne=oInstructionOne
+
+    Begin Object Class=GUILabel Name=oInstructionTwo
+        TextColor=(R=183,G=199,B=213,A=255)
+        TextFont="UT2SmallFont"
+        FontScale=FNS_Small
+        bMultiLine=true
+        VertAlign=TXTA_Left
+        WinLeft=0.07
+        WinTop=0.45
+        WinWidth=0.86
+        WinHeight=0.10
+    End Object
+    InstructionTwo=oInstructionTwo
+
+    Begin Object Class=GUIEditBox Name=oCommand
+        WinLeft=0.07
+        WinTop=0.56
+        WinWidth=0.86
+        WinHeight=0.10
+        bReadOnly=true
+        FontScale=FNS_Small
+        StyleName="BTEditBox"
+        Hint="Submit this command in the configured Discord server."
+    End Object
+    CommandField=oCommand
+
+    Begin Object Class=GUILabel Name=oDetail
+        TextColor=(R=158,G=197,B=214,A=255)
+        FontScale=FNS_Small
+        WinLeft=0.07
+        WinTop=0.67
+        WinWidth=0.86
+        WinHeight=0.08
+    End Object
+    DetailLabel=oDetail
+
+    Begin Object Class=GUIButton Name=oPrimary
+        Caption="Link Discord"
+        FontScale=FNS_Small
+        StyleName="BTPrimaryButton"
+        WinLeft=0.04
+        WinTop=0.81
+        WinWidth=0.29
+        WinHeight=0.12
+        TabOrder=0
+        OnClick=HandleButton
+    End Object
+    PrimaryButton=oPrimary
+
+    Begin Object Class=GUIButton Name=oCancel
+        Caption="Cancel request"
+        FontScale=FNS_Small
+        StyleName="BTSecondaryButton"
+        WinLeft=0.35
+        WinTop=0.81
+        WinWidth=0.26
+        WinHeight=0.12
+        TabOrder=1
+        OnClick=HandleButton
+    End Object
+    CancelButton=oCancel
+
+    Begin Object Class=GUIButton Name=oClose
+        Caption="Close"
+        FontScale=FNS_Small
+        StyleName="BTSecondaryButton"
+        WinLeft=0.73
+        WinTop=0.81
+        WinWidth=0.23
+        WinHeight=0.12
+        TabOrder=2
+        OnClick=HandleButton
+    End Object
+    CloseButton=oClose
+}

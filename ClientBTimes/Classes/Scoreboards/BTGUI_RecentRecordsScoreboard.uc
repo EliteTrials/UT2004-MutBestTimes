@@ -1,6 +1,8 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RecentRecordsScoreboard extends BTGUI_RankingsBase;
 
+var private string ContextDiscordId;
+
 var private automated BTGUI_RecentRecordsListBox RecordsListBox;
 var private automated moCheckBox TopOnly;
 var private automated BTGUI_Footer Footer;
@@ -78,6 +80,7 @@ private function bool InternalOnOpenContext(GUIContextMenu sender)
     local BTClient_ClientReplication.sRecentRecordRow row;
 
     player = PlayerOwner();
+    ContextDiscordId = "";
     if (player == none || RecordsList == none || !RecordsList.GetSelectedRecord(row)) {
         return false;
     }
@@ -87,6 +90,10 @@ private function bool InternalOnOpenContext(GUIContextMenu sender)
     sender.AddItem("View Map Records");
     if (row.PlayerId > 0) {
         sender.AddItem("View Player Records");
+        ContextDiscordId = class'BTClient_ClientReplication'.static.GetOnlineDiscordId(player, row.PlayerId);
+        if (ContextDiscordId != "") {
+            sender.AddItem("View Discord Profile");
+        }
     }
     sender.AddItem("Ping in Chat");
     return true;
@@ -98,6 +105,11 @@ private function InternalOnContext(GUIContextMenu sender, int clickIndex)
     local PlayerController player;
     local string status;
 
+    if (clickIndex >= 0 && clickIndex < sender.ContextItems.Length
+        && sender.ContextItems[clickIndex] == "View Discord Profile") {
+        class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), ContextDiscordId);
+        return;
+    }
     if (HandleRankingPing(sender, clickIndex, RecordsList)) {
         return;
     }

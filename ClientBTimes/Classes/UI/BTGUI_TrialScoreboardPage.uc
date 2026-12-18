@@ -4,7 +4,7 @@ class BTGUI_TrialScoreboardPage extends GUIPage;
 var private BTClient_TrialScoreBoard Source;
 var private BTGUI_TrialScoreboardView TrialView;
 var private int ContextPlayerId;
-var private string ContextStats;
+var private string ContextStats, ContextDiscordUsername, ContextDiscordId;
 
 function InitComponent(GUIController inController, GUIComponent inOwner)
 {
@@ -36,6 +36,8 @@ event Closed(GUIComponent sender, bool bCancelled)
     Source = none;
     TrialView = none;
     ContextPlayerId = 0;
+    ContextDiscordUsername = "";
+    ContextDiscordId = "";
     super.Closed(sender, bCancelled);
 }
 
@@ -49,6 +51,8 @@ event Free()
     Source = none;
     TrialView = none;
     ContextPlayerId = 0;
+    ContextDiscordUsername = "";
+    ContextDiscordId = "";
     super.Free();
 }
 
@@ -113,6 +117,8 @@ private function bool OpenPlayerContextMenu(GUIContextMenu sender)
     local BTClient_ClientReplication CRI;
 
     ContextPlayerId = 0;
+    ContextDiscordUsername = "";
+    ContextDiscordId = "";
     if (TrialView == none) {
         return false;
     }
@@ -128,6 +134,14 @@ private function bool OpenPlayerContextMenu(GUIContextMenu sender)
         ContextPlayerId = CRI.PlayerId;
         sender.AddItem("View Player Records");
     }
+    if (CRI != none && CRI.DiscordProfile.Username != "") {
+        ContextDiscordUsername = CRI.DiscordProfile.Username;
+        ContextDiscordId = CRI.DiscordProfile.UserId;
+        sender.AddItem("Copy Discord Username");
+        if (ContextDiscordId != "") {
+            sender.AddItem("View Discord Profile");
+        }
+    }
     sender.AddItem("Ping in Chat");
     return true;
 }
@@ -137,13 +151,27 @@ private function SelectPlayerContextAction(GUIContextMenu sender, int index)
     local BTGUI_RankingsMenu rankings;
     local int playerId;
 
-    if (index >= 0 && index < sender.ContextItems.Length && sender.ContextItems[index] == "Ping in Chat") {
+    if (index < 0 || index >= sender.ContextItems.Length) {
+        return;
+    }
+    if (sender.ContextItems[index] == "Copy Discord Username") {
+        if (ContextDiscordUsername != "") {
+            PlayerOwner().CopyToClipboard(ContextDiscordUsername);
+        }
+        return;
+    }
+    if (sender.ContextItems[index] == "View Discord Profile") {
+        class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), ContextDiscordId);
+        return;
+    }
+    if (sender.ContextItems[index] == "Ping in Chat") {
         class'BTGUI_ChatPing'.static.Send(self, ContextStats);
         return;
     }
     playerId = ContextPlayerId;
     ContextPlayerId = 0;
-    if (index != 0 || playerId <= 0 || !Controller.OpenMenu(string(class'BTGUI_RankingsMenu'))) {
+    if (sender.ContextItems[index] != "View Player Records" || playerId <= 0
+        || !Controller.OpenMenu(string(class'BTGUI_RankingsMenu'))) {
         return;
     }
 
