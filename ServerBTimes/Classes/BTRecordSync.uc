@@ -1,0 +1,652 @@
+// Explicit admin backfill. Only completed boards survive map travel.
+class BTRecordSync extends Info config(BTRecordSync);
+
+struct BoardState
+{
+    var string BoardName;
+    var int Rows, LastRecord;
+};
+
+var config array<BoardState> Completed;
+var config string Destination;
+var config bool bRunning, bPulling, bVersions;
+var config string LastScannedFile;
+var private array<string> VersionFiles;
+var private bool bInventoryReady, bPublishLoaded;
+var config string LastSyncAt, LastCursor;
+var private string PendingPage, Ack;
+var private int PageRow;
+var private bool bNeedsSave;
+var private int PlayerHead[256];
+var private array<int> NextPlayer;
+
+var private MutBestTimes BT;
+var private BTDiscordRecordNotifier Request;
+var private int BoardIndex, Cursor, NextCursor, PendingWrites, Failed, SkippedRows;
+var private bool bWaiting, bIncomplete;
+var private BoardState Current;
+
+final function Initialize(MutBestTimes mutator)
+{
+    BT = mutator;
+    // GameReplicationInfo receives the configured server name after PostBeginPlay.
+    bPublishLoaded = CanPublishVersions() && BT.CurrentMapMD5 != "";
+    if (bRunning || bPublishLoaded)
+        SetTimer(1.0, bRunning);
+}
+
+private final function string ServerName()
+{
+    local string value;
+    if (Level.Game.GameReplicationInfo != none)
+        value = Level.Game.StripColor(Level.Game.GameReplicationInfo.ServerName);
+    if (value == "")
+        return "UT2004";
+    return Left(value, 128);
+}
+
+private final function string Target()
+{
+    local string key;
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (key == "")
+        key = ServerName();
+    return class'BTOnlineService'.static.GetHost() $ "|" $ Caps(key);
+}
+
+private final function Pause(string reason)
+{
+    bRunning = false;
+    SetTimer(0, false);
+    if (Request != none)
+        Request.Destroy();
+    bWaiting = false;
+    PendingPage = "";
+    Ack = "";
+    SaveConfig();
+    if (bVersions)
+        Log(reason @ "Failed map hashes:" @ Failed, 'BTRecordSync');
+    else
+        Log(reason @ "Completed boards:" @ Completed.Length @ "Incomplete boards:" @ Failed
+            @ "Skipped rows:" @ SkippedRows, 'BTRecordSync');
+}
+
+final function Command(PlayerController sender, string action)
+{
+    local int index;
+    if (BT.RecordOutbox != none)
+        BT.RecordOutbox.Report(sender, action ~= "retry");
+    if (Left(action, 4) ~= "map ")
+    {
+        index = FindBoard(Mid(action, 4));
+        if (index >= 0)
+            sender.ClientMessage("Last sync:" @ Completed[index].BoardName @ Completed[index].Rows @ "records.");
+        else
+            sender.ClientMessage("No completed sync for" @ Mid(action, 4));
+        return;
+    }
+    if (action ~= "stop")
+        Pause("Stopped.");
+    else if (action ~= "versions" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    {
+        if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
+        {
+            sender.ClientMessage("Wait for pending online record changes before starting a sync.");
+            return;
+        }
+        if (bRunning)
+        {
+            sender.ClientMessage("Sync already running. Stop it before restarting.");
+            return;
+        }
+        if (!class'BTOnlineService'.static.IsConfigured())
+        {
+            sender.ClientMessage("Check BTOnlineService host and API key.");
+            return;
+        }
+        if (action ~= "rescan" || Destination != Target())
+            Completed.Length = 0;
+        if (Destination != Target())
+        {
+            LastSyncAt = "";
+            LastCursor = "";
+        }
+        if (action ~= "versions" && !CanPublishVersions())
+        {
+            sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
+            return;
+        }
+        bVersions = action ~= "versions";
+        bInventoryReady = false;
+        LastScannedFile = "";
+        bPulling = action ~= "pull";
+        Destination = Target();
+        BoardIndex = 0;
+        Cursor = 0;
+        Failed = 0;
+        SkippedRows = 0;
+        bRunning = true;
+        SaveConfig();
+        SetTimer(0.25, true);
+    }
+    if (Destination == Target() && LastSyncAt != "")
+        sender.ClientMessage("Last completed pull (Unix UTC):" @ LastSyncAt @ "cursor" @ LastCursor);
+    if (bVersions)
+    {
+        sender.ClientMessage("Map version sync running=" $ bRunning @ "files=" $ BoardIndex $ "/" $ VersionFiles.Length @ "failed=" $ Failed);
+        return;
+    }
+    sender.ClientMessage("Record sync running=" $ bRunning @ "saved boards=" $ Completed.Length
+        @ "scan=" $ BoardIndex $ "/" $ BT.RDat.Rec.Length @ "incomplete boards=" $ Failed @ "skipped rows=" $ SkippedRows);
+}
+
+private final function int FindBoard(string board)
+{
+    local int i;
+    for (i = 0; i < Completed.Length; ++i)
+        if (Completed[i].BoardName ~= board)
+            return i;
+    return -1;
+}
+
+static final function string ModeFor(string board)
+{
+    if (class'BTServer_SoloMode'.static.IsSolo(board))
+        return "Solo";
+    if (class'BTServer_GroupMode'.static.IsGroup(board))
+        return "Group";
+    if (Left(board, 4) ~= "CTF-")
+        return "BT";
+    if (Left(board, 3) ~= "DM-")
+        return "Inv";
+    return "Regular";
+}
+
+// Keep the audit and live backfill on the same validation path. PLs is one-based.
+static final function string InvalidRowReason(BTServer_PlayersData players, BTServer_RecordsData.sSoloRecord run)
+{
+    local string guid;
+    if (run.PLs <= 0)
+        return "missing player reference";
+    if (run.PLs > players.Player.Length)
+        return "player reference exceeds player count " $ players.Player.Length;
+    if (run.SRT <= 0)
+        return "non-positive time " $ run.SRT;
+    guid = players.Player[run.PLs - 1].PLID;
+    if (guid == "")
+        return "missing player GUID";
+    if (Len(guid) == 37 && (Right(guid, 5) ~= "_test") && class'BTDiscordAuth'.static.IsHex(Left(guid, 32), 32))
+        return "player GUID has _test suffix (37 characters, expected 32)";
+    if (Len(guid) != 32)
+        return "invalid GUID length " $ Len(guid) $ " (expected 32)";
+    if (!class'BTDiscordAuth'.static.IsHex(guid, 32))
+        return "non-hexadecimal player GUID";
+    return "";
+}
+
+private final function string Row(int index)
+{
+    local int playerIndex;
+    local string guid, display, reason;
+    local BTServer_RecordsData.sSoloRecord run;
+    run = BT.RDat.Rec[BoardIndex].PSRL[index];
+    reason = InvalidRowReason(BT.PDat, run);
+    if (reason != "")
+    {
+        Log("Invalid row" @ index @ "on" @ Current.BoardName @ "rank=" $ (index + 1)
+            @ "PLs=" $ run.PLs @ "reason=" $ reason, 'BTRecordSync');
+        return "";
+    }
+    playerIndex = run.PLs - 1;
+    guid = BT.PDat.Player[playerIndex].PLID;
+    display = Left(Level.Game.StripColor(BT.PDat.Player[playerIndex].PLNAME), 64);
+    if (display == "")
+        display = "Unknown";
+    return guid $ "," $ run.SRT $ "," $ (index + 1) $ "," $ int((run.Flags & 1) != 0)
+        $ "," $ Max(0, run.RecordedAt) $ "," $ class'BTOnlineService'.static.EncodeField(display, 64);
+}
+
+private final function Accepted()
+{
+    if (bWaiting)
+    {
+        Cursor = NextCursor;
+        bWaiting = false;
+    }
+}
+
+private final function SendBatch()
+{
+    local string body, entry;
+    local int count, scanned;
+    body = "kind=sync&map=" $ class'BTOnlineService'.static.EncodeField(Current.BoardName, 200) $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
+        $ "&mode=" $ ModeFor(Current.BoardName) $ "&total=" $ Current.Rows;
+    if (class'BTOnlineService'.default.RecordServerKey != "")
+        body $= "&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128);
+    NextCursor = Cursor;
+    while (NextCursor < Current.Rows && scanned < 24)
+    {
+        entry = Row(NextCursor);
+        if (entry == "")
+        {
+            ++SkippedRows;
+            bIncomplete = true;
+        }
+        else
+        {
+            entry = "&r" $ count $ "=" $ entry;
+            if (BT.RDat.Rec[BoardIndex].PSRL[NextCursor].MapVersion > 0)
+                entry $= "&h" $ count $ "=" $ BT.RDat.VersionHash(BoardIndex, BT.RDat.Rec[BoardIndex].PSRL[NextCursor].MapVersion);
+            if (Len(body) + Len(entry) > 2036)
+            {
+                if (count == 0)
+                    Pause("Row exceeds request limit on" @ Current.BoardName);
+                break;
+            }
+            body $= entry;
+            ++count;
+        }
+        ++NextCursor;
+        ++scanned;
+    }
+    if (count == 0)
+    {
+        Cursor = NextCursor;
+        return;
+    }
+    Request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (Request == none)
+    {
+        Pause("Cannot start request.");
+        return;
+    }
+    bWaiting = true;
+    Request.OnBatchAccepted = Accepted;
+    Request.Begin(body $ "&count=" $ count, count);
+}
+
+final function bool HasInFlightBatch()
+{
+    return bRunning && bWaiting;
+}
+
+private final function bool CanPublishVersions()
+{
+    return BT.RecordOutbox != none && class'BTOnlineService'.default.bSubmitRecords
+        && class'BTOnlineService'.default.RecordServerKey != "" && class'BTOnlineService'.static.IsConfigured();
+}
+
+private final function PublishVersion(string fileName, string digest)
+{
+    BT.RecordOutbox.Enqueue("kind=map_version&server_key="
+        $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
+        $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
+        $ "&mode=" $ ModeFor(fileName) $ "&map=" $ class'BTOnlineService'.static.EncodeField(fileName, 200)
+        $ "&md5=" $ digest);
+}
+
+private final function BuildInventory()
+{
+    local BTServer_MapInventory catalog;
+    local array<string> files;
+    local int i, pass;
+    local string prefix;
+
+    catalog = new class'BTServer_MapInventory';
+    catalog.Build(Level);
+    catalog.GetMaps(files);
+    VersionFiles.Length = 0;
+    // Register modern names first so legacy files can resolve to those boards.
+    for (pass = 0; pass < 2; ++pass)
+    {
+        for (i = 0; i < files.Length; ++i)
+        {
+            prefix = Caps(Left(files[i], 4));
+            if (pass == 0 && prefix != "STR-" && prefix != "GTR-" && prefix != "RTR-")
+                continue;
+            if (pass == 1 && !(Left(prefix, 3) ~= "AS-"))
+                continue;
+            // A plain AS map may be stock Assault. Include only known boards or aliases.
+            if (pass == 1 && !(Left(files[i], 8) ~= "AS-Solo-") && !(Left(files[i], 9) ~= "AS-Group-")
+                && BT.RDat.FindRecord(files[i]) < 0 && BT.RDat.FindRecord(BT.RDat.ModernName(files[i])) < 0)
+                continue;
+            VersionFiles[VersionFiles.Length] = files[i];
+            if (files[i] ~= LastScannedFile)
+                BoardIndex = VersionFiles.Length;
+        }
+    }
+    bInventoryReady = true;
+}
+
+private final function ScanVersion()
+{
+    local string fileName, digest;
+    if (!CanPublishVersions())
+    {
+        Pause("Map version sync requires server-specific record submission.");
+        return;
+    }
+    if (!bInventoryReady)
+        BuildInventory();
+    if (BoardIndex >= VersionFiles.Length)
+    {
+        Pause("Map version scan finished. Files:" @ BoardIndex);
+        return;
+    }
+
+    // Only one disk hash and one outstanding write at a time. Replaying a checkpoint is safe.
+    fileName = VersionFiles[BoardIndex++];
+    digest = BT.ReadMapMD5(fileName);
+    if (digest == "")
+    {
+        ++Failed;
+        Log("Failed to hash" @ fileName, 'BTRecordSync');
+    }
+    else
+        PublishVersion(fileName, digest);
+    LastScannedFile = fileName;
+    if (BoardIndex % 10 == 0)
+        SaveConfig();
+}
+
+event Timer()
+{
+    local int i, budget;
+    local BoardState stateNow;
+    if (bPublishLoaded)
+    {
+        bPublishLoaded = false;
+        if (CanPublishVersions())
+            PublishVersion(BT.PhysicalMapName, BT.CurrentMapMD5);
+    }
+    if (!bRunning)
+        return;
+    if (bWaiting)
+    {
+        if (Request == none || Request.bDeleteMe)
+            Pause("Batch failed on" @ Current.BoardName @ "at row" @ Cursor);
+        return;
+    }
+    // Finish the outstanding request before live writes, then refetch any unacknowledged
+    // pull page so a concurrent admin deletion cannot be undone by cached data.
+    if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
+    {
+        PendingPage = "";
+        PageRow = 0;
+        SetTimer(0.25, true);
+        return;
+    }
+    if (Destination != Target() || !class'BTOnlineService'.static.IsConfigured())
+    {
+        Pause("Destination changed. Start again to confirm.");
+        return;
+    }
+    if (bVersions)
+    {
+        ScanVersion();
+        return;
+    }
+    if (bPulling)
+    {
+        SetTimer(0.05, true);
+        Pull();
+        return;
+    }
+    SetTimer(0.25, true);
+    for (budget = 0; budget < 8 && BoardIndex < BT.RDat.Rec.Length; ++budget)
+    {
+        stateNow.BoardName = BT.RDat.Rec[BoardIndex].TMN;
+        stateNow.Rows = BT.RDat.Rec[BoardIndex].PSRL.Length;
+        stateNow.LastRecord = BT.RDat.Rec[BoardIndex].LastRecordedAt;
+        if (Cursor == 0 || stateNow != Current)
+        {
+            Current = stateNow;
+            Cursor = 0;
+            bIncomplete = false;
+            i = FindBoard(Current.BoardName);
+            if (i >= 0 && Completed[i] == Current)
+            {
+                ++BoardIndex;
+                continue;
+            }
+            if (i >= 0)
+                Completed.Remove(i, 1);
+        }
+        if (Cursor < Current.Rows)
+        {
+            SendBatch();
+            return;
+        }
+        if (bIncomplete)
+            ++Failed;
+        else
+        {
+            Completed[Completed.Length] = Current;
+            ++PendingWrites;
+            if (PendingWrites >= 10)
+            {
+                SaveConfig();
+                PendingWrites = 0;
+            }
+        }
+        ++BoardIndex;
+        Cursor = 0;
+    }
+    if (BoardIndex >= BT.RDat.Rec.Length)
+        Pause("Scan finished.");
+}
+
+private final function ReceiveChanges(string response)
+{
+    if (!bWaiting || !bPulling)
+        return;
+    bWaiting = false;
+    if (response == "")
+    {
+        Pause("Empty change response.");
+        return;
+    }
+    PendingPage = response;
+    PageRow = 0;
+}
+
+private final function string DecodeField(string value)
+{
+    local int i, code;
+    local string result;
+    if (Len(value) % 4 != 0)
+        return "";
+    for (i = 0; i < Len(value); i += 4)
+    {
+        code = class'HttpUtil'.static.HexToDec(Mid(value, i, 4));
+        if (code < 32)
+            return "";
+        result $= Chr(code);
+    }
+    return result;
+}
+
+// Index player IDs incrementally, avoiding a full player scan per downloaded row.
+private final function IndexPlayers()
+{
+    local int i, bucket, limit;
+    limit = Min(BT.PDat.Player.Length, NextPlayer.Length + 256);
+    for (i = NextPlayer.Length; i < limit; ++i)
+    {
+        bucket = class'HttpUtil'.static.HexToDec(Left(BT.PDat.Player[i].PLID, 2)) & 255;
+        NextPlayer[i] = PlayerHead[bucket];
+        PlayerHead[bucket] = i + 1;
+    }
+}
+
+private final function bool ApplyChange(string line)
+{
+    local array<string> fields;
+    local int board, player, slot, ms, stamp, bucket;
+    local string boardName, guid, display;
+    local bool removing, ranked;
+    local BTServer_RecordsData.sSoloRecord run;
+
+    Split(line, ",", fields);
+    // A previous best may already be superseded or deleted by the time we fetch it.
+    if (fields.Length == 9 && !class'BTDiscordAuth'.static.IsHex(fields[8], 32))
+        return false;
+    if ((fields.Length == 8 || fields.Length == 9) && fields[0] == "2")
+        return true;
+    if ((fields.Length != 8 && fields.Length != 9) || (fields[0] != "0" && fields[0] != "1")
+        || !class'BTDiscordAuth'.static.IsHex(fields[1], 32)
+        || !class'BTDiscordAuth'.static.IsDigits(fields[2])
+        || (fields[3] != "0" && fields[3] != "1")
+        || !class'BTDiscordAuth'.static.IsDigits(fields[4]))
+        return false;
+    removing = fields[0] == "1";
+    guid = fields[1];
+    ms = int(fields[2]);
+    stamp = int(fields[4]);
+    boardName = DecodeField(fields[5]);
+    display = DecodeField(fields[6]);
+    if (ms <= 0 || ms > 604800000 || boardName == "" || display == ""
+        || !(ModeFor(boardName) ~= DecodeField(fields[7])))
+        return false;
+
+    board = BT.RDat.FindRecord(boardName);
+    bucket = class'HttpUtil'.static.HexToDec(Left(guid, 2));
+    player = PlayerHead[bucket] - 1;
+    while (player >= 0 && !(BT.PDat.Player[player].PLID ~= guid))
+        player = NextPlayer[player] - 1;
+    if (removing && (board < 0 || player < 0))
+        return true;
+    if (player < 0)
+    {
+        player = BT.PDat.CreatePlayer(guid, stamp) - 1;
+        BT.PDat.Player[player].PLNAME = display;
+        IndexPlayers();
+    }
+    if (board < 0)
+        board = BT.RDat.CreateRecord(boardName, stamp);
+    slot = BT.RDat.FindRecordByPlayerIndex(board, player);
+    if (removing)
+    {
+        if (slot >= 0 && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms)
+        {
+            if (!BT.DeletePlayerRecord(board, player, true))
+                return false;
+            bNeedsSave = true;
+        }
+        return true;
+    }
+    if (slot >= 0 && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) <= ms)
+        return true;
+
+    ranked = BT.RDat.IsRankedMap(board);
+    if (slot >= 0)
+        BT.DeletePlayerRecord(board, player, true);
+    run.PLs = player + 1;
+    run.SRT = float(ms) / 1000.0;
+    run.RecordedAt = stamp;
+    if (fields.Length == 9)
+        run.MapVersion = BT.RDat.InternVersion(board, fields[8]);
+    run.Flags = int(fields[3]);
+    run.CheckpointUses = -1;
+    slot = BT.RDat.OpenRecordSlot(BT.RDat.Rec[board].PSRL, run.SRT);
+    BT.RDat.Rec[board].PSRL[slot] = run;
+    BT.RDat.Rec[board].LastRecordedAt = Max(stamp, BT.RDat.Rec[board].LastRecordedAt);
+    BT.PDat.AppendCachedRecord(player, board, slot);
+    BT.RDat.RankingsDataStamp = "";
+    BT.RDatManager.MarkDirty();
+    if (BT.Ranks != none)
+        BT.Ranks.RecordChanged(board, slot, -1);
+    else
+        BT.RDat.SetPendingRankPoints(board, true);
+    BT.Medals.AwardPersonalBest(board, slot, ranked);
+    ++BT.MedalTarget.Revision;
+    BT.UpdateLevelReplicationState(board);
+    bNeedsSave = true;
+    return true;
+}
+
+private final function Pull()
+{
+    local array<string> fields;
+    local string key;
+    local int limit;
+    if (NextPlayer.Length < BT.PDat.Player.Length)
+    {
+        IndexPlayers();
+        return;
+    }
+    if (PendingPage != "")
+    {
+        Split(PendingPage, "|", fields);
+        if (fields.Length < 3 || !class'BTDiscordAuth'.static.IsDigits(fields[1])
+            || !class'BTDiscordAuth'.static.IsDigits(fields[2]))
+        {
+            Pause("Invalid change feed response.");
+            return;
+        }
+        if (fields[0] == "complete" && fields.Length == 3)
+        {
+            LastCursor = fields[1];
+            LastSyncAt = fields[2];
+            Pause("Pull complete.");
+            return;
+        }
+        if (fields[0] != "changes" || int(fields[2]) != fields.Length - 3 || fields.Length <= 3)
+        {
+            Pause("Incomplete change page.");
+            return;
+        }
+        limit = Min(PageRow + 4, fields.Length - 3);
+        while (PageRow < limit)
+        {
+            if (!ApplyChange(fields[PageRow + 3]))
+            {
+                Pause("Invalid record or mode mismatch at page" @ fields[1] @ "row" @ PageRow);
+                return;
+            }
+            ++PageRow;
+        }
+        if (PageRow < fields.Length - 3)
+            return;
+        // A replay after a failed save must flush both packages before acknowledging.
+        if (bNeedsSave)
+        {
+            if (!BT.SavePlayers() || !BT.SaveRecords())
+            {
+                Pause("Could not save pulled records.");
+                return;
+            }
+            bNeedsSave = false;
+        }
+        Ack = fields[1];
+        PendingPage = "";
+    }
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (key == "")
+        key = ServerName();
+    if (Ack == "")
+        Ack = "0";
+    Request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (Request == none)
+    {
+        Pause("Cannot request changes.");
+        return;
+    }
+    bWaiting = true;
+    Request.OnChanges = ReceiveChanges;
+    Request.Begin("kind=pull&versions=1&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128) $ "&ack=" $ Ack, -1);
+}
+
+event Destroyed()
+{
+    if (bRunning)
+        SaveConfig();
+    if (Request != none)
+        Request.Destroy();
+    super.Destroyed();
+}
+
+defaultproperties
+{
+    RemoteRole=ROLE_None
+}

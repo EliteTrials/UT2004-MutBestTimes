@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 774;
+const BTServerBuildRevision             = 778;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -93,6 +93,8 @@ var() globalconfig bool                             bSpawnGhost;
 var() globalconfig bool                             bUseCompactGhostFormat;
 var() globalconfig int                              GhostPlaybackFPS;
 
+var BTRecordSync RecordSync;
+var BTRecordOutbox RecordOutbox;
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
 var private BTRecentRecordsDataManager              RecentRecordsManager;
@@ -131,7 +133,7 @@ var enum ERecordTeam
     RT_Blue
 } RecordByTeam;
 
-var string CurrentMapName;
+var string CurrentMapName, CurrentMapMD5, PhysicalMapName;
 
 // TODO: Remove and replace with MRI.MapLevel.MapIndex or MRI.MapIndex
 var int UsedSlot; // Current active map index into RDat.Rec[]
@@ -2042,6 +2044,13 @@ event PreBeginPlay()
     // CurrentMapName = Outer.name;
 
     LoadData();
+    RecordOutbox = Spawn(class'BTRecordOutbox', self);
+    if (RecordOutbox != none)
+        RecordOutbox.Initialize(self);
+    ResolveCurrentMap();
+    RecordSync = Spawn(class'BTRecordSync', self);
+    if (RecordSync != none)
+        RecordSync.Initialize(self);
 
     MRI = Spawn( Class'BTClient_MutatorReplicationInfo' );
     MRI.MapRatingMinRecords = class'BTServer_RecordsData'.static.GetMinMapRecords();
@@ -3639,6 +3648,41 @@ private final function bool ConsumeKey( BTActivateKey handler, out string failur
     return true;
 }
 
+// One-off repair for Zaitek. Check the 2019 backup fingerprint without embedding the GUID.
+final function string RestoreZaitekGuid()
+{
+    local int i, fingerprint, ownerIndex;
+    local string original, stored;
+
+    if (PDat == none || PDatManager == none || PDat.Player.Length < 2321)
+        return "Player 2321 not found.";
+    stored = PDat.Player[2320].PLID;
+    original = Left(stored, 32);
+    for (i = 0; i < Len(original); ++i)
+        fingerprint = (31 * fingerprint + Asc(Caps(Mid(original, i, 1)))) & 0x7FFFFFFF;
+    if (fingerprint != 622365697 || !class'BTDiscordAuth'.static.IsHex(original, 32))
+        return "Player 2321 does not match the Zaitek backup.";
+    if (stored == original)
+        return "Player 2321 already has the original GUID.";
+    if (stored != (original $ "_test"))
+        return "Player 2321 does not have the expected _test suffix.";
+    if (RecordSync != none && RecordSync.bRunning)
+        return "Stop the record sync before restoring the GUID.";
+    ownerIndex = FindPlayerIndex(original);
+    if (ownerIndex >= 0)
+        return "Original GUID already belongs to player" @ (ownerIndex + 1);
+
+    PDat.Player[2320].PLID = original;
+    PDatManager.MarkDirty();
+    if (!SavePlayers())
+    {
+        PDat.Player[2320].PLID = stored;
+        return "Could not save player data. GUID change reverted.";
+    }
+    Log("Restored original GUID for player 2321 (Zaitek).", 'BTRecordSync');
+    return "Restored player 2321. Run mutate BTRecordSync start to retry incomplete boards.";
+}
+
 final private function bool AdminExecuted( PlayerController sender, string command, optional array<string> params )
 {
     local BTClient_ClientReplication Rep;
@@ -3648,6 +3692,10 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
     switch( command )
     {
+        case "restorezaitekguid":
+            sender.ClientMessage(RestoreZaitekGuid());
+            break;
+
         case "debugobjects":
             DebugObjects();
             break;
@@ -3745,33 +3793,11 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             break;
 
         case "bt_updatemapprefixes":
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 7 ) ~= "AS-Solo" )
-                {
-                    RDat.Rec[i].TMN = "STR" $ Mid( RDat.Rec[i].TMN, 7 );
-                }
-            }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all solo records" );
-
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 8 ) ~= "AS-Group" )
-                {
-                    RDat.Rec[i].TMN = "GTR" $ Mid( RDat.Rec[i].TMN, 8 );
-                }
-            }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all group records" );
-
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 3 ) ~= "AS-" )
-                {
-                    RDat.Rec[i].TMN = "RTR-" $ Mid( RDat.Rec[i].TMN, 3 );
-                }
-            }
-            RDat.RankingsDataStamp = "";
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all regular records" );
+            j = 0;
+            for (i = 0; i < RDat.Rec.Length; ++i)
+                if (Left(RDat.Rec[i].TMN, 3) ~= "AS-" && RenameBoard(i, RDat.ModernName(RDat.Rec[i].TMN)))
+                    ++j;
+            Sender.ClientMessage("Renamed" @ j @ "maps with verified versions.");
             if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
                 BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
             }
@@ -4138,6 +4164,8 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
     local bool bPinsChanged;
 
     mapName = RDat.Rec[mapIndex].TMN;
+    if (RecordOutbox != none)
+        RecordOutbox.QueueDeletion(mapIndex);
     if( Notify != none )
     {
         Notify.NotifyRecordDeleted( mapIndex );
@@ -4180,7 +4208,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 }
 
 // Note: mapIndex and playerIndex are assumed valid.
-final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
+final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional bool fromBackend )
 {
     local int recordIndex, rankCacheId;
     local string playerGuid, mapName;
@@ -4193,8 +4221,10 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     }
 
     hasGhost = (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/* RFLAG_GHOST */) != 0;
+    if (!fromBackend && RecordOutbox != none)
+        RecordOutbox.QueueDeletion(mapIndex, recordIndex + 1);
     // Note: Notification must be instigated while we still have the record item.
-    if( Notify != none )
+    if( !fromBackend && Notify != none )
     {
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
@@ -4212,7 +4242,7 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     RDatManager.MarkDirty();
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
-    if( GhostManager != none && hasGhost)
+    if( !fromBackend && GhostManager != none && hasGhost)
     {
         playerGuid = PDat.Player[playerIndex].PLID;
         mapName = RDat.Rec[mapIndex].TMN;
@@ -4633,38 +4663,23 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 break;
             }
 
-            // Find if the new mapname already exists!
-            j = RDat.Rec.Length;
-            for( i = 0; i < j; ++ i )
+            i = RDat.FindRecord(params[0]);
+            if (i < 0 || !RenameBoard(i, params[1]))
             {
-                if( RDat.Rec[i].TMN ~= params[1] )
-                {
-                    sender.ClientMessage( class'HUD'.default.RedColor $ params[1]@"already exists. Please use 'Mutate DeleteRecordByName' before renaming"@params[0] );
-                    break;
-                }
+                sender.ClientMessage("Rename failed. Check source, file MD5, mode and destination name.");
+                break;
             }
-
-            // Find map to be renamed.
-            for( i = 0; i < j; ++ i )
+            SaveRecords();
+            voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+            if (voting != none) {
+                voting.InvalidateMapVoteCatalog(true);
+            }
+            AddHistory( params[0]@"was renamed to"@params[1]@"by"@Class'HUD'.default.GoldColor$sender.GetHumanReadableName() );
+            if( Notify != none )
             {
-                if( RDat.Rec[i].TMN ~= params[0] )
-                {
-                    RDat.Rec[i].TMN = params[1];
-                    RDatManager.MarkDirty();
-
-                    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
-                    if (voting != none) {
-                        voting.InvalidateMapVoteCatalog(true);
-                    }
-                    AddHistory( params[0]@"was renamed to"@params[1]@"by"@Class'HUD'.default.GoldColor$sender.GetHumanReadableName() );
-                    if( Notify != none )
-                    {
-                        Notify.NotifyRecordMoved( params[0], params[1] );
-                    }
-                    sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed"@params[0]@"to"@params[1] );
-                    break;
-                }
+                Notify.NotifyRecordMoved( params[0], params[1] );
             }
+            sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed"@params[0]@"to"@params[1] );
             break;
 
         case "deleterecordbyname":
@@ -4737,6 +4752,13 @@ function Mutate( string MutateString, PlayerController Sender )
     // lol this happens to be true sometimes...
     if( Sender == none )
         return;
+
+    if (Left(MutateString, 13) ~= "BTRecordSync " || MutateString ~= "BTRecordSync")
+    {
+        if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
+            RecordSync.Command(Sender, Mid(MutateString, 13));
+        return;
+    }
 
     if (class'BTDiscordUtils'.static.HandleMutate(self, MutateString, Sender))
         return;
@@ -5141,8 +5163,97 @@ final function int GetCurrentTimestamp()
     return class'BTUnixTime'.static.FromLevelClock(Level, TimestampUTCOffsetMinutes);
 }
 
+final function string ReadMapMD5(string mapName)
+{
+    local Security checker;
+    local array<string> results, paths;
+    local int i;
+    if (mapName == "" || InStr(mapName, "/") >= 0 || InStr(mapName, Chr(92)) >= 0
+        || InStr(mapName, ":") >= 0 || InStr(mapName, "..") >= 0)
+        return "";
+    checker = Spawn(class'Engine.Security');
+    if (checker == none)
+        return "";
+    Split(Level.ConsoleCommand("get Core.System Paths"), "\"", paths);
+    for (i = 0; i < paths.Length; ++i)
+    {
+        if (!(Right(paths[i], 5) ~= "*.ut2"))
+            continue;
+        results.Length = 0;
+        checker.LocalPerform(2, Left(paths[i], Len(paths[i]) - 5) $ mapName $ Right(paths[i], 4), "", results);
+        if (results.Length == 1 && class'BTDiscordAuth'.static.IsHex(results[0], 32))
+            break;
+    }
+    if (i == paths.Length)
+    {
+        results.Length = 0;
+        checker.LocalPerform(2, "../Maps/" $ mapName $ ".ut2", "", results);
+    }
+    checker.Destroy();
+    if (results.Length == 1 && class'BTDiscordAuth'.static.IsHex(results[0], 32))
+        return results[0];
+    return "";
+}
+
+private function bool RenameBoard(int board, string newName)
+{
+    local string oldName, digest, mode;
+    local int known;
+    oldName = RDat.Rec[board].TMN;
+    mode = class'BTRecordSync'.static.ModeFor(oldName);
+    if (oldName ~= CurrentMapName || newName == "" || RDat.FindRecord(newName) >= 0
+        || mode != class'BTRecordSync'.static.ModeFor(newName))
+        return false;
+    digest = RDat.VersionHash(board, RDat.Rec[board].LastMapVersion);
+    if (digest == "")
+        digest = ReadMapMD5(oldName);
+    if (digest == "" || RDat.AliasBoard(newName, digest, known) >= 0)
+        return false;
+
+    RDat.Rec[board].LastMapVersion = RDat.InternVersion(board, digest);
+    RDat.Rec[board].MapAliases[RDat.Rec[board].MapAliases.Length] = digest $ oldName;
+    RDat.Rec[board].TMN = newName;
+    RDat.RankingsDataStamp = "";
+    RDatManager.MarkDirty();
+    QueueMapRename(oldName, newName, digest, mode, false);
+    return true;
+}
+
+private function ResolveCurrentMap()
+{
+    local int created;
+    local string oldName;
+    oldName = CurrentMapName;
+    PhysicalMapName = oldName;
+    CurrentMapMD5 = ReadMapMD5(oldName);
+    if (CurrentMapMD5 == "")
+    {
+        Log("No file MD5 for" @ oldName @ "- redirects disabled", 'BTRecords');
+        return;
+    }
+    CurrentMapName = RDat.ResolveLoadedMap(oldName, CurrentMapMD5, created);
+    if (created != 0)
+    {
+        RDatManager.MarkDirty();
+        QueueMapRename(oldName, CurrentMapName, CurrentMapMD5, class'BTRecordSync'.static.ModeFor(oldName), true);
+    }
+}
+
+private function QueueMapRename(string oldName, string newName, string digest, string mode, bool automatic)
+{
+    local string key;
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (RecordOutbox != none && key != "" && class'BTOnlineService'.default.bSubmitRecords
+        && class'BTOnlineService'.static.IsConfigured())
+        RecordOutbox.Enqueue("kind=rename&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
+            $ "&map=" $ class'BTOnlineService'.static.EncodeField(oldName, 200)
+            $ "&new_name=" $ class'BTOnlineService'.static.EncodeField(newName, 200)
+            $ "&mode=" $ mode $ "&md5=" $ digest $ "&automatic=" $ int(automatic));
+}
+
 private function SetSoloRecordTime( PlayerController player, int mapIndex, int recordIndex, float newTime )
 {
+    RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion = RDat.InternVersion(mapIndex, CurrentMapMD5);
     RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
     RDat.RankingsDataStamp = "";
@@ -6786,7 +6897,7 @@ final function int FindPlayerIndex( string playerGuid )
     j = PDat.Player.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( PDat.Player[i].PLID == playerGuid )
+        if( PDat.Player[i].PLID ~= playerGuid )
             return i;
     }
     return -1;

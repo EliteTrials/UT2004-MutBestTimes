@@ -4,6 +4,7 @@ class BTDiscordAuth extends Info
 
 var() globalconfig bool bEnabled;
 var() globalconfig bool bNotifyRecords;
+// Legacy connection settings for installations predating BTOnlineService.
 var() globalconfig bool bUseNativeHttps;
 var() globalconfig string Host;
 var() globalconfig string ApiKey;
@@ -103,19 +104,7 @@ static final function bool IsDigits(string value)
 
 static final function bool IsConfigured()
 {
-    local string port;
-
-    if (default.bUseNativeHttps)
-        return default.bEnabled && IsHex(default.ApiKey, 64)
-            && Left(default.Host, 8) == "https://" && Right(default.Host, 1) != "/";
-
-    port = Mid(default.Host, 17);
-
-    return default.bEnabled
-        && IsHex(default.ApiKey, 64)
-        && Left(default.Host, 17) == "http://127.0.0.1:"
-        && IsDigits(port)
-        && int(port) >= 1 && int(port) <= 65535;
+    return default.bEnabled && class'BTOnlineService'.static.IsConfigured();
 }
 
 final function Begin(PlayerController player, optional string ticket, optional bool shouldRestore, optional bool isGUIRequest)
@@ -239,9 +228,9 @@ private final function SendRequest(string operation)
     RequestStarted = Level.TimeSeconds;
 
     if (operation != "status")
-        Log("Starting " $ operation $ " request to " $ Host, 'DiscordAuth');
+        Log("Starting " $ operation $ " request to " $ class'BTOnlineService'.static.GetHost(), 'DiscordAuth');
 
-    if (bUseNativeHttps)
+    if (class'BTOnlineService'.static.UseNativeHttps())
     {
         if (HttpsBridge == none)
             HttpsBridge = class'BTHttpsBridge'.static.Create();
@@ -252,7 +241,7 @@ private final function SendRequest(string operation)
         }
         if (HttpsHandle != 0)
             HttpsBridge.CancelRequest(HttpsHandle);
-        HttpsHandle = HttpsBridge.BeginRequest(Host $ "/" $ operation, body, ApiKey);
+        HttpsHandle = HttpsBridge.BeginRequest(class'BTOnlineService'.static.GetHost() $ "/" $ operation, body, class'BTOnlineService'.static.GetApiKey());
         if (HttpsHandle == 0)
             Fail("Could not start the native HTTPS request. Check the Trials URL and configuration.");
         return;
@@ -281,9 +270,9 @@ private final function SendRequest(string operation)
     Sock.OnPreConnect = OnPreConnect;
     Sock.OnReturnCode = OnReturnCode;
     Sock.OnResponseBody = OnResponseBody;
-    Sock.AddHeader("Authorization", "Bearer " $ ApiKey);
+    Sock.AddHeader("Authorization", "Bearer " $ class'BTOnlineService'.static.GetApiKey());
     ConnectionStage = "resolving local relay address";
-    if (!Sock.Post(Host $ "/" $ operation, body))
+    if (!Sock.Post(class'BTOnlineService'.static.GetHost() $ "/" $ operation, body))
         Fail("Discord authentication service unavailable.");
 }
 
@@ -463,7 +452,7 @@ function bool OnResponseBody(HttpSock sender, string line)
 
 function OnConnectError(HttpSock sender)
 {
-    Fail("Cannot connect to the Trials relay at " $ Host $ ". Check the relay on the game server.");
+    Fail("Cannot connect to the Trials relay at " $ class'BTOnlineService'.static.GetHost() $ ". Check the relay on the game server.");
 }
 
 function OnConnectionTimeout(HttpSock sender)

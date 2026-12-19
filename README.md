@@ -119,6 +119,28 @@ To build and prepare distribution files, run `publish.bat` on Windows or `sh pub
 
 The resulting `out/` directory uses the UT2004 installation layout: `System/` contains the versioned client package, `ServerBTimes.u`, `ServerBTimes.ucl`, `BTAchievements.ini`, and `ServerBTimes.int` if generated; `Textures/` contains the store texture; `Web/` contains the web-admin files. Client textures and LibHTTP4 are embedded during compilation. TrialGroup remains a separate prerequisite. Generated distribution files are ignored by Git.
 
+## Map versions and renames
+
+The server reads the full file MD5 from `../Maps/<name>.ut2` once at map load using Engine.Security. Each leaderboard keeps a list of hashes. Runs store a one-based index into that list. Zero means unknown, including older records and files the engine could not read. A new version keeps the same leaderboard.
+
+While playing a different map, an admin can run:
+
+```text
+mutate RenameMap AS-Solo-MyMap STR-MyMap
+```
+
+This changes the leaderboard name. Rename the physical file separately. The command uses the last loaded version or, for a legacy board, reads the old file before it is moved. It skips active maps, occupied destinations, mode changes and unknown hashes. `mutate BT_UpdateMapPrefixes` applies the same checks in bulk.
+
+When a legacy name has no board or saved redirect, the server checks AS-Solo- against STR-, AS-Group- against GTR-, and other AS- names against RTR-. A matching known version or a legacy target with no version history establishes the redirect. Later requests need the exact saved hash. Reusing the filename for a different file leaves the original redirect intact.
+
+For online renames, migrate the Trials plugin first and configure record submission with a server-specific key. The server queues changes through the record outbox. Local and online version IDs are independent. Sync exchanges the MD5 for each known version.
+
+### Publishing the installed versions
+
+After applying the Trials migrations, configure `BTOnlineService` with `bSubmitRecords=True`, a stable `RecordServerKey` and its server-specific API key. Each map load publishes the physical name and file MD5. To inventory existing files as an admin, run `mutate BTRecordSync versions`. Check progress with `mutate BTRecordSync` or stop with `mutate BTRecordSync stop`.
+
+The scan hashes one installed map at a time and waits for pending online writes. It checkpoints every ten files for map travel. It covers STR-, GTR-, RTR-, AS-Solo-, AS-Group- and generic AS- maps with a known local board or RTR equivalent. Run again after changing files. The backend keeps the last observed version per physical name. Removing a file does not erase its last observation. This operation never assigns versions to old times or sends Discord notifications.
+
 ## Credits
 
 * [Marco](https://github.com/Marco888) a.k.a **.:..:** for developing the original `bTimesMute` circa 2005; single-top-time per RTR map, a message showdown leaderboard of players with the most accumulated points (5 points for top record), and the ghost prototype.

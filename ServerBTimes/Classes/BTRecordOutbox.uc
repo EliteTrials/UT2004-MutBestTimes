@@ -1,0 +1,166 @@
+// Persist only encoded form bodies. Credentials stay in the online service config.
+class BTRecordOutbox extends Info config(BTRecordOutbox);
+
+var config array<string> Pending;
+var config string Destination;
+var private MutBestTimes BT;
+var private BTDiscordRecordNotifier Request;
+var private bool bWaiting, bPaused;
+
+private final function string Target()
+{
+    return class'BTOnlineService'.static.GetHost() $ "|" $ class'BTOnlineService'.default.RecordServerKey;
+}
+
+final function Initialize(MutBestTimes mutator)
+{
+    BT = mutator;
+    if (Pending.Length > 0)
+        SetTimer(1.0, false);
+}
+
+final function bool HasPending()
+{
+    return Pending.Length > 0;
+}
+
+final function Report(PlayerController sender, bool retry)
+{
+    if (retry && !bWaiting && HasPending())
+    {
+        bPaused = false;
+        SetTimer(0.1, false);
+    }
+    sender.ClientMessage("Online record writes pending=" $ Pending.Length @ "paused=" $ bPaused);
+}
+
+private final function FlushQueue()
+{
+    SaveConfig();
+    if (!bWaiting && !bPaused && HasPending())
+        SetTimer(0.1, false);
+}
+
+final function Enqueue(string body, optional bool deferSave)
+{
+    if (!HasPending())
+        Destination = Target();
+    if (Destination != Target() || Len(body) > 2048)
+    {
+        Log("Cannot enqueue record. Check destination and request size.", 'BTRecords');
+        return;
+    }
+    Pending[Pending.Length] = body;
+    if (!deferSave)
+        FlushQueue();
+}
+
+// Capture the original player and time before admin removal shifts the sorted slots.
+final function QueueDeletion(int board, optional int oneBasedSlot)
+{
+    local int i, limit, player;
+    local string prefix, guid, boardName, mode;
+    local BTServer_RecordsData.sSoloRecord run;
+    if (!class'BTOnlineService'.default.bSubmitRecords || !class'BTOnlineService'.static.IsConfigured())
+        return;
+    if (class'BTOnlineService'.default.RecordServerKey == "")
+    {
+        Log("Local deletion only. Set RecordServerKey and server credentials.", 'BTRecords');
+        return;
+    }
+    boardName = BT.RDat.Rec[board].TMN;
+    mode = class'BTRecordSync'.static.ModeFor(boardName);
+    if (board == BT.UsedSlot && BT.CurMode != none && BT.CurMode.ModeName != "")
+        mode = BT.CurMode.ModeName;
+    prefix = "kind=delete&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
+        $ "&map=" $ class'BTOnlineService'.static.EncodeField(boardName, 200)
+        $ "&mode=" $ class'BTOnlineService'.static.EncodeField(mode, 32);
+    limit = BT.RDat.Rec[board].PSRL.Length;
+    if (oneBasedSlot > 0)
+    {
+        limit = oneBasedSlot;
+    }
+    for (i = Max(0, oneBasedSlot - 1); i < limit; ++i)
+    {
+        run = BT.RDat.Rec[board].PSRL[i];
+        player = run.PLs - 1;
+        if (player < 0 || player >= BT.PDat.Player.Length)
+            continue;
+        guid = BT.PDat.Player[player].PLID;
+        if (class'BTDiscordAuth'.static.IsHex(guid, 32))
+            Enqueue(prefix $ "&md5=" $ BT.RDat.VersionHash(board, run.MapVersion) $ "&guid=" $ guid $ "&time=" $ run.SRT $ "&recorded_at=" $ Max(0, run.RecordedAt), true);
+    }
+    FlushQueue();
+}
+
+private final function Finished(int status, string response)
+{
+    local bool accepted;
+    bWaiting = false;
+    if (Left(Pending[0], 12) == "kind=delete&")
+        accepted = status == 200 && (response == "deleted" || response == "absent" || response == "stale");
+    else
+        accepted = (status == 200 || status == 202) && (response == "queued" || response == "stored"
+            || response == "duplicate" || response == "skipped");
+    if (!accepted)
+    {
+        bPaused = true;
+        Log("Online write rejected. HTTP" @ status @ "Check configuration then mutate BTRecordSync retry.", 'BTRecords');
+        SetTimer(0, false);
+        return;
+    }
+    if (response == "stale")
+        Log("Backend kept a different version of the deleted record.", 'BTRecords');
+    Pending.Remove(0, 1);
+    SetTimer(0, false);
+    FlushQueue();
+}
+
+event Timer()
+{
+    if (bWaiting)
+    {
+        if (Request == none || Request.bDeleteMe)
+        {
+            bWaiting = false;
+            SetTimer(30.0, false);
+        }
+        return;
+    }
+    if (!HasPending() || bPaused)
+        return;
+    if (Destination != Target() || !class'BTOnlineService'.default.bSubmitRecords
+        || !class'BTOnlineService'.static.IsConfigured())
+    {
+        bPaused = true;
+        Log("Online writes paused. Check BTOnlineService destination.", 'BTRecords');
+        return;
+    }
+    if (BT.RecordSync != none && BT.RecordSync.HasInFlightBatch())
+    {
+        SetTimer(0.25, false);
+        return;
+    }
+    Request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (Request == none)
+    {
+        SetTimer(5.0, false);
+        return;
+    }
+    bWaiting = true;
+    SetTimer(1.0, true);
+    Request.OnWrite = Finished;
+    Request.Begin(Pending[0], -2);
+}
+
+event Destroyed()
+{
+    if (Request != none)
+        Request.Destroy();
+    super.Destroyed();
+}
+
+defaultproperties
+{
+    RemoteRole=ROLE_None
+}

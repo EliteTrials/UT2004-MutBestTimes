@@ -20,6 +20,11 @@ protected function InitializeMode()
     }
 
     FullLog( "Found map index:"$UsedSlot$" for "$CurrentMapName );
+    if (CurrentMapMD5 != "" && !(RDat.VersionHash(UsedSlot, RDat.Rec[UsedSlot].LastMapVersion) ~= CurrentMapMD5))
+    {
+        RDat.Rec[UsedSlot].LastMapVersion = RDat.InternVersion(UsedSlot, CurrentMapMD5);
+        RDatManager.MarkDirty();
+    }
     RDat.Rec[UsedSlot].bMapIsActive = true;
     RDat.Rec[UsedSlot].LastPlayedAt = GetCurrentTimestamp();
     MRI.OnRequestLevelMenu = InternalOnRequestLevelMenu;

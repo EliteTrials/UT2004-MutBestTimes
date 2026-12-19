@@ -59,6 +59,7 @@ struct sSoloRecord
 
     var deprecated int SRD[3]; // Deprecated day/month/year fields, read only during migration.
     var int RecordedAt;
+    var int MapVersion; // One-based index into the owning board. Zero means unknown.
 
     /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
     var int ExtraPoints;
@@ -105,6 +106,10 @@ struct long sBTRecordInfo
 {
     /** Trial Map name. */
     var string TMN "MapName";
+    var array<string> MapDigests;
+    var int LastMapVersion;
+    // Fixed 32-character digest followed by the former name. Aliases move with this board.
+    var array<string> MapAliases;
 
     /** Trial Map Time. */
     var deprecated float TMT "Time";
@@ -493,6 +498,8 @@ final function MergeDataFrom(
                     // Log( "Adding improved record to" @ other.Rec[i].TMN, 'MutBestTimes' );
                     Rec[mapIdx].PSRL[recIdx].PLs = other.Rec[i].PSRL[j].PLs;
                     Rec[mapIdx].PSRL[recIdx].SRT = other.Rec[i].PSRL[j].SRT;
+                    Rec[mapIdx].PSRL[recIdx].MapVersion = InternVersion(mapIdx,
+                        other.VersionHash(i, other.Rec[i].PSRL[j].MapVersion));
                     Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
@@ -568,6 +575,77 @@ final function DeleteMapRecord(int mapIndex)
             }
         }
     }
+}
+
+final function string VersionHash(int board, int version)
+{
+    if (version > 0 && version <= Rec[board].MapDigests.Length)
+        return Rec[board].MapDigests[version - 1];
+    return "";
+}
+
+final function int InternVersion(int board, string digest)
+{
+    local int i;
+    if (!class'BTDiscordAuth'.static.IsHex(digest, 32))
+        return 0;
+    for (i = 0; i < Rec[board].MapDigests.Length; ++i)
+        if (Rec[board].MapDigests[i] ~= digest)
+            return i + 1;
+    Rec[board].MapDigests[i] = digest;
+    return i + 1;
+}
+
+static final function string ModernName(string mapName)
+{
+    if (Left(mapName, 8) ~= "AS-Solo-")
+        return "STR-" $ Mid(mapName, 8);
+    if (Left(mapName, 9) ~= "AS-Group-")
+        return "GTR-" $ Mid(mapName, 9);
+    if (Left(mapName, 3) ~= "AS-")
+        return "RTR-" $ Mid(mapName, 3);
+    return "";
+}
+
+final function int AliasBoard(string mapName, string digest, out int known)
+{
+    local int i, j;
+    known = 0;
+    for (i = 0; i < Rec.Length; ++i)
+        for (j = 0; j < Rec[i].MapAliases.Length; ++j)
+            if (Mid(Rec[i].MapAliases[j], 32) ~= mapName)
+            {
+                known = 1;
+                if (Left(Rec[i].MapAliases[j], 32) ~= digest)
+                    return i;
+            }
+    return -1;
+}
+
+final function string ResolveLoadedMap(string mapName, string digest, optional out int created)
+{
+    local int board, i;
+    local int known;
+    local string candidate;
+    if (!class'BTDiscordAuth'.static.IsHex(digest, 32))
+        return mapName;
+    board = AliasBoard(mapName, digest, known);
+    if (board >= 0)
+        return Rec[board].TMN;
+    candidate = ModernName(mapName);
+    if (known != 0 || candidate == "" || FindRecord(mapName) >= 0)
+        return mapName;
+    board = FindRecord(candidate);
+    if (board < 0)
+        return mapName;
+    for (i = 0; i < Rec[board].MapDigests.Length; ++i)
+        if (Rec[board].MapDigests[i] ~= digest)
+            break;
+    if (i > 0 && i == Rec[board].MapDigests.Length)
+        return mapName;
+    created = 1;
+    Rec[board].MapAliases[Rec[board].MapAliases.Length] = digest $ mapName;
+    return Rec[board].TMN;
 }
 
 // Returns the map index for the given map name, -1 if none.

@@ -1,0 +1,111 @@
+// Shared server-side Trials connection. Keep credentials out of client replication.
+class BTOnlineService extends Object
+    config(MutBestTimes);
+
+var() globalconfig string RecordServerKey;
+var() globalconfig bool bSubmitRecords;
+var() globalconfig bool bUseNativeHttps;
+var() globalconfig string Host;
+var() globalconfig string ApiKey;
+
+// Select a complete configuration so a legacy key never goes to a new host.
+static final function bool UseLegacy()
+{
+    return default.Host == "" && default.ApiKey == "";
+}
+
+static final function string GetHost()
+{
+    if (UseLegacy())
+        return class'BTDiscordAuth'.default.Host;
+    return default.Host;
+}
+
+static final function string GetApiKey()
+{
+    if (UseLegacy())
+        return class'BTDiscordAuth'.default.ApiKey;
+    return default.ApiKey;
+}
+
+static final function bool UseNativeHttps()
+{
+    if (UseLegacy())
+        return class'BTDiscordAuth'.default.bUseNativeHttps;
+    return default.bUseNativeHttps;
+}
+
+static final function bool IsConfigured()
+{
+    local string port;
+
+    if (UseNativeHttps())
+        return class'BTDiscordAuth'.static.IsHex(GetApiKey(), 64)
+            && Left(GetHost(), 8) == "https://" && Right(GetHost(), 1) != "/";
+
+    port = Mid(GetHost(), 17);
+
+    return class'BTDiscordAuth'.static.IsHex(GetApiKey(), 64)
+        && Left(GetHost(), 17) == "http://127.0.0.1:"
+        && class'BTDiscordAuth'.static.IsDigits(port)
+        && int(port) >= 1 && int(port) <= 65535;
+}
+
+// The bridge accepts ASCII form data only. Escape UTF-8 bytes before sending.
+static private final function string EscapeByte(int value)
+{
+    return "%" $ class'HttpUtil'.static.DecToHex(value, 1);
+}
+
+static final function string EncodeField(string value, int maxBytes)
+{
+    local int i, c, low, size;
+    local string result;
+    for (i = 0; i < Len(value); ++i)
+    {
+        c = Asc(Mid(value, i, 1));
+        if (c >= 55296 && c <= 56319 && i + 1 < Len(value))
+        {
+            low = Asc(Mid(value, i + 1, 1));
+            if (low >= 56320 && low <= 57343)
+            {
+                c = 65536 + (c - 55296) * 1024 + low - 56320;
+                ++i;
+            }
+        }
+        if (c >= 55296 && c <= 57343)
+            c = 65533;
+        if (c < 32)
+            c = 32;
+        size = 1 + int(c >= 128) + int(c >= 2048) + int(c >= 65536);
+        if (maxBytes < size)
+            break;
+        maxBytes -= size;
+        if (size == 1)
+        {
+            if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+                || c == 45 || c == 46 || c == 95)
+                result $= Chr(c);
+            else
+                result $= EscapeByte(c);
+        }
+        else
+        {
+            if (size == 4)
+                result $= EscapeByte(240 + (c >>> 18)) $ EscapeByte(128 + ((c >>> 12) & 63));
+            else if (size == 3)
+                result $= EscapeByte(224 + (c >>> 12));
+            if (size >= 3)
+                result $= EscapeByte(128 + ((c >>> 6) & 63));
+            else
+                result $= EscapeByte(192 + (c >>> 6));
+            result $= EscapeByte(128 + (c & 63));
+        }
+    }
+    return result;
+}
+
+defaultproperties
+{
+    bSubmitRecords=true
+}
