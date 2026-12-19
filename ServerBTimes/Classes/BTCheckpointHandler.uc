@@ -347,6 +347,9 @@ final function HandleClientCommand(PlayerController sender, string command)
         } else {
             if (ClearPlayerCheckpoint(sender)) {
                 sender.ClientMessage("Checkpoint cleared");
+                if (IsCheckpointPractice(sender)) {
+                    sender.ClientMessage("This run remains practice until you respawn.");
+                }
             }
         }
     }
@@ -914,41 +917,20 @@ final function bool RemoveSavedCheckPoint(
 final function bool ClearPlayerCheckpoint(PlayerController player)
 {
     local BTClient_ClientReplication client;
-    local Pawn oldPawn;
-    local bool bResetRun, bCleared;
 
     client = BT.GetRep(player);
     if (client == none) {
         return false;
     }
 
-    oldPawn = player.Pawn;
-    bResetRun = IsCheckpointPractice(player)
-        || (!PlayerSetCheckpointCanCompleteMap() && IsClientSpawnPlayer(oldPawn));
-    bCleared = RemoveSavedCheckpoint(player, true);
-    if (!bCleared) {
-        if (!bResetRun) {
-            return false;
-        }
-        DetachCheckpoint(player, true);
+    // Keep the current pawn's restrictions until its next normal spawn.
+    if (!RemoveSavedCheckpoint(player, true)) {
+        return false;
     }
 
     client.bCheckpointCleared = true;
     client.NetUpdateTime = Level.TimeSeconds - 1;
     FlushSavedCheckpoints();
-
-    // Start a fresh run before lifting any restrictions from a checkpoint pawn.
-    if (bResetRun && oldPawn != none && oldPawn.Health > 0) {
-        Level.Game.RestartPlayer(player);
-        if (player.Pawn != none && player.Pawn != oldPawn) {
-            oldPawn.Destroy();
-        } else {
-            if (player.Pawn == none && !oldPawn.bDeleteMe) {
-                player.Possess(oldPawn);
-            }
-            player.ClientMessage("Respawn to start a fresh run without checkpoint restrictions.");
-        }
-    }
     return true;
 }
 
