@@ -13,7 +13,7 @@ var private bool bRestoring, bNewRestores;
 var config array<string> Pending;
 var config string Destination;
 var private bool bSending, bPaused;
-var private int RetryDelay;
+var private int RetryDelay, TransferFailures;
 
 var private BTHttpsBridge Bridge;
 var private int Handle;
@@ -197,6 +197,7 @@ private final function Retry(string reason)
         Pending.Remove(0, 1);
         SaveConfig();
     }
+    ++TransferFailures;
     RetryDelay = Clamp(RetryDelay * 2, 5, 300);
     LastStatus = reason @ "Retry in" @ RetryDelay @ "seconds.";
     Log(LastStatus, 'BTGhostSync');
@@ -255,7 +256,7 @@ final function Command(PlayerController sender, string action)
     }
     if (Handle != 0 || action ~= "status" || action == "")
     {
-        sender.ClientMessage("Ghost sync:" @ LastStatus @ "uploads=" $ Pending.Length @ "downloads=" $ Restores.Length @ "paused=" $ bPaused);
+        sender.ClientMessage("Ghost sync:" @ LastStatus @ "uploads=" $ Pending.Length @ "downloads=" $ Restores.Length @ "paused=" $ bPaused @ "retries=" $ TransferFailures);
         return;
     }
     if (!(action ~= "upload") && !(action ~= "download"))

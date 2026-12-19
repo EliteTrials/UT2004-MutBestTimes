@@ -6,6 +6,7 @@ var config string Destination;
 var private MutBestTimes BT;
 var private BTDiscordRecordNotifier Request;
 var private bool bWaiting, bPaused;
+var private int WriteFailures, LastHttpStatus;
 
 private final function string Target()
 {
@@ -31,7 +32,8 @@ final function Report(PlayerController sender, bool retry)
         bPaused = false;
         SetTimer(0.1, false);
     }
-    sender.ClientMessage("Online record writes pending=" $ Pending.Length @ "paused=" $ bPaused);
+    sender.ClientMessage("Online record writes pending=" $ Pending.Length @ "paused=" $ bPaused
+        @ "failed attempts=" $ WriteFailures @ "last HTTP=" $ LastHttpStatus);
 }
 
 private final function FlushQueue()
@@ -114,8 +116,10 @@ private final function Finished(int status, string response)
     else
         accepted = (status == 200 || status == 202) && (response == "queued" || response == "stored"
             || response == "duplicate" || response == "skipped");
+    LastHttpStatus = status;
     if (!accepted)
     {
+        ++WriteFailures;
         bPaused = true;
         Log("Online write rejected. HTTP" @ status @ "Check configuration then mutate BTRecordSync retry.", 'BTRecords');
         SetTimer(0, false);
@@ -135,6 +139,8 @@ event Timer()
         if (Request == none || Request.bDeleteMe)
         {
             bWaiting = false;
+            LastHttpStatus = 0;
+            ++WriteFailures;
             SetTimer(30.0, false);
         }
         return;

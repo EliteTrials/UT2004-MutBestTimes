@@ -4755,6 +4755,13 @@ function Mutate( string MutateString, PlayerController Sender )
     if( Sender == none )
         return;
 
+    if (MutateString ~= "BTOnlineStatus")
+    {
+        if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
+            RecordSync.OnlineStatus(Sender);
+        return;
+    }
+
     if (Left(MutateString, 12) ~= "BTGhostSync " || MutateString ~= "BTGhostSync")
     {
         if (IsAdmin(Sender.PlayerReplicationInfo))

@@ -111,5 +111,32 @@ If a ghost arrives after its record, the next pull can pick it up. Pending resto
 Use `mutate BTGhostSync status` to check progress. Matching files are reused. Automatic pulls replace a slower replay only after the backend
 verifies the archived file for the same player and board. With automatic uploads enabled, an
 unknown local ghost is archived first. Otherwise unarchived files are kept. Equal, faster,
-unidentified and multi-object local replays are kept. Manual downloads never replace files. For older records outside the change feed use the manual archive download.
+unidentified and multi-object local replays are kept. Manual downloads never replace files.
 New record submissions use three fractional digits. Previously rounded times remain unchanged.
+
+### Automatic record sync
+
+In MutBestTimes.ini, add the interval to the existing section:
+
+```ini
+[ServerBTimes.BTOnlineService]
+SyncIntervalSeconds=120
+```
+
+With bSubmitRecords=True, a configured endpoint and RecordServerKey, network servers pull
+after startup and map travel, then wait this many seconds after each completed pull.
+Positive values below 10 use 10 seconds. Zero disables scheduled pulls, including startup.
+Manual pulls and live submissions are independent. Initial bulk uploads still require
+`mutate BTRecordSync start`. Live writes take priority. Failed pulls back off and retry.
+Correct permanent write rejections before running `mutate BTRecordSync retry`.
+
+When the restore queue is empty, a completed pull also checks one bounded page of earlier
+current PBs with linked ghosts. This cycles independently of the change cursor, persists
+in BTRecordSync.ini and sends no Discord notifications. It requires the updated Trials plugin,
+native HTTPS and bDownloadGhosts=True.
+
+- `mutate BTOnlineStatus` shows the latest record endpoint response, schedule, last pull,
+  pending writes, ghost work and failures. It does not send a separate probe.
+- `mutate BTRecordSync stop` stops the current scan or pull and suspends the schedule until travel.
+- `mutate BTRecordSync resume` re-enables scheduling on this map.
+- `mutate BTRecordSync pull` requests an immediate manual pull.

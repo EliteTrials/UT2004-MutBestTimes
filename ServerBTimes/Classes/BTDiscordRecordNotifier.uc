@@ -11,6 +11,7 @@ var private byte Attempts;
 
 var private int BatchSize;
 delegate OnBatchAccepted();
+delegate OnPullResponse(int status);
 delegate OnChanges(string response);
 delegate OnWrite(int status, string response);
 
@@ -109,6 +110,13 @@ function OnComplete(HttpSock sender)
 private final function CompleteRequest(int status, string response)
 {
     bBusy = false;
+    if (BatchSize == -1)
+        OnPullResponse(status);
+    if (status == 408 || status == 429)
+    {
+        Retry();
+        return;
+    }
     if (BatchSize == -2 && status > 0 && status < 500)
         OnWrite(status, response);
     else if (BatchSize == -1 && status == 200)
@@ -133,7 +141,7 @@ private final function Retry()
     StartedAt = Level.TimeSeconds;
     if (Attempts >= 3)
     {
-        Log("Could not queue a Discord record notification. Check the Trials relay.", 'DiscordRecords');
+        Log("Trials record request failed after three attempts.", 'DiscordRecords');
         Destroy();
     }
 }

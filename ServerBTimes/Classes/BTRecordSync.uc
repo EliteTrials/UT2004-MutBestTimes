@@ -14,7 +14,11 @@ var config string LastScannedFile;
 var private array<string> VersionFiles;
 var private bool bInventoryReady, bPublishLoaded;
 var config string LastSyncAt, LastCursor;
-var private string PendingPage, Ack;
+var config string RepairCursor;
+var private string PendingPage, Ack, LastResult, ConnectionState;
+var private bool bStopped, bScheduled;
+var private int PullFailures;
+var private float NextPullAt;
 var private int PageRow;
 var private bool bNeedsSave;
 var private int PlayerHead[256];
@@ -29,10 +33,79 @@ var private BoardState Current;
 final function Initialize(MutBestTimes mutator)
 {
     BT = mutator;
+    ConnectionState = "not checked this map";
+    LastResult = "none";
     // GameReplicationInfo receives the configured server name after PostBeginPlay.
     bPublishLoaded = CanPublishVersions() && BT.CurrentMapMD5 != "";
-    if (bRunning || bPublishLoaded)
+    if (bRunning || bPublishLoaded || AutoEnabled())
         SetTimer(1.0, bRunning);
+}
+
+private final function bool AutoEnabled()
+{
+    return !bStopped && class'BTOnlineService'.default.SyncIntervalSeconds > 0
+        && Level.NetMode != NM_Standalone && CanPublishVersions();
+}
+
+private final function SchedulePull()
+{
+    local int delay;
+    NextPullAt = 0;
+    if (!AutoEnabled())
+        return;
+    delay = Max(10, class'BTOnlineService'.default.SyncIntervalSeconds);
+    if (PullFailures > 0)
+        delay = Min(delay, 10 << Min(PullFailures - 1, 5));
+    NextPullAt = Level.TimeSeconds + delay;
+    SetTimer(delay, false);
+}
+
+private final function SelectDestination()
+{
+    if (Destination != Target())
+    {
+        Completed.Length = 0;
+        LastSyncAt = "";
+        LastCursor = "";
+        RepairCursor = "";
+        Destination = Target();
+    }
+}
+
+private final function StartScheduled()
+{
+    if (!AutoEnabled())
+        return;
+    if (BT.RecordOutbox.HasPending())
+    {
+        NextPullAt = Level.TimeSeconds + 2.0;
+        SetTimer(2.0, false);
+        return;
+    }
+    SelectDestination();
+    bScheduled = true;
+    bRunning = true;
+    bVersions = false;
+    bPulling = true;
+    NextPullAt = 0;
+    SetTimer(0.05, true);
+}
+
+final function OnlineStatus(PlayerController sender)
+{
+    sender.ClientMessage("Record endpoint:" @ ConnectionState);
+    sender.ClientMessage("Trials configured=" $ class'BTOnlineService'.static.IsConfigured()
+        @ "auto=" $ AutoEnabled() @ "running=" $ bRunning);
+    if (AutoEnabled() && !bRunning)
+        sender.ClientMessage("Interval" @ Max(10, class'BTOnlineService'.default.SyncIntervalSeconds)
+            @ "seconds, next check in" @ Max(0, int(NextPullAt - Level.TimeSeconds)) @ "seconds.");
+    if (LastSyncAt != "" && Destination == Target())
+        sender.ClientMessage("Last pull UTC (Unix):" @ LastSyncAt @ "cursor" @ LastCursor @ "ghost checkpoint" @ RepairCursor);
+    sender.ClientMessage("Pull failures=" $ PullFailures @ "last result:" @ LastResult);
+    if (BT.RecordOutbox != none)
+        BT.RecordOutbox.Report(sender, false);
+    if (BT.GhostSync != none)
+        BT.GhostSync.Command(sender, "status");
 }
 
 private final function string ServerName()
@@ -56,6 +129,15 @@ private final function string Target()
 
 private final function Pause(string reason)
 {
+    LastResult = reason;
+    if (bPulling && bRunning && !bStopped)
+    {
+        if (reason == "Pull complete.")
+            PullFailures = 0;
+        else
+            ++PullFailures;
+    }
+    bScheduled = false;
     bRunning = false;
     SetTimer(0, false);
     if (Request != none)
@@ -64,7 +146,10 @@ private final function Pause(string reason)
     PendingPage = "";
     Ack = "";
     SaveConfig();
-    if (bVersions)
+    SchedulePull();
+    if (bPulling)
+        Log(reason, 'BTRecordSync');
+    else if (bVersions)
         Log(reason @ "Failed map hashes:" @ Failed, 'BTRecordSync');
     else
         Log(reason @ "Completed boards:" @ Completed.Length @ "Incomplete boards:" @ Failed
@@ -86,7 +171,16 @@ final function Command(PlayerController sender, string action)
         return;
     }
     if (action ~= "stop")
+    {
+        bStopped = true;
         Pause("Stopped.");
+    }
+    else if (action ~= "resume")
+    {
+        bStopped = false;
+        if (!bRunning && AutoEnabled())
+            SetTimer(1.0, false);
+    }
     else if (action ~= "versions" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
@@ -104,13 +198,8 @@ final function Command(PlayerController sender, string action)
             sender.ClientMessage("Check BTOnlineService host and API key.");
             return;
         }
-        if (action ~= "rescan" || Destination != Target())
+        if (action ~= "rescan")
             Completed.Length = 0;
-        if (Destination != Target())
-        {
-            LastSyncAt = "";
-            LastCursor = "";
-        }
         if (action ~= "versions" && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
@@ -120,7 +209,7 @@ final function Command(PlayerController sender, string action)
         bInventoryReady = false;
         LastScannedFile = "";
         bPulling = action ~= "pull";
-        Destination = Target();
+        SelectDestination();
         BoardIndex = 0;
         Cursor = 0;
         Failed = 0;
@@ -360,11 +449,23 @@ event Timer()
             PublishVersion(BT.PhysicalMapName, BT.CurrentMapMD5);
     }
     if (!bRunning)
+    {
+        StartScheduled();
         return;
+    }
     if (bWaiting)
     {
         if (Request == none || Request.bDeleteMe)
-            Pause("Batch failed on" @ Current.BoardName @ "at row" @ Cursor);
+        {
+            if (bPulling)
+            {
+                if (ConnectionState == "checking")
+                    ConnectionState = "no response";
+                Pause("Pull failed. Check the record endpoint and server credentials.");
+            }
+            else
+                Pause("Batch failed on" @ Current.BoardName @ "at row" @ Cursor);
+        }
         return;
     }
     // Finish the outstanding request before live writes, then refetch any unacknowledged
@@ -434,6 +535,16 @@ event Timer()
     }
     if (BoardIndex >= BT.RDat.Rec.Length)
         Pause("Scan finished.");
+}
+
+private final function PullResponse(int status)
+{
+    if (status == 200)
+        ConnectionState = "reachable (HTTP 200)";
+    else if (status > 0)
+        ConnectionState = "HTTP" @ status;
+    else
+        ConnectionState = "no response";
 }
 
 private final function ReceiveChanges(string response)
@@ -585,7 +696,8 @@ private final function Pull()
 {
     local array<string> fields;
     local string key;
-    local int limit;
+    local int limit, first;
+    local bool finishing;
     if (NextPlayer.Length < BT.PDat.Player.Length)
     {
         IndexPlayers();
@@ -600,29 +712,33 @@ private final function Pull()
             Pause("Invalid change feed response.");
             return;
         }
-        if (fields[0] == "complete" && fields.Length == 3)
+        finishing = fields[0] == "complete";
+        first = 3;
+        if (finishing && fields.Length > 3)
         {
-            LastCursor = fields[1];
-            LastSyncAt = fields[2];
-            Pause("Pull complete.");
-            return;
+            if (!class'BTDiscordAuth'.static.IsDigits(fields[3]) || Len(fields[3]) > 10)
+            {
+                Pause("Invalid ghost checkpoint.");
+                return;
+            }
+            first = 4;
         }
-        if (fields[0] != "changes" || int(fields[2]) != fields.Length - 3 || fields.Length <= 3)
+        else if (!finishing && (fields[0] != "changes" || int(fields[2]) != fields.Length - 3 || fields.Length <= 3))
         {
             Pause("Incomplete change page.");
             return;
         }
-        limit = Min(PageRow + 4, fields.Length - 3);
+        limit = Min(PageRow + 4, fields.Length - first);
         while (PageRow < limit)
         {
-            if (!ApplyChange(fields[PageRow + 3]))
+            if (!ApplyChange(fields[PageRow + first]))
             {
                 Pause("Invalid record or mode mismatch at page" @ fields[1] @ "row" @ PageRow);
                 return;
             }
             ++PageRow;
         }
-        if (PageRow < fields.Length - 3)
+        if (PageRow < fields.Length - first)
             return;
         // A replay after a failed save must flush both packages before acknowledging.
         if (bNeedsSave)
@@ -636,6 +752,15 @@ private final function Pull()
         }
         if (BT.GhostSync != none)
             BT.GhostSync.CommitRestores();
+        if (finishing)
+        {
+            LastCursor = fields[1];
+            LastSyncAt = fields[2];
+            if (first == 4)
+                RepairCursor = fields[3];
+            Pause("Pull complete.");
+            return;
+        }
         Ack = fields[1];
         PendingPage = "";
     }
@@ -651,9 +776,19 @@ private final function Pull()
         return;
     }
     bWaiting = true;
+    ConnectionState = "checking";
+    Request.OnPullResponse = PullResponse;
     Request.OnChanges = ReceiveChanges;
     if (BT.GhostSync != none && BT.GhostSync.CanRestore())
+    {
         key = class'BTOnlineService'.static.EncodeField(key, 128) $ "&ghosts=1";
+        if (BT.GhostSync.Restores.Length == 0)
+        {
+            if (RepairCursor == "")
+                RepairCursor = "0";
+            key $= "&repair=" $ RepairCursor;
+        }
+    }
     else
         key = class'BTOnlineService'.static.EncodeField(key, 128);
     Request.Begin("kind=pull&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
@@ -661,7 +796,7 @@ private final function Pull()
 
 event Destroyed()
 {
-    if (bRunning)
+    if (bRunning && !bScheduled)
         SaveConfig();
     if (Request != none)
         Request.Destroy();
