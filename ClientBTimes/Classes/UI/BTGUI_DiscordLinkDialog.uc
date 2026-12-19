@@ -2,7 +2,8 @@
 class BTGUI_DiscordLinkDialog extends BTGUI_ScoreboardBase;
 
 var private automated BTGUI_SectionPanel WindowBackground, LinkFrame;
-var private automated GUILabel StatusLabel, InstructionOne, InstructionTwo, DetailLabel, InviteLabel;
+var private automated GUILabel StatusLabel, InstructionArea, DetailLabel, InviteLabel;
+var private string InstructionOne, InstructionTwo;
 var private automated GUIEditBox CommandField;
 var private automated GUIButton PrimaryButton, CancelButton, CloseButton, InviteButton;
 var private BTClient_ClientReplication Client;
@@ -48,8 +49,8 @@ private function SetErrorDetail(string message)
     local int splitAt, i;
 
     if (Len(message) <= 68) {
-        InstructionOne.Caption = message;
-        InstructionTwo.Caption = "";
+        InstructionOne = message;
+        InstructionTwo = "";
         return;
     }
     splitAt = 68;
@@ -59,8 +60,64 @@ private function SetErrorDetail(string message)
             break;
         }
     }
-    InstructionOne.Caption = Left(message, splitAt);
-    InstructionTwo.Caption = Mid(message, splitAt + 1, 68);
+    InstructionOne = Left(message, splitAt);
+    InstructionTwo = Mid(message, splitAt + 1);
+}
+
+private function bool DrawInstructions(Canvas C)
+{
+    local GUIFont menuFont;
+    local Font oldFont;
+    local Color oldColor;
+    local byte oldStyle;
+    local array<string> lines;
+    local float x, y, width, bottom, textWidth, lineHeight;
+    local int paragraph, i;
+    local string message;
+
+    x = InstructionArea.ActualLeft();
+    y = InstructionArea.ActualTop();
+    width = InstructionArea.ActualWidth();
+    bottom = y + InstructionArea.ActualHeight();
+    if (width <= 0 || bottom <= y) {
+        return true;
+    }
+
+    oldFont = C.Font;
+    oldColor = C.DrawColor;
+    oldStyle = C.Style;
+    menuFont = Controller.GetMenuFont("UT2SmallFont");
+    if (menuFont != none) {
+        // The dialog has a fixed pixel size even on large displays.
+        C.Font = menuFont.GetFont(Min(Controller.ResX, 1024));
+    }
+    C.Style = 1;
+    C.DrawColor = class'Canvas'.static.MakeColor(183, 199, 213, 255);
+    C.StrLen("Ag", textWidth, lineHeight);
+    lineHeight += 2;
+    for (paragraph = 0; paragraph < 2; ++paragraph) {
+        message = InstructionOne;
+        if (paragraph == 1) {
+            message = InstructionTwo;
+        }
+        if (message == "") {
+            continue;
+        }
+        lines.Length = 0;
+        C.WrapStringToArray(message, lines, width);
+        for (i = 0; i < lines.Length && y + lineHeight <= bottom; ++i) {
+            if (y + 2 * lineHeight > bottom && (i + 1 < lines.Length || (paragraph == 0 && InstructionTwo != ""))) {
+                lines[i] = class'BTStaticUtils'.static.FitMessageText(C, lines[i], width, true);
+            }
+            C.SetPos(x, y);
+            C.DrawTextClipped(lines[i]);
+            y += lineHeight;
+        }
+    }
+    C.Font = oldFont;
+    C.DrawColor = oldColor;
+    C.Style = oldStyle;
+    return true;
 }
 
 private function bool UpdateDialog(Canvas C)
@@ -106,26 +163,26 @@ private function bool UpdateDialog(Canvas C)
     if (Client == none || !Client.bDiscordAvailable) {
         StatusLabel.Caption = "Discord linking unavailable";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(255, 190, 90, 255);
-        InstructionOne.Caption = "This server has not enabled Discord linking.";
-        InstructionTwo.Caption = "Ask the server administrator to configure the Trials relay.";
+        InstructionOne = "This server has not enabled Discord linking.";
+        InstructionTwo = "Ask the server administrator to configure the Trials relay.";
         SetPrimary("Link Discord", false, false);
     } else if (Client.DiscordProfile.Username != "") {
         StatusLabel.Caption = "Discord linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
-        InstructionOne.Caption = Client.DiscordProfile.DisplayName $ " (@" $ Client.DiscordProfile.Username $ ")";
-        InstructionTwo.Caption = "Manage record DMs with /notifications in Discord.";
+        InstructionOne = Client.DiscordProfile.DisplayName $ " (@" $ Client.DiscordProfile.Username $ ")";
+        InstructionTwo = "Manage record DMs with /notifications in Discord.";
         SetPrimary("View Discord Profile", Client.DiscordProfile.UserId != "", true);
     } else if (Client.DiscordLinkState == 1) {
         StatusLabel.Caption = "Requesting a code";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(158, 197, 214, 255);
-        InstructionOne.Caption = "Connecting to the Trials Discord service...";
-        InstructionTwo.Caption = "";
+        InstructionOne = "Connecting to the Trials Discord service...";
+        InstructionTwo = "";
         SetPrimary("Link Discord", false, true);
     } else if (bCode) {
         StatusLabel.Caption = "Code ready";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
-        InstructionOne.Caption = "Paste the command into a channel on the Trials Discord.";
-        InstructionTwo.Caption = "Return here after Discord approves the code.";
+        InstructionOne = "Paste the command into a channel on the Trials Discord.";
+        InstructionTwo = "Return here after Discord approves the code.";
         SetPrimary("Copy command", true, true);
     } else if (Client.DiscordLinkState == 3) {
         StatusLabel.Caption = "Approval received";
@@ -139,15 +196,15 @@ private function bool UpdateDialog(Canvas C)
             SetErrorDetail(Client.DiscordLinkMessage);
             SetPrimary("Link Discord", true, true);
         } else {
-            InstructionOne.Caption = "The code has expired.";
-            InstructionTwo.Caption = "Cancel this request to get a new code.";
+            InstructionOne = "The code has expired.";
+            InstructionTwo = "Cancel this request to get a new code.";
             SetPrimary("Cancel request", true, true);
         }
     } else {
         StatusLabel.Caption = "Discord not linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(238, 244, 250, 255);
-        InstructionOne.Caption = "Link your competitor profile to your Discord account.";
-        InstructionTwo.Caption = "Receive private record notifications and restore your link on join.";
+        InstructionOne = "Link your competitor profile to your Discord account.";
+        InstructionTwo = "Receive private record notifications and restore your link on join.";
         SetPrimary("Link Discord", true, true);
     }
     return true;
@@ -251,31 +308,14 @@ defaultproperties
     End Object
     StatusLabel=oStatus
 
-    Begin Object Class=GUILabel Name=oInstructionOne
-        TextColor=(R=183,G=199,B=213,A=255)
-        TextFont="UT2SmallFont"
-        FontScale=FNS_Small
-        bMultiLine=true
-        VertAlign=TXTA_Left
+    Begin Object Class=GUILabel Name=oInstructions
         WinLeft=0.07
         WinTop=0.34
         WinWidth=0.86
-        WinHeight=0.10
+        WinHeight=0.19
+        OnDraw=DrawInstructions
     End Object
-    InstructionOne=oInstructionOne
-
-    Begin Object Class=GUILabel Name=oInstructionTwo
-        TextColor=(R=183,G=199,B=213,A=255)
-        TextFont="UT2SmallFont"
-        FontScale=FNS_Small
-        bMultiLine=true
-        VertAlign=TXTA_Left
-        WinLeft=0.07
-        WinTop=0.45
-        WinWidth=0.86
-        WinHeight=0.10
-    End Object
-    InstructionTwo=oInstructionTwo
+    InstructionArea=oInstructions
 
     Begin Object Class=GUIEditBox Name=oCommand
         WinLeft=0.07
