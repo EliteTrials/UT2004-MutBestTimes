@@ -4,9 +4,19 @@ class BTOnlineService extends Object
 
 var() globalconfig string RecordServerKey;
 var() globalconfig bool bSubmitRecords;
+var() globalconfig bool bUploadGhosts, bDownloadGhosts;
 var() globalconfig bool bUseNativeHttps;
 var() globalconfig string Host;
 var() globalconfig string ApiKey;
+
+static final function string RecordTimeText(float seconds)
+{
+    local int ms, whole;
+    // UT2004 formats floats (including the result of %) to hundredths.
+    ms = Round(seconds * 1000.0);
+    whole = ms / 1000;
+    return string(whole) $ "." $ Right("000" $ string(ms - whole * 1000), 3);
+}
 
 // Select a complete configuration so a legacy key never goes to a new host.
 static final function bool UseLegacy()
@@ -108,4 +118,6 @@ static final function string EncodeField(string value, int maxBytes)
 defaultproperties
 {
     bSubmitRecords=true
+    bUploadGhosts=true
+    bDownloadGhosts=true
 }

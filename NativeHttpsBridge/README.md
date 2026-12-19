@@ -4,7 +4,7 @@ The optional server-side package sends the existing Trials Discord requests dire
 
 ## Build the native library
 
-Install CMake, a C++11 compiler and the libcurl development package with HTTPS support. Build for the **same architecture and ABI as the dedicated server**. Check the actual server executable with `file` on Linux.
+Install CMake, a C++17 compiler and the libcurl development package with HTTPS support. Build for the **same architecture and ABI as the dedicated server**. Check the actual server executable with `file` on Linux.
 
 ~~~sh
 cmake -S NativeHttpsBridge -B build/native-https -DBUILD_UNREAL_BRIDGE=ON -DBUILD_TESTING=ON
@@ -64,3 +64,52 @@ Restart the server, link an account from the Competitor Dossier, confirm in Disc
 `ctest` runs offline validation and cancellation tests. For a local TLS integration test, run `python NativeHttpsBridge/tests/local_tls_test.py path/to/https_client_tests` with OpenSSL on PATH. This checks trusted certificates, rejection of untrusted certificates and hostname mismatches, authorization, and redirect handling.
 
 The native ABI and package loading still require a smoke test inside each target UT2004 server build. Test on a staging server first.
+
+## Ghost archive
+
+Update ServerBTimes.u, BTNativeHttps.u and the native library together. Linux 3374 x86-64
+requires libcurl.so.4 and libcrypto.so.3 or libcrypto.so.1.1 at runtime. Windows x64 uses
+BCrypt and libcurl-x64.dll. The server process must see the saves at ../Saves relative to its working directory.
+Use the normal System working directory and a filesystem supporting hard links for restores.
+
+Set bUseNativeHttps=True, Host=https://eliotvu.com/trials/discord/game, RecordServerKey
+and the matching server-specific ApiKey in [ServerBTimes.BTOnlineService].
+Configure TRIALS_GHOST_ROOT and TRIALS_RECORD_KEYS on the backend, then sync records first.
+
+### Automatic uploads
+
+Deploy the Trials backend with live event support before updating the game server.
+With native HTTPS, server-specific credentials, bSubmitRecords=True and bUploadGhosts=True
+(the default), every newly saved record ghost queues automatically. No initial scan is needed.
+Set bUploadGhosts=False in [ServerBTimes.BTOnlineService] to keep uploads manual.
+
+The saver preserves the UVX as a hidden .bt-run-*.pending file using a hard link, falling back
+to a copy. BTGhostSync.ini tracks the queue across travel and restarts. Keep both when moving
+a server. The worker waits for the corresponding record acknowledgement and retries transient
+failures independently of record submissions. Success removes the pending snapshot.
+Rejected snapshots remain on disk for investigation. Check BTGhostSync in the server log.
+A run without a saved recording still submits normally.
+
+Run in the game console as an admin.
+
+- `mutate BTGhostSync upload` archives BTGhost_*.uvx and BT_*.uvx. Existing uploads are checked by SHA-256.
+- `mutate BTGhostSync download` restores missing packages from this server's archive, newest first. Existing files are never overwritten.
+- `mutate BTGhostSync status` reports completed and skipped files. Upload totals include already archived files.
+- `mutate BTGhostSync retry` resumes paused automatic uploads or retries pending work.
+- `mutate BTGhostSync stop` cancels the worker. After map travel, cancellation or a network failure repeat the same command to resume.
+
+The worker scans one file at a time. Files are limited to 64 MiB and ASCII basenames.
+Movement frames are preserved exactly. The script receives progress messages only.
+Use a fresh map load for playback after a restore if the engine already cached the package.
+
+### Restore during record pulls
+
+Deploy the updated Trials plugin first, then replace the server packages and native bridge together.
+With native HTTPS and a server key configured, BTOnlineService defaults to bDownloadGhosts=True.
+Run `mutate BTRecordSync pull` to queue linked ghosts for incoming current personal bests.
+If a ghost arrives after its record, the next pull can pick it up. Pending restores survive map travel.
+Use `mutate BTGhostSync status` to check progress. Matching files are reused. Automatic pulls replace a slower replay only after the backend
+verifies the archived file for the same player and board. With automatic uploads enabled, an
+unknown local ghost is archived first. Otherwise unarchived files are kept. Equal, faster,
+unidentified and multi-object local replays are kept. Manual downloads never replace files. For older records outside the change feed use the manual archive download.
+New record submissions use three fractional digits. Previously rounded times remain unchanged.

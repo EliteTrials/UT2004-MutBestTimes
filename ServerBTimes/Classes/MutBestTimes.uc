@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 778;
+const BTServerBuildRevision             = 779;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -94,6 +94,7 @@ var() globalconfig bool                             bUseCompactGhostFormat;
 var() globalconfig int                              GhostPlaybackFPS;
 
 var BTRecordSync RecordSync;
+var BTGhostSync GhostSync;
 var BTRecordOutbox RecordOutbox;
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
@@ -2047,6 +2048,7 @@ event PreBeginPlay()
     RecordOutbox = Spawn(class'BTRecordOutbox', self);
     if (RecordOutbox != none)
         RecordOutbox.Initialize(self);
+    GhostSync = Spawn(class'BTGhostSync', self);
     ResolveCurrentMap();
     RecordSync = Spawn(class'BTRecordSync', self);
     if (RecordSync != none)
@@ -4753,6 +4755,18 @@ function Mutate( string MutateString, PlayerController Sender )
     if( Sender == none )
         return;
 
+    if (Left(MutateString, 12) ~= "BTGhostSync " || MutateString ~= "BTGhostSync")
+    {
+        if (IsAdmin(Sender.PlayerReplicationInfo))
+        {
+            if (GhostSync == none)
+                GhostSync = Spawn(class'BTGhostSync', self);
+            if (GhostSync != none)
+                GhostSync.Command(Sender, Mid(MutateString, 12));
+        }
+        return;
+    }
+
     if (Left(MutateString, 13) ~= "BTRecordSync " || MutateString ~= "BTRecordSync")
     {
         if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
@@ -5898,6 +5912,7 @@ final private function bool SubmitPlayerTime(
     local byte oldMedals, recordMedals, newMedals;
     local float previousRecordTime, finishDiff, oldTopTime;
     local int numObjectives;
+    local string ghostEventId;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
     local name mapAchievementId;
@@ -6062,7 +6077,7 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
         SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
-        class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
+        ghostEventId = class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (Ranks != none) {
             if (bFirstRecord) {
                 previousSlot = -1;
@@ -6105,7 +6120,7 @@ final private function bool SubmitPlayerTime(
         client.ClientSetPersonalTime( playTime );
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
-            GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime);
+            GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime, ghostEventId, newSoloRecord.RecordedAt);
         }
 
         if (newSoloRecord.Points >= 1000.00) {

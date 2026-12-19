@@ -202,7 +202,7 @@ private final function string Row(int index)
     display = Left(Level.Game.StripColor(BT.PDat.Player[playerIndex].PLNAME), 64);
     if (display == "")
         display = "Unknown";
-    return guid $ "," $ run.SRT $ "," $ (index + 1) $ "," $ int((run.Flags & 1) != 0)
+    return guid $ "," $ class'BTOnlineService'.static.RecordTimeText(run.SRT) $ "," $ (index + 1) $ "," $ int((run.Flags & 1) != 0)
         $ "," $ Max(0, run.RecordedAt) $ "," $ class'BTOnlineService'.static.EncodeField(display, 64);
 }
 
@@ -483,11 +483,18 @@ private final function bool ApplyChange(string line)
 {
     local array<string> fields;
     local int board, player, slot, ms, stamp, bucket;
-    local string boardName, guid, display;
+    local string boardName, guid, display, history;
     local bool removing, ranked;
     local BTServer_RecordsData.sSoloRecord run;
 
     Split(line, ",", fields);
+    if (fields.Length >= 9 && Left(fields[fields.Length - 1], 1) == "g")
+    {
+        history = Mid(fields[fields.Length - 1], 1);
+        if (!class'BTDiscordAuth'.static.IsDigits(history) || Len(history) > 10)
+            return false;
+        fields.Length = fields.Length - 1;
+    }
     // A previous best may already be superseded or deleted by the time we fetch it.
     if (fields.Length == 9 && !class'BTDiscordAuth'.static.IsHex(fields[8], 32))
         return false;
@@ -536,7 +543,14 @@ private final function bool ApplyChange(string line)
         return true;
     }
     if (slot >= 0 && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) <= ms)
+    {
+        // A replay can become available after we have already applied the PB.
+        if (history != "" && BT.GhostSync != none
+            && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms
+            && BT.RDat.Rec[board].PSRL[slot].RecordedAt == stamp)
+            BT.GhostSync.QueueRestore(history, boardName, guid, ms, stamp);
         return true;
+    }
 
     ranked = BT.RDat.IsRankedMap(board);
     if (slot >= 0)
@@ -552,6 +566,8 @@ private final function bool ApplyChange(string line)
     BT.RDat.Rec[board].PSRL[slot] = run;
     BT.RDat.Rec[board].LastRecordedAt = Max(stamp, BT.RDat.Rec[board].LastRecordedAt);
     BT.PDat.AppendCachedRecord(player, board, slot);
+    if (history != "" && BT.GhostSync != none)
+        BT.GhostSync.QueueRestore(history, boardName, guid, ms, stamp);
     BT.RDat.RankingsDataStamp = "";
     BT.RDatManager.MarkDirty();
     if (BT.Ranks != none)
@@ -618,6 +634,8 @@ private final function Pull()
             }
             bNeedsSave = false;
         }
+        if (BT.GhostSync != none)
+            BT.GhostSync.CommitRestores();
         Ack = fields[1];
         PendingPage = "";
     }
@@ -634,7 +652,11 @@ private final function Pull()
     }
     bWaiting = true;
     Request.OnChanges = ReceiveChanges;
-    Request.Begin("kind=pull&versions=1&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128) $ "&ack=" $ Ack, -1);
+    if (BT.GhostSync != none && BT.GhostSync.CanRestore())
+        key = class'BTOnlineService'.static.EncodeField(key, 128) $ "&ghosts=1";
+    else
+        key = class'BTOnlineService'.static.EncodeField(key, 128);
+    Request.Begin("kind=pull&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
 }
 
 event Destroyed()

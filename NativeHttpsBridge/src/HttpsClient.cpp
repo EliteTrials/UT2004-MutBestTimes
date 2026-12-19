@@ -1,4 +1,6 @@
 #include "HttpsClient.h"
+#include "GhostSync.h"
+#include <stdexcept>
 
 #include <curl/curl.h>
 #include <atomic>
@@ -29,12 +31,16 @@ bool validRequest(const std::string& url, const std::string& body, const std::st
     if (path.compare(0, prefix.size(), prefix) != 0) return false;
     const std::string op = path.substr(prefix.size());
     return op == "challenge" || op == "redeem" || op == "restore" ||
-        op == "cancel" || op == "status" || op == "confirm" || op == "record";
+        op == "cancel" || op == "status" || op == "confirm" || op == "record" ||
+        (op == "ghost" && (body == "upload" || body == "download" ||
+          body.rfind("stage|", 0) == 0 || body.rfind("send|", 0) == 0 || body.rfind("restore|", 0) == 0));
 }
 
 struct Job {
     std::atomic<bool> cancelled{false};
     std::atomic<bool> done{false};
+    bool ghost = false;
+    std::atomic<int> completed{0}, skipped{0};
     std::thread worker;
     std::string result;
     std::string response;
@@ -45,7 +51,7 @@ size_t receive(char* data, size_t size, size_t count, void* context) {
     Job& job = *static_cast<Job*>(context);
     if (size && count > std::numeric_limits<size_t>::max() / size) return 0;
     size_t bytes = size * count;
-    if (job.cancelled.load() || bytes > MaxReply - job.response.size()) return 0;
+    if (job.cancelled.load() || bytes > (job.ghost ? 524288 : MaxReply) - job.response.size()) return 0;
     try { job.response.append(data, bytes); }
     catch (...) { return 0; }
     return bytes;
@@ -71,15 +77,22 @@ const char* requestError(CURLcode code) {
     }
 }
 
-void perform(Job& job, const std::string& url, const std::string& body, const std::string& key) {
+long perform(Job& job, const std::string& url, const std::string& body, const std::string& key,
+             const std::string& command = "") {
+    long status = 0;
+    job.response.clear();
     job.result = "error|HTTPS request failed.";
     CURL* curl = curl_easy_init();
     curl_slist* headers = nullptr;
     if (curl) {
         std::string auth = "Authorization: Bearer " + key;
         headers = curl_slist_append(nullptr, auth.c_str());
-        curl_slist* next = headers ? curl_slist_append(headers, "Content-Type: application/x-www-form-urlencoded") : nullptr;
+        curl_slist* next = headers ? curl_slist_append(headers, job.ghost ? "Content-Type: application/octet-stream" : "Content-Type: application/x-www-form-urlencoded") : nullptr;
         if (next) headers = next;
+        if (job.ghost && next) {
+            next = curl_slist_append(headers, ("X-BT-Ghost: " + command).c_str());
+            if (next) headers = next;
+        }
         // Check every option so an unsupported security option fails closed.
         bool ok = headers && next;
 #define SETOPT(option, value) do { if (ok && curl_easy_setopt(curl, option, value) != CURLE_OK) ok = false; } while (0)
@@ -110,10 +123,9 @@ void perform(Job& job, const std::string& url, const std::string& body, const st
 #undef SETOPT
         const CURLcode result = ok ? curl_easy_perform(curl) : CURLE_FAILED_INIT;
         if (result != CURLE_OK) job.result = requestError(result);
-        long status = 0;
         if (result == CURLE_OK &&
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK &&
-            status >= 100 && status <= 599) {
+            status >= 100 && status <= 599 && !job.ghost) {
             while (!job.response.empty() && (job.response.back() == '\r' || job.response.back() == '\n'))
                 job.response.pop_back();
             bool singleLine = true;
@@ -123,7 +135,7 @@ void perform(Job& job, const std::string& url, const std::string& body, const st
         curl_slist_free_all(headers);
         curl_easy_cleanup(curl);
     }
-    job.done.store(true, std::memory_order_release);
+    return status;
 }
 }
 
@@ -152,12 +164,38 @@ int HttpsClient::begin(const std::string& url, const std::string& body, const st
     int handle = impl->next;
     while (impl->jobs.count(handle)) handle = handle == 2147483647 ? 1 : handle + 1;
     impl->next = handle == 2147483647 ? 1 : handle + 1;
+    bool ghost = url.size() >= 6 && url.substr(url.size()-6) == "/ghost";
+    const bool stage = ghost && body.rfind("stage|", 0) == 0;
+    if (ghost && !stage) {
+        for (auto& entry : impl->jobs) if (entry.second->ghost) return 0;
+    }
     auto job = std::make_shared<Job>();
+    job->ghost = ghost;
     try {
         impl->jobs.emplace(handle, job);
+        if (stage) {
+            job->result = stageGhost(body) ? "staged" : "error|Could not preserve saved ghost.";
+            job->done.store(true, std::memory_order_release);
+            return handle;
+        }
         Job* raw = job.get();
         job->worker = std::thread([raw, url, body, key] {
-            try { perform(*raw, url, body, key); }
+            try {
+                if (raw->ghost) {
+                    GhostPost post = [&](const std::string& command, const std::string& bytes) {
+                        if (raw->cancelled) throw std::runtime_error("Cancelled");
+                        long status = perform(*raw, url, bytes, key, command);
+                        if (!status) throw std::runtime_error(raw->result);
+                        if (status == 422) throw std::invalid_argument("Rejected package");
+                        if (status != 200) throw std::runtime_error("HTTP " + std::to_string(status));
+                        return raw->response;
+                    };
+                    if (body.rfind("send|", 0) == 0) raw->result = sendGhost(body, post);
+                    else if (body.rfind("restore|", 0) == 0) raw->result = restoreBest(body, post);
+                    else raw->result = syncGhosts(body == "upload", post, raw->cancelled, raw->completed, raw->skipped);
+                } else perform(*raw, url, body, key);
+                raw->done.store(true, std::memory_order_release);
+            }
             catch (...) {
                 raw->result = "error|HTTPS request failed.";
                 raw->done.store(true, std::memory_order_release);
@@ -174,7 +212,11 @@ std::string HttpsClient::poll(int handle) {
     impl->reap();
     auto it = impl->jobs.find(handle);
     if (it == impl->jobs.end() || it->second->cancelled.load()) return "error|Invalid request handle.";
-    if (!it->second->done.load(std::memory_order_acquire)) return "pending";
+    if (!it->second->done.load(std::memory_order_acquire)) {
+        if (it->second->ghost) return "progress|" + std::to_string(it->second->completed.load())
+            + "|" + std::to_string(it->second->skipped.load());
+        return "pending";
+    }
     std::string result = it->second->result;
     impl->jobs.erase(it);
     return result;

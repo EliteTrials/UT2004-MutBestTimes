@@ -14,7 +14,7 @@ struct sGhostInfo
     var BTGhostSaveCompression StagedData;
     var int PlayerIndex, MapIndex;
     var int RecordDate;
-    var string MapName, PlayerGuid;
+    var string MapName, PlayerGuid, RecordEvent;
     var float RecordTime;
     var int SaveAttempts;
     var float RetryAt;
@@ -183,7 +183,7 @@ final function EndRecording()
     Recorders.Length = 0;
 }
 
-final function bool QueueGhost(PlayerController player, int playerIndex, int mapIndex, float recordTime)
+final function bool QueueGhost(PlayerController player, int playerIndex, int mapIndex, float recordTime, optional string recordEvent, optional int recordedAt)
 {
     local BTGhostRecorder recorder;
     local BTGhostData data;
@@ -218,7 +218,10 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
     ghostInfo.Data = data;
     ghostInfo.PlayerIndex = playerIndex;
     ghostInfo.MapIndex = mapIndex;
-    ghostInfo.RecordDate = BT.GetCurrentTimestamp();
+    ghostInfo.RecordEvent = recordEvent;
+    ghostInfo.RecordDate = recordedAt;
+    if (recordedAt == 0)
+        ghostInfo.RecordDate = BT.GetCurrentTimestamp();
     ghostInfo.RecordTime = recordTime;
     index = SaveQueue.Length;
     SaveQueue.Length = index + 1;

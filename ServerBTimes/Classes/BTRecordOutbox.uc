@@ -41,18 +41,30 @@ private final function FlushQueue()
         SetTimer(0.1, false);
 }
 
-final function Enqueue(string body, optional bool deferSave)
+final function bool Enqueue(string body, optional bool deferSave)
 {
     if (!HasPending())
         Destination = Target();
     if (Destination != Target() || Len(body) > 2048)
     {
         Log("Cannot enqueue record. Check destination and request size.", 'BTRecords');
-        return;
+        return false;
     }
     Pending[Pending.Length] = body;
     if (!deferSave)
         FlushQueue();
+    return true;
+}
+
+final function bool AwaitingRecord(string eventId)
+{
+    local int i;
+    local string marker;
+    marker = "&event_id=" $ class'HttpUtil'.static.RawUrlEncode(eventId) $ "&";
+    for (i = 0; i < Pending.Length; ++i)
+        if (InStr(Pending[i], marker) >= 0)
+            return true;
+    return false;
 }
 
 // Capture the original player and time before admin removal shifts the sorted slots.
@@ -88,7 +100,7 @@ final function QueueDeletion(int board, optional int oneBasedSlot)
             continue;
         guid = BT.PDat.Player[player].PLID;
         if (class'BTDiscordAuth'.static.IsHex(guid, 32))
-            Enqueue(prefix $ "&md5=" $ BT.RDat.VersionHash(board, run.MapVersion) $ "&guid=" $ guid $ "&time=" $ run.SRT $ "&recorded_at=" $ Max(0, run.RecordedAt), true);
+            Enqueue(prefix $ "&md5=" $ BT.RDat.VersionHash(board, run.MapVersion) $ "&guid=" $ guid $ "&time=" $ class'BTOnlineService'.static.RecordTimeText(run.SRT) $ "&recorded_at=" $ Max(0, run.RecordedAt), true);
     }
     FlushQueue();
 }

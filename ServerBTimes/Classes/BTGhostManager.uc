@@ -30,10 +30,15 @@ event PreBeginPlay()
 
 private function string GetPackageNameFor(string mapName, optional string playerGuid)
 {
+    return PackageFor(mapName, playerGuid, BT.bUseCompactGhostFormat);
+}
+
+static final function string PackageFor(string mapName, string playerGuid, bool compact)
+{
     local string packagePrefix;
 
-    packagePrefix = GhostDataPackagePrefix;
-    if (BT.bUseCompactGhostFormat) {
+    packagePrefix = default.GhostDataPackagePrefix;
+    if (compact) {
         packagePrefix = "BT_";
         playerGuid = Left(playerGuid, 6);
     }
@@ -963,6 +968,9 @@ final function bool SaveCompletedGhost(
         Warn("Could not write the completed ghost for" @ ghostInfo.MapName);
         return false;
     }
+
+    if (ghostInfo.RecordEvent != "" && BT.GhostSync != none)
+        BT.GhostSync.QueueSaved(ghostInfo.RecordEvent, packageName $ ".uvx");
 
     BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags | 0x08;
     if (!bLeavingMap) {
