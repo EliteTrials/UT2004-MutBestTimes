@@ -490,6 +490,7 @@ var transient byte CompletionMedalImpactMask;
 var transient int CompletionMedalTotal, CompletionMedalsEarned;
 var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient BTLevelCompletionEventInfo CompletionNotice;
+var private transient float LastCompletionNoticeRenderTime;
 var transient float CompletionRewardY;
 var private transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
 
@@ -1812,6 +1813,7 @@ final simulated function ClientShowLevelCompletion(
 {
     local PlayerController player;
     local BTLevelCompletionEventInfo notice;
+    local int discardIndex;
 
     player = PlayerController(Owner);
     if (player == none) {
@@ -1828,33 +1830,110 @@ final simulated function ClientShowLevelCompletion(
     notice.Completion = completion;
     notice.PlayerName = playerName;
     notice.InstigatorPlayerId = instigatorPlayerId;
-    if (completion.NewMedals != 0) {
+    if (playerName == "" && completion.NewMedals != 0) {
         UpdateBriefingMedalTotal(completion.MedalTotal);
     }
-    if (PendingCompletionNotices.Length >= 12) {
-        PendingCompletionNotices[0].Destroy();
-        PendingCompletionNotices.Remove(0, 1);
+    // A player's own finish should never wait behind other players' finishes.
+    if (playerName == "" && CompletionNotice != none && CompletionNotice.PlayerName != "") {
+        CompletionNotice.Destroy();
+        CompletionNotice = none;
     }
-    PendingCompletionNotices[PendingCompletionNotices.Length] = notice;
+    if (PendingCompletionNotices.Length >= 12) {
+        for (discardIndex = PendingCompletionNotices.Length - 1; discardIndex >= 0; --discardIndex) {
+            if (PendingCompletionNotices[discardIndex].PlayerName != "") {
+                break;
+            }
+        }
+        if (discardIndex < 0 && playerName != "") {
+            notice.Destroy();
+            return;
+        }
+        discardIndex = Max(0, discardIndex);
+        PendingCompletionNotices[discardIndex].Destroy();
+        PendingCompletionNotices.Remove(discardIndex, 1);
+    }
+    if (playerName == "") {
+        PendingCompletionNotices.Insert(0, 1);
+        PendingCompletionNotices[0] = notice;
+    } else {
+        PendingCompletionNotices[PendingCompletionNotices.Length] = notice;
+    }
 }
 
-final simulated function BTLevelCompletionEventInfo GetCompletionNotice()
+final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
+    optional int spectatedPlayerId, optional float frameDelta)
 {
     local BTLevelCompletionEventInfo notice;
+    local int i, noticeIndex;
+    local bool bShowMedals;
+    local float renderGap, pausedTime;
 
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe && Level.TimeSeconds < CompletionNotice.ExpiresAt) {
-        return CompletionNotice;
+    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
+        // The HUD may stop drawing while the scoreboard or a menu is open.
+        // Preserve the remaining animation time when drawing resumes.
+        renderGap = Level.TimeSeconds - LastCompletionNoticeRenderTime;
+        if (renderGap > FMax(0.5, frameDelta*2.0)) {
+            pausedTime = renderGap - FMax(frameDelta, 0.01);
+            CompletionNotice.StartedAt += pausedTime;
+            CompletionNotice.ExpiresAt += pausedTime;
+            if (CompletionNotice.Completion.NewMedals != 0) {
+                CompletionMedalsStartedAt += pausedTime;
+                CompletionMedalsUntil += pausedTime;
+            }
+        }
+        LastCompletionNoticeRenderTime = Level.TimeSeconds;
+        if (Level.TimeSeconds >= CompletionNotice.ExpiresAt) {
+            CompletionNotice.Destroy();
+            CompletionNotice = none;
+        }
+    }
+
+    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
+        if (spectatedPlayerId <= 0 || CompletionNotice.PlayerName == ""
+            || CompletionNotice.InstigatorPlayerId == spectatedPlayerId) {
+            return CompletionNotice;
+        }
+        for (i = 0; i < PendingCompletionNotices.Length; ++i) {
+            if (PendingCompletionNotices[i].InstigatorPlayerId == spectatedPlayerId) {
+                CompletionNotice.Destroy();
+                CompletionNotice = none;
+                break;
+            }
+        }
+        if (CompletionNotice != none) {
+            return CompletionNotice;
+        }
     }
 
     if (PendingCompletionNotices.Length == 0) {
         return none;
     }
 
-    notice = PendingCompletionNotices[0];
-    PendingCompletionNotices.Remove(0, 1);
+    // Prefer the watched player's finish over unrelated public messages.
+    if (spectatedPlayerId > 0 && PendingCompletionNotices[0].PlayerName != "") {
+        for (i = 0; i < PendingCompletionNotices.Length; ++i) {
+            if (PendingCompletionNotices[i].InstigatorPlayerId == spectatedPlayerId) {
+                noticeIndex = i;
+                break;
+            }
+        }
+    }
+    notice = PendingCompletionNotices[noticeIndex];
+    bShowMedals = notice.PlayerName == ""
+        || (spectatedPlayerId > 0 && notice.InstigatorPlayerId == spectatedPlayerId);
+    if (bShowMedals && notice.Completion.NewMedals != 0
+        && CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
+        return none;
+    }
+    PendingCompletionNotices.Remove(noticeIndex, 1);
+    if (!bShowMedals) {
+        notice.Completion.MedalMask = 0;
+        notice.Completion.NewMedals = 0;
+        notice.Completion.MedalTotal = 0;
+    }
     notice.StartedAt = Level.TimeSeconds;
-    notice.LifeSpan = notice.GetDisplayDuration();
-    notice.ExpiresAt = notice.StartedAt + notice.LifeSpan;
+    notice.ExpiresAt = notice.StartedAt + notice.GetDisplayDuration();
+    LastCompletionNoticeRenderTime = Level.TimeSeconds;
     CompletionNotice = notice;
     if (notice.Completion.NewMedals != 0) {
         ApplyRecordMedalEvent(notice.Completion.MedalMask, notice.Completion.NewMedals, notice.Completion.MedalTotal);
@@ -1905,6 +1984,15 @@ simulated event Timer()
     delay = PendingRecordMedalEvents[0].DeliverAt - Level.TimeSeconds;
     if (delay > 0.0) {
         SetTimer(delay, false);
+        return;
+    }
+    if (CompletionNotice != none && !CompletionNotice.bDeleteMe
+        && CompletionNotice.Completion.NewMedals != 0) {
+        SetTimer(1.0, false);
+        return;
+    }
+    if (CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
+        SetTimer(CompletionMedalsUntil - Level.TimeSeconds, false);
         return;
     }
 
@@ -2765,6 +2853,16 @@ simulated event Destroyed()
     local int i;
 
     ClearTimingReferences();
+    if (CompletionNotice != none) {
+        CompletionNotice.Destroy();
+        CompletionNotice = none;
+    }
+    for (i = 0; i < PendingCompletionNotices.Length; ++i) {
+        if (PendingCompletionNotices[i] != none) {
+            PendingCompletionNotices[i].Destroy();
+        }
+    }
+    PendingCompletionNotices.Length = 0;
 
     if (Role == ROLE_Authority && CPRI != none) {
         CPRI.Destroy();

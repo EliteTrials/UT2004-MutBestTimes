@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1066;
+const BTClientBuildRevision = 1070;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -37,6 +37,7 @@ var private BTClient_Config                     BTConfig;                       
 var private BTClient_ClientReplication          SpectatedClient;                    // Set by PostRender(), used for showing the record timer of other players...
 var private transient PlayerReplicationInfo     LastSpectatedPRI;
 var private transient float                     SpectatedPRIValidUntil;
+var private transient float                     CompletionFrameDelta;
 var private BTClient_LevelReplication           ActiveLevel;
 var private BTClient_LevelReplication           LocalPlayingLevel;
 var private float                               LevelEntryNoticeUntil, LevelPodNoticeRevealAt, NextUseKeyLookup;
@@ -728,6 +729,8 @@ event Tick( float DeltaTime )
 {
     local BTClient_LevelReplication lastActiveLevel;
     local GUIController controller;
+
+    CompletionFrameDelta = DeltaTime;
 
     // Wait for replication
     if( ViewportOwner.Actor.PlayerReplicationInfo != none )
@@ -3489,7 +3492,7 @@ function PostRender( Canvas C )
 {
     local string S;
     local float XL,YL;
-    local int i, j, YLength, FLength;
+    local int i, j, YLength, FLength, spectatedPlayerId;
     local float YP, XP;
     local float XP1;
     local PlayerController player;
@@ -3621,7 +3624,10 @@ function PostRender( Canvas C )
         return;
     }
 
-    completionNotice = MRI.CR.GetCompletionNotice();
+    if (SpectatedClient != none) {
+        spectatedPlayerId = SpectatedClient.PlayerId;
+    }
+    completionNotice = MRI.CR.GetCompletionNotice(spectatedPlayerId, CompletionFrameDelta);
     DrawCompletionOverlay(C, player, completionNotice);
     if (completionNotice != none) {
         completionBottom = class'BTLevelCompletedMessage'.static.Draw(C, completionNotice, C.ClipY*0.242, notificationsHUDScale);
@@ -3698,8 +3704,10 @@ function PostRender( Canvas C )
                 break;
         }
         C.Font = screenFont;
-        if (bShowCompletionMedals && MRI.RecordState == RS_Succeed) {
-            DrawCompletionMedals(C, MRI.CR, C.ClipY*(YOffsetScale + 0.20), notificationsHUDScale);
+        if (bShowCompletionMedals) {
+            DrawCompletionMedals(C, MRI.CR,
+                FMax(C.ClipY*(YOffsetScale + 0.20), completionBottom + 6.0*notificationsHUDScale),
+                notificationsHUDScale);
         }
         DrawHUDTestEndMsg(C, player, notificationsHUDScale, screenFont);
     }

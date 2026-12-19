@@ -30,6 +30,11 @@ var float StartedAt, ExpiresAt;
 
 final simulated function float GetDisplayDuration()
 {
+    // Keep the result visible for the full medal animation.
+    if (Completion.NewMedals != 0) {
+        return default.LifeSpan;
+    }
+
     switch (Completion.Outcome) {
         case LCO_NewRecord:
             return default.LifeSpan;

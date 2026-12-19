@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 770;
+const BTServerBuildRevision             = 774;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -5330,6 +5330,9 @@ function Trigger( Actor Other, Pawn EventInstigator )
     {
         if (ASGameReplicationInfo(AssaultGame.GameReplicationInfo).RoundWinner == ERW_None)
         {
+            if (bDebugMode) {
+                Log("Skipping completion before the game has set a round winner", Name);
+            }
             return;
         }
 
@@ -5446,7 +5449,6 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
 {
     local Controller C;
     local BTClient_ClientReplication client, instigatorClient;
-    local BTLevelCompletionEventInfo.sLevelCompletion publicCompletion;
     local int instigatorPlayerId;
     local string playerName;
 
@@ -5459,10 +5461,8 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
     if (instigatorClient != none) {
         instigatorPlayerId = instigatorClient.PlayerId;
     }
-    publicCompletion = completion;
-    publicCompletion.MedalMask = 0;
-    publicCompletion.NewMedals = 0;
-    publicCompletion.MedalTotal = 0;
+    // Spectators can see the watched player's medals. The client only displays
+    // these for the instigator or the player currently being spectated.
     for (C = Level.ControllerList; C != none; C = C.NextController) {
         if (C.PlayerReplicationInfo == none || PlayerController(C) == none) {
             continue;
@@ -5473,8 +5473,10 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
             if (C == instigator) {
                 client.ClientShowLevelCompletion(completion, "", instigatorPlayerId);
             } else {
-                client.ClientShowLevelCompletion(publicCompletion, playerName, instigatorPlayerId);
+                client.ClientShowLevelCompletion(completion, playerName, instigatorPlayerId);
             }
+        } else if (bDebugMode && C == instigator) {
+            Log("Cannot send completion: instigator has no client replication info", Name);
         }
     }
 }
@@ -5968,6 +5970,11 @@ final private function bool SubmitPlayerTime(
         }
         recordMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
         newMedals = byte(recordMedals & ~oldMedals);
+        if (bDebugMode) {
+            Log("Completion feedback for" @ playerId @ "map" @ mapIndex
+                @ "rank" @ playerRecordIndex + 1 @ "ranked" @ RDat.IsRankedMap(mapIndex)
+                @ "previous medals" @ oldMedals @ "new medals" @ newMedals, Name);
+        }
         completion.Rank = class'BTMedals'.static.GetTimeRank(RDat, mapIndex, playerRecordIndex);
         if (RecentRecordsManager != none) {
             AddRecentRecord(mapIndex, playerRecordIndex, playerIndex, completion.Rank, playTime, previousLeadTime, previousRecordTime);
