@@ -45,7 +45,9 @@ var bool bReplayBehindView;
 var private bool bReplayCrouched, bHasReplayHealth;
 var Actor.EPhysics ReplayPhysics;
 var int ReplayCycle;
-var float ReplayDodgeDelta;
+var float ReplayDodgeDelta, ReplayDodgeInterval;
+var private float ReplayLastDodgeTime;
+var private bool bHasReplayDodgeTime;
 var private byte ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection;
 var private byte ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect;
 var private transient byte RenderedJumpSerial, RenderedDodgeSerial, RenderedFireSerial, RenderedHealthSerial;
@@ -70,7 +72,7 @@ replication
         ReplayWeaponClass, ReplayVehicleClass, bReplayBehindView, bReplayCrouched,
         ReplayJumpSerial, ReplayJumpKind, ReplayDodgeSerial, ReplayDodgeDirection,
         ReplayFireSerial, ReplayFireMode, ReplayHealthSerial, ReplayHealthEffect,
-        ReplayPhysics, ReplayCycle, ReplayDodgeDelta;
+        ReplayPhysics, ReplayCycle, ReplayDodgeDelta, ReplayDodgeInterval;
 }
 
 simulated final function Texture GetReplayCountryFlag()
@@ -349,6 +351,8 @@ private simulated function color GetPulseTint()
 final function ResetReplayState()
 {
     ++ReplayCycle;
+    bHasReplayDodgeTime = false;
+    ReplayDodgeInterval = 0.0;
     bHasReplayHealth = false;
     ReplayHealthEffect = 0;
     SetReplayVehicleClass("");
@@ -436,11 +440,17 @@ final function SetReplayJump(bool bDoubleJump, bool bEdgeJump)
     }
 }
 
-final function SetReplayDodge(EDoubleClickDir direction, optional float timing)
+final function SetReplayDodge(EDoubleClickDir direction, optional float timing, optional float eventTime)
 {
     ++ReplayDodgeSerial;
     ReplayDodgeDirection = direction;
     ReplayDodgeDelta = timing;
+    ReplayDodgeInterval = 0.0;
+    if (bHasReplayDodgeTime) {
+        ReplayDodgeInterval = FMax(0.0, eventTime - ReplayLastDodgeTime);
+    }
+    ReplayLastDodgeTime = eventTime;
+    bHasReplayDodgeTime = true;
 }
 
 final function SetReplayFire(byte fireMode)

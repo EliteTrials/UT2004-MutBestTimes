@@ -51,6 +51,7 @@ simulated final function UpdateReplayMetrics(BTClient_Ghost ghost, bool bTrackWa
         SpectatorDodgeTiming.EventAt = now;
         SpectatorDodgeTiming.EventDirection = dodgeDirection;
         SpectatorDodgeTiming.Delta = ghost.ReplayDodgeDelta/dilation;
+        SpectatorDodgeTiming.Interval = ghost.ReplayDodgeInterval/dilation;
         directionIndex = int(dodgeDirection) - 1;
         if (LastPhysics == PHYS_Falling && ghost.ReplayDodgeDelta == 0.0) {
             // Older replays only store measured delay for ground dodges.

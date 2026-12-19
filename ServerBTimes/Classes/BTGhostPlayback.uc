@@ -649,7 +649,7 @@ private function bool PlayTimeline(BTClient_Ghost p, int eventCount, float elaps
             break;
         }
         if (IsValidTimelinePayload(eventType, stateValue)) {
-            ApplyTimelineEvent(p, eventType, stateValue);
+            ApplyTimelineEvent(p, eventType, stateValue, eventTime);
         }
         ++NextEventIndex;
     }
@@ -811,7 +811,8 @@ private function bool IsValidTimelinePayload(BTGhostData.EMoveDeltaFrameType eve
     return false;
 }
 
-private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFrameType eventType, int stateValue)
+private function ApplyTimelineEvent(
+    BTClient_Ghost p, BTGhostData.EMoveDeltaFrameType eventType, int stateValue, optional float eventTime)
 {
     local BTGhostData.EMoveDeltaFrameType nextType;
     local float nextTime;
@@ -881,7 +882,7 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFram
 
         case FT_Dodge:
             p.SetReplayDodge(EDoubleClickDir(GhostData.Timeline.DodgeFrames[stateValue].Direction),
-                GhostData.Timeline.DodgeFrames[stateValue].Timing);
+                GhostData.Timeline.DodgeFrames[stateValue].Timing, eventTime);
             break;
 
         case FT_Fire:

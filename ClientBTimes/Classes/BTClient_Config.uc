@@ -56,6 +56,7 @@ var() globalconfig
     bDisplayLandingDistance,
     bDisplayFireRate,
     bDisplayDodgeTiming,
+    bShowDodgeInterval,
     bDodgeTimerAboveSpeed,
     bShowDodgeDirectionalArrows,
     bDisplayPlayerExperience,
@@ -217,6 +218,7 @@ final function ResetSavedData()
     bDisplayLandingDistance         = default.bDisplayLandingDistance;
     bDisplayFireRate                = default.bDisplayFireRate;
     bDisplayDodgeTiming             = default.bDisplayDodgeTiming;
+    bShowDodgeInterval              = default.bShowDodgeInterval;
     bDodgeTimerAboveSpeed           = default.bDodgeTimerAboveSpeed;
     bShowDodgeDirectionalArrows     = default.bShowDodgeDirectionalArrows;
     bDisplayPlayerExperience        = default.bDisplayPlayerExperience;
@@ -264,6 +266,7 @@ defaultproperties
     bDisplayLandingDistance=false
     bDisplayFireRate=true
     bDisplayDodgeTiming=true
+    bShowDodgeInterval=false
     bDodgeTimerAboveSpeed=false
     bShowDodgeDirectionalArrows=true
     bDisplayPlayerExperience=false

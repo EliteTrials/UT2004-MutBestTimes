@@ -10,6 +10,7 @@ var private automated moCheckBox
     cb_ShowDoubleJumpWindow,
     cb_DisplayLandingDistance,
     cb_DisplayDodgeTiming,
+    cb_ShowDodgeInterval,
     cb_DodgeTimerAboveSpeed,
     cb_ShowDodgeDirectionalArrows,
     cb_DisplayFireRate;
@@ -37,6 +38,7 @@ final function LoadBTConfig(BTClient_Config btConfig)
     cb_ShowDoubleJumpWindow.Checked(btConfig.bShowDoubleJumpWindow);
     cb_DisplayLandingDistance.Checked(btConfig.bDisplayLandingDistance);
     cb_DisplayDodgeTiming.Checked(btConfig.bDisplayDodgeTiming);
+    cb_ShowDodgeInterval.Checked(btConfig.bShowDodgeInterval);
     cb_DodgeTimerAboveSpeed.Checked(btConfig.bDodgeTimerAboveSpeed);
     cb_ShowDodgeDirectionalArrows.Checked(btConfig.bShowDodgeDirectionalArrows);
     cb_DisplayFireRate.Checked(btConfig.bDisplayFireRate);
@@ -51,6 +53,7 @@ final function SaveBTConfig(BTClient_Config btConfig)
     btConfig.bShowDoubleJumpWindow = cb_ShowDoubleJumpWindow.IsChecked();
     btConfig.bDisplayLandingDistance = cb_DisplayLandingDistance.IsChecked();
     btConfig.bDisplayDodgeTiming = cb_DisplayDodgeTiming.IsChecked();
+    btConfig.bShowDodgeInterval = cb_ShowDodgeInterval.IsChecked();
     btConfig.bDodgeTimerAboveSpeed = cb_DodgeTimerAboveSpeed.IsChecked();
     btConfig.bShowDodgeDirectionalArrows = cb_ShowDodgeDirectionalArrows.IsChecked();
     btConfig.bDisplayFireRate = cb_DisplayFireRate.IsChecked();
@@ -157,7 +160,7 @@ defaultproperties
         WinLeft=0.505
         WinTop=0.015
         WinWidth=0.495
-        WinHeight=0.280
+        WinHeight=0.340
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
@@ -175,8 +178,20 @@ defaultproperties
     End Object
     cb_DisplayDodgeTiming=DisplayDodgeTiming
 
-    Begin Object Class=BTGUI_SmallCheckBox Name=DodgeTimerAboveSpeed
+    Begin Object Class=BTGUI_SmallCheckBox Name=ShowDodgeInterval
         WinTop=0.145
+        WinLeft=0.519
+        WinWidth=0.467
+        WinHeight=0.050
+        Caption="Show Total Dodge Interval"
+        Hint="Show the time between successful dodges alongside the recovery delta."
+        bAutoSizeCaption=true
+        OnChange=InternalOnChange
+    End Object
+    cb_ShowDodgeInterval=ShowDodgeInterval
+
+    Begin Object Class=BTGUI_SmallCheckBox Name=DodgeTimerAboveSpeed
+        WinTop=0.205
         WinLeft=0.519
         WinWidth=0.467
         WinHeight=0.050
@@ -188,7 +203,7 @@ defaultproperties
     cb_DodgeTimerAboveSpeed=DodgeTimerAboveSpeed
 
     Begin Object Class=BTGUI_SmallCheckBox Name=ShowDodgeDirectionalArrows
-        WinTop=0.205
+        WinTop=0.265
         WinLeft=0.519
         WinWidth=0.467
         WinHeight=0.050
@@ -202,7 +217,7 @@ defaultproperties
     Begin Object Class=BTGUI_SectionPanel Name=oWeaponHeading
         Caption="WEAPONS"
         WinLeft=0.505
-        WinTop=0.310
+        WinTop=0.370
         WinWidth=0.495
         WinHeight=0.160
         RenderWeight=0.05
@@ -211,7 +226,7 @@ defaultproperties
     WeaponHeading=oWeaponHeading
 
     Begin Object Class=BTGUI_SmallCheckBox Name=DisplayFireRate
-        WinTop=0.380
+        WinTop=0.440
         WinLeft=0.519
         WinWidth=0.467
         WinHeight=0.050

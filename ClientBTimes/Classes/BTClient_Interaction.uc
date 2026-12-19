@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1074;
+const BTClientBuildRevision = 1076;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1081,6 +1081,9 @@ private function float RenderDodgeTiming(
         timingText = FormatTimeCompact(timing.Delta, true);
         if (timing.Delta >= 0.0) {
             timingText = "+" $ timingText;
+            if (BTConfig.bShowDodgeInterval && timing.Interval > 0.0) {
+                timingText $= " (" $ FormatTimeCompact(timing.Interval, true) $ ")";
+            }
         }
 
         labelTint = tint;

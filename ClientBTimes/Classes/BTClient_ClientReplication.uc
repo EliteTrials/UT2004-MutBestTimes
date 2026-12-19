@@ -350,7 +350,7 @@ struct sDodgeTimingTrackerState
 {
     var BTClient_DodgeTiming.sDodgeTiming Timing;
     var PlayerInput MovementInput;
-    var float ReadySince[4], LastTapAt, NextInputLookupAt;
+    var float ReadySince[4], LastTapAt, NextInputLookupAt, LastSuccessfulDodgeAt, PendingSuccessInterval;
     var byte ReadyDirections, LastMovementDirections;
     var Actor.EDoubleClickDir LastTapDirection, PreviousDirection;
     var bool bWasFalling;
@@ -1351,11 +1351,11 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     local xPawn pawn;
     local PlayerInput input;
     local Actor.EDoubleClickDir direction, performedDirection, movementPress;
-    local float now, dilation, previousReadyAt, successDelta, tapWindow;
+    local float now, dilation, previousReadyAt, successDelta, successInterval, tapWindow;
     local byte availableDirections;
     local int i, performedBit;
     local bool bCanDodge, bDoubleTap, bNewPawn;
-    local int packed, deltaMilliseconds;
+    local int packed, deltaMilliseconds, intervalMilliseconds;
 
     if (player == none) {
         ClearDodgeTiming();
@@ -1440,6 +1440,10 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     performedDirection = pawn.CurrentDir;
     if (performedDirection > DCLICK_None && performedDirection < DCLICK_Active) {
         pawn.CurrentDir = DCLICK_None;
+        if (LocalDodgeTiming.LastSuccessfulDodgeAt > 0.0) {
+            successInterval = FMax(0.0, (now - LocalDodgeTiming.LastSuccessfulDodgeAt)/dilation);
+        }
+        LocalDodgeTiming.LastSuccessfulDodgeAt = now;
         performedBit = int(performedDirection) - 1;
         if ((LocalDodgeTiming.ReadyDirections & (1 << performedBit)) != 0) {
             successDelta = FMax(0.0, (now - LocalDodgeTiming.ReadySince[performedBit])/dilation);
@@ -1449,8 +1453,9 @@ final simulated function UpdateDodgeTiming(PlayerController player)
                 < class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
             LocalDodgeTiming.PendingSuccessDirection = performedDirection;
             LocalDodgeTiming.PendingSuccessDelta = successDelta;
+            LocalDodgeTiming.PendingSuccessInterval = successInterval;
         } else {
-            SetDodgeFeedback(now, performedDirection, successDelta);
+            SetDodgeFeedback(now, performedDirection, successDelta, successInterval);
         }
         if (direction != DCLICK_Done) {
             LocalDodgeTiming.Timing.ReadyAt = 0.0;
@@ -1463,15 +1468,15 @@ final simulated function UpdateDodgeTiming(PlayerController player)
         && now - LocalDodgeTiming.Timing.EventAt
             >= class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
         SetDodgeFeedback(now, LocalDodgeTiming.PendingSuccessDirection,
-            LocalDodgeTiming.PendingSuccessDelta);
+            LocalDodgeTiming.PendingSuccessDelta, LocalDodgeTiming.PendingSuccessInterval);
     }
     LocalDodgeTiming.PreviousDirection = direction;
     LocalDodgeTiming.ReadyDirections = availableDirections;
     LocalDodgeTiming.bWasFalling = pawn.Physics == PHYS_Falling;
 
     if (player.Level.NetMode != NM_Standalone
-        && BuildDodgeNetworkUpdate(player.Level, packed, deltaMilliseconds)) {
-        ServerUpdateDodgeTiming(LocalDodgeTiming.Timing.SourcePawn, packed, deltaMilliseconds);
+        && BuildDodgeNetworkUpdate(player.Level, packed, deltaMilliseconds, intervalMilliseconds)) {
+        ServerUpdateDodgeTiming(LocalDodgeTiming.Timing.SourcePawn, packed, deltaMilliseconds, intervalMilliseconds);
     }
 }
 
@@ -1555,18 +1560,20 @@ private simulated function ObserveDodgeDenial(
     }
 }
 
-private simulated function SetDodgeFeedback(float now, byte direction, float delta)
+private simulated function SetDodgeFeedback(float now, byte direction, float delta, optional float interval)
 {
     LocalDodgeTiming.Timing.EventAt = now;
     LocalDodgeTiming.Timing.EventDirection = direction;
     LocalDodgeTiming.Timing.Delta = delta;
+    LocalDodgeTiming.Timing.Interval = interval;
     LocalDodgeTiming.PendingSuccessDirection = 0;
 }
 
 private simulated function bool BuildDodgeNetworkUpdate(
     LevelInfo level,
     out int packed,
-    out int deltaMilliseconds)
+    out int deltaMilliseconds,
+    out int intervalMilliseconds)
 {
     local float now, dilation, eventLifetime;
     local int cooldown, age;
@@ -1612,6 +1619,7 @@ private simulated function bool BuildDodgeNetworkUpdate(
     if (direction != 0) {
         age = Clamp(Round((now - LocalDodgeTiming.Timing.EventAt)*100.0/dilation), 0, 127);
         deltaMilliseconds = Round(FClamp(LocalDodgeTiming.Timing.Delta, -1.0, 3600.0)*1000.0);
+        intervalMilliseconds = Round(FClamp(LocalDodgeTiming.Timing.Interval, 0.0, 3600.0)*1000.0);
         if (LocalDodgeTiming.Timing.Delta < 0.0) {
             deltaMilliseconds = Min(-1, deltaMilliseconds);
         }
@@ -1631,7 +1639,7 @@ private simulated function bool BuildDodgeNetworkUpdate(
     return true;
 }
 
-final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds, int intervalMilliseconds)
 {
     local PlayerController player;
     local Controller controller;
@@ -1642,23 +1650,26 @@ final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMil
         || sourcePawn.Health <= 0 || Level.TimeSeconds < NextDodgeTimingUpdate
         || packed < 0 || packed >= (1 << 25) || ((packed >> 12) & 7) > 4
         || ((packed >> 23) & 3) > 2
-        || deltaMilliseconds < -1000 || deltaMilliseconds > 3600000) {
+        || deltaMilliseconds < -1000 || deltaMilliseconds > 3600000
+        || intervalMilliseconds < 0 || intervalMilliseconds > 3600000) {
         return;
     }
 
     NextDodgeTimingUpdate = Level.TimeSeconds + 0.075*Level.TimeDilation;
     if (Level.NetMode == NM_ListenServer) {
-        class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds, SpectatorDodgeTiming);
+        class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds,
+            intervalMilliseconds, SpectatorDodgeTiming);
     }
     for (controller = Level.ControllerList; controller != none; controller = controller.NextController) {
         client = GetTimingViewer(PlayerController(controller), sourcePawn);
         if (client != none) {
-            client.ClientReceiveSpectatorDodgeTiming(sourcePawn, packed, deltaMilliseconds);
+            client.ClientReceiveSpectatorDodgeTiming(sourcePawn, packed, deltaMilliseconds, intervalMilliseconds);
         }
     }
 }
 
-private final simulated function ClientReceiveSpectatorDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+private final simulated function ClientReceiveSpectatorDodgeTiming(
+    Pawn sourcePawn, int packed, int deltaMilliseconds, int intervalMilliseconds)
 {
     local BTClient_ClientReplication source;
 
@@ -1666,7 +1677,7 @@ private final simulated function ClientReceiveSpectatorDodgeTiming(Pawn sourcePa
         source = GetCRI(sourcePawn.PlayerReplicationInfo);
         if (source != none) {
             class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds,
-                source.SpectatorDodgeTiming);
+                intervalMilliseconds, source.SpectatorDodgeTiming);
         }
     }
 }
