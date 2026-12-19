@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1070;
+const BTClientBuildRevision = 1074;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -35,8 +35,6 @@ var private BTClient_MutatorReplicationInfo     MRI;                            
 var private HUD                                 myHUD;
 var private BTClient_Config                     BTConfig;                            // Object to Config, set on Initialized()
 var private BTClient_ClientReplication          SpectatedClient;                    // Set by PostRender(), used for showing the record timer of other players...
-var private transient PlayerReplicationInfo     LastSpectatedPRI;
-var private transient float                     SpectatedPRIValidUntil;
 var private transient float                     CompletionFrameDelta;
 var private BTClient_LevelReplication           ActiveLevel;
 var private BTClient_LevelReplication           LocalPlayingLevel;
@@ -732,6 +730,11 @@ event Tick( float DeltaTime )
 
     CompletionFrameDelta = DeltaTime;
 
+    if (ViewportOwner == none || ViewportOwner.Actor == none
+        || ViewportOwner.Actor.bDeleteMe || MRI == none || MRI.bDeleteMe) {
+        return;
+    }
+
     // Wait for replication
     if( ViewportOwner.Actor.PlayerReplicationInfo != none )
     {
@@ -773,7 +776,7 @@ event Tick( float DeltaTime )
             }
         }
 
-        SpectatedClient = ResolveSpectatedClient(ViewportOwner.Actor);
+        SpectatedClient = MRI.CR.ResolveSpectatedClient(ViewportOwner.Actor);
         if (MRI.bSoloMap || BTClient_GhostReplication(SpectatedClient) != none) {
             MRI.CR.UpdateRunTimerClock();
         }
@@ -861,52 +864,6 @@ event Tick( float DeltaTime )
         SendConsoleMessage( "ShowAll is not allowed on this server, therefor you have been kicked" );
         ConsoleCommand( "Disconnect" );
     }
-}
-
-private function BTClient_ClientReplication ResolveSpectatedClient(PlayerController viewer)
-{
-    local Actor target;
-    local Controller targetController;
-    local Pawn targetPawn;
-    local PlayerReplicationInfo viewedPRI;
-    local BTClient_ClientReplication client;
-
-    target = viewer.ViewTarget;
-    targetPawn = Pawn(target);
-    targetController = Controller(target);
-    if (targetPawn != none) {
-        viewedPRI = targetPawn.PlayerReplicationInfo;
-    } else if (targetController != none && targetController != viewer) {
-        viewedPRI = targetController.PlayerReplicationInfo;
-    } else {
-        viewedPRI = PlayerReplicationInfo(target);
-    }
-
-    if (viewedPRI == none && (target == none || targetPawn != none || targetController != none)
-        && (target == none || target != viewer.Pawn)
-        && viewer.RealViewTarget != none && !viewer.RealViewTarget.bDeleteMe) {
-        viewedPRI = viewer.RealViewTarget.PlayerReplicationInfo;
-    }
-
-    if (viewedPRI != none && viewedPRI != viewer.PlayerReplicationInfo && !viewedPRI.bDeleteMe) {
-        LastSpectatedPRI = viewedPRI;
-        SpectatedPRIValidUntil = viewer.Level.TimeSeconds + 1.0;
-    } else if (viewedPRI != none || (target != none && target == viewer.Pawn)
-        || (target != none && targetPawn == none && targetController == none && !target.bDeleteMe)) {
-        LastSpectatedPRI = none;
-    } else if (target == viewer && (viewer.Level.TimeSeconds >= SpectatedPRIValidUntil
-        || (!viewer.PlayerReplicationInfo.bIsSpectator && !viewer.PlayerReplicationInfo.bOnlySpectator))) {
-        // The engine can briefly fall back to the viewer while the watched pawn is replaced.
-        LastSpectatedPRI = none;
-    }
-
-    if (LastSpectatedPRI != none && !LastSpectatedPRI.bDeleteMe) {
-        client = class'BTClient_ClientReplication'.static.GetCRI(LastSpectatedPRI);
-        if (client != none && !client.bDeleteMe) {
-            return client;
-        }
-    }
-    return MRI.CR;
 }
 
 exec function TimeViewTarget()
@@ -1754,8 +1711,6 @@ event NotifyLevelChange()
     myHUD = none;
     BTConfig = none;
     SpectatedClient = none;
-    LastSpectatedPRI = none;
-    SpectatedPRIValidUntil = 0.0;
     ActiveLevel = none;
     LocalPlayingLevel = none;
     ElapsedTimerLevel = none;

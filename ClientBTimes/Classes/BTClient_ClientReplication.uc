@@ -490,6 +490,8 @@ var transient byte CompletionMedalImpactMask;
 var transient int CompletionMedalTotal, CompletionMedalsEarned;
 var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient BTLevelCompletionEventInfo CompletionNotice;
+var private transient BTClient_ClientReplication LastSpectatedClient;
+var private transient float SpectatedClientValidUntil;
 var private transient float LastCompletionNoticeRenderTime;
 var transient float CompletionRewardY;
 var private transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
@@ -581,21 +583,85 @@ replication
         ClientReceiveSpectatorFireTiming, ClientReceiveSpectatorDodgeTiming, ClientReceiveRunTimerClock;
 }
 
-static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
+static simulated function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 {
     local LinkedReplicationInfo LRI;
 
-    if (PRI == none) {
+    if (PRI == none || PRI.bDeleteMe) {
         return none;
     }
     for( LRI = PRI.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
     {
+        if (LRI.bDeleteMe) {
+            return none;
+        }
         if( BTClient_ClientReplication(LRI) != none )
         {
             return BTClient_ClientReplication(LRI);
         }
     }
     return none;
+}
+
+simulated final function BTClient_ClientReplication ResolveSpectatedClient(PlayerController viewer)
+{
+    local Actor target;
+    local Controller realTarget;
+    local PlayerReplicationInfo viewedPRI;
+    local BTClient_ClientReplication client;
+    local bool bSpectating;
+
+    if (viewer == none || viewer.bDeleteMe || viewer.PlayerReplicationInfo == none
+        || viewer.PlayerReplicationInfo.bDeleteMe) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    bSpectating = viewer.PlayerReplicationInfo.bIsSpectator || viewer.PlayerReplicationInfo.bOnlySpectator;
+    target = viewer.ViewTarget;
+    if (target != none && target.bDeleteMe) {
+        target = none;
+    }
+    if ((target != none && target == viewer.Pawn) || (target == viewer && !bSpectating)) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    if (Pawn(target) != none) {
+        viewedPRI = Pawn(target).PlayerReplicationInfo;
+    } else if (Controller(target) != none && target != viewer) {
+        viewedPRI = Controller(target).PlayerReplicationInfo;
+    } else {
+        viewedPRI = PlayerReplicationInfo(target);
+    }
+
+    if (viewedPRI == none && bSpectating && (target == none || target == viewer || Pawn(target) != none)) {
+        realTarget = viewer.RealViewTarget;
+        if (realTarget != none && !realTarget.bDeleteMe && realTarget != viewer) {
+            viewedPRI = realTarget.PlayerReplicationInfo;
+        }
+    }
+
+    if (viewedPRI != none && !viewedPRI.bDeleteMe && viewedPRI != viewer.PlayerReplicationInfo) {
+        client = GetCRI(viewedPRI);
+        if (client != none && !client.bDeleteMe && client != self) {
+            LastSpectatedClient = client;
+            SpectatedClientValidUntil = Level.TimeSeconds + 1.0;
+            return client;
+        }
+    } else if (viewedPRI == viewer.PlayerReplicationInfo
+        || (target != none && target != viewer && Pawn(target) == none && Controller(target) == none)) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    // Keep the watched replication actor briefly while its pawn is replaced.
+    if (bSpectating && LastSpectatedClient != none && !LastSpectatedClient.bDeleteMe
+        && Level.TimeSeconds < SpectatedClientValidUntil) {
+        return LastSpectatedClient;
+    }
+    LastSpectatedClient = none;
+    return self;
 }
 
 // Server hooks
