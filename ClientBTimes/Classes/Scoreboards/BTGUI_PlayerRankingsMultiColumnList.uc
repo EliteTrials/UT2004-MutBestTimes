@@ -135,11 +135,13 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     local float CellLeft, CellWidth;
     local float value;
     local float ratingWidth, ratingHeight, changeX, medalWidth;
+    local float starSize, starTextWidth, starTextHeight;
     local float hoverAge, bracketStretch;
     local GUIStyles DrawStyle;
-    local Color changeColor;
+    local Color changeColor, oldColor;
     local string changeText;
-    local Texture changeIcon;
+    local Texture changeIcon, starIcon;
+    local byte oldStyle;
     local bool bHovered;
 
     sortItem = SortData[i].SortItem;
@@ -292,6 +294,21 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
 
     GetCellLeftWidth( 3, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 3 );
+    DrawStyle.TextSize(C, MenuState, string(Rankings.PlayerRanks[sortItem].Stars),
+        starTextWidth, starTextHeight, FontScale);
+    starSize = FMin(H - 2.0, CellWidth - starTextWidth - 10.0);
+    if (starSize >= 10.0) {
+        oldStyle = C.Style;
+        oldColor = C.DrawColor;
+        C.Style = 5;
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        starIcon = Texture'TopRecordIcon';
+        C.SetPos(CellLeft + CellWidth - starSize - 3.0, Y + (H - starSize)*0.5);
+        C.DrawTile(starIcon, starSize, starSize, 0, 0, starIcon.USize, starIcon.VSize);
+        C.Style = oldStyle;
+        C.DrawColor = oldColor;
+        CellWidth -= starSize + 6.0;
+    }
     DrawStyle.DrawText( C, MenuState, CellLeft, Y, CellWidth, H, TXTA_Left,
         string(Rankings.PlayerRanks[sortItem].Stars), FontScale );
 
