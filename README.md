@@ -66,6 +66,8 @@ Achieving levels will earn the player in-game currency depicted with '$', this c
 
 A solo map is allowed to have more than one objective, when this is the case, the ***Supreme*** is activated, and each objective will be treated as a separate level.
 
+See the [Solo maps with multiple levels guide](Docs/Solo-Supreme-Maps.md) for editor setup.
+
 * Players can pick any level at any time for as long as the player has unlocked that level, a level can be unlocked by completing the previous level first.
 * Each level has its own top fastest time and set of 'ghosts', additionally a series of 'solo' maps can be converted to supreme and remain backwards compatible, meaning BestTimes will keep the records and ghosts cross-leveled.
 
