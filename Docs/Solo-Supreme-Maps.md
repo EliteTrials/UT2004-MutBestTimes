@@ -4,7 +4,7 @@ BestTimes calls a Solo map with multiple playable levels a **Supreme** map. Play
 
 ## Set up the map
 
-1. Save the map with a Solo prefix, such as `STR-TrainingHub` or `AS-Solo-TrainingHub`.
+1. Save the map with a Solo prefix, such as `STR-Training` or `AS-Solo-Training`.
 2. Build a safe hub and place ordinary, untagged **PlayerStart** actors there.
 3. Build each course in its own area. Put one **PlayerStart** at the start of each course and one **GameObjective** at its finish. A **ProximityObjective** works well for a finish players touch.
 4. Give each finish objective a unique **Tag**. Give its course's PlayerStart the **same Tag**. Use names starting with `level-` or `map-` as shown below.
@@ -14,12 +14,12 @@ BestTimes creates the level entrances and hub pods from the starts. Do not add a
 
 ## Choose names
 
-For a map named `STR-TrainingHub`, these tags produce the following record names.
+For a map named `STR-Training`, these tags produce the following record names.
 
 | Objective and start Tag | Record name |
 | --- | --- |
-| `level-First` | `STR-TrainingHub-First` |
-| `level-Second` | `STR-TrainingHub-Second` |
+| `level-First` | `STR-Training-First` |
+| `level-Second` | `STR-Training-Second` |
 | `map-ClassicRun` | `STR-ClassicRun` |
 
 Use `level-` for a new course named after the hub. Use `map-` to give a course the same record name as a separate Solo map. This lets existing times and ghosts carry over when moving that course into a hub. Keep the part after the prefix unique within the hub.
