@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1076;
+const BTClientBuildRevision = 1077;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -2863,7 +2863,7 @@ private function RenderTitle(Canvas C, PlayerController player, float scale)
 
 private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplication client, float scale, float time)
 {
-    local float width, height, textWidth, cycle, offset, x, y;
+    local float width, height, textWidth, textHeight, cycle, offset, x, y, padding, maxTextWidth;
     local float oldOrgX, oldOrgY, oldClipX, oldClipY, oldX, oldY, oldYL;
     local bool bScroll, bOldCenter, bOldForceAlpha;
     local byte oldStyle;
@@ -2871,14 +2871,40 @@ private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplicat
     local Font oldFont;
     local string title;
 
+    if (screen.X < 4.0 || screen.X > C.ClipX - 4.0 || screen.Y < 4.0 || screen.Y > C.ClipY - 4.0) {
+        return;
+    }
+
     title = client.Title;
     oldFont = C.Font;
-    C.Font = class'BTClient_Resources'.static.GetHUDTextFont(GetFontSize(C), scale, -1);
-    C.TextSize(title, textWidth, height);
-    width = FMin(FMax(120.0*scale, textWidth), FMin(420.0*scale, C.ClipX*0.45));
-    bScroll = client.PersonalTitleEffectType == TET_Scroll && textWidth > width;
-    x = screen.X - width*0.5;
-    y = screen.Y - height*0.5;
+    // Match the small font used by the ghost nameplate above the pawn.
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, C.SmallFont, scale);
+    C.TextSize(title, textWidth, textHeight);
+    padding = 8.0*scale;
+    maxTextWidth = FMin(520.0*scale, C.ClipX*0.80) - 2.0*padding;
+    if (maxTextWidth <= 0.0) {
+        C.Font = oldFont;
+        return;
+    }
+    bScroll = client.PersonalTitleEffectType == TET_Scroll && textWidth > maxTextWidth;
+    width = FMin(textWidth, maxTextWidth);
+    if (!bScroll) {
+        title = class'BTStaticUtils'.static.FitMessageText(C, title, width);
+        C.TextSize(title, textWidth, textHeight);
+        width = textWidth;
+    }
+    if (width <= 0.0) {
+        C.Font = oldFont;
+        return;
+    }
+    height = FMax(12.0*scale, textHeight) + 10.0*scale;
+    width += 2.0*padding;
+    x = FClamp(screen.X - width*0.5, 6.0, C.ClipX - width - 6.0);
+    y = screen.Y + 8.0*scale;
+    if (y + height > C.ClipY - 4.0) {
+        C.Font = oldFont;
+        return;
+    }
 
     oldOrgX = C.OrgX;
     oldOrgY = C.OrgY;
@@ -2894,16 +2920,19 @@ private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplicat
 
     C.bCenter = false;
     C.bForceAlpha = false;
-    DrawFadedWidgetLayer(C, x - 8.0*scale, y - 4.0*scale, width + 16.0*scale, height + 8.0*scale, 1.0);
+    DrawMarkerPanel(C, x, y, width, height, 1.0, C.MakeColor(40, 137, 185, 255));
     C.Style = 5;
+    C.DrawColor = C.MakeColor(232, 181, 72, 255);
+    C.SetPos(screen.X - scale, screen.Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, 8.0*scale, 0, 0, 1, 1);
     C.DrawColor = class'BTStaticUtils'.static.ApplyTitleEffectColor(
         client.PersonalTitleEffectColor, client.PersonalTitleEffectType, time);
     if (bScroll) {
         cycle = textWidth + 16.0*scale;
         offset = time*28.0*scale;
         offset -= float(int(offset/cycle))*cycle;
-        C.SetOrigin(oldOrgX + x, oldOrgY + y);
-        C.SetClip(width, height + 1.0);
+        C.SetOrigin(oldOrgX + x + padding, oldOrgY + y + (height - textHeight)*0.5);
+        C.SetClip(width - 2.0*padding, textHeight + 1.0);
         C.SetPos(-offset, 0.0);
         C.DrawTextClipped(title);
         C.SetPos(cycle - offset, 0.0);
@@ -2911,9 +2940,7 @@ private function DrawWorldTitle(Canvas C, vector screen, BTClient_ClientReplicat
         C.SetOrigin(oldOrgX, oldOrgY);
         C.SetClip(oldClipX, oldClipY);
     } else {
-        title = class'BTStaticUtils'.static.FitMessageText(C, title, width);
-        C.TextSize(title, textWidth, height);
-        C.SetPos(screen.X - textWidth*0.5, y);
+        C.SetPos(x + padding, y + (height - textHeight)*0.5 + 2.0*scale);
         C.DrawTextClipped(title);
     }
 
