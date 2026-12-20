@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 781;
+const BTServerBuildRevision             = 782;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -6705,10 +6705,10 @@ private function UpdatePlayerCountry( PlayerController player, int playerIndex )
 }
 
 // Login activity is live only. Never replay old logins from the persistent record outbox.
-private function ReportOnlineLogin(string guid)
+private function ReportOnlineSession(string guid, optional bool closing)
 {
     local BTDiscordRecordNotifier request;
-    local string key, serverTitle;
+    local string key, serverTitle, fields;
 
     key = class'BTOnlineService'.default.RecordServerKey;
     if (key == "" || !class'BTOnlineService'.default.bSubmitRecords
@@ -6719,11 +6719,19 @@ private function ReportOnlineLogin(string guid)
         serverTitle = Level.Game.StripColor(Level.Game.GameReplicationInfo.ServerName);
     if (serverTitle == "")
         serverTitle = "UT2004";
+    fields = "&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
+        $ "&server=" $ class'BTOnlineService'.static.EncodeField(serverTitle, 128)
+        $ "&guid=" $ guid;
+    if (closing)
+    {
+        // Snapshot the group rating after this player's pending record writes.
+        if (RecordOutbox != none)
+            RecordOutbox.Enqueue("kind=logout" $ fields);
+        return;
+    }
     request = Spawn(class'BTDiscordRecordNotifier', self);
     if (request != none)
-        request.Begin("kind=login&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
-            $ "&server=" $ class'BTOnlineService'.static.EncodeField(serverTitle, 128)
-            $ "&guid=" $ guid);
+        request.Begin("kind=login" $ fields);
 }
 
 // A POST login means a connection has been established and that the player's guid has been retrieved.
@@ -6764,7 +6772,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
         PDat.RankingsDataStamp = "";
     }
     PDat.Player[playerIndex].LastPlayedAt = loginDate;
-    ReportOnlineLogin(playerGuid);
+    ReportOnlineSession(playerGuid);
     if (Ranks != none) {
         Ranks.PlayerLoggedIn(playerIndex);
     }
@@ -6856,6 +6864,7 @@ private function ProcessPlayerLogout( PlayerController player )
     PDat.Player[playerIndex].PlayHours += timeSpent;
     PDat.Player[playerIndex].LastKnownRank = GetOverallPlayerRank(playerIndex) - 1;
     PDat.Player[playerIndex].LastKnownPoints = PDat.Player[playerIndex].PLPoints[0]; // 0 = all time
+    ReportOnlineSession(PDat.Player[playerIndex].PLID, true);
 
     if( PDat.HasItem( playerIndex, "exp_bonus_1", i ) )
     {
