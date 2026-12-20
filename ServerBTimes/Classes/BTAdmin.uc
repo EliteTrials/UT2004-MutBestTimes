@@ -253,6 +253,11 @@ function Perform( WebResponse response, string method, string mapName )
             response.SendText( "<p>Sorry" @ mapName @ " is currently being played!</p>" );
             return;
         }
+        if (BT.HasSharedRecords(mapIndex))
+        {
+            response.SendText("<p>This board contains shared records.</p>");
+            return;
+        }
         BT.DeleteRecordBySlot( mapIndex );
         response.SendText( "<p>Successfully deleted the map index for" @ mapName $ "</p>" );
     }

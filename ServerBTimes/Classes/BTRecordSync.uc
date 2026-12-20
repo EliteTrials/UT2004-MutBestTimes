@@ -19,7 +19,9 @@ var private string PendingPage, Ack, LastResult, ConnectionState;
 var private bool bStopped, bScheduled;
 var private int PullFailures;
 var private float NextPullAt;
-var private int PageRow;
+var private int PageRow, BufferedPages;
+var private string ReadAhead;
+const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
 var private int PlayerHead[256];
 var private array<int> NextPlayer;
@@ -101,6 +103,8 @@ final function OnlineStatus(PlayerController sender)
             @ "seconds, next check in" @ Max(0, int(NextPullAt - Level.TimeSeconds)) @ "seconds.");
     if (LastSyncAt != "" && Destination == Target())
         sender.ClientMessage("Last pull UTC (Unix):" @ LastSyncAt @ "cursor" @ LastCursor @ "ghost checkpoint" @ RepairCursor);
+    if (bRunning && bPulling)
+        sender.ClientMessage("Pull checkpoint" @ Ack @ "read ahead" @ ReadAhead @ "buffered pages=" $ BufferedPages);
     sender.ClientMessage("Pull failures=" $ PullFailures @ "last result:" @ LastResult);
     if (BT.RecordOutbox != none)
         BT.RecordOutbox.Report(sender, false);
@@ -145,6 +149,8 @@ private final function Pause(string reason)
     bWaiting = false;
     PendingPage = "";
     Ack = "";
+    ReadAhead = "";
+    BufferedPages = 0;
     SaveConfig();
     SchedulePull();
     if (bPulling)
@@ -315,6 +321,13 @@ private final function SendBatch()
     NextCursor = Cursor;
     while (NextCursor < Current.Rows && scanned < 24)
     {
+        // A rescan must never claim a peer's imported PB as a local run.
+        if (BT.RDat.Rec[BoardIndex].PSRL[NextCursor].ForeignServerId != 0)
+        {
+            ++NextCursor;
+            ++scanned;
+            continue;
+        }
         entry = Row(NextCursor);
         if (entry == "")
         {
@@ -326,6 +339,7 @@ private final function SendBatch()
             entry = "&r" $ count $ "=" $ entry;
             if (BT.RDat.Rec[BoardIndex].PSRL[NextCursor].MapVersion > 0)
                 entry $= "&h" $ count $ "=" $ BT.RDat.VersionHash(BoardIndex, BT.RDat.Rec[BoardIndex].PSRL[NextCursor].MapVersion);
+            entry $= "&d" $ count $ "=" $ class'BTOnlineService'.static.RecordDetails(BT, BoardIndex, NextCursor);
             if (Len(body) + Len(entry) > 2036)
             {
                 if (count == 0)
@@ -593,12 +607,19 @@ private final function IndexPlayers()
 private final function bool ApplyChange(string line)
 {
     local array<string> fields;
-    local int board, player, slot, ms, stamp, bucket;
+    local int board, player, slot, ms, stamp, bucket, origin;
     local string boardName, guid, display, history;
     local bool removing, ranked;
     local BTServer_RecordsData.sSoloRecord run;
 
     Split(line, ",", fields);
+    if (fields.Length >= 9 && Len(fields[fields.Length - 1]) < 12 && Left(fields[fields.Length - 1], 1) == "f")
+    {
+        origin = int(Mid(fields[fields.Length - 1], 1));
+        if (origin <= 0 || fields[fields.Length - 1] != ("f" $ origin))
+            return false;
+        fields.Length = fields.Length - 1;
+    }
     if (fields.Length >= 9 && Left(fields[fields.Length - 1], 1) == "g")
     {
         history = Mid(fields[fields.Length - 1], 1);
@@ -645,7 +666,8 @@ private final function bool ApplyChange(string line)
     slot = BT.RDat.FindRecordByPlayerIndex(board, player);
     if (removing)
     {
-        if (slot >= 0 && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms)
+        if (slot >= 0 && BT.RDat.Rec[board].PSRL[slot].ForeignServerId == origin
+            && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms)
         {
             if (!BT.DeletePlayerRecord(board, player, true))
                 return false;
@@ -657,6 +679,7 @@ private final function bool ApplyChange(string line)
     {
         // A replay can become available after we have already applied the PB.
         if (history != "" && BT.GhostSync != none
+            && BT.RDat.Rec[board].PSRL[slot].ForeignServerId == origin
             && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms
             && BT.RDat.Rec[board].PSRL[slot].RecordedAt == stamp)
             BT.GhostSync.QueueRestore(history, boardName, guid, ms, stamp);
@@ -666,6 +689,7 @@ private final function bool ApplyChange(string line)
     ranked = BT.RDat.IsRankedMap(board);
     if (slot >= 0)
         BT.DeletePlayerRecord(board, player, true);
+    run.ForeignServerId = origin;
     run.PLs = player + 1;
     run.SRT = float(ms) / 1000.0;
     run.RecordedAt = stamp;
@@ -697,7 +721,7 @@ private final function Pull()
     local array<string> fields;
     local string key;
     local int limit, first;
-    local bool finishing;
+    local bool finishing, flushing;
     if (NextPlayer.Length < BT.PDat.Player.Length)
     {
         IndexPlayers();
@@ -713,6 +737,18 @@ private final function Pull()
             return;
         }
         finishing = fields[0] == "complete";
+        flushing = fields[0] == "flush";
+        if (flushing && (fields.Length != 3 || fields[2] != "0" || ReadAhead == "" || fields[1] != ReadAhead))
+        {
+            Pause("Unexpected pull checkpoint.");
+            return;
+        }
+        if ((fields[0] == "batch" || fields[0] == "changes")
+            && (fields[1] == ReadAhead || fields[1] == Ack || fields[1] == "0"))
+        {
+            Pause("Pull cursor failed to advance at" @ fields[1]);
+            return;
+        }
         first = 3;
         if (finishing && fields.Length > 3)
         {
@@ -723,7 +759,7 @@ private final function Pull()
             }
             first = 4;
         }
-        else if (!finishing && (fields[0] != "changes" || int(fields[2]) != fields.Length - 3 || fields.Length <= 3))
+        else if (!finishing && !flushing && ((fields[0] != "changes" && fields[0] != "batch") || int(fields[2]) != fields.Length - 3 || fields.Length <= 3))
         {
             Pause("Incomplete change page.");
             return;
@@ -740,18 +776,31 @@ private final function Pull()
         }
         if (PageRow < fields.Length - first)
             return;
-        // A replay after a failed save must flush both packages before acknowledging.
-        if (bNeedsSave)
+        // A read-ahead cursor is volatile. Only acknowledge a window after both
+        // packages are durable. Legacy feeds still require one ack per page.
+        if (fields[0] == "batch" && bNeedsSave && ++BufferedPages < PAGES_PER_SAVE)
         {
-            if (!BT.SavePlayers() || !BT.SaveRecords())
-            {
-                Pause("Could not save pulled records.");
-                return;
-            }
-            bNeedsSave = false;
+            ReadAhead = fields[1];
+            Ack = "0";
         }
-        if (BT.GhostSync != none)
-            BT.GhostSync.CommitRestores();
+        else
+        {
+            if (bNeedsSave)
+            {
+                if (!BT.SavePlayers() || !BT.SaveRecords())
+                {
+                    Pause("Could not save pulled records.");
+                    return;
+                }
+                Log("Saved pull through change" @ fields[1] @ "after" @ Max(1, BufferedPages) @ "pages.", 'BTRecordSync');
+                bNeedsSave = false;
+            }
+            if (BT.GhostSync != none)
+                BT.GhostSync.CommitRestores();
+            Ack = fields[1];
+            ReadAhead = "";
+            BufferedPages = 0;
+        }
         if (finishing)
         {
             LastCursor = fields[1];
@@ -761,7 +810,6 @@ private final function Pull()
             Pause("Pull complete.");
             return;
         }
-        Ack = fields[1];
         PendingPage = "";
     }
     key = class'BTOnlineService'.default.RecordServerKey;
@@ -791,7 +839,11 @@ private final function Pull()
     }
     else
         key = class'BTOnlineService'.static.EncodeField(key, 128);
-    Request.Begin("kind=pull&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
+    if (ReadAhead != "")
+        key $= "&after=" $ ReadAhead;
+    else
+        key $= "&after=0";
+    Request.Begin("kind=pull&groups=1&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
 }
 
 event Destroyed()

@@ -97,6 +97,8 @@ final function QueueDeletion(int board, optional int oneBasedSlot)
     for (i = Max(0, oneBasedSlot - 1); i < limit; ++i)
     {
         run = BT.RDat.Rec[board].PSRL[i];
+        if (run.ForeignServerId != 0)
+            continue;
         player = run.PLs - 1;
         if (player < 0 || player >= BT.PDat.Player.Length)
             continue;

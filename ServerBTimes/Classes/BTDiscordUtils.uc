@@ -187,6 +187,12 @@ static final function string NotifyRecord(MutBestTimes mutator, int mapIndex, in
         body $= "&notify=0";
     body $= "&md5=" $ mutator.RDat.VersionHash(mapIndex, mutator.RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion);
     body $= "&recorded_at=" $ Max(0, mutator.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt);
+    if (lostPlayerId == 0 && mutator.RDat.Rec[mapIndex].PSRL[recordIndex].PLs > 0)
+    {
+        serverName = "&details=" $ class'BTOnlineService'.static.RecordDetails(mutator, mapIndex, recordIndex);
+        if (Len(body) + Len(serverName) <= 2048)
+            body $= serverName;
+    }
     if (mutator.RecordOutbox.Enqueue(body))
         return eventId;
     return "";

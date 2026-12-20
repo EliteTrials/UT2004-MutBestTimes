@@ -140,3 +140,38 @@ native HTTPS and bDownloadGhosts=True.
 - `mutate BTRecordSync stop` stops the current scan or pull and suspends the schedule until travel.
 - `mutate BTRecordSync resume` re-enables scheduling on this map.
 - `mutate BTRecordSync pull` requests an immediate manual pull.
+
+### Sharing records across trusted servers
+
+Install the updated server package on each member before enabling groups. On the backend
+run `php bin/cake.php migrations migrate -p Trials`. Keep distinct permanent RecordServerKey
+values and distinct credentials in TRIALS_RECORD_KEYS. In config/.env add, for example:
+
+```dotenv
+TRIALS_SERVER_GROUPS='{"community":["trials-eu-1","trials-us-1"]}'
+```
+
+Use lowercase keys from TRIALS_RECORD_KEYS. Each key may belong to one group.
+Omitted servers stay isolated. Each server should submit its own local records before joining.
+The first pull after membership changes replays the group's changes automatically. Each member
+keeps an independent cursor. Only group servers you trust with player GUIDs and raw replays.
+
+The game retains the fastest time per player and board. Origin boards and their own PBs
+stay separate in the database. Deleting a PB requires its original server credentials.
+A deletion offers the next surviving PB. Local admin board resets are blocked on mixed boards.
+Bulk scans skip imported runs. Group access covers linked BTGhost replays, while the manual
+archive listing remains local. Removing a member revokes further group access but does not
+erase previously downloaded files or records. Use a pre-group backup for a clean separation.
+
+### Group leaderboards and run details
+
+Deploy the Trials plugin and run `php bin/cake.php migrations migrate -p Trials` before updating
+the game server. New PBs include rating, flags, earned medals, checkpoint respawns, objectives,
+extra points and name color changes. Run `mutate BTRecordSync rescan` once per origin server
+to enrich existing matching PBs without Discord posts. Historical runs no longer on the server
+cannot be reconstructed. Rescanned details reflect the saved data at rescan time.
+
+The website groups maps by name and mode. GET /trials/api/v1/groups returns public group
+and server IDs. Use group=<id> with maps, recent and leaderboard. For leaderboard include
+map=<map_id> from the group's maps list. Optional server=<id> narrows results to one origin.
+The group leaderboard uses SQL window functions and ranks equal times equally.

@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 779;
+const BTServerBuildRevision             = 781;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -4158,6 +4158,15 @@ final private function bool AdminExecuted( PlayerController sender, string comma
     return true;
 }
 
+final function bool HasSharedRecords(int mapIndex)
+{
+    local int i;
+    for (i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++i)
+        if (RDat.Rec[mapIndex].PSRL[i].ForeignServerId != 0)
+            return true;
+    return false;
+}
+
 // Note: Deletes all data belonging to @mapIndex, including its ghosts.
 final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 {
@@ -4165,6 +4174,8 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
     local string mapName;
     local bool bPinsChanged;
 
+    if (HasSharedRecords(mapIndex))
+        return;
     mapName = RDat.Rec[mapIndex].TMN;
     if (RecordOutbox != none)
         RecordOutbox.QueueDeletion(mapIndex);
@@ -4222,6 +4233,8 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional 
         return false;
     }
 
+    if (!fromBackend && RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId != 0)
+        return false;
     hasGhost = (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/* RFLAG_GHOST */) != 0;
     if (!fromBackend && RecordOutbox != none)
         RecordOutbox.QueueDeletion(mapIndex, recordIndex + 1);
@@ -4576,6 +4589,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 break;
             }
 
+            if (HasSharedRecords(UsedSlot))
+            {
+                sender.ClientMessage("This board contains shared records. Delete individual local runs instead.");
+                break;
+            }
             AddHistory( "Record" @ CurrentMapName @ "was deleted by" @ sender.GetHumanReadableName() );
             DeleteRecordBySlot(UsedSlot, true);
             if( MRI.MapLevel != none )
@@ -4643,7 +4661,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             }
             else
             {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "No record found by player" @ PDat.Player[i].PLName );
+                sender.ClientMessage( class'HUD'.default.RedColor $ "No locally owned record for" @ PDat.Player[i].PLName );
             }
             break;
 
@@ -4700,6 +4718,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             i = RDat.FindRecord( params[0] );
             if( i != -1 )
             {
+                if (HasSharedRecords(i))
+                {
+                    sender.ClientMessage("This board contains shared records. Delete individual local runs instead.");
+                    break;
+                }
                 AddHistory( "Record"@RDat.Rec[i].TMN @ "was deleted by" @ Class'HUD'.default.GoldColor $ sender.GetHumanReadableName() );
                 sender.ClientMessage( Class'HUD'.default.GoldColor $ "Erased" @ params[0] );
                 DeleteRecordBySlot( i );
@@ -5008,6 +5031,9 @@ function ServerTraveling( string URL, bool bItems )
     local Controller c;
 
     FullLog( "*** ServerTraveling ***" );
+    // No sync callbacks may write after the final save locks both data packages.
+    if (RecordSync != none)
+        RecordSync.Destroy();
 
     if (UsedSlot != -1) {
         RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastTimeSecondsProcessedTime) / 60.0 / 60.0;
@@ -5276,6 +5302,7 @@ private function SetSoloRecordTime( PlayerController player, int mapIndex, int r
 {
     RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion = RDat.InternVersion(mapIndex, CurrentMapMD5);
     RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
+    RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId = 0;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
     RDat.RankingsDataStamp = "";
     if (Ranks == none) {
@@ -6084,7 +6111,6 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
         SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
-        ghostEventId = class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (Ranks != none) {
             if (bFirstRecord) {
                 previousSlot = -1;
@@ -6098,6 +6124,7 @@ final private function bool SubmitPlayerTime(
             AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
         }
         Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+        ghostEventId = class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
             AwardMapAchievement(player, mapAchievementId);
         }
@@ -6327,7 +6354,6 @@ private function bool SubmitDisconnectedPlayerTime(
     playerRecordIndex = RDat.OpenRecordSlot(RDat.Rec[mapIndex].PSRL, playTime);
     RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
     SetSoloRecordTime(none, mapIndex, playerRecordIndex, playTime);
-    class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (Ranks != none) {
         if (bFirstRecord) {
             previousSlot = -1;
@@ -6339,6 +6365,7 @@ private function bool SubmitDisconnectedPlayerTime(
         AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
     }
     Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+    class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
         AwardMapAchievementForPlayerIndex(playerIndex, mapAchievementId);
     }

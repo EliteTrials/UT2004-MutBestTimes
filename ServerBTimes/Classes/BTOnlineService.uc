@@ -11,6 +11,40 @@ var() globalconfig bool bUseNativeHttps;
 var() globalconfig string Host;
 var() globalconfig string ApiKey;
 
+// Keep the plain name usable for Discord. Color offsets count UTF-16 code units.
+static final function string RecordDetails(MutBestTimes bt, int board, int slot)
+{
+    local int i, pos, changes, hundredths;
+    local string value, colors, country;
+    local BTServer_RecordsData.sSoloRecord run;
+    run = bt.RDat.Rec[board].PSRL[slot];
+    value = bt.PDat.Player[run.PLs - 1].PLNAME;
+    for (i = 0; i < Len(value) && pos < 64 && changes < 32; ++i)
+    {
+        if (Asc(Mid(value, i, 1)) == 27 && i + 3 < Len(value))
+        {
+            if (i + 4 < Len(value))
+            {
+                colors $= ":" $ pos $ "-" $ Right("00" $ class'HttpUtil'.static.DecToHex(Asc(Mid(value, i+1, 1)), 1), 2)
+                    $ Right("00" $ class'HttpUtil'.static.DecToHex(Asc(Mid(value, i+2, 1)), 1), 2)
+                    $ Right("00" $ class'HttpUtil'.static.DecToHex(Asc(Mid(value, i+3, 1)), 1), 2);
+                ++changes;
+            }
+            i += 3;
+        }
+        else
+            ++pos;
+    }
+    // Send only the cached two-letter country, never the address used for lookup.
+    country = Caps(bt.PDat.Player[run.PLs - 1].IpCountry);
+    if (Len(country) == 2 && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Left(country, 1)) >= 0
+        && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Right(country, 1)) >= 0)
+        colors $= ":" $ country;
+    hundredths = Round(run.Points * 100.0);
+    return string(run.Flags) $ ":" $ hundredths $ ":" $ run.CheckpointUses
+        $ ":" $ run.ObjectivesCount $ ":" $ run.ExtraPoints $ ":" $ int(bt.RDat.IsRankedMap(board)) $ colors;
+}
+
 static final function string RecordTimeText(float seconds)
 {
     local int ms, whole;

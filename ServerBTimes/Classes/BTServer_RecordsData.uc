@@ -59,6 +59,7 @@ struct sSoloRecord
 
     var deprecated int SRD[3]; // Deprecated day/month/year fields, read only during migration.
     var int RecordedAt;
+    var int ForeignServerId; // Zero for a run owned by this server.
     var int MapVersion; // One-based index into the owning board. Zero means unknown.
 
     /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
@@ -500,6 +501,7 @@ final function MergeDataFrom(
                     Rec[mapIdx].PSRL[recIdx].SRT = other.Rec[i].PSRL[j].SRT;
                     Rec[mapIdx].PSRL[recIdx].MapVersion = InternVersion(mapIdx,
                         other.VersionHash(i, other.Rec[i].PSRL[j].MapVersion));
+                    Rec[mapIdx].PSRL[recIdx].ForeignServerId = other.Rec[i].PSRL[j].ForeignServerId;
                     Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
