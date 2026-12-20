@@ -9,7 +9,9 @@ struct BoardState
 
 var config array<BoardState> Completed;
 var config string Destination;
-var config bool bRunning, bPulling, bVersions;
+var config bool bRunning, bPulling, bVersions, bActivity;
+var config int ActivityCursor, ActivityAdded, ActivitySkipped;
+var private int ActivityCount;
 var config string LastScannedFile;
 var private array<string> VersionFiles;
 var private bool bInventoryReady, bPublishLoaded;
@@ -85,6 +87,7 @@ private final function StartScheduled()
         return;
     }
     SelectDestination();
+    bActivity = false;
     bScheduled = true;
     bRunning = true;
     bVersions = false;
@@ -153,7 +156,9 @@ private final function Pause(string reason)
     BufferedPages = 0;
     SaveConfig();
     SchedulePull();
-    if (bPulling)
+    if (bActivity)
+        Log(reason @ ActivityStatus(), 'BTRecordSync');
+    else if (bPulling)
         Log(reason, 'BTRecordSync');
     else if (bVersions)
         Log(reason @ "Failed map hashes:" @ Failed, 'BTRecordSync');
@@ -187,7 +192,7 @@ final function Command(PlayerController sender, string action)
         if (!bRunning && AutoEnabled())
             SetTimer(1.0, false);
     }
-    else if (action ~= "versions" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    else if (action ~= "activity" || action ~= "versions" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
         {
@@ -206,10 +211,17 @@ final function Command(PlayerController sender, string action)
         }
         if (action ~= "rescan")
             Completed.Length = 0;
-        if (action ~= "versions" && !CanPublishVersions())
+        if ((action ~= "versions" || action ~= "activity") && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
             return;
+        }
+        bActivity = action ~= "activity";
+        if (bActivity)
+        {
+            ActivityCursor = 0;
+            ActivityAdded = 0;
+            ActivitySkipped = 0;
         }
         bVersions = action ~= "versions";
         bInventoryReady = false;
@@ -226,6 +238,11 @@ final function Command(PlayerController sender, string action)
     }
     if (Destination == Target() && LastSyncAt != "")
         sender.ClientMessage("Last completed pull (Unix UTC):" @ LastSyncAt @ "cursor" @ LastCursor);
+    if (bActivity)
+    {
+        sender.ClientMessage(ActivityStatus());
+        return;
+    }
     if (bVersions)
     {
         sender.ClientMessage("Map version sync running=" $ bRunning @ "files=" $ BoardIndex $ "/" $ VersionFiles.Length @ "failed=" $ Failed);
@@ -233,6 +250,84 @@ final function Command(PlayerController sender, string action)
     }
     sender.ClientMessage("Record sync running=" $ bRunning @ "saved boards=" $ Completed.Length
         @ "scan=" $ BoardIndex $ "/" $ BT.RDat.Rec.Length @ "incomplete boards=" $ Failed @ "skipped rows=" $ SkippedRows);
+}
+
+private final function string ActivityStatus()
+{
+    return "Activity sync running=" $ bRunning @ "players=" $ ActivityCursor $ "/" $ BT.PDat.Player.Length
+        @ "added=" $ ActivityAdded @ "skipped=" $ ActivitySkipped;
+}
+
+private final function ActivityReply(int status, string response)
+{
+    local string prefix;
+    local int added;
+
+    prefix = "activity|" $ ActivityCount $ "|";
+    added = int(Mid(response, Len(prefix)));
+    if (status != 200 || added < 0 || added > ActivityCount || response != (prefix $ added))
+    {
+        Log("Activity sync rejected. HTTP" @ status @ "at player" @ ActivityCursor, 'BTRecordSync');
+        // Timer pauses the sync when the notifier is destroyed.
+        return;
+    }
+    ActivityAdded += added;
+    ActivitySkipped += NextCursor - ActivityCursor - added;
+    ActivityCursor = NextCursor;
+    bWaiting = false;
+}
+
+private final function SendActivity()
+{
+    local string body, entry, guid;
+    local int stamp, now;
+
+    if (!CanPublishVersions())
+    {
+        Pause("Activity sync disabled. Check server credentials.");
+        return;
+    }
+    if (ActivityCursor >= BT.PDat.Player.Length)
+    {
+        Pause("Activity sync complete.");
+        return;
+    }
+    body = "kind=activity&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
+        $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128) $ "&entries=";
+    now = BT.GetCurrentTimestamp();
+    ActivityCount = 0;
+    NextCursor = ActivityCursor;
+    while (NextCursor < BT.PDat.Player.Length && NextCursor - ActivityCursor < 128 && ActivityCount < 40)
+    {
+        guid = BT.PDat.Player[NextCursor].PLID;
+        stamp = BT.PDat.Player[NextCursor].LastPlayedAt;
+        if (stamp > 0 && stamp <= now && class'BTDiscordAuth'.static.IsHex(guid, 32))
+        {
+            entry = guid $ ":" $ stamp;
+            if (Len(body) + Len(entry) + 1 > 2000)
+                break;
+            if (ActivityCount > 0)
+                body $= ",";
+            body $= entry;
+            ++ActivityCount;
+        }
+        ++NextCursor;
+    }
+    if (ActivityCount == 0)
+    {
+        ActivitySkipped += NextCursor - ActivityCursor;
+        ActivityCursor = NextCursor;
+        return;
+    }
+    Request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (Request == none)
+    {
+        Pause("Cannot start activity sync request.");
+        return;
+    }
+    bWaiting = true;
+    Request.OnWrite = ActivityReply;
+    Request.Begin(body, -2);
 }
 
 private final function int FindBoard(string board)
@@ -471,7 +566,9 @@ event Timer()
     {
         if (Request == none || Request.bDeleteMe)
         {
-            if (bPulling)
+            if (bActivity)
+                Pause("Activity batch failed. Run activity again to retry.");
+            else if (bPulling)
             {
                 if (ConnectionState == "checking")
                     ConnectionState = "no response";
@@ -494,6 +591,12 @@ event Timer()
     if (Destination != Target() || !class'BTOnlineService'.static.IsConfigured())
     {
         Pause("Destination changed. Start again to confirm.");
+        return;
+    }
+    if (bActivity)
+    {
+        SetTimer(0.1, true);
+        SendActivity();
         return;
     }
     if (bVersions)

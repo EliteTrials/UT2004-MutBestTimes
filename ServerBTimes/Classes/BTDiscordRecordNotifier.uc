@@ -129,7 +129,7 @@ private final function CompleteRequest(int status, string response)
         return;
     }
     else if (BatchSize > 0 || (status != 200 && status != 202)
-        || (response != "queued" && response != "duplicate" && response != "skipped"))
+        || (response != "stored" && response != "queued" && response != "duplicate" && response != "skipped"))
         Log("Record request rejected or unexpected acknowledgement. HTTP " $ status, 'BTRecords');
     Destroy();
 }

@@ -6704,6 +6704,28 @@ private function UpdatePlayerCountry( PlayerController player, int playerIndex )
     }
 }
 
+// Login activity is live only. Never replay old logins from the persistent record outbox.
+private function ReportOnlineLogin(string guid)
+{
+    local BTDiscordRecordNotifier request;
+    local string key, serverTitle;
+
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (key == "" || !class'BTOnlineService'.default.bSubmitRecords
+        || !class'BTOnlineService'.static.IsConfigured() || !class'BTDiscordAuth'.static.IsHex(guid, 32))
+        return;
+
+    if (Level.Game.GameReplicationInfo != none)
+        serverTitle = Level.Game.StripColor(Level.Game.GameReplicationInfo.ServerName);
+    if (serverTitle == "")
+        serverTitle = "UT2004";
+    request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (request != none)
+        request.Begin("kind=login&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
+            $ "&server=" $ class'BTOnlineService'.static.EncodeField(serverTitle, 128)
+            $ "&guid=" $ guid);
+}
+
 // A POST login means a connection has been established and that the player's guid has been retrieved.
 final function NotifyPostLogin(PlayerController player, string playerGuid)
 {
@@ -6742,6 +6764,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
         PDat.RankingsDataStamp = "";
     }
     PDat.Player[playerIndex].LastPlayedAt = loginDate;
+    ReportOnlineLogin(playerGuid);
     if (Ranks != none) {
         Ranks.PlayerLoggedIn(playerIndex);
     }
