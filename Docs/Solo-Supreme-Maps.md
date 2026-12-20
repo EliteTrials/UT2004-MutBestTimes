@@ -12,6 +12,8 @@ BestTimes calls a Solo map with multiple playable levels a **Supreme** map. Play
 
 BestTimes creates the level entrances and hub pods from the starts. Do not add a dummy finish objective for the hub. Each GameObjective is treated as a level.
 
+Mappers can also link teleporters by setting a **Teleporter** actor's **URL** property to the destination course's Tag, for example `level-Second` or `map-ClassicRun`. This is useful for custom entrances or transitions in addition to the hub pods.
+
 ## Choose names
 
 For a map named `STR-Training`, these tags produce the following record names.
