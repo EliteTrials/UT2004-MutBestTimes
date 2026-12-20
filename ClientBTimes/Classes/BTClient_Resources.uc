@@ -44,6 +44,7 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=MedalSilver file="Resources/MedalSilver.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalGold file="Resources/MedalGold.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalDev file="Resources/MedalDev.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalTAS file="Resources/MedalTAS.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalGleamSweep file="Resources/MedalGleamSweep.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TopRecordIcon file="Resources/TopRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=AchievementCategoryTrials file="Resources/AchievementCategoryTrials.tga" mips=off DXT=5 LODSet=5 ALPHA=1

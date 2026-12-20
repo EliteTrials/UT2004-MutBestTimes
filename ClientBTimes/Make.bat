@@ -104,7 +104,7 @@ for %%T in (BTTimerFontBold8 BTTimerFontBold10 BTTimerFontBold12 BTTimerFontBold
     copy /Y "Resources\%%T.bmp" "..\..\%compiledPackageName%\Resources\%%T.bmp" >NUL
     if errorlevel 1 exit /b 1
 )
-for %%T in (MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev MedalGleamSweep TopRecordIcon) do (
+for %%T in (MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev MedalTAS MedalGleamSweep TopRecordIcon) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )
