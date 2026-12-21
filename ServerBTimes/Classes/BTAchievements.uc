@@ -517,6 +517,9 @@ final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTier
 
     AchievementProgressByPlayer.Length = 0;
     AchievementProgressByPlayer.Length = BT.PDat.Player.Length;
+    if (AchievementProgressByPlayer.Length == 0) {
+        return;
+    }
 
     for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
         if (bMapTiers) {
@@ -531,6 +534,10 @@ final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTier
 
         for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
             playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            // Older or partially restored records may have no matching player.
+            if (playerIndex < 0 || playerIndex >= AchievementProgressByPlayer.Length) {
+                continue;
+            }
             switch (tierGroup) {
                 case 0: ++AchievementProgressByPlayer[playerIndex].Tier0To3; break;
                 case 1: ++AchievementProgressByPlayer[playerIndex].Tier4To6; break;
@@ -553,7 +560,7 @@ final function BackfillMapTierProgress(MutBestTimes BT, int firstPlayer, int pla
 {
     local int playerIndex, endPlayer;
 
-    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    endPlayer = Min(firstPlayer + playerCount, Min(BT.PDat.Player.Length, AchievementProgressByPlayer.Length));
     for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         BackfillMapTierMilestone(BT, playerIndex, 'map_tier_0_3', AchievementProgressByPlayer[playerIndex].Tier0To3);
         BackfillMapTierMilestone(BT, playerIndex, 'map_tier_4_6', AchievementProgressByPlayer[playerIndex].Tier4To6);
@@ -570,7 +577,7 @@ final function BackfillDistinctMapRecordProgress(MutBestTimes BT, int firstPlaye
 {
     local int playerIndex, endPlayer;
 
-    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    endPlayer = Min(firstPlayer + playerCount, Min(BT.PDat.Player.Length, AchievementProgressByPlayer.Length));
     for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_6', AchievementProgressByPlayer[playerIndex].AllMapRecords);
         BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_7', AchievementProgressByPlayer[playerIndex].RegularMapRecords);
