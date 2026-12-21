@@ -2,8 +2,6 @@
 class BTGUI_Trophies extends BTGUI_StatsTab
     dependson(Actor);
 
-#exec obj load file="SkaarjAnims.ukx"
-
 var const Texture TrophyIcon;
 
 var automated GUIButton b_Exchange;
@@ -59,11 +57,6 @@ private function SetupTrophyPreview()
     }
 
     PawnPreview.InitPawn3D();
-    if (PawnPreview.Pawn3D != none) {
-        PawnPreview.Pawn3D.LinkMesh(SkeletalMesh'SkaarjAnims.Skaarj_Skel');
-        PawnPreview.Pawn3D.Skins.Length = 0;
-        PawnPreview.Pawn3D.LoopAnim('Idle_Rest', 1.0);
-    }
 }
 
 function InitComponent( GUIController InController, GUIComponent InOwner )
