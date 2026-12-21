@@ -155,7 +155,7 @@ var private transient int AchievementMigrationPlayerIndex, AchievementMigrationM
 var private config bool bUpdateWebOnNextMap;
 
 // Legacy config input for the one-time Recent Records import.
-var private globalconfig string LastRecords[MaxRecentRecords];
+var private deprecated globalconfig string LastRecords[MaxRecentRecords];
 var globalconfig string EventDescription;
 // Minutes east of UTC in the server's system clock. Leave zero for a UTC clock.
 var globalconfig int TimestampUTCOffsetMinutes;
