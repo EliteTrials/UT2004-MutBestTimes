@@ -5,7 +5,7 @@ var private HttpSock Sock;
 var private BTHttpsBridge HttpsBridge;
 var private int HttpsHandle;
 var private string Body, Reply;
-var private bool bBusy, bHasReply;
+var private bool bBusy, bHasReply, bIdentity;
 var private float StartedAt;
 var private byte Attempts;
 
@@ -21,6 +21,12 @@ final function Begin(string recordBody, optional int rows)
     Body = recordBody;
     SetTimer(0.25, true);
     Send();
+}
+
+final function BeginIdentity(string identityBody)
+{
+    bIdentity = true;
+    Begin(identityBody, -2);
 }
 
 // Pass each map pattern to the local native client only. Never persist paths in
@@ -45,11 +51,17 @@ private final function SetMapPaths()
 
 private final function Send()
 {
+    local string endpoint;
+
     if (!class'BTOnlineService'.static.IsConfigured())
     {
         Destroy();
         return;
     }
+
+    endpoint = "/record";
+    if (bIdentity)
+        endpoint = "/identity";
 
     if (class'BTOnlineService'.static.UseNativeHttps())
     {
@@ -67,9 +79,9 @@ private final function Send()
         bHasReply = false;
         StartedAt = Level.TimeSeconds;
         ++Attempts;
-        if (InStr(Body, "kind=map_version&") == 0)
+        if (!bIdentity && InStr(Body, "kind=map_version&") == 0)
             SetMapPaths();
-        HttpsHandle = HttpsBridge.BeginRequest(class'BTOnlineService'.static.GetHost() $ "/record",
+        HttpsHandle = HttpsBridge.BeginRequest(class'BTOnlineService'.static.GetHost() $ endpoint,
             Body, class'BTOnlineService'.static.GetApiKey());
         if (HttpsHandle == 0)
             Retry();
@@ -106,7 +118,7 @@ private final function Send()
     StartedAt = Level.TimeSeconds;
     ++Attempts;
 
-    if (!Sock.Post(class'BTOnlineService'.static.GetHost() $ "/record", Body))
+    if (!Sock.Post(class'BTOnlineService'.static.GetHost() $ endpoint, Body))
         Retry();
 }
 
@@ -123,10 +135,16 @@ function bool OnResponseBody(HttpSock sender, string line)
 
 function OnComplete(HttpSock sender)
 {
+    local string result;
+
     if (!bBusy || sender != Sock)
         return;
 
-    CompleteRequest(sender.LastStatus, Reply);
+    if (bHasReply)
+        result = Reply;
+    else
+        result = class'BTActivateKey'.static.FixReturnData(sender);
+    CompleteRequest(sender.LastStatus, result);
 }
 
 private final function CompleteRequest(int status, string response)

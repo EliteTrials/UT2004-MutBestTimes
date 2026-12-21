@@ -170,7 +170,7 @@ private function bool UpdateDialog(Canvas C)
         StatusLabel.Caption = "Discord linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
         InstructionOne = Client.DiscordProfile.DisplayName $ " (@" $ Client.DiscordProfile.Username $ ")";
-        InstructionTwo = "Manage record DMs with /notifications in Discord.";
+        InstructionTwo = "Manage record DMs with /notifications in Discord. Player linking is separate.";
         SetPrimary("View Discord Profile", Client.DiscordProfile.UserId != "", true);
     } else if (Client.DiscordLinkState == 1) {
         StatusLabel.Caption = "Requesting a code";
@@ -203,8 +203,8 @@ private function bool UpdateDialog(Canvas C)
     } else {
         StatusLabel.Caption = "Discord not linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(238, 244, 250, 255);
-        InstructionOne = "Link your competitor profile to your Discord account.";
-        InstructionTwo = "Receive private record notifications and restore your link on join.";
+        InstructionOne = "Link Discord to receive private record notifications and restore this link on join.";
+        InstructionTwo = "To link your Trials player, use Link player and enter the code in Account on the Trials site.";
         SetPrimary("Link Discord", true, true);
     }
     return true;

@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 784;
+const BTServerBuildRevision             = 805;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -4778,6 +4778,12 @@ function Mutate( string MutateString, PlayerController Sender )
     if( Sender == none )
         return;
 
+    if (MutateString ~= "trialslink" || MutateString ~= "trialslinkcopy")
+    {
+        RequestTrialsIdentity(Sender, true, MutateString ~= "trialslinkcopy");
+        return;
+    }
+
     if (MutateString ~= "BTOnlineStatus")
     {
         if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
@@ -6780,6 +6786,50 @@ private function ReportOnlineSession(string guid, optional bool closing)
         request.Begin("kind=login" $ fields);
 }
 
+private final function RequestTrialsIdentity(PlayerController player, bool requestCode, optional bool copyCode)
+{
+    local BTPlayerIdentityLink link;
+    local int id;
+
+    if (player == none)
+        return;
+    if (!class'BTOnlineService'.static.IsConfigured())
+    {
+        if (requestCode)
+            player.ClientMessage("Trials linking needs a valid Host and ApiKey in BTOnlineService.");
+        return;
+    }
+    if (class'BTOnlineService'.default.RecordServerKey == "")
+    {
+        if (requestCode)
+            player.ClientMessage("Trials linking needs RecordServerKey in BTOnlineService.");
+        return;
+    }
+    id = FindPlayerId(player.GetPlayerIDHash());
+    if (id <= 0 || !class'BTDiscordAuth'.static.IsHex(player.GetPlayerIDHash(), 32))
+    {
+        if (requestCode)
+            player.ClientMessage("Your Trials player identity is not ready. Rejoin the server and try again.");
+        return;
+    }
+    foreach AllActors(class'BTPlayerIdentityLink', link)
+    {
+        if (link.BelongsTo(player))
+        {
+            if (requestCode)
+                link.RequestCode(copyCode);
+            return;
+        }
+    }
+    link = Spawn(class'BTPlayerIdentityLink', self);
+    if (link != none)
+    {
+        link.Begin(player, id);
+        if (requestCode)
+            link.RequestCode(copyCode);
+    }
+}
+
 // A POST login means a connection has been established and that the player's guid has been retrieved.
 final function NotifyPostLogin(PlayerController player, string playerGuid)
 {
@@ -6828,6 +6878,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
     ProcessPlayerLogin(player, playerIndex);
 
     InitClientReplication(player, client);
+    RequestTrialsIdentity(player, false);
 
     PDatManager.MarkDirty();
 }

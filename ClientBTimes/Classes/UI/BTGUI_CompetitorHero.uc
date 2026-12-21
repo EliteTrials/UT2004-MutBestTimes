@@ -13,6 +13,7 @@ var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
 var private automated GUIButton MedalTargetButton;
 var private automated GUIButton DiscordButton;
+var private automated GUIButton PlayerLinkButton;
 
 var private BTClient_ClientReplication StatsClient;
 var private float LastStatsRequestTime, StatsLoadingSince;
@@ -96,6 +97,12 @@ function ShowPanel(bool bShow)
 private function bool OpenMedalTarget(GUIComponent sender)
 {
     PlayerOwner().ConsoleCommand("ShowMedalTarget");
+    return true;
+}
+
+private function bool CopyPlayerLinkCode(GUIComponent sender)
+{
+    PlayerOwner().ConsoleCommand("mutate trialslinkcopy");
     return true;
 }
 
@@ -515,6 +522,20 @@ defaultproperties
         bScaleToParent=true
     End Object
     PawnPreview=oPawnPreview
+
+    Begin Object Class=GUIButton Name=oPlayerLink
+        Caption="Link player"
+        StyleName="BTButton"
+        WinLeft=0.025
+        WinTop=0.70
+        WinWidth=0.25
+        WinHeight=0.06
+        bBoundToParent=true
+        bScaleToParent=true
+        Hint="Copy a code to link this player in Account on the Trials site."
+        OnClick=CopyPlayerLinkCode
+    End Object
+    PlayerLinkButton=oPlayerLink
 
     Begin Object Class=GUIButton Name=oDiscord
         Caption="Discord not linked"
