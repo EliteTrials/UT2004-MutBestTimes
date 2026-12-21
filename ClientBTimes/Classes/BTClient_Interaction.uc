@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1100;
+const BTClientBuildRevision = 1101;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -88,6 +88,18 @@ var private float
 var private int LastCountdownTickSecond;
 var private bool bHasCountdownTickSecond, bHasCountdownSoundTime;
 var private transient bool bTraceDodgeTiming;
+
+// Optional measurements of this interaction's input handling and tick scheduling.
+struct sInputProfileSample
+{
+    var int Started;
+};
+var private transient sInputProfileSample InputProfilePending[32];
+var private transient int InputProfilePendingCount, InputProfileSamples, InputProfileFrames, InputProfileDropped;
+var private transient int InputProfileFrameStart, InputProfileWaitMax, InputProfileFrameMax, InputProfileSlowFrames;
+var private transient float InputProfileWaitSum, InputProfileFrameSum;
+var private transient bool bProfileInputDelay, bInputProfileFrameStarted;
+var private transient float NextVotingMenuCheck;
 
 var private bool bTimerPaused;
 var private bool bOpenedArrivalBriefing;
@@ -393,7 +405,22 @@ private function bool TryStopGhostWatch()
     return false;
 }
 
-function bool KeyEvent( out EInputKey Key, out EInputAction Action, float Delta )
+function bool KeyEvent(out EInputKey Key, out EInputAction Action, float Delta)
+{
+    if (!bProfileInputDelay || Action != IST_Press || ViewportOwner == none || ViewportOwner.Actor == none) {
+        return HandleKeyEvent(Key, Action, Delta);
+    }
+
+    if (InputProfilePendingCount < ArrayCount(InputProfilePending)) {
+        InputProfilePending[InputProfilePendingCount].Started = InputProfileTime(ViewportOwner.Actor.Level);
+        ++InputProfilePendingCount;
+    } else {
+        ++InputProfileDropped;
+    }
+    return HandleKeyEvent(Key, Action, Delta);
+}
+
+private function bool HandleKeyEvent(out EInputKey Key, out EInputAction Action, float Delta)
 {
     // Wait until the game's state is completely replicated.
     if( MRI == none || MRI.CR == none )
@@ -545,30 +572,35 @@ private function bool TryOpenUseMenu(EInputKey key)
     local PlayerController player;
     local BTLevelPod levelPod;
     local string keyName;
+    local bool bCheckpoint, bLevelPod;
 
     player = ViewportOwner.Actor;
     if (player.Pawn == none || player.Pawn.Health <= 0) {
         return false;
     }
 
+    // Most presses happen away from these menus. Only resolve the binding when
+    // there is a nearby target, including actors with bCanUse disabled.
+    bCheckpoint = (MRI.CR.CPRI != none && MRI.CR.CPRI.IsNearCheckpointHistory(player.Pawn))
+        || MRI.CR.IsAtCheckpointResumeSpawn(player.Pawn);
+    if (!bCheckpoint) {
+        foreach player.Pawn.TouchingActors(class'BTLevelPod', levelPod) {
+            bLevelPod = true;
+            break;
+        }
+    }
+    if (!bCheckpoint && !bLevelPod) {
+        return false;
+    }
     keyName = player.ConsoleCommand("KEYNAME" @ int(key));
     if (keyName == "" || !(player.ConsoleCommand("KEYBINDING" @ keyName) ~= "Use")) {
         return false;
     }
-
-    // Check manually, because bCanUse might be set to false, thus those actors cannot receive its UsedBy event.
-
-    if (MRI.CR.CPRI != none && MRI.CR.CPRI.IsNearCheckpointHistory(player.Pawn)) {
+    if (bCheckpoint) {
         MRI.CR.ClientOpenCheckpointMenu();
         return true;
     }
-
-    if (MRI.CR.IsAtCheckpointResumeSpawn(player.Pawn)) {
-        MRI.CR.ClientOpenCheckpointMenu();
-        return true;
-    }
-
-    foreach player.Pawn.TouchingActors(class'BTLevelPod', levelPod) {
+    if (bLevelPod) {
         GUIController(ViewportOwner.GUIController).OpenMenu(string(class'BTGUI_LevelMenu'));
         return true;
     }
@@ -728,7 +760,103 @@ private function TickProMode()
     }
 }
 
-event Tick( float DeltaTime )
+exec function ProfileInputDelay()
+{
+    if (bProfileInputDelay) {
+        InputDelayReport();
+        bProfileInputDelay = false;
+        InputProfilePendingCount = 0;
+        bInputProfileFrameStarted = false;
+        SendConsoleMessage("Input profiling stopped.");
+        return;
+    }
+
+    InputProfilePendingCount = 0;
+    InputProfileSamples = 0;
+    InputProfileFrames = 0;
+    InputProfileDropped = 0;
+    InputProfileWaitSum = 0.0;
+    InputProfileWaitMax = 0.0;
+    InputProfileFrameSum = 0.0;
+    InputProfileFrameMax = 0;
+    InputProfileSlowFrames = 0;
+    bInputProfileFrameStarted = false;
+    bProfileInputDelay = true;
+    SendConsoleMessage("Input profiling started. Use InputDelayReport for results.");
+}
+
+exec function InputDelayReport()
+{
+    local string report;
+
+    report = "Input profile: presses=" $ InputProfileSamples $ " dropped=" $ InputProfileDropped
+        $ " event-to-tick avg/max ms=" $ (InputProfileWaitSum/FMax(1, InputProfileSamples))
+        $ "/" $ InputProfileWaitMax;
+    SendConsoleMessage(report);
+    Log(report, 'BTInputProfile');
+    report = "Input profile: ticks=" $ InputProfileFrames
+        $ " tick interval avg/max ms=" $ (InputProfileFrameSum/FMax(1, InputProfileFrames - 1))
+        $ "/" $ InputProfileFrameMax $ " intervals over 33ms=" $ InputProfileSlowFrames;
+    SendConsoleMessage(report);
+    Log(report, 'BTInputProfile');
+}
+
+// Level's wall-clock fields update once per frame. Use a short repeating range
+// to retain millisecond precision without overflowing an integer.
+private function int InputProfileTime(LevelInfo level)
+{
+    return (level.Minute*60 + level.Second)*1000 + level.Millisecond;
+}
+
+private function int InputProfileInterval(int started, int finished)
+{
+    local int elapsed;
+
+    elapsed = finished - started;
+    if (elapsed < 0) {
+        elapsed += 3600000;
+    }
+    return elapsed;
+}
+
+private function FinishInputProfileSamples(int now)
+{
+    local int i, elapsed;
+
+    for (i = 0; i < InputProfilePendingCount; ++i) {
+        elapsed = InputProfileInterval(InputProfilePending[i].Started, now);
+        ++InputProfileSamples;
+        InputProfileWaitSum += elapsed;
+        InputProfileWaitMax = Max(InputProfileWaitMax, elapsed);
+    }
+    InputProfilePendingCount = 0;
+}
+
+event Tick(float DeltaTime)
+{
+    local int now, elapsed;
+
+    if (!bProfileInputDelay || ViewportOwner == none || ViewportOwner.Actor == none) {
+        TickInteraction(DeltaTime);
+        return;
+    }
+    now = InputProfileTime(ViewportOwner.Actor.Level);
+    if (bInputProfileFrameStarted) {
+        elapsed = InputProfileInterval(InputProfileFrameStart, now);
+        InputProfileFrameSum += elapsed;
+        InputProfileFrameMax = Max(InputProfileFrameMax, elapsed);
+        if (elapsed > 33) {
+            ++InputProfileSlowFrames;
+        }
+    }
+    InputProfileFrameStart = now;
+    bInputProfileFrameStarted = true;
+    FinishInputProfileSamples(now);
+    TickInteraction(DeltaTime);
+    ++InputProfileFrames;
+}
+
+private function TickInteraction(float DeltaTime)
 {
     local BTClient_LevelReplication lastActiveLevel;
     local GUIController controller;
@@ -746,7 +874,10 @@ event Tick( float DeltaTime )
         if( !bMenuModified )
             ModifyMenu();
 
-        if (ViewportOwner.Actor.VoteReplicationInfo != none) {
+        // The menu can be recreated after travel, but does not need a search every frame.
+        NextVotingMenuCheck -= DeltaTime;
+        if (ViewportOwner.Actor.VoteReplicationInfo != none && NextVotingMenuCheck <= 0.0) {
+            NextVotingMenuCheck = 0.25;
             ReplaceVotingMenu();
         }
 
@@ -1785,6 +1916,9 @@ event NotifyLevelChange()
 {
     local int i;
 
+    NextVotingMenuCheck = 0.0;
+    InputProfilePendingCount = 0;
+    bInputProfileFrameStarted = false;
     if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
         MRI.CR.ClearTimingReferences();
     }
