@@ -6,6 +6,8 @@ class BTClient_Ghost extends xPawn
     config(ClientBTimes);
 
 const GhostSkinAlpha = 255;
+const GhostBodyBrightness = 0.85;
+const GhostAlphaScale = 1.10;
 const GhostPulseDilation = 0.33;
 const ReplayHealthPulseDuration = 0.35;
 const ReplayEffectHeal = 1;
@@ -18,7 +20,7 @@ var() const Color PulseTint;
 struct sGhostSkinMaterialChain
 {
     var FinalBlend Blend;
-    var ColorModifier Tint;
+    var ColorModifier Tint, BodyShade;
     var Combiner EdgeAdd, ExistingCombined, EdgeHighlight;
     var TexEnvMap Environment;
     var ConstantColor EdgeColor;
@@ -156,7 +158,7 @@ private simulated function UpdateSkinOpacity()
         tint = tint * (1.0 - pulse) + (PulseTint * config.GhostOpacityScaling) * pulse;
     }
 
-    opacity = byte(GhostSkinAlpha*proximity);
+    opacity = byte(FMin(255.0, GhostSkinAlpha*proximity*GhostAlphaScale));
     tint.A = opacity;
 
     UpdateReplayProps(tint, opacity, player.ViewTarget == self);
@@ -234,16 +236,28 @@ private simulated function sGhostSkinMaterialChain CreateSkinBlend(Material orig
     // skinMaterial.ExistingCombined.AlphaOperation = AO_USE_MASK;
     // skinMaterial.ExistingCombined.FallbackMaterial = diffuse;
 
+    // Shade the body before adding the full-strength outline. The final tint
+    // still gives both layers the same ghost color and pulse.
+    skinMaterial.BodyShade = ColorModifier(Level.ObjectPool.AllocateObject(class'ColorModifier'));
+    skinMaterial.BodyShade.Material = diffuse;
+    skinMaterial.BodyShade.Color.R = byte(255.0*GhostBodyBrightness);
+    skinMaterial.BodyShade.Color.G = skinMaterial.BodyShade.Color.R;
+    skinMaterial.BodyShade.Color.B = skinMaterial.BodyShade.Color.R;
+    skinMaterial.BodyShade.Color.A = 255;
+    skinMaterial.BodyShade.AlphaBlend = true;
+    skinMaterial.BodyShade.RenderTwoSided = false;
+    skinMaterial.BodyShade.FallbackMaterial = diffuse;
+
     skinMaterial.EdgeAdd = Combiner(Level.ObjectPool.AllocateObject(class'Combiner'));
     skinMaterial.EdgeAdd.Material1 = skinMaterial.EdgeHighlight;
-    skinMaterial.EdgeAdd.Material2 = diffuse;//skinMaterial.ExistingCombined;
+    skinMaterial.EdgeAdd.Material2 = skinMaterial.BodyShade;
     skinMaterial.EdgeAdd.Mask = none;
     skinMaterial.EdgeAdd.InvertMask = false;
     skinMaterial.EdgeAdd.Modulate2X = false;
     skinMaterial.EdgeAdd.Modulate4X = false;
     skinMaterial.EdgeAdd.CombineOperation = CO_ADD;
     skinMaterial.EdgeAdd.AlphaOperation = AO_USE_ALPHA_FROM_MATERIAL2;
-    skinMaterial.EdgeAdd.FallbackMaterial = skinMaterial.ExistingCombined;
+    skinMaterial.EdgeAdd.FallbackMaterial = diffuse;
 
     // Keep the skin visible if the render device rejects the Combiner.
     skinMaterial.Tint = ColorModifier(Level.ObjectPool.AllocateObject(class'ColorModifier'));
@@ -285,6 +299,11 @@ private simulated function FreeSkinBlend(out sGhostSkinMaterialChain skinMateria
         skinMaterial.EdgeAdd.Material2 = none;
         skinMaterial.EdgeAdd.FallbackMaterial = none;
     }
+    if (skinMaterial.BodyShade != none) {
+        skinMaterial.BodyShade.Material = none;
+        skinMaterial.BodyShade.FallbackMaterial = none;
+        skinMaterial.BodyShade.Color = class'ColorModifier'.default.Color;
+    }
     if (skinMaterial.ExistingCombined != none) {
         skinMaterial.ExistingCombined.Material1 = none;
         skinMaterial.ExistingCombined.Material2 = none;
@@ -317,6 +336,9 @@ private simulated function FreeSkinBlend(out sGhostSkinMaterialChain skinMateria
     }
     if (skinMaterial.EdgeAdd != none) {
         Level.ObjectPool.FreeObject(skinMaterial.EdgeAdd);
+    }
+    if (skinMaterial.BodyShade != none) {
+        Level.ObjectPool.FreeObject(skinMaterial.BodyShade);
     }
     if (skinMaterial.ExistingCombined != none) {
         Level.ObjectPool.FreeObject(skinMaterial.ExistingCombined);
