@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1101;
+const BTClientBuildRevision = 1108;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1841,7 +1841,7 @@ private function ModifyMenu()
     local BTClient_Menu competitorMenu;
     local BTClient_RankingsPanel leaderboardsPanel;
     local BTGUI_LevelSelectionPanel levelsPanel;
-    local BTGUI_Briefing briefingPanel;
+    local BTGUI_BriefingTabs briefingPanel;
     local BTGUI_Store storeMenu;
     local GUITabPanel panel, gamePanel;
     local int tabIndex;
@@ -1878,7 +1878,7 @@ private function ModifyMenu()
             levelsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", levelsPanel.FontScale );
         }
 
-        briefingPanel = BTGUI_Briefing(Menu.c_Main.AddTab( "Briefing", string(Class'BTGUI_Briefing'),, "Liandri Trial Briefing" ));
+        briefingPanel = BTGUI_BriefingTabs(Menu.c_Main.AddTab( "Briefing", string(Class'BTGUI_BriefingTabs'),, "Liandri Trial Briefing" ));
         if( briefingPanel != none )
         {
             briefingPanel.MyButton.StyleName = "AdvancedButton";

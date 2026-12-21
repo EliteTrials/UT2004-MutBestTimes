@@ -1,6 +1,6 @@
 class BTGUI_BriefingMenu extends BTGUI_ScoreboardBase;
 
-var private automated BTGUI_Briefing BriefingPanel;
+var private automated BTGUI_BriefingTabs BriefingPanel;
 var private automated BTGUI_SectionPanel WindowBackground;
 var private automated GUIButton PlayButton;
 var private automated GUILabel PlayButtonLabel;
@@ -148,7 +148,7 @@ defaultproperties
     End Object
     WindowBackground=oWindowBackground
 
-    Begin Object Class=BTGUI_Briefing Name=oBriefingPanel
+    Begin Object Class=BTGUI_BriefingTabs Name=oBriefingPanel
         WinLeft=0.0
         WinTop=0.044
         WinWidth=1.0
