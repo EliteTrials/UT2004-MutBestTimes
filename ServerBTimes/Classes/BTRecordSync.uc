@@ -476,11 +476,19 @@ private final function bool CanPublishVersions()
 
 private final function PublishVersion(string fileName, string digest)
 {
+    local int board;
+    local string tierField;
+
+    board = BT.RDat.FindRecord(fileName);
+    if (board < 0)
+        board = BT.RDat.FindRecord(BT.RDat.ModernName(fileName));
+    if (board >= 0)
+        tierField = "&tier=" $ Clamp(Round(BT.RDat.Rec[board].MapTier * 100.0), 0, 99999);
     BT.RecordOutbox.Enqueue("kind=map_version&server_key="
         $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
         $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
         $ "&mode=" $ ModeFor(fileName) $ "&map=" $ class'BTOnlineService'.static.EncodeField(fileName, 200)
-        $ "&md5=" $ digest);
+        $ "&md5=" $ digest $ tierField);
 }
 
 private final function BuildInventory()

@@ -1,4 +1,5 @@
 #include "GhostSync.h"
+#include "MapMedia.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -70,31 +71,34 @@ std::string readFile(const fs::path& path) {
     return bytes;
 }
 
-std::string sha256(const std::string& bytes) {
-    std::string digest(32, '\0');
+std::string digestHex(const std::string& bytes, bool md5) {
+    std::string digest(md5 ? 16 : 32, '\0');
     auto in = reinterpret_cast<const unsigned char*>(bytes.data());
     auto out = reinterpret_cast<unsigned char*>(digest.data());
 #if defined(_WIN32)
     BCRYPT_ALG_HANDLE alg = nullptr;
-    require(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0, "SHA-256 unavailable");
+    require(BCryptOpenAlgorithmProvider(&alg, md5 ? BCRYPT_MD5_ALGORITHM : BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0, "Digest unavailable");
     BCRYPT_HASH_HANDLE handle = nullptr;
     auto status = BCryptCreateHash(alg, &handle, nullptr, 0, nullptr, 0, 0);
     if (!status) status = BCryptHashData(handle, const_cast<PUCHAR>(in), static_cast<ULONG>(bytes.size()), 0);
-    if (!status) status = BCryptFinishHash(handle, out, 32, 0);
+    if (!status) status = BCryptFinishHash(handle, out, static_cast<ULONG>(digest.size()), 0);
     if (handle) BCryptDestroyHash(handle);
     BCryptCloseAlgorithmProvider(alg, 0);
     require(status == 0, "Hash failed");
 #else
     using Hash = unsigned char* (*)(const unsigned char*, size_t, unsigned char*);
-    static Hash hash = [] {
+    static auto lib = [] {
         void* lib = dlopen("libcrypto.so.3", RTLD_LOCAL | RTLD_NOW);
         if (!lib) lib = dlopen("libcrypto.so.1.1", RTLD_LOCAL | RTLD_NOW);
-        return lib ? reinterpret_cast<Hash>(dlsym(lib, "SHA256")) : nullptr;
+        return lib;
     }();
-    require(hash && hash(in, bytes.size(), out), "Install libcrypto for SHA-256");
+    auto hash = lib ? reinterpret_cast<Hash>(dlsym(lib, md5 ? "MD5" : "SHA256")) : nullptr;
+    require(hash && hash(in, bytes.size(), out), "Digest unavailable in libcrypto");
 #endif
     return hex(digest);
 }
+
+std::string sha256(const std::string& bytes) { return digestHex(bytes, false); }
 
 void uploadFile(const fs::path& path, const GhostPost& post, const std::string& name, const std::string& event = "") {
     auto bytes = readFile(path);
@@ -295,3 +299,5 @@ std::string restoreBest(const std::string& command, const GhostPost& post) {
         return std::string("error|") + e.what();
     }
 }
+
+std::string mapDigest(const std::string& bytes) { return digestHex(bytes, true); }

@@ -23,6 +23,26 @@ final function Begin(string recordBody, optional int rows)
     Send();
 }
 
+// Pass each map pattern to the local native client only. Never persist paths in
+// the record outbox or include them in the POST. Older bridges reject local URLs.
+private final function SetMapPaths()
+{
+    local array<string> paths;
+    local string encoded;
+    local int i;
+
+    HttpsBridge.BeginRequest("local:map-path", "", "");
+    Split(Level.ConsoleCommand("get Core.System Paths"), "\"", paths);
+    for (i = 0; i < paths.Length; ++i)
+    {
+        if (!(Right(paths[i], 5) ~= "*.ut2"))
+            continue;
+        encoded = class'BTOnlineService'.static.EncodeField(paths[i], 2048);
+        if (Len(encoded) <= 2048)
+            HttpsBridge.BeginRequest("local:map-path", encoded, "");
+    }
+}
+
 private final function Send()
 {
     if (!class'BTOnlineService'.static.IsConfigured())
@@ -47,6 +67,8 @@ private final function Send()
         bHasReply = false;
         StartedAt = Level.TimeSeconds;
         ++Attempts;
+        if (InStr(Body, "kind=map_version&") == 0)
+            SetMapPaths();
         HttpsHandle = HttpsBridge.BeginRequest(class'BTOnlineService'.static.GetHost() $ "/record",
             Body, class'BTOnlineService'.static.GetApiKey());
         if (HttpsHandle == 0)

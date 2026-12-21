@@ -175,3 +175,37 @@ The website groups maps by name and mode. GET /trials/api/v1/groups returns publ
 and server IDs. Use group=<id> with maps, recent and leaderboard. For leaderboard include
 map=<map_id> from the group's maps list. Optional server=<id> narrows results to one origin.
 The group leaderboard uses SQL window functions and ranks equal times equally.
+
+## Native map media sync
+
+This upgrade extends the version publisher in ServerBTimes and keeps the existing
+BTNativeHttps.u script interface. No additional application or scheduled task is
+needed. For a server already running the native bridge:
+
+1. Deploy the updated Trials plugin and website assets. From the CakePHP root run
+   `php bin/cake.php migrations migrate -p Trials`. PHP needs zlib for PNG output.
+2. Stop the game server, back up ServerBTimes.u and the native library, then replace
+   `System/ServerBTimes.u` together with
+   `System/BTNativeHttps.so` (OldUnreal Linux 3374 x86-64) or
+   `System/BTNativeHttps.dll` (Windows x64). Keep the existing BTNativeHttps.u, ClientBTimesV8d.u and curl.
+3. Restart with native HTTPS, record submission and the existing server-specific
+   credentials enabled in BTOnlineService. Run `mutate BTRecordSync versions` as
+   an administrator for existing maps. New map loads use the same path.
+4. Check a map profile after the record outbox and background uploads drain.
+   Version scan completion means the inventory is queued. Media may still be in
+   flight. Repeating the scan requests only missing media.
+
+The bridge asks for a version ID during registration and checks the package MD5
+against the game server's digest. ServerBTimes queries
+`get Core.System Paths` for each version submission and passes the active
+`*.ut2` patterns only to the local bridge. They never enter HTTP requests or
+the outbox. The worker checks configured folders in order, resolving relative
+paths from System, then tries ../Maps as the legacy ReadMapMD5 fallback.
+It skips missing files, mismatched versions and symlink files. Only regular
+packages up to 256 MiB are read.
+A single worker extracts LevelSummary author and description and a DXT1/3/5
+screenshot mip up to 512 x 512. The website encodes PNG from the RGB pixels.
+Maps with no readable screenshot can still publish text. Neither map packages
+nor unrelated files are uploaded. Server stderr reports failed reads or HTTP
+uploads by version ID. Pending media work is in memory. Repeat the versions
+scan after an interrupted shutdown or failed upload.

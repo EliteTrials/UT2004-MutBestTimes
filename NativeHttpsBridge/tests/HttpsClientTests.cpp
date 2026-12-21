@@ -2,6 +2,7 @@
 #include "HttpsClientC.h"
 
 #include <chrono>
+#include <filesystem>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -20,6 +21,20 @@ int main(int argc, char** argv) {
     const std::string url = "https://127.0.0.1:1/trials/discord/game/challenge";
     if (argc == 3) {
         std::string base = argv[1], mode = argv[2];
+        if (mode == "media") {
+            std::string body = "kind=map_version&map=STR-Fixture&md5=";
+            body += std::getenv("BT_FIXTURE_MD5");
+            client.begin("local:map-path", "", "");
+            client.begin("local:map-path", "..%2fMissing%2f%2a.ut2", "");
+            client.begin("local:map-path", "..%2fWrong%2f%2a.ut2", "");
+            client.begin("local:map-path", "..%5cCustom%20Maps%5c%2a.UT2", "");
+            if (waitFor(client, client.begin(base + "/record", body, key)) != "http|200|stored") return 12;
+            for (int i = 0; i < 500; ++i) {
+                if (std::filesystem::exists("received")) return 0;
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            return 13;
+        }
         if (mode == "untrusted")
             return waitFor(client, client.begin(base + "/challenge", "", key)) ==
                 "error|TLS certificate verification failed." ? 0 : 6;

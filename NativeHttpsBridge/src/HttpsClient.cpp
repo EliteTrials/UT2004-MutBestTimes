@@ -1,5 +1,10 @@
 #include "HttpsClient.h"
 #include "GhostSync.h"
+#include "MapMedia.h"
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
+#include <mutex>
 #include <stdexcept>
 
 #include <curl/curl.h>
@@ -87,7 +92,7 @@ long perform(Job& job, const std::string& url, const std::string& body, const st
     if (curl) {
         std::string auth = "Authorization: Bearer " + key;
         headers = curl_slist_append(nullptr, auth.c_str());
-        curl_slist* next = headers ? curl_slist_append(headers, job.ghost ? "Content-Type: application/octet-stream" : "Content-Type: application/x-www-form-urlencoded") : nullptr;
+        curl_slist* next = headers ? curl_slist_append(headers, (job.ghost || command == "media") ? "Content-Type: application/octet-stream" : "Content-Type: application/x-www-form-urlencoded") : nullptr;
         if (next) headers = next;
         if (job.ghost && next) {
             next = curl_slist_append(headers, ("X-BT-Ghost: " + command).c_str());
@@ -140,6 +145,43 @@ long perform(Job& job, const std::string& url, const std::string& body, const st
 }
 
 struct HttpsClient::Impl {
+    // One background reader bounds package memory and never holds the record outbox open.
+    std::vector<std::string> mapPaths;
+    struct Upload { std::string url, body, key, version; std::vector<std::string> paths; };
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<Upload> queue;
+    Job media;
+
+    void enqueue(Upload upload) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (queue.size() >= 4096) throw std::runtime_error("Map media queue full");
+        if (!media.worker.joinable()) media.worker = std::thread([this] {
+            while (true) {
+                Upload item;
+                {
+                    std::unique_lock<std::mutex> guard(mutex);
+                    wake.wait(guard, [this] { return media.cancelled || !queue.empty(); });
+                    if (media.cancelled) return;
+                    item = std::move(queue.front());
+                    queue.pop_front();
+                }
+                try {
+                    auto payload = mapMedia(item.body, item.version, item.paths);
+                    if (media.cancelled) return;
+                    auto status = perform(media, item.url, payload, item.key, "media");
+                    if (status != 200) std::fprintf(stderr, "BTNativeHttps: map media version %s HTTP %ld\n",
+                        item.version.c_str(), status);
+                } catch (...) {
+                    std::fprintf(stderr, "BTNativeHttps: could not read map version %s. Check Core.System Paths and MD5.\n",
+                        item.version.c_str());
+                }
+            }
+        });
+        queue.push_back(std::move(upload));
+        wake.notify_one();
+    }
+
     int next = 1;
     std::map<int, std::shared_ptr<Job>> jobs;
     void reap() {
@@ -152,6 +194,12 @@ struct HttpsClient::Impl {
     ~Impl() {
         for (auto& entry : jobs) entry.second->cancelled.store(true);
         jobs.clear();
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            media.cancelled = true;
+        }
+        wake.notify_one();
+        if (media.worker.joinable()) media.worker.join();
     }
 };
 
@@ -159,6 +207,12 @@ HttpsClient::HttpsClient() : impl(new Impl) {}
 HttpsClient::~HttpsClient() = default;
 
 int HttpsClient::begin(const std::string& url, const std::string& body, const std::string& key) {
+    // Local control messages run synchronously on the game thread. No job or network I/O.
+    if (url == "local:map-path" && key.empty()) {
+        if (body.empty()) impl->mapPaths.clear();
+        else if (body.size() <= MaxBody) impl->mapPaths.push_back(body);
+        return 0;
+    }
     impl->reap();
     if (impl->jobs.size() >= MaxJobs || !validRequest(url, body, key) || !initCurl()) return 0;
     int handle = impl->next;
@@ -179,7 +233,9 @@ int HttpsClient::begin(const std::string& url, const std::string& body, const st
             return handle;
         }
         Job* raw = job.get();
-        job->worker = std::thread([raw, url, body, key] {
+        std::vector<std::string> paths;
+        if (body.rfind("kind=map_version&", 0) == 0) paths.swap(impl->mapPaths);
+        job->worker = std::thread([raw, url, body, key, owner = impl.get(), paths = std::move(paths)] {
             try {
                 if (raw->ghost) {
                     GhostPost post = [&](const std::string& command, const std::string& bytes) {
@@ -193,6 +249,17 @@ int HttpsClient::begin(const std::string& url, const std::string& body, const st
                     if (body.rfind("send|", 0) == 0) raw->result = sendGhost(body, post);
                     else if (body.rfind("restore|", 0) == 0) raw->result = restoreBest(body, post);
                     else raw->result = syncGhosts(body == "upload", post, raw->cancelled, raw->completed, raw->skipped);
+                } else if (body.rfind("kind=map_version&", 0) == 0 && body.size()+8 <= MaxBody
+                    && url.substr(url.size()-7) == "/record") {
+                    auto status = perform(*raw, url, body + "&media=1", key);
+                    if (status == 200 && raw->response.rfind("stored|", 0) == 0) {
+                        auto version = raw->response.substr(7);
+                        if (!version.empty() && version.size() <= 10 && version.find_first_not_of("0123456789") == std::string::npos) {
+                            raw->result = "http|200|stored";
+                            try { owner->enqueue({url.substr(0,url.size()-6)+"map-media", body, key, version, paths}); }
+                            catch (...) { std::fprintf(stderr, "BTNativeHttps: could not queue map media.\n"); }
+                        }
+                    }
                 } else perform(*raw, url, body, key);
                 raw->done.store(true, std::memory_order_release);
             }
