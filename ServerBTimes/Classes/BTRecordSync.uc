@@ -483,7 +483,8 @@ private final function PublishVersion(string fileName, string digest)
     if (board < 0)
         board = BT.RDat.FindRecord(BT.RDat.ModernName(fileName));
     if (board >= 0)
-        tierField = "&tier=" $ Clamp(Round(BT.RDat.Rec[board].MapTier * 100.0), 0, 99999);
+        tierField = "&tier=" $ Clamp(Round(BT.RDat.Rec[board].MapTier * 100.0), 0, 99999)
+            $ "&play_centihours=" $ Max(0, int(BT.RDat.Rec[board].PlayHours * 100.0));
     BT.RecordOutbox.Enqueue("kind=map_version&server_key="
         $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
         $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
