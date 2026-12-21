@@ -44,6 +44,16 @@ static final function bool IsLeadingTime(BTServer_RecordsData records, int mapIn
         && time == records.Rec[mapIndex].PSRL[0].SRT;
 }
 
+// The caller must verify the owner, version and timing context before supplying a target.
+// Dev eligibility is a live display distinction and is never written to record flags.
+static final function byte GetDevDisplayMask(float time, float target, bool bHasComparableTarget, bool bIsOwner)
+{
+    if (!bHasComparableTarget || bIsOwner || time <= 0.0 || target <= 0.0 || time >= target) {
+        return 0;
+    }
+    return 0x40; // RM_Dev is the seventh display tier.
+}
+
 static final function byte GetDisplayMask(BTServer_RecordsData records, int mapIndex, int recordIndex)
 {
     local int mask;
