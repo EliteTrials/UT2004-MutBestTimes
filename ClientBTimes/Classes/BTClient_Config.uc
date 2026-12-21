@@ -6,9 +6,18 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 2.1;
+const CONFIG_VERSION = 2.3;
 const MinHUDScale = 0.5;
 const MaxHUDScale = 2.0;
+
+enum EDodgeTimerPosition
+{
+    DTP_Crosshair,
+    DTP_Midway,
+    DTP_AboveSpeed
+};
+
+var() globalconfig EDodgeTimerPosition DodgeTimerPosition;
 
 var globalconfig float SavedWithVersion;
 
@@ -57,6 +66,8 @@ var() globalconfig
     bDisplayFireRate,
     bDisplayDodgeTiming,
     bShowDodgeInterval,
+    bShowDodgeClickTiming,
+    bBufferDodgeDoubleClicks,
     bDodgeTimerAboveSpeed,
     bShowDodgeDirectionalArrows,
     bDisplayPlayerExperience,
@@ -130,6 +141,18 @@ private static function PatchSavedData( BTClient_Config cfg )
 
     if (cfg.SavedWithVersion < 2.1) {
         cfg.GhostFadeTransitionDistance = default.GhostFadeTransitionDistance;
+    }
+
+    if (cfg.SavedWithVersion < 2.2) {
+        if (cfg.bDodgeTimerAboveSpeed) {
+            cfg.DodgeTimerPosition = DTP_AboveSpeed;
+        } else {
+            cfg.DodgeTimerPosition = DTP_Crosshair;
+        }
+    }
+
+    if (cfg.SavedWithVersion < 2.3) {
+        cfg.bShowDodgeClickTiming = default.bShowDodgeClickTiming;
     }
 }
 
@@ -219,7 +242,9 @@ final function ResetSavedData()
     bDisplayFireRate                = default.bDisplayFireRate;
     bDisplayDodgeTiming             = default.bDisplayDodgeTiming;
     bShowDodgeInterval              = default.bShowDodgeInterval;
-    bDodgeTimerAboveSpeed           = default.bDodgeTimerAboveSpeed;
+    bShowDodgeClickTiming          = default.bShowDodgeClickTiming;
+    bBufferDodgeDoubleClicks        = default.bBufferDodgeDoubleClicks;
+    DodgeTimerPosition             = default.DodgeTimerPosition;
     bShowDodgeDirectionalArrows     = default.bShowDodgeDirectionalArrows;
     bDisplayPlayerExperience        = default.bDisplayPlayerExperience;
     SaveConfig();
@@ -267,7 +292,10 @@ defaultproperties
     bDisplayFireRate=true
     bDisplayDodgeTiming=true
     bShowDodgeInterval=false
+    bShowDodgeClickTiming=false
+    bBufferDodgeDoubleClicks=false
     bDodgeTimerAboveSpeed=false
+    DodgeTimerPosition=DTP_Crosshair
     bShowDodgeDirectionalArrows=true
     bDisplayPlayerExperience=false
 

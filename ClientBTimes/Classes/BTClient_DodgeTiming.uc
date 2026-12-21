@@ -9,8 +9,9 @@ struct sDodgeTiming
 {
     var Pawn SourcePawn;
     var float ReadyAt, EventAt, Delta, Interval, StatusExpiresAt;
+    var float CooldownProgress, TapAt, TapTimingAt, TapDelta;
     var byte WallDirections, EventDirection;
-    var bool bDodgeInProgress;
+    var bool bDodgeInProgress, bHasCooldownProgress, bTapHasTiming, bTapEarly, bTapTimingEarly;
 };
 
 static final function float GetStatusLifetime()

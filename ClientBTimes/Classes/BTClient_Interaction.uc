@@ -8,11 +8,15 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1080;
+const BTClientBuildRevision = 1100;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
 const DodgeCrosshairGap = 9.0;
+const DodgeClickCueTime = 0.14;
+const DodgeClickSlideTime = 0.12;
+const DodgeClickLabelHold = 0.18;
+const DodgeClickLabelFade = 0.35;
 const CountdownTargetLabelLifetime = 1.75;
 const CountdownTargetLabelFlashDuration = 0.12;
 const HUDRecordFlashDuration = 0.65;
@@ -83,6 +87,7 @@ var private float
 
 var private int LastCountdownTickSecond;
 var private bool bHasCountdownTickSecond, bHasCountdownSoundTime;
+var private transient bool bTraceDodgeTiming;
 
 var private bool bTimerPaused;
 var private bool bOpenedArrivalBriefing;
@@ -764,6 +769,9 @@ event Tick( float DeltaTime )
             return;
         }
 
+        if (bTraceDodgeTiming) {
+            MRI.CR.TraceDodgeTiming(ViewportOwner.Actor);
+        }
         if (MRI.CR.bOpenTrialBriefing && !bOpenedArrivalBriefing
             && ViewportOwner.Actor.Level.TimeSeconds >= NextArrivalBriefingAttempt) {
             NextArrivalBriefingAttempt = ViewportOwner.Actor.Level.TimeSeconds + 0.5;
@@ -803,12 +811,21 @@ event Tick( float DeltaTime )
         }
 
         if (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows) {
-            // Dodge timing consumes the pawn's completed dodge direction.
+            // Observe the completed dodge without changing the pawn's direction.
             if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
                 TrackDodgeTiming(ViewportOwner.Actor, MRI.CR);
             }
         } else if (MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
             MRI.CR.ClearDodgeTiming();
+        }
+
+        // Initialize the pawn's tracker before recording its first click. Read the
+        // physical input before the optional buffer changes the input edges.
+        if (BTConfig != none && MRI != none && MRI.CR != none && !MRI.CR.bDeleteMe) {
+            if (BTConfig.bDisplayDodgeTiming) {
+                MRI.CR.ObserveDodgeClick(ViewportOwner.Actor);
+            }
+            MRI.CR.UpdateDodgeInputBuffer(ViewportOwner.Actor, BTConfig.bBufferDodgeDoubleClicks, bTraceDodgeTiming);
         }
 
         if (BTConfig.bDisplayFireRate || ViewportOwner.Actor.Level.NetMode != NM_Standalone) {
@@ -869,6 +886,16 @@ event Tick( float DeltaTime )
 exec function TimeViewTarget()
 {
     bHideSpectatedDodgeTiming = !bHideSpectatedDodgeTiming;
+}
+
+exec function TraceDodgeTiming()
+{
+    bTraceDodgeTiming = !bTraceDodgeTiming;
+    if (MRI != none && MRI.CR != none) {
+        MRI.CR.ResetDodgeTrace();
+    }
+    SendConsoleMessage("Dodge timing trace enabled: " $ bTraceDodgeTiming);
+    Log("Trace enabled: " $ bTraceDodgeTiming, 'BTDodgeTrace');
 }
 
 private function TrackDodgeTiming(PlayerController player, BTClient_ClientReplication client)
@@ -949,7 +976,7 @@ private function float GetWeaponCooldownTop(
     float weaponScale,
     optional float dodgeScale)
 {
-    if (BTConfig.bDisplayDodgeTiming && !BTConfig.bDodgeTimerAboveSpeed) {
+    if (BTConfig.bDisplayDodgeTiming && BTConfig.DodgeTimerPosition == DTP_Crosshair) {
         if (dodgeScale <= 0.0) {
             dodgeScale = GetHUDResolutionScale(C)*BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
         }
@@ -971,13 +998,15 @@ private function float RenderDodgeTiming(
     local vector crosshair, arrowPositions[4];
     local float now, dilation, elapsed, scale, weaponScale, centerX, centerY, sideX;
     local float crosshairHUDScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
-    local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight;
+    local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight, tapOpacity, clickLabelOpacity;
     local float lineY, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
+    local float clickX, clickSlide, slideRemaining, sampleWidth, sampleHeight;
     local byte wallDirections, oldStyle;
     local int direction;
-    local Color oldColor, tint, labelTint;
-    local bool bOldCenter, bDrawTimer;
-    local string timingText;
+    local Color oldColor, tint, labelTint, barTint, clickTint;
+    local bool bOldCenter, bDrawTimer, bCenteredTimer;
+    local string timingText, clickText;
+    local Font oldFont;
 
     // Keep the speed widget in place even when the dodge timer has faded.
     if (bReserveRow) {
@@ -1019,6 +1048,9 @@ private function float RenderDodgeTiming(
                 /class'BTClient_DodgeTiming'.default.DodgeLockout, 0.0, 1.0);
             recoveryOpacity = FClamp(1.0 - elapsed/class'BTClient_DodgeTiming'.default.RecoveryFade, 0.0, 1.0);
         }
+        if (timing.bHasCooldownProgress) {
+            progress = timing.CooldownProgress;
+        }
         if (timing.EventDirection != 0) {
             elapsed = (now - timing.EventAt)/dilation;
             if (timing.Delta < 0.0) {
@@ -1029,61 +1061,86 @@ private function float RenderDodgeTiming(
                 labelOpacity = FClamp(1.0 - elapsed/class'BTClient_DodgeTiming'.default.TimingFade, 0.0, 1.0);
             }
         }
+        if (timing.TapAt > 0.0) {
+            elapsed = (now - timing.TapAt)/dilation;
+            if (elapsed >= 0.0) {
+                tapOpacity = FClamp(1.0 - elapsed/DodgeClickCueTime, 0.0, 1.0);
+                recoveryOpacity = FMax(recoveryOpacity, tapOpacity);
+            }
+        }
+        if (BTConfig.bShowDodgeClickTiming && timing.bTapHasTiming && timing.TapTimingAt > 0.0) {
+            elapsed = (now - timing.TapTimingAt)/dilation;
+            if (elapsed >= 0.0) {
+                slideRemaining = 1.0 - FClamp(elapsed/DodgeClickSlideTime, 0.0, 1.0);
+                clickSlide = 1.0 - slideRemaining*slideRemaining*slideRemaining;
+                clickLabelOpacity = FClamp(1.0 - (elapsed - DodgeClickLabelHold)/DodgeClickLabelFade, 0.0, 1.0);
+                clickLabelOpacity *= clickSlide;
+                recoveryOpacity = FMax(recoveryOpacity, clickLabelOpacity*0.45);
+            }
+        }
     }
     if (BTConfig.bShowDodgeDirectionalArrows && now < timing.StatusExpiresAt) {
         wallDirections = timing.WallDirections;
     }
-    bDrawTimer = recoveryOpacity > 0.0 || labelOpacity > 0.0;
+    bDrawTimer = recoveryOpacity > 0.0 || labelOpacity > 0.0 || denialOpacity > 0.0 || clickLabelOpacity > 0.0;
     if (wallDirections == 0 && !bDrawTimer) {
         return rowHeight;
     }
 
+    bCenteredTimer = BTConfig.DodgeTimerPosition != DTP_Crosshair;
     crosshairHUDScale = BTConfig.GetHUDScale(player, BTConfig.CrosshairHUDScale);
     if (!bReserveRow) {
         resolutionScale = GetHUDResolutionScale(C);
         timerHUDScale = crosshairHUDScale;
-        if (BTConfig.bDodgeTimerAboveSpeed) {
+        if (bCenteredTimer) {
             timerHUDScale = BTConfig.GetHUDScale(player, BTConfig.MovementHUDScale);
         }
         timerScale = resolutionScale*timerHUDScale;
     }
-    if (wallDirections != 0 || !BTConfig.bDodgeTimerAboveSpeed) {
+    if (wallDirections != 0 || !bCenteredTimer) {
         crosshair = GetCrosshairBounds(C, player, viewedPawn.Weapon);
     }
     if (BTConfig.bDisplayFireRate
-        && ((labelOpacity > 0.0 && !BTConfig.bDodgeTimerAboveSpeed) || (wallDirections & 8) != 0)) {
+        && (((labelOpacity > 0.0 || clickLabelOpacity > 0.0) && !bCenteredTimer) || (wallDirections & 8) != 0)) {
         weaponScale = FClamp(C.ClipY/720.0, 0.65, 2.0)*crosshairHUDScale;
     }
     centerX = C.ClipX*0.5;
     if (bDrawTimer) {
         lineHeight = FMax(1.0, Round(1.5*timerScale));
-        if (BTConfig.bDodgeTimerAboveSpeed) {
+        if (BTConfig.DodgeTimerPosition == DTP_Midway) {
+            lineY = (C.ClipY*0.5 + bottomRowY)*0.5 - lineHeight*0.5;
+        } else if (BTConfig.DodgeTimerPosition == DTP_AboveSpeed) {
             lineY = bottomRowY + (DodgeTimerRowSize*timerScale - lineHeight)*0.5;
         } else {
             lineY = crosshair.Z + DodgeCrosshairGap*timerScale;
         }
     }
     tint = #0xC2B7F4FF;
+    barTint = tint;
+    if (tapOpacity > 0.0 && timing.bTapEarly
+        && (timing.bDodgeInProgress || timing.ReadyAt > now)) {
+        barTint = #0xF5AE5BFF;
+    }
     oldStyle = C.Style;
     oldColor = C.DrawColor;
     bOldCenter = C.bCenter;
     C.Style = 5;
     C.bCenter = false;
 
-    if (labelOpacity > 0.0) {
-        if (!BTConfig.bDodgeTimerAboveSpeed) {
+    if (labelOpacity > 0.0 || clickLabelOpacity > 0.0) {
+        if (!bCenteredTimer) {
             labelOffset = FMax(34.0*timerScale, crosshair.X + 8.0*timerScale);
             if (BTConfig.bDisplayFireRate) {
                 labelOffset = FMax(labelOffset, 43.0*weaponScale + 8.0*timerScale);
             }
         }
-
-        timingText = FormatTimeCompact(timing.Delta, true);
-        if (timing.Delta >= 0.0) {
-            timingText = "+" $ timingText;
-            if (BTConfig.bShowDodgeInterval && timing.Interval > 0.0) {
-                timingText $= " (" $ FormatTimeCompact(timing.Interval, true) $ ")";
-            }
+    }
+    if (labelOpacity > 0.0) {
+        // The first dodge has no previous cooldown interval. Show its timing instead.
+        if (BTConfig.bShowDodgeInterval && timing.Interval > 0.0 && timing.Delta >= 0.0) {
+            timingText = FormatTimeCompact(timing.Interval, true);
+        } else {
+            timingText = FormatTimeCompact(Abs(timing.Delta), true);
         }
 
         labelTint = tint;
@@ -1091,19 +1148,46 @@ private function float RenderDodgeTiming(
             labelTint = default.TimeNegativeColor;
         }
         labelWidth = DrawMovementTimingText(C, timingText, centerX + labelOffset, lineY + lineHeight*0.5,
-            timerHUDScale, 2.0*timerScale, labelTint, labelOpacity, BTConfig.bDodgeTimerAboveSpeed);
+            timerHUDScale, 2.0*timerScale, labelTint, labelOpacity, bCenteredTimer);
+    }
+
+    // Click feedback has its own slot so it can remain visible alongside the dodge result.
+    if (clickLabelOpacity > 0.0) {
+        clickText = FormatTimeCompact(Abs(timing.TapDelta), true);
+        if (timing.bTapTimingEarly) {
+            clickTint = #0xF5AE5BFF;
+        } else {
+            clickTint = #0xC2B7F4FF;
+        }
+        if (bCenteredTimer) {
+            clickX = centerX + FMax(20.0*timerScale, labelWidth*0.5 + 5.0*timerScale) + 27.0*timerScale;
+        } else {
+            oldFont = C.Font;
+            C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62,, timerHUDScale);
+            C.TextSize("00.000", sampleWidth, sampleHeight);
+            C.Font = oldFont;
+            clickX = centerX + labelOffset + FMax(labelWidth, sampleWidth) + 6.0*timerScale;
+        }
+        // Ease the click label outward from the timer, as the jump split does.
+        clickX -= 8.0*timerScale*(1.0 - clickSlide);
+        DrawMovementTimingText(C, clickText, clickX, lineY + lineHeight*0.5,
+            timerHUDScale, 2.0*timerScale, clickTint, clickLabelOpacity);
     }
 
     if (recoveryOpacity > 0.0 || denialOpacity > 0.0) {
         lineWidth = 21.0*timerScale;
         lineGap = 5.0*timerScale;
-        if (BTConfig.bDodgeTimerAboveSpeed) {
+        if (bCenteredTimer) {
             lineGap = FMax(20.0*timerScale, labelWidth*0.5 + 5.0*timerScale);
         }
         leftX = centerX - lineGap - lineWidth;
         rightX = centerX + lineGap;
         C.DrawColor = #0x9184B8FF;
         C.DrawColor.A = byte(125.0*recoveryOpacity);
+        if (tapOpacity > 0.0) {
+            C.DrawColor = barTint;
+            C.DrawColor.A = byte((125.0 + 85.0*tapOpacity)*recoveryOpacity);
+        }
         if (denialOpacity > 0.0) {
             C.DrawColor = default.TimeNegativeColor;
             C.DrawColor.A = byte(230.0*denialOpacity);
@@ -1112,9 +1196,10 @@ private function float RenderDodgeTiming(
         C.DrawTile(Texture'Engine.WhiteTexture', lineWidth, lineHeight, 0, 0, 1, 1);
         C.SetPos(rightX, lineY);
         C.DrawTile(Texture'Engine.WhiteTexture', lineWidth, lineHeight, 0, 0, 1, 1);
-        if (progress > 0.0 && denialOpacity <= 0.0) {
+        // Keep the cooldown fill visible even while the denial fades behind it.
+        if (progress > 0.0 && recoveryOpacity > 0.0) {
             fillWidth = lineWidth*progress;
-            C.DrawColor = tint;
+            C.DrawColor = barTint;
             C.DrawColor.A = byte(210.0*recoveryOpacity);
             C.SetPos(leftX, lineY);
             C.DrawTile(Texture'Engine.WhiteTexture', fillWidth, lineHeight, 0, 0, 1, 1);
@@ -1232,7 +1317,8 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
         }
         markerX += markerWidth + 4.0*scale;
         if (jumpCount == 2) {
-            markerX += (DrawMovementTimingText(C, FormatTimeCompact(secondDuration, true, true), markerX,
+            markerX += (DrawMovementTimingText(C, FormatTimeCompact(
+                secondDuration, true, true), markerX,
                 y, hudScale, 2.0*scale, tint, opacity*splitSlide) + 8.0*scale)*splitSlide;
         }
         DrawMovementTimingText(C, FormatTimeCompact(duration, true, true), markerX,
@@ -3596,7 +3682,7 @@ function PostRender( Canvas C )
     }
     C.Font = screenFont;
 
-    bUseBottomDodgeSlot = BTConfig.bDisplayDodgeTiming && BTConfig.bDodgeTimerAboveSpeed
+    bUseBottomDodgeSlot = BTConfig.bDisplayDodgeTiming && BTConfig.DodgeTimerPosition == DTP_AboveSpeed
         && MRI.RecordState == RS_Active && Pawn(player.ViewTarget) != none;
     if (!bUseBottomDodgeSlot && (BTConfig.bDisplayDodgeTiming || BTConfig.bShowDodgeDirectionalArrows)) {
         RenderDodgeTiming(C, player, C.ClipY*BottomHUDStart);
@@ -4132,7 +4218,7 @@ private function RenderHUDElements(Canvas C, float statusHUDScale, Font statusFo
             C.Font = oldFont;
         }
 
-        if (BTConfig.bDisplayDodgeTiming && BTConfig.bDodgeTimerAboveSpeed) {
+        if (BTConfig.bDisplayDodgeTiming && BTConfig.DodgeTimerPosition == DTP_AboveSpeed) {
             drawY += RenderDodgeTiming(C, ViewportOwner.Actor, drawY, true);
         }
 

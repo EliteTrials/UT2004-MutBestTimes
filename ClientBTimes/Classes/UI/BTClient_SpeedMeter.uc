@@ -11,6 +11,8 @@ const MinimumSpeedDelta = 8.0;
 const ActionIconCellSize = 64;
 const DoubleJumpVelocityWindow = 100.0;
 const LandingHoldTime = 1.25;
+const JumpTimingHoldTime = 0.65;
+const JumpTimingFadeTime = 0.35;
 
 enum ESpeedAction
 {
@@ -170,7 +172,8 @@ final function Update(
         multiJumps = movementPawn.MultiJumpRemaining;
         dodgeDirection = movementPawn.CurrentDir;
         if (bLocal) {
-            bPerformedDodge = dodgeDirection != PreviousDodgeDirection
+            bPerformedDodge = bDodging && (!bPreviousDodge
+                || dodgeDirection != PreviousDodgeDirection)
                 && dodgeDirection > DCLICK_None && dodgeDirection < DCLICK_Active;
         }
     }
@@ -437,7 +440,7 @@ final function bool GetJumpTiming(
         duration = FlightTime;
         opacity = 1.0;
         if (!bTrackingFlight) {
-            opacity = GetLandingOpacity();
+            opacity = GetJumpTimingOpacity();
         }
         jumpCount = 1;
         if (DoubleJumpSplit >= 0.0) {
@@ -531,7 +534,7 @@ final function float Draw(
     x = (C.ClipX - contentWidth)*0.5;
     deltaX = x + contentWidth + padding*0.65;
     if (config.bDisplaySpeedDeltas && SamplePawn == viewedPawn) {
-        MeasureTiles(C, SpeedDeltas, tiles, C.ClipX - deltaX - 4.0, iconSize, gap, padding, DeltaHoldTime, true);
+        MeasureTiles(C, SpeedDeltas, tiles, C.ClipX - deltaX - 4.0, iconSize, gap, padding, DeltaHoldTime, true, config);
     }
     valueY = y + (height - valueHeight)*0.5;
 
@@ -562,7 +565,7 @@ final function float Draw(
     return height;
 }
 
-private function float GetLandingOpacity()
+private function float GetJumpTimingOpacity()
 {
     local float elapsed;
 
@@ -572,7 +575,7 @@ private function float GetLandingOpacity()
 
     elapsed = (SamplePawn.Level.TimeSeconds - LandedAt)/FMax(0.01, SamplePawn.Level.TimeDilation);
 
-    return FClamp(1.0 - (elapsed - LandingHoldTime)/DeltaFadeTime, 0.0, 1.0);
+    return FClamp(1.0 - (elapsed - JumpTimingHoldTime)/JumpTimingFadeTime, 0.0, 1.0);
 }
 
 final function DrawLandingMetrics(
@@ -642,7 +645,7 @@ private function MeasureTiles(
     float padding,
     float holdTime,
     bool bDelta,
-    optional BTClient_Config config)
+    BTClient_Config config)
 {
     local float now, dilation, elapsed, textWidth, width;
     local int i, value;
@@ -672,9 +675,11 @@ private function MeasureTiles(
             }
         }
         if (measurements[i].Action == SA_LandToJump) {
-            tiles[i].Text = class'BTClient_Interaction'.static.FormatTimeCompact(value*0.001, true, true) $ "s";
+            tiles[i].Text = class'BTClient_Interaction'.static.FormatTimeCompact(
+                value*0.001, true, true) $ "s";
         } else if (!bDelta && measurements[i].Action == SA_Landing) {
-            tiles[i].Text @= "|" @ class'BTClient_Interaction'.static.FormatTimeCompact(measurements[i].AirTime, true, true) $ "s";
+            tiles[i].Text @= "|" @ class'BTClient_Interaction'.static.FormatTimeCompact(
+                measurements[i].AirTime, true, true) $ "s";
         }
         C.TextSize(tiles[i].Text, textWidth, tiles[i].TextHeight);
         width = iconSize + gap + textWidth + 2.0*padding;

@@ -349,19 +349,23 @@ var private transient float NextDodgeTimingUpdate;
 struct sDodgeTimingTrackerState
 {
     var BTClient_DodgeTiming.sDodgeTiming Timing;
-    var PlayerInput MovementInput;
-    var float ReadySince[4], LastTapAt, NextInputLookupAt, LastSuccessfulDodgeAt, PendingSuccessInterval;
+    var float ReadySince[4], LastTapAt, CooldownStartedAt;
     var byte ReadyDirections, LastMovementDirections;
-    var Actor.EDoubleClickDir LastTapDirection, PreviousDirection;
-    var bool bWasFalling;
-    var float PendingSuccessDelta;
-    var byte PendingSuccessDirection;
+    var Actor.EDoubleClickDir LastTapDirection, PreviousDirection, PreviousPawnDirection;
+    var bool bWasFalling, bHasCooldownStart;
     var float NextSendAt, NextRefreshAt, LastSentEventAt;
     var byte LastSentWalls, LastSentDirection;
     var bool bSentRecovery, bSentDodgeInProgress;
 };
 
 var private transient sDodgeTimingTrackerState LocalDodgeTiming;
+var private transient PlayerInput DodgeMovementInput;
+var private transient float NextDodgeInputLookupAt, BufferedDodgeTapAt;
+var private transient Pawn DodgeBufferPawn;
+var private transient Actor.EDoubleClickDir BufferedDodgeTap, PreviousDodgeBufferDirection;
+var private transient bool bDodgeTraceInitialized, bDodgeTraceHasDone;
+var private transient float DodgeTraceLastTime, DodgeTraceLastTimer, DodgeTraceDoneAt;
+var private transient Actor.EDoubleClickDir DodgeTraceLastDirection, DodgeTraceLastPawnDirection;
 
 struct sLocalFireModeTiming
 {
@@ -1320,7 +1324,40 @@ private final function BTClient_ClientReplication GetTimingViewer(PlayerControll
 
 final simulated function BTClient_DodgeTiming.sDodgeTiming GetLocalDodgeTiming()
 {
-    return LocalDodgeTiming.Timing;
+    local BTClient_DodgeTiming.sDodgeTiming timing;
+    local PlayerController player;
+    local float now, dilation;
+
+    timing = LocalDodgeTiming.Timing;
+    if (DodgeMovementInput == none) {
+        return timing;
+    }
+    player = DodgeMovementInput.Outer;
+    if (player == none || player.Pawn != timing.SourcePawn) {
+        return timing;
+    }
+
+    // Sample after PlayerInput has ticked, when the HUD is actually drawn.
+    timing.bDodgeInProgress = player.DoubleClickDir == DCLICK_Active;
+    if (timing.bDodgeInProgress) {
+        timing.CooldownProgress = 0.0;
+        timing.bHasCooldownProgress = true;
+        timing.ReadyAt = 0.0;
+    } else if (player.DoubleClickDir == DCLICK_Done) {
+        now = player.Level.TimeSeconds;
+        dilation = FMax(0.01, player.Level.TimeDilation);
+        timing.CooldownProgress = FClamp(-DodgeMovementInput.DoubleClickTimer
+            /class'BTClient_DodgeTiming'.default.DodgeLockout, 0.0, 1.0);
+        timing.bHasCooldownProgress = true;
+        timing.ReadyAt = now + FMax(0.0, class'BTClient_DodgeTiming'.default.DodgeLockout
+            + DodgeMovementInput.DoubleClickTimer)*dilation/class'BTClient_DodgeTiming'.default.DodgeInputRate;
+    } else if (timing.bHasCooldownProgress) {
+        timing.CooldownProgress = 1.0;
+        if (timing.ReadyAt > player.Level.TimeSeconds) {
+            timing.ReadyAt = player.Level.TimeSeconds;
+        }
+    }
+    return timing;
 }
 
 final simulated function ClearDodgeTiming()
@@ -1328,15 +1365,17 @@ final simulated function ClearDodgeTiming()
     local sDodgeTimingTrackerState emptyState;
 
     LocalDodgeTiming.Timing.SourcePawn = none;
-    LocalDodgeTiming.MovementInput = none;
     emptyState.Timing.SourcePawn = none;
-    emptyState.MovementInput = none;
     LocalDodgeTiming = emptyState;
 }
 
 final simulated function ClearTimingReferences()
 {
+    ResetDodgeTrace();
     ClearDodgeTiming();
+    ClearDodgeInputBuffer();
+    DodgeMovementInput = none;
+    NextDodgeInputLookupAt = 0.0;
     ClearLocalFireTiming();
     myPawn = none;
     SpectatorDodgeTiming.SourcePawn = none;
@@ -1346,12 +1385,232 @@ final simulated function ClearTimingReferences()
     NextFireTimingUpdate = 0.0;
 }
 
+private simulated function ClearDodgeInputBuffer()
+{
+    DodgeBufferPawn = none;
+    BufferedDodgeTap = DCLICK_None;
+    PreviousDodgeBufferDirection = DCLICK_None;
+    BufferedDodgeTapAt = 0.0;
+}
+
+private simulated function Actor.EDoubleClickDir ReadDodgeBufferPress(PlayerInput input)
+{
+    if (input.bEdgeForward && input.bWasForward) {
+        return DCLICK_Forward;
+    }
+    if (input.bEdgeBack && input.bWasBack) {
+        return DCLICK_Back;
+    }
+    if (input.bEdgeLeft && input.bWasLeft) {
+        return DCLICK_Left;
+    }
+    if (input.bEdgeRight && input.bWasRight) {
+        return DCLICK_Right;
+    }
+    return DCLICK_None;
+}
+
+private simulated function RepeatDodgeBufferEdge(PlayerInput input, Actor.EDoubleClickDir direction)
+{
+    // Let PlayerInput process a press on the reset frame during its next normal tick.
+    switch (direction) {
+        case DCLICK_Forward: input.bWasForward = false; break;
+        case DCLICK_Back: input.bWasBack = false; break;
+        case DCLICK_Left: input.bWasLeft = false; break;
+        case DCLICK_Right: input.bWasRight = false; break;
+    }
+}
+
+// Observe the physical press before the optional buffer changes the input edges.
+final simulated function ObserveDodgeClick(PlayerController player)
+{
+    local PlayerInput input;
+    local Actor.EDoubleClickDir press, direction;
+    local float now, remaining, tapDelta;
+    local bool bHasTiming, bEarly;
+
+    if (player == none || player.Pawn == none || player.Pawn.Health <= 0
+        || !player.IsInState('PlayerWalking') || player.Level.Pauser != none) {
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none || !input.bEnableDodging) {
+        return;
+    }
+    press = ReadDodgeBufferPress(input);
+    if (press == DCLICK_None) {
+        return;
+    }
+
+    direction = player.DoubleClickDir;
+    LocalDodgeTiming.Timing.TapAt = now;
+    // A successful dodge can already be active by the time we observe its press.
+    bEarly = direction == DCLICK_Done || (direction == DCLICK_Active
+        && !(LocalDodgeTiming.Timing.EventAt == now && LocalDodgeTiming.Timing.Delta >= 0.0));
+    LocalDodgeTiming.Timing.bTapEarly = bEarly;
+    if (direction == DCLICK_Done) {
+        remaining = FMax(0.0, class'BTClient_DodgeTiming'.default.DodgeLockout + input.DoubleClickTimer)
+            *FMax(0.01, player.Level.TimeDilation)/class'BTClient_DodgeTiming'.default.DodgeInputRate;
+        tapDelta = -remaining;
+        bHasTiming = true;
+    } else if (direction != DCLICK_Active && LocalDodgeTiming.bHasCooldownStart
+        && LocalDodgeTiming.Timing.ReadyAt > 0.0) {
+        if (LocalDodgeTiming.PreviousDirection != DCLICK_Done) {
+            tapDelta = FMax(0.0, now - LocalDodgeTiming.Timing.ReadyAt);
+        }
+        bHasTiming = true;
+    }
+    if (bHasTiming) {
+        // A subsequent untimed tap or dodge must not erase the fading label.
+        LocalDodgeTiming.Timing.TapTimingAt = now;
+        LocalDodgeTiming.Timing.TapDelta = tapDelta;
+        LocalDodgeTiming.Timing.bTapTimingEarly = bEarly;
+        LocalDodgeTiming.Timing.bTapHasTiming = true;
+    }
+}
+
+final simulated function ResetDodgeTrace()
+{
+    bDodgeTraceInitialized = false;
+    bDodgeTraceHasDone = false;
+    DodgeTraceLastTime = 0.0;
+    DodgeTraceLastTimer = 0.0;
+    DodgeTraceDoneAt = 0.0;
+    DodgeTraceLastDirection = DCLICK_None;
+    DodgeTraceLastPawnDirection = DCLICK_None;
+}
+
+private static function string DodgeTraceDirection(Actor.EDoubleClickDir direction)
+{
+    switch (direction) {
+        case DCLICK_Left: return "Left";
+        case DCLICK_Right: return "Right";
+        case DCLICK_Forward: return "Forward";
+        case DCLICK_Back: return "Back";
+        case DCLICK_Active: return "Active";
+        case DCLICK_Done: return "Done";
+    }
+    return "None";
+}
+
+// Samples after the controller tick, before the optional buffer changes input.
+final simulated function TraceDodgeTiming(PlayerController player)
+{
+    local PlayerInput input;
+    local xPawn pawn;
+    local Actor.EDoubleClickDir direction, edge, current;
+    local float now, sinceDone, frameTime;
+
+    if (player == none || player.Pawn == none || !player.IsInState('PlayerWalking')) {
+        ResetDodgeTrace();
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none) {
+        return;
+    }
+    pawn = xPawn(player.Pawn);
+    direction = player.DoubleClickDir;
+    edge = ReadDodgeBufferPress(input);
+    if (pawn != none) {
+        current = pawn.CurrentDir;
+    }
+    if (direction == DCLICK_Done && (!bDodgeTraceInitialized || DodgeTraceLastDirection != DCLICK_Done)) {
+        DodgeTraceDoneAt = now;
+        bDodgeTraceHasDone = true;
+    }
+    if (bDodgeTraceHasDone) {
+        sinceDone = now - DodgeTraceDoneAt;
+    }
+    if (bDodgeTraceInitialized) {
+        frameTime = now - DodgeTraceLastTime;
+    }
+    if (!bDodgeTraceInitialized || direction != DodgeTraceLastDirection || edge != DCLICK_None
+        || (current != DCLICK_None && current != DodgeTraceLastPawnDirection)) {
+        Log("t=" $ now $ " frame=" $ frameTime
+            $ " dir=" $ DodgeTraceDirection(direction) $ " timer=" $ input.DoubleClickTimer
+            $ " prevTimer=" $ DodgeTraceLastTimer $ " edge=" $ DodgeTraceDirection(edge)
+            $ " pawnDir=" $ DodgeTraceDirection(current) $ " sinceDone=" $ sinceDone
+            $ " tMs=" $ int(now * 1000.0 + 0.5) $ " frameMs=" $ int(frameTime * 1000.0 + 0.5)
+            $ " timerMs=" $ int(input.DoubleClickTimer * 1000.0)
+            $ " prevTimerMs=" $ int(DodgeTraceLastTimer * 1000.0)
+            $ " sinceDoneMs=" $ int(sinceDone * 1000.0 + 0.5)
+            $ " sinceDoneNormalizedMs=" $ int(sinceDone * 1000.0
+                /FMax(0.01, player.Level.TimeDilation) + 0.5)
+            $ " dilationPermille=" $ int(player.Level.TimeDilation * 1000.0 + 0.5)
+            $ " windowMs=" $ int(input.DoubleClickTime * 1000.0 + 0.5), 'BTDodgeTrace');
+    }
+    bDodgeTraceInitialized = true;
+    DodgeTraceLastTime = now;
+    DodgeTraceLastTimer = input.DoubleClickTimer;
+    DodgeTraceLastDirection = direction;
+    DodgeTraceLastPawnDirection = current;
+}
+
+final simulated function UpdateDodgeInputBuffer(PlayerController player, bool bEnabled, optional bool bTrace)
+{
+    local PlayerInput input;
+    local Actor.EDoubleClickDir direction, press;
+    local float now, remaining;
+
+    if (!bEnabled || player == none || player.Pawn == none || player.Pawn.Health <= 0
+        || !player.IsInState('PlayerWalking') || !player.DodgingIsEnabled()
+        || player.Level.Pauser != none) {
+        ClearDodgeInputBuffer();
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none || !input.bEnableDodging || input.DoubleClickTime <= 0.0) {
+        ClearDodgeInputBuffer();
+        return;
+    }
+    if (DodgeBufferPawn != player.Pawn) {
+        ClearDodgeInputBuffer();
+        DodgeBufferPawn = player.Pawn;
+    }
+
+    direction = player.DoubleClickDir;
+    press = ReadDodgeBufferPress(input);
+    if (direction == DCLICK_Done) {
+        if (press != DCLICK_None) {
+            BufferedDodgeTap = press;
+            BufferedDodgeTapAt = now;
+        }
+    } else if (direction == DCLICK_None && PreviousDodgeBufferDirection == DCLICK_Done) {
+        remaining = input.DoubleClickTime
+            - (now - BufferedDodgeTapAt)*class'BTClient_DodgeTiming'.default.DodgeInputRate
+                /FMax(0.01, player.Level.TimeDilation);
+        if (BufferedDodgeTap != DCLICK_None && remaining > 0.0) {
+            // Seed the stock double-click timer with the time still left on the tap.
+            if (bTrace) {
+                Log("Buffer restored " $ DodgeTraceDirection(BufferedDodgeTap)
+                    $ " age=" $ (now - BufferedDodgeTapAt) $ " remaining=" $ remaining, 'BTDodgeTrace');
+            }
+            player.DoubleClickDir = BufferedDodgeTap;
+            input.DoubleClickTimer = remaining;
+            if (press == BufferedDodgeTap && now > BufferedDodgeTapAt) {
+                RepeatDodgeBufferEdge(input, press);
+            }
+        } else if (press != DCLICK_None) {
+            player.DoubleClickDir = press;
+            input.DoubleClickTimer = input.DoubleClickTime;
+        }
+        BufferedDodgeTap = DCLICK_None;
+    } else {
+        BufferedDodgeTap = DCLICK_None;
+    }
+    PreviousDodgeBufferDirection = direction;
+}
+
 final simulated function UpdateDodgeTiming(PlayerController player)
 {
     local xPawn pawn;
     local PlayerInput input;
     local Actor.EDoubleClickDir direction, performedDirection, movementPress;
-    local float now, dilation, previousReadyAt, successDelta, successInterval, tapWindow;
+    local float now, dilation, successDelta, successInterval, tapWindow;
     local byte availableDirections;
     local int i, performedBit;
     local bool bCanDodge, bDoubleTap, bNewPawn;
@@ -1389,8 +1648,24 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     }
 
     direction = player.DoubleClickDir;
-    previousReadyAt = LocalDodgeTiming.Timing.ReadyAt;
+    if (direction == DCLICK_Done && LocalDodgeTiming.PreviousDirection != DCLICK_Done) {
+        // PlayerInput starts its dodge lockout when the active dodge lands.
+        LocalDodgeTiming.CooldownStartedAt = now;
+        LocalDodgeTiming.bHasCooldownStart = true;
+    }
     LocalDodgeTiming.Timing.bDodgeInProgress = direction == DCLICK_Active;
+    // The local bar follows the actual input countdown on every frame.
+    if (direction == DCLICK_Done && input != none) {
+        LocalDodgeTiming.Timing.CooldownProgress = FClamp(-input.DoubleClickTimer
+            /class'BTClient_DodgeTiming'.default.DodgeLockout, 0.0, 1.0);
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    } else if (direction == DCLICK_Active) {
+        LocalDodgeTiming.Timing.CooldownProgress = 0.0;
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    } else if (LocalDodgeTiming.PreviousDirection == DCLICK_Done) {
+        LocalDodgeTiming.Timing.CooldownProgress = 1.0;
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    }
     LocalDodgeTiming.Timing.StatusExpiresAt = now
         + class'BTClient_DodgeTiming'.static.GetStatusLifetime()*dilation;
     // PlayerInput counts down at 1.1 times the undilated frame time in PlayerWalking.
@@ -1438,39 +1713,31 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     }
 
     performedDirection = pawn.CurrentDir;
-    if (performedDirection > DCLICK_None && performedDirection < DCLICK_Active) {
-        pawn.CurrentDir = DCLICK_None;
-        if (LocalDodgeTiming.LastSuccessfulDodgeAt > 0.0) {
-            successInterval = FMax(0.0, (now - LocalDodgeTiming.LastSuccessfulDodgeAt)/dilation);
+    // CurrentDir belongs to the pawn. Observe the controller's dodge transition
+    // without consuming or clearing the pawn's movement state.
+    if (direction == DCLICK_Active && performedDirection > DCLICK_None && performedDirection < DCLICK_Active
+        && (LocalDodgeTiming.PreviousDirection != DCLICK_Active
+            || performedDirection != LocalDodgeTiming.PreviousPawnDirection)) {
+        if (LocalDodgeTiming.bHasCooldownStart) {
+            successInterval = FMax(0.0, now - LocalDodgeTiming.CooldownStartedAt);
         }
-        LocalDodgeTiming.LastSuccessfulDodgeAt = now;
+        LocalDodgeTiming.bHasCooldownStart = false;
         performedBit = int(performedDirection) - 1;
         if ((LocalDodgeTiming.ReadyDirections & (1 << performedBit)) != 0) {
-            successDelta = FMax(0.0, (now - LocalDodgeTiming.ReadySince[performedBit])/dilation);
+            successDelta = FMax(0.0, now - LocalDodgeTiming.ReadySince[performedBit]);
         }
-        if (LocalDodgeTiming.Timing.Delta < 0.0
-            && now - LocalDodgeTiming.Timing.EventAt
-                < class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
-            LocalDodgeTiming.PendingSuccessDirection = performedDirection;
-            LocalDodgeTiming.PendingSuccessDelta = successDelta;
-            LocalDodgeTiming.PendingSuccessInterval = successInterval;
-        } else {
-            SetDodgeFeedback(now, performedDirection, successDelta, successInterval);
-        }
+        // A successful dodge immediately replaces any earlier denial.
+        SetDodgeFeedback(now, performedDirection, successDelta, successInterval);
+        LocalDodgeTiming.Timing.bTapEarly = false;
         if (direction != DCLICK_Done) {
             LocalDodgeTiming.Timing.ReadyAt = 0.0;
         }
         LocalDodgeTiming.LastTapDirection = DCLICK_None;
     } else if (!bNewPawn && movementPress != DCLICK_None && bCanDodge) {
-        ObserveDodgeDenial(now, dilation, movementPress, direction, previousReadyAt, bDoubleTap);
-    }
-    if (LocalDodgeTiming.PendingSuccessDirection != 0
-        && now - LocalDodgeTiming.Timing.EventAt
-            >= class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
-        SetDodgeFeedback(now, LocalDodgeTiming.PendingSuccessDirection,
-            LocalDodgeTiming.PendingSuccessDelta, LocalDodgeTiming.PendingSuccessInterval);
+        ObserveDodgeDenial(now, movementPress, direction, bDoubleTap);
     }
     LocalDodgeTiming.PreviousDirection = direction;
+    LocalDodgeTiming.PreviousPawnDirection = performedDirection;
     LocalDodgeTiming.ReadyDirections = availableDirections;
     LocalDodgeTiming.bWasFalling = pawn.Physics == PHYS_Falling;
 
@@ -1484,16 +1751,15 @@ private simulated function PlayerInput FindDodgeMovementInput(PlayerController p
 {
     local PlayerInput input;
 
-    if (LocalDodgeTiming.MovementInput != none
-        && LocalDodgeTiming.MovementInput.Outer == player) {
-        return LocalDodgeTiming.MovementInput;
+    if (DodgeMovementInput != none && DodgeMovementInput.Outer == player) {
+        return DodgeMovementInput;
     }
-    if (now >= LocalDodgeTiming.NextInputLookupAt) {
-        LocalDodgeTiming.NextInputLookupAt = now + 0.5;
+    if (now >= NextDodgeInputLookupAt) {
+        NextDodgeInputLookupAt = now + 0.5;
         // PlayerController keeps its PlayerInput reference private.
         foreach AllObjects(class'PlayerInput', input) {
             if (input.Outer == player) {
-                LocalDodgeTiming.MovementInput = input;
+                DodgeMovementInput = input;
                 return input;
             }
         }
@@ -1541,18 +1807,13 @@ private simulated function Actor.EDoubleClickDir ReadDodgeMovementPress(PlayerIn
 
 private simulated function ObserveDodgeDenial(
     float now,
-    float dilation,
     Actor.EDoubleClickDir movementPress,
     Actor.EDoubleClickDir direction,
-    float previousReadyAt,
     bool bDoubleTap)
 {
-    if (bDoubleTap && (direction == DCLICK_Done || LocalDodgeTiming.PreviousDirection == DCLICK_Done)) {
-        if (direction == DCLICK_Done) {
-            previousReadyAt = LocalDodgeTiming.Timing.ReadyAt;
-        }
+    if (bDoubleTap && direction == DCLICK_Done) {
         SetDodgeFeedback(now, movementPress,
-            FMin(-0.001, (now - previousReadyAt)/dilation));
+            FMin(-0.001, now - LocalDodgeTiming.Timing.ReadyAt));
     } else if ((bDoubleTap && direction == DCLICK_Active)
         || (LocalDodgeTiming.bWasFalling && LocalDodgeTiming.PreviousDirection == movementPress)) {
         // A dodge is still active or the engine tried a wall dodge without producing one.
@@ -1566,7 +1827,6 @@ private simulated function SetDodgeFeedback(float now, byte direction, float del
     LocalDodgeTiming.Timing.EventDirection = direction;
     LocalDodgeTiming.Timing.Delta = delta;
     LocalDodgeTiming.Timing.Interval = interval;
-    LocalDodgeTiming.PendingSuccessDirection = 0;
 }
 
 private simulated function bool BuildDodgeNetworkUpdate(
