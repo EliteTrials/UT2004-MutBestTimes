@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 782;
+const BTServerBuildRevision             = 784;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -5929,7 +5929,34 @@ private function LiftPlayer(PlayerController player)
     }
 }
 
+final function ReportSlowWork(string operation, float elapsed)
+{
+    if (elapsed >= 1.0) {
+        Warn("Slow" @ operation @ "on" @ CurrentMapName @ "took" @ elapsed @ "seconds.");
+    }
+}
+
 final private function bool SubmitPlayerTime(
+    PlayerController player,
+    BTClient_ClientReplication client,
+    BTClient_LevelReplication myLevel,
+    float playTime,
+    optional int xp,
+    optional out byte bNewTopRecord,
+    optional float previousLeadTime,
+    optional BTStructs.sPlayerReference roundPlayer )
+{
+    local float elapsed;
+    local bool submitted;
+
+    Clock(elapsed);
+    submitted = SubmitPlayerTimeInternal(player, client, myLevel, playTime, xp, bNewTopRecord, previousLeadTime, roundPlayer);
+    UnClock(elapsed);
+    ReportSlowWork("record submission (time " $ playTime $ ")", elapsed);
+    return submitted;
+}
+
+final private function bool SubmitPlayerTimeInternal(
     PlayerController player,
     BTClient_ClientReplication client,
     BTClient_LevelReplication myLevel,
@@ -5951,6 +5978,7 @@ final private function bool SubmitPlayerTime(
     local int mapIndex;
     local name mapAchievementId;
     local bool bRoundContributor;
+    local float elapsed;
 
     bRoundContributor = roundPlayer.PlayerId > 0;
     if (bRoundContributor && player == none) {
@@ -6115,7 +6143,10 @@ final private function bool SubmitPlayerTime(
             if (bFirstRecord) {
                 previousSlot = -1;
             }
+            Clock(elapsed);
             Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
+            UnClock(elapsed);
+            ReportSlowWork("ranking update", elapsed);
             newSoloRecord.Points = Ranks.GetPointsForTime(mapIndex, playTime);
             client.SoloRank = playerRecordIndex + 1;
         }
@@ -6123,7 +6154,10 @@ final private function bool SubmitPlayerTime(
             PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
             AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
         }
+        Clock(elapsed);
         Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+        UnClock(elapsed);
+        ReportSlowWork("medal award", elapsed);
         ghostEventId = class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
             AwardMapAchievement(player, mapAchievementId);
@@ -6289,6 +6323,7 @@ private function bool SubmitDisconnectedPlayerTime(
     local byte oldMedals;
     local float previousRecordTime, oldTopTime, finishDiff;
     local name mapAchievementId;
+    local float elapsed;
 
     mapIndex = myLevel.MapIndex;
     playerIndex = contributor.PlayerIndex;
@@ -6358,13 +6393,19 @@ private function bool SubmitDisconnectedPlayerTime(
         if (bFirstRecord) {
             previousSlot = -1;
         }
+        Clock(elapsed);
         Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
+        UnClock(elapsed);
+        ReportSlowWork("ranking update", elapsed);
     }
     if (bFirstRecord) {
         PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
         AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
     }
+    Clock(elapsed);
     Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+    UnClock(elapsed);
+    ReportSlowWork("medal award", elapsed);
     class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
         AwardMapAchievementForPlayerIndex(playerIndex, mapAchievementId);
@@ -6497,6 +6538,7 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
     local BTServer_RecentRecordsData.sLostRecord record;
     local int i, playerId, count;
     local float newLeadTime;
+    local float elapsed;
 
     if (previousLeadTime <= 0.0) {
         return;
@@ -6506,6 +6548,8 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
     if (newLeadTime >= previousLeadTime) {
         return;
     }
+
+    Clock(elapsed);
 
     // Read the final table so teammates who set the new best stay in first place.
     count = RDat.Rec[mapIndex].PSRL.Length;
@@ -6532,6 +6576,8 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
         }
         ++i;
     }
+    UnClock(elapsed);
+    ReportSlowWork("displaced lead processing", elapsed);
 }
 
 private function QueryRecentTopRecords(out array<string> records, int limit)
@@ -7673,7 +7719,9 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     local BTClient_LevelReplication levelRep, clientLevel;
     local bool bWeeklyTrial;
     local BTServer_VotingHandler voting;
+    local float elapsed;
 
+    Clock(elapsed);
     voting = BTServer_VotingHandler(Level.Game.VotingHandler);
     if (voting != none) {
         voting.NotifyMapVoteMapChanged(mapIndex);
@@ -7720,6 +7768,8 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
             rep.RecordsPRI.ClientClearRecordRanks(); // Clients will request new ranks by themselves.
         }
     }
+    UnClock(elapsed);
+    ReportSlowWork("level and record replication", elapsed);
 }
 
 final function float GetAverageRecordTime(int recordSlot)
@@ -7833,6 +7883,9 @@ private function LockData()
 
 final function bool SaveRecords()
 {
+    local float elapsed;
+    local bool saved;
+
     if (LevelActivityTracker != none && !Level.bLevelChange) {
         LevelActivityTracker.FlushActive();
     }
@@ -7840,16 +7893,27 @@ final function bool SaveRecords()
         RDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
     }
 
-    return RDatManager.Save();
+    Clock(elapsed);
+    saved = RDatManager.Save();
+    UnClock(elapsed);
+    ReportSlowWork("records package save", elapsed);
+    return saved;
 }
 
 final function bool SavePlayers()
 {
+    local float elapsed;
+    local bool saved;
+
     if (PDat.RankingsDataStamp == "") {
         PDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
     }
 
-    return PDatManager.Save();
+    Clock(elapsed);
+    saved = PDatManager.Save();
+    UnClock(elapsed);
+    ReportSlowWork("players package save", elapsed);
+    return saved;
 }
 
 final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap, optional bool bServerTravel)

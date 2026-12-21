@@ -38,6 +38,7 @@ final function InstallMarkers( optional bool replaceOld )
 {
     local BTGhostPlayback playback;
     local BTClient_GhostMarker marker;
+    local float elapsed;
 
     if( !BT.bAddGhostTimerPaths || !BT.bSoloMap )
         return;
@@ -54,7 +55,11 @@ final function InstallMarkers( optional bool replaceOld )
             }
         }
     }
+
+    Clock(elapsed);
     AddMarkers();
+    UnClock(elapsed);
+    BT.ReportSlowWork("ghost marker installation", elapsed);
 }
 
 const MinimumRequiredGhostFrames = 10;

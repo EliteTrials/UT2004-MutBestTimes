@@ -961,10 +961,18 @@ final function bool SaveCompletedGhost(
     local int i;
     local string packageName;
     local BTGhostPlayback playback;
+    local float saveTime;
+    local bool bSaved;
 
     // Use the package the data object actually belongs to, even if the naming option changed mid-save.
     packageName = string(ghostInfo.Data.Outer.Name);
-    if (!Level.Game.SavePackage(packageName)) {
+    Clock(saveTime);
+    bSaved = Level.Game.SavePackage(packageName);
+    UnClock(saveTime);
+    if (saveTime >= 1.0) {
+        Warn("Slow ghost package save for" @ ghostInfo.MapName @ "took" @ saveTime @ "seconds.");
+    }
+    if (!bSaved) {
         Warn("Could not write the completed ghost for" @ ghostInfo.MapName);
         return false;
     }
