@@ -12,12 +12,19 @@ var() const string GhostDataPackagePrefix;
 var() const class<BTGhostData> GhostDataClass;
 var() const class<BTGhostPlayback> GhostPlaybackClass;
 
-// The ghosts that we are currently playing, if a ghost is missing from this array, then it will be deleted from the package on the next save.
+// Active playback is independent of locally retained packages.
 var array<BTGhostPlayback> Ghosts, CustomGhosts;
 var BTGhostSaver Saver;
 var private transient bool bQuickStartPrepared;
 
 var private MutBestTimes BT;
+
+struct PendingPlayback
+{
+    var string MapName, Guid;
+    var int Stamp, Millis, Attempts;
+};
+var private array<PendingPlayback> PendingGhosts;
 
 event PreBeginPlay()
 {
@@ -62,19 +69,31 @@ private function BTGhostData LoadOrMigrateGhostData(
     local string packageName, legacyPackageName;
     local BTGhostData ghostData, legacyGhostData;
     local int recordIndex;
-    local bool bNeedsSave;
+    local bool bNeedsSave, bDynamic;
 
     knownGhostRank = 0;
     packageName = GetPackageNameFor(mapName, playerGuid);
     ghostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, packageName);
+    // Native downloads arrive after GameInfo builds its saved-game manifest.
+    // Read through the package loader without rewriting the downloaded file.
+    if (ghostData == none && !bForSave) {
+        ghostData = BTGhostData(DynamicLoadObject(packageName $ "." $ GHOST_OBJECT_NAME, GhostDataClass, true));
+        bDynamic = ghostData != none;
+        if (bDynamic && (!(ghostData.PLID ~= playerGuid) || !(ghostData.MapName ~= mapName)))
+            return none;
+    }
     if (ghostData != none) {
-        if (ghostData.PLID == "" || ghostData.PLID == playerGuid) {
-            if ((ghostData.PlayerId > 0 && ghostData.PlayerId != playerId)
-                || (ghostData.MapId > 0 && ghostData.MapId != mapId)
-                || (ghostData.MapName != "" && ghostData.MapName != mapName)) {
+        if (ghostData.PLID == "" || ghostData.PLID ~= playerGuid) {
+            // Numeric IDs are local to the originating server. Only rely on them
+            // for legacy recordings without a stable player or map identity.
+            if ((ghostData.PLID == "" && ghostData.PlayerId > 0 && ghostData.PlayerId != playerId)
+                || (ghostData.MapName == "" && ghostData.MapId > 0 && ghostData.MapId != mapId)
+                || (ghostData.MapName != "" && !(ghostData.MapName ~= mapName))) {
                 Warn("Ghost identity mismatch in" @ packageName);
                 return none;
             }
+            if (!bForSave && ghostData.PlayerRecordTime <= 0.0)
+                return none;
             bNeedsSave = ghostData.UpgradeData();
             if (ghostData.PLID != playerGuid || ghostData.GhostId == "" || ghostData.GhostId ~= playerGuid
                 || ghostData.PlayerId != playerId || ghostData.MapId != mapId || ghostData.MapName != mapName) {
@@ -98,7 +117,7 @@ private function BTGhostData LoadOrMigrateGhostData(
                     bNeedsSave = true;
                 }
             }
-            if (bNeedsSave && !bForSave && !Level.Game.SavePackage(packageName)) {
+            if (bNeedsSave && !bForSave && !bDynamic && !Level.Game.SavePackage(packageName)) {
                 Warn("Could not persist updated ghost metadata in" @ packageName);
             }
             return ghostData;
@@ -114,7 +133,8 @@ private function BTGhostData LoadOrMigrateGhostData(
 
     legacyPackageName = GhostDataPackagePrefix $ mapName $ "_" $ playerGuid;
     legacyGhostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, legacyPackageName);
-    if (legacyGhostData == none
+    if (legacyGhostData == none || (!bForSave && legacyGhostData.PlayerRecordTime <= 0.0)
+        || (legacyGhostData.MapName != "" && !(legacyGhostData.MapName ~= mapName))
         || (legacyGhostData.PLID != "" && !(legacyGhostData.PLID == playerGuid))) {
         return none;
     }
@@ -236,7 +256,14 @@ private function ConvertGhosts( BTClient_LevelReplication myLevel, string packag
         if (ghostData == none || ghostData.GetMoveCount() == 0 || ghostData.PLID == "")
             continue;
 
+        playerIndex = BT.PDat.FindPlayerByID(ghostData.PLID);
+        if ((ghostData.MapName != "" && !(ghostData.MapName ~= mapName))
+            || !MatchesRun(ghostData, myLevel.MapIndex, playerIndex + 1))
+            continue;
+
         newPackageName = GetPackageNameFor( mapName, ghostData.PLID );
+        if (Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, newPackageName) != none)
+            continue;
         newGhostData = Level.Game.CreateDataObject( class'BTGhostData', GHOST_OBJECT_NAME, newPackageName );
         newGhostData.CopyRecordingFrom(ghostData);
         newGhostData.PlayerRecordTime = ghostData.PlayerRecordTime;
@@ -251,27 +278,19 @@ private function ConvertGhosts( BTClient_LevelReplication myLevel, string packag
         newGhostData.MapName = mapName;
         newGhostData.UpgradeData();
 
-        playerIndex = BT.PDat.FindPlayerByID(newGhostData.PLID);
-        if (playerIndex != -1) {
-            newGhostData.PlayerId = playerIndex + 1;
-            recordIndex = BT.RDat.FindRecordSlot(myLevel.MapIndex, playerIndex+1);
-            knownGhostRank = recordIndex + 1;
-            if (recordIndex < 0) {
-                knownGhostRank = -1;
-            }
-            if (recordIndex != -1) {
-                SetGhostRecordMetadata(newGhostData, myLevel.MapIndex, recordIndex);
-                BT.RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].Flags | 0x08/*RFLAG_GHOST*/;
-
-                Level.Game.SavePackage( newPackageName );
-                isDirty = true;
-            }
+        newGhostData.PlayerId = playerIndex + 1;
+        recordIndex = BT.RDat.FindRecordSlot(myLevel.MapIndex, playerIndex+1);
+        knownGhostRank = recordIndex + 1;
+        SetGhostRecordMetadata(newGhostData, myLevel.MapIndex, recordIndex);
+        if (Level.Game.SavePackage(newPackageName)) {
+            BT.RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[myLevel.MapIndex].PSRL[recordIndex].Flags | 0x08;
+            isDirty = true;
             AddGhost(CreateGhostPlayback(newGhostData, mapName, myLevel.MapIndex, false, false, knownGhostRank));
         }
     }
 
     if (isDirty) {
-        Level.Game.DeletePackage( packageName );
+        // The source may also contain historical runs skipped above.
         BT.SaveRecords();
     }
 }
@@ -333,6 +352,75 @@ final function SpawnGhosts(BTClient_LevelReplication myLevel, array<string> play
     }
 }
 
+private function bool ShouldPlay(int board, int slot)
+{
+    return slot >= 0 && slot < MaxGhosts && !Level.bLevelChange
+        && ((BT.MRI.MapLevel != none && BT.MRI.MapLevel.MapIndex == board) || HasLevelOccupants(board));
+}
+
+// The file can become visible to the package loader a few ticks after the native transfer.
+final function OnGhostRestored(int board, int slot)
+{
+    local PendingPlayback item;
+    local int i;
+
+    if (!ShouldPlay(board, slot))
+        return;
+    item.MapName = BT.RDat.Rec[board].TMN;
+    item.Guid = BT.PDat.Player[BT.RDat.Rec[board].PSRL[slot].PLs - 1].PLID;
+    item.Stamp = BT.RDat.Rec[board].PSRL[slot].RecordedAt;
+    item.Millis = Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0);
+    for (i = 0; i < PendingGhosts.Length; ++i) {
+        if (PendingGhosts[i].MapName ~= item.MapName && PendingGhosts[i].Guid ~= item.Guid) {
+            PendingGhosts[i] = item;
+            return;
+        }
+    }
+    PendingGhosts[PendingGhosts.Length] = item;
+    if (PendingGhosts.Length == 1)
+        SetTimer(0.25, true);
+}
+
+event Timer()
+{
+    local int i;
+
+    for (i = PendingGhosts.Length - 1; i >= 0; --i) {
+        if (TryPlayRestored(PendingGhosts[i]) || ++PendingGhosts[i].Attempts >= 20)
+            PendingGhosts.Remove(i, 1);
+    }
+    if (PendingGhosts.Length == 0)
+        SetTimer(0, false);
+}
+
+// Re-resolve mutable indices. A replacement or deletion cancels a pending start.
+private function bool TryPlayRestored(PendingPlayback item)
+{
+    local int i, board, slot, playerId;
+    local BTGhostData data;
+
+    board = BT.RDat.FindRecord(item.MapName);
+    playerId = BT.FindPlayerId(item.Guid);
+    if (board < 0 || playerId <= 0)
+        return true;
+    slot = BT.RDat.FindRecordSlot(board, playerId);
+    if (!ShouldPlay(board, slot) || BT.RDat.Rec[board].PSRL[slot].RecordedAt != item.Stamp
+        || Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) != item.Millis)
+        return true;
+    for (i = 0; i < Ghosts.Length; ++i) {
+        if (Ghosts[i] != none && Ghosts[i].GhostMapName ~= item.MapName && Ghosts[i].GhostPlayerId == playerId)
+            return true;
+    }
+    data = GetGhostData(item.MapName, item.Guid, false, playerId, board + 1);
+    if (data == none)
+        return false;
+    if (data.GetMoveCount() > 0 && data.UsedGhostFPS > 0) {
+        SqueezeGhosts(true);
+        AddGhost(CreateGhostPlayback(data, item.MapName, board, true, false, slot + 1));
+    }
+    return true;
+}
+
 private function bool HasLevelOccupants(int mapIndex, optional Controller leaving)
 {
     local Controller other;
@@ -392,7 +480,8 @@ private function bool MapHasGhosts( string mapName )
 
 private function AddGhost( BTGhostPlayback playback )
 {
-    Ghosts[Ghosts.Length] = playback;
+    if (playback != none)
+        Ghosts[Ghosts.Length] = playback;
 }
 
 final function PrepareForQuickStart()
@@ -447,6 +536,8 @@ private function BTGhostPlayback CreateGhostPlayback(
         playerId = BT.FindPlayerId(data.PLID);
     }
 
+    if (!MatchesRun(data, mapIndex, playerId))
+        return none;
     playback = Spawn( GhostPlaybackClass, Owner );
     if (playback == none) {
         return none;
@@ -491,7 +582,34 @@ private function BTGhostPlayback CreateGhostPlayback(
     return playback;
 }
 
-/** Returns an active BTGhostData object or will load one when not found. */
+static final function bool MatchesRecording(float seconds, int recorded, float best, int stamp, bool remote)
+{
+    local int difference;
+
+    if (seconds <= 0 || best <= 0)
+        return false;
+    difference = Round(seconds * 1000.0) - Round(best * 1000.0);
+    if (stamp == 0 || recorded == 0)
+        return difference == 0;
+    // Legacy remote submissions rounded to hundredths. Require the exact date.
+    return recorded == stamp && (difference == 0 || (remote && Abs(difference) <= 5));
+}
+
+private function bool MatchesRun(BTGhostData data, int mapIndex, int playerId)
+{
+    local int slot;
+
+    if (data == none || mapIndex < 0 || mapIndex >= BT.RDat.Rec.Length
+        || playerId <= 0 || playerId > BT.PDat.Player.Length
+        || !(BT.PDat.Player[playerId - 1].PLID ~= data.PLID))
+        return false;
+    slot = BT.RDat.FindRecordSlot(mapIndex, playerId);
+    if (slot < 0)
+        return false;
+    return MatchesRecording(data.PlayerRecordTime, data.RecordDate, BT.RDat.Rec[mapIndex].PSRL[slot].SRT,
+        BT.RDat.Rec[mapIndex].PSRL[slot].RecordedAt, BT.RDat.Rec[mapIndex].PSRL[slot].ForeignServerId != 0);
+}
+
 final function BTGhostData GetGhostData(
     string mapName,
     string playerGuid,
@@ -506,7 +624,15 @@ final function BTGhostData GetGhostData(
     local BTGhostPlayback playback;
     local string ghostPackageName;
 
+    if (playerId == 0) {
+        playerId = BT.FindPlayerId(playerGuid);
+    }
+    if (mapId == 0) {
+        mapId = BT.RDat.FindRecord(mapName) + 1;
+    }
     resolvedPlayerId = playerId;
+    if (!bNew && (mapId <= 0 || mapId > BT.RDat.Rec.Length || playerId <= 0 || BT.RDat.FindRecordSlot(mapId - 1, playerId) < 0))
+        return none;
     knownGhostRank = 0;
     ghostPackageName = GetPackageNameFor(mapName, playerGuid);
     for (i = 0; i < Ghosts.Length + CustomGhosts.Length; ++i) {
@@ -517,19 +643,16 @@ final function BTGhostData GetGhostData(
         }
         if (playback != none && playback.GhostPackageName == ghostPackageName
             && playback.GhostData != none && playback.GhostData.PLID == playerGuid) {
+            if (!bNew && !MatchesRun(playback.GhostData, mapId - 1, playerId))
+                return none;
             resolvedPlayerId = playback.GhostData.PlayerId;
             return playback.GhostData;
         }
     }
 
-    if (playerId == 0) {
-        playerId = BT.FindPlayerId(playerGuid);
-    }
-    if (mapId == 0) {
-        mapId = BT.RDat.FindRecord(mapName) + 1;
-    }
-    resolvedPlayerId = playerId;
     ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, bNew, loadedGhostRank);
+    if (!bNew && !MatchesRun(ghostData, mapId - 1, playerId))
+        return none;
     knownGhostRank = loadedGhostRank;
     if (bNew) {
         if (ghostData == none) {
@@ -604,14 +727,6 @@ private function BTGhostData CreateGhostData(string mapName, string playerGuid, 
     return data;
 }
 
-final function bool DeleteGhostsPackage(string mapName, string playerGuid)
-{
-    local string ghostPackageName;
-
-    ghostPackageName = GetPackageNameFor(mapName, playerGuid);
-    return Level.Game.DeletePackage( ghostPackageName );
-}
-
 // Note: CustomGhosts array doesn't require updates because such ghosts are non spectatable!
 final function UpdateGhostsName( int playerIndex, string newName )
 {
@@ -634,34 +749,24 @@ final function UpdateGhostsName( int playerIndex, string newName )
     }
 }
 
-final function ClearGhostsData( string mapName, optional bool bCurrentMap )
+// Keep packages available to pending archive uploads. A file alone never grants playback.
+final function RetirePlayback(string mapName, optional int playerId)
 {
     local int i;
-    local string ghostPackageName;
-    local Manifest manifest;
 
-    BT.FullLog( "Deleting all ghost data files for" @ mapName );
-    if( bCurrentMap )
-    {
-        for( i = 0; i < Ghosts.Length; ++ i )
-        {
-            if( Ghosts[i].GhostMapName != mapName )
-            {
-                continue;
-            }
-
+    for (i = Ghosts.Length - 1; i >= 0; --i) {
+        if (Ghosts[i] != none && Ghosts[i].GhostMapName ~= mapName
+            && (playerId == 0 || Ghosts[i].GhostPlayerId == playerId)) {
             Ghosts[i].Destroy();
-            Ghosts.Remove( i --, 1 );
+            Ghosts.Remove(i, 1);
         }
     }
-
-    manifest = Level.Game.GetSavedGames();
-    if (manifest != none) {
-        ghostPackageName = GetPackageNameFor( mapName );
-        for (i = 0; i < manifest.ManifestEntries.Length; ++ i) {
-            if (Left(manifest.ManifestEntries[i], Len(ghostPackageName)) ~= ghostPackageName) {
-                Level.Game.DeletePackage( manifest.ManifestEntries[i] );
-            }
+    for (i = CustomGhosts.Length - 1; i >= 0; --i) {
+        if (CustomGhosts[i] != none && CustomGhosts[i].GhostMapName ~= mapName
+            && (playerId == 0 || CustomGhosts[i].GhostPlayerId == playerId)) {
+            RestoreWatchView(CustomGhosts[i]);
+            CustomGhosts[i].Destroy();
+            CustomGhosts.Remove(i, 1);
         }
     }
 }
@@ -944,8 +1049,12 @@ final function int FindCurrentGhostRecord(BTGhostSaver.sGhostInfo ghostInfo, out
 
     mapIndex = ghostInfo.MapIndex;
     playerId = ghostInfo.PlayerIndex + 1;
+    if (mapIndex < 0 || mapIndex >= BT.RDat.Rec.Length || !(BT.RDat.Rec[mapIndex].TMN ~= ghostInfo.MapName))
+        return -1;
     recordIndex = BT.RDat.FindRecordSlot(mapIndex, playerId);
-    if (recordIndex < 0 || BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT != ghostInfo.RecordTime) {
+    if (recordIndex < 0 || BT.RDat.Rec[mapIndex].PSRL[recordIndex].SRT != ghostInfo.RecordTime
+        || (BT.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt != 0
+            && BT.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt != ghostInfo.RecordDate)) {
         return -1;
     }
 
@@ -981,6 +1090,8 @@ final function bool SaveCompletedGhost(
         BT.GhostSync.QueueSaved(ghostInfo.RecordEvent, packageName $ ".uvx");
 
     BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags | 0x08;
+    if (!bLeavingMap && Level.NetMode == NM_DedicatedServer)
+        BT.RDatManager.ScheduleSave();
     if (!bLeavingMap) {
         BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
     }
@@ -1029,6 +1140,7 @@ private function ClearMissingGhostFlag(int mapIndex, int playerId)
     recordIndex = BT.RDat.FindRecordSlot(mapIndex, playerId);
     if (recordIndex >= 0 && (BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0) {
         BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & ~0x08;
+        BT.RDatManager.ScheduleSave();
         BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
         BT.UpdateLevelReplicationState(mapIndex);
     }

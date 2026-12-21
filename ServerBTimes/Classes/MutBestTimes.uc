@@ -4168,6 +4168,14 @@ final function bool HasSharedRecords(int mapIndex)
 }
 
 // Note: Deletes all data belonging to @mapIndex, including its ghosts.
+private function ReportDeletionSave(PlayerController sender)
+{
+    if (RDatManager.FlushRecords(false))
+        sender.ClientMessage("Deletion saved locally.");
+    else
+        sender.ClientMessage("Deletion pending local save. Retrying in 30 seconds.");
+}
+
 final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 {
     local BTClient_LevelReplication levelRep;
@@ -4186,7 +4194,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     if( GhostManager != none )
     {
-        GhostManager.ClearGhostsData( mapName );
+        GhostManager.RetirePlayback(mapName);
     }
 
     if (cleanUpOnly) {
@@ -4224,8 +4232,6 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional bool fromBackend )
 {
     local int recordIndex, rankCacheId;
-    local string playerGuid, mapName;
-    local bool hasGhost;
 
     recordIndex = RDat.FindRecordByPlayerIndex( mapIndex, playerIndex );
     if( recordIndex == -1 )
@@ -4235,7 +4241,6 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional 
 
     if (!fromBackend && RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId != 0)
         return false;
-    hasGhost = (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/* RFLAG_GHOST */) != 0;
     if (!fromBackend && RecordOutbox != none)
         RecordOutbox.QueueDeletion(mapIndex, recordIndex + 1);
     // Note: Notification must be instigated while we still have the record item.
@@ -4257,14 +4262,8 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional 
     RDatManager.MarkDirty();
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
-    if( !fromBackend && GhostManager != none && hasGhost)
-    {
-        playerGuid = PDat.Player[playerIndex].PLID;
-        mapName = RDat.Rec[mapIndex].TMN;
-        if (GhostManager.DeleteGhostsPackage(mapName, playerGuid)) {
-            // LOG?
-        }
-    }
+    if (GhostManager != none)
+        GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
 
     // Update map's points cache if the deleted record was influencing the map's difficulty rating.
     if( Ranks != none )
@@ -4617,7 +4616,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             NotifyMapVoteProgressChanged();
 
             UpdateLevelReplicationState( UsedSlot );
-            sender.ClientMessage( class'HUD'.default.GoldColor $ "Deleted record! Modifications have not been saved yet, don't forget to save before exiting the server!" );
+            ReportDeletionSave(sender);
             break;
 
         case "deletetoprecord":
@@ -4657,7 +4656,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             if( DeletePlayerRecord( j, i ) )
             {
                 AddHistory( PDat.Player[i].PLName $ "'s record was deleted on map" @ RDat.Rec[j].TMN @ "by admin" @ sender.GetHumanReadableName() );
-                sender.ClientMessage( class'HUD'.default.GoldColor $ PDat.Player[i].PLName @ "'s record on" @ RDat.Rec[j].TMN @ "was successfully deleted! However the modifications have not been saved yet, make sure to save before exiting the server!" );
+                ReportDeletionSave(sender);
             }
             else
             {
@@ -4726,6 +4725,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 AddHistory( "Record"@RDat.Rec[i].TMN @ "was deleted by" @ Class'HUD'.default.GoldColor $ sender.GetHumanReadableName() );
                 sender.ClientMessage( Class'HUD'.default.GoldColor $ "Erased" @ params[0] );
                 DeleteRecordBySlot( i );
+                ReportDeletionSave(sender);
             }
             else
             {
@@ -5862,6 +5862,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
 
     if (isDirty) {
         RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
+        RDatManager.PersistFinish();
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 
@@ -6121,6 +6122,8 @@ final private function bool SubmitPlayerTimeInternal(
     if( hasImprovised )
     {
         // Remove player's old time.
+        if (GhostManager != none)
+            GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
         newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
         // This time has its own recording. The saver sets the flag after the package is written.
         newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
@@ -6378,6 +6381,8 @@ private function bool SubmitDisconnectedPlayerTime(
         PDat.AddExperience(self, playerIndex, EXP_ImprovedRecord + numObjectives);
     }
 
+    if (GhostManager != none)
+        GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
     newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
     newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
     newSoloRecord.RecordedAt = GetCurrentTimestamp();
@@ -6512,6 +6517,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
 
     if (isDirty) {
         RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
+        RDatManager.PersistFinish();
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 

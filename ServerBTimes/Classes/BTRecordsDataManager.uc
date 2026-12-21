@@ -18,6 +18,43 @@ final function BTServer_RecordsData Init()
     return RDat;
 }
 
+// A local session can disappear without travel or logout. Dedicated servers
+// coalesce finishes on a fixed deadline so continuous play cannot defer the save.
+final function PersistFinish()
+{
+    if (Level.NetMode == NM_DedicatedServer) {
+        ScheduleSave();
+        return;
+    }
+    FlushRecords(true);
+}
+
+final function ScheduleSave()
+{
+    if (TimerRate == 0)
+        SetTimer(5.0, false);
+}
+
+event Timer()
+{
+    FlushRecords(false);
+}
+
+final function bool FlushRecords(bool drainGhosts)
+{
+    SetTimer(0, false);
+    if (drainGhosts && BT.GhostManager != none && BT.GhostManager.Saver != none)
+        BT.GhostManager.Saver.FlushSaveQueue();
+
+    // Record slots refer to player IDs. Persist new players first.
+    if (BT.SavePlayers() && BT.SaveRecords())
+        return true;
+
+    Warn("Failed to persist Trials players or records. Retrying in 30 seconds.");
+    SetTimer(30.0, false);
+    return false;
+}
+
 final function GetTopPlayerGuids(int mapIndex, out array<string> outPlayerGuids)
 {
     local int i;

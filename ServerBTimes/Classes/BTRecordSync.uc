@@ -779,6 +779,7 @@ private final function bool ApplyChange(string line)
     if (removing)
     {
         if (slot >= 0 && BT.RDat.Rec[board].PSRL[slot].ForeignServerId == origin
+            && (stamp == 0 || BT.RDat.Rec[board].PSRL[slot].RecordedAt == stamp)
             && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms)
         {
             if (!BT.DeletePlayerRecord(board, player, true))

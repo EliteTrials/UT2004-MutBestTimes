@@ -102,13 +102,18 @@ private final function CompleteRestore(string reply)
     local int board, slot;
     local string fileName;
     bt = MutBestTimes(Owner);
-    if ((reply == "restored" || reply == "present") && CurrentRun(board, slot, fileName)
-        && (bt.RDat.Rec[board].PSRL[slot].Flags & 8) == 0)
+    if ((reply == "restored" || reply == "present") && CurrentRun(board, slot, fileName))
     {
-        bt.RDat.Rec[board].PSRL[slot].Flags = bt.RDat.Rec[board].PSRL[slot].Flags | 8;
-        bt.RDatManager.MarkDirty();
-        bt.RefreshRecentRecordGhost(board, slot);
-        bt.UpdateLevelReplicationState(board);
+        if ((bt.RDat.Rec[board].PSRL[slot].Flags & 8) == 0)
+        {
+            bt.RDat.Rec[board].PSRL[slot].Flags = bt.RDat.Rec[board].PSRL[slot].Flags | 8;
+            bt.RDatManager.MarkDirty();
+            bt.RDatManager.ScheduleSave();
+            bt.RefreshRecentRecordGhost(board, slot);
+            bt.UpdateLevelReplicationState(board);
+        }
+        if (bt.GhostManager != none)
+            bt.GhostManager.OnGhostRestored(board, slot);
     }
     LastStatus = "Ghost" @ reply @ "for" @ Restores[0].BoardName @ "history" @ Restores[0].History;
     Restores.Remove(0, 1);
