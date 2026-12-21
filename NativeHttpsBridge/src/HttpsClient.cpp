@@ -20,11 +20,31 @@ constexpr size_t MaxBody = 2048;
 constexpr size_t MaxReply = 2048;
 constexpr size_t MaxJobs = 32;
 
+// Only the ghost endpoint may use cleartext, and only on a numeric loopback port.
+bool localGhostUrl(const std::string& url) {
+    const std::string prefix = "http://127.0.0.1:";
+    const std::string path = "/trials/discord/game/ghost";
+    if (url.compare(0, prefix.size(), prefix) != 0) return false;
+    const auto slash = url.find('/', prefix.size());
+    if (slash == std::string::npos || url.substr(slash) != path) return false;
+    const auto port = url.substr(prefix.size(), slash - prefix.size());
+    if (port.empty() || port.size() > 5) return false;
+    unsigned value = 0;
+    for (unsigned char c : port) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + c - '0';
+    }
+    return value >= 1 && value <= 65535;
+}
+
 bool validRequest(const std::string& url, const std::string& body, const std::string& key) {
-    if (url.size() > 512 || url.compare(0, 8, "https://") != 0 ||
+    const bool local = localGhostUrl(url);
+    if (url.size() > 512 || (!local && url.compare(0, 8, "https://") != 0) ||
         body.size() > MaxBody || key.size() != 64) return false;
     for (unsigned char c : key) if (!std::isxdigit(c)) return false;
     for (unsigned char c : body) if (c < 32 || c > 126) return false;
+    if (local) return body == "upload" || body == "download" || body.rfind("stage|", 0) == 0
+        || body.rfind("send|", 0) == 0 || body.rfind("restore|", 0) == 0;
     const size_t slash = url.find('/', 8);
     if (slash == std::string::npos || slash == 8) return false;
     for (size_t i = 8; i < slash; ++i) {
@@ -36,7 +56,7 @@ bool validRequest(const std::string& url, const std::string& body, const std::st
     if (path.compare(0, prefix.size(), prefix) != 0) return false;
     const std::string op = path.substr(prefix.size());
     return op == "challenge" || op == "redeem" || op == "restore" ||
-        op == "cancel" || op == "status" || op == "confirm" || op == "record" ||
+        op == "cancel" || op == "status" || op == "confirm" || op == "record" || op == "identity" ||
         (op == "ghost" && (body == "upload" || body == "download" ||
           body.rfind("stage|", 0) == 0 || body.rfind("send|", 0) == 0 || body.rfind("restore|", 0) == 0));
 }
@@ -111,9 +131,9 @@ long perform(Job& job, const std::string& url, const std::string& body, const st
         SETOPT(CURLOPT_FOLLOWLOCATION, 0L);
         SETOPT(CURLOPT_PROXY, "");
 #if LIBCURL_VERSION_NUM >= 0x075500
-        SETOPT(CURLOPT_PROTOCOLS_STR, "https");
+        SETOPT(CURLOPT_PROTOCOLS_STR, localGhostUrl(url) ? "http" : "https");
 #else
-        SETOPT(CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
+        SETOPT(CURLOPT_PROTOCOLS, static_cast<long>(localGhostUrl(url) ? CURLPROTO_HTTP : CURLPROTO_HTTPS));
 #endif
         SETOPT(CURLOPT_CONNECTTIMEOUT_MS, 5000L);
         SETOPT(CURLOPT_TIMEOUT_MS, 10000L);

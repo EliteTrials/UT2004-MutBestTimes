@@ -90,11 +90,23 @@ static final function bool IsConfigured()
             && Left(GetHost(), 8) == "https://" && Right(GetHost(), 1) != "/";
 
     port = Mid(GetHost(), 17);
+    // Direct CakePHP access is allowed only on loopback. The legacy relay
+    // continues to use the bare loopback address and port.
+    if (Right(port, Len("/trials/discord/game")) == "/trials/discord/game")
+        port = Left(port, Len(port) - Len("/trials/discord/game"));
 
     return class'BTDiscordAuth'.static.IsHex(GetApiKey(), 64)
         && Left(GetHost(), 17) == "http://127.0.0.1:"
         && class'BTDiscordAuth'.static.IsDigits(port)
         && int(port) >= 1 && int(port) <= 65535;
+}
+
+// Ghost transfers use the native bridge even for a local CakePHP instance.
+// A legacy relay address has no ghost endpoint.
+static final function bool CanTransferGhosts()
+{
+    return IsConfigured() && (UseNativeHttps()
+        || Right(GetHost(), Len("/trials/discord/game")) == "/trials/discord/game");
 }
 
 // The bridge accepts ASCII form data only. Escape UTF-8 bytes before sending.

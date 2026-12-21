@@ -34,14 +34,14 @@ private final function string Target()
 private final function bool CanSubmit()
 {
     return class'BTOnlineService'.default.bSubmitRecords && class'BTOnlineService'.default.bUploadGhosts
-        && class'BTOnlineService'.static.IsConfigured() && class'BTOnlineService'.static.UseNativeHttps()
+        && class'BTOnlineService'.static.CanTransferGhosts()
         && class'BTOnlineService'.default.RecordServerKey != "";
 }
 
 final function bool CanRestore()
 {
-    return class'BTOnlineService'.default.bDownloadGhosts && class'BTOnlineService'.static.IsConfigured()
-        && class'BTOnlineService'.static.UseNativeHttps() && class'BTOnlineService'.default.RecordServerKey != ""
+    return class'BTOnlineService'.default.bDownloadGhosts && class'BTOnlineService'.static.CanTransferGhosts()
+        && class'BTOnlineService'.default.RecordServerKey != ""
         && (Restores.Length == 0 || RestoreDestination == Target());
 }
 
@@ -264,10 +264,10 @@ final function Command(PlayerController sender, string action)
         sender.ClientMessage("Usage: mutate BTGhostSync upload|download|status|stop|retry");
         return;
     }
-    if (!class'BTOnlineService'.static.IsConfigured() || !class'BTOnlineService'.static.UseNativeHttps()
+    if (!class'BTOnlineService'.static.CanTransferGhosts()
         || class'BTOnlineService'.default.RecordServerKey == "")
     {
-        sender.ClientMessage("Configure native HTTPS and server-specific credentials in BTOnlineService.");
+        sender.ClientMessage("Configure the Trials endpoint and server-specific credentials in BTOnlineService.");
         return;
     }
     Handle = StartRequest(Locs(action));

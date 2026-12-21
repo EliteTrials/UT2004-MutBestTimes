@@ -81,6 +81,10 @@ Configure TRIALS_GHOST_ROOT and TRIALS_RECORD_KEYS on the backend, then sync rec
 Deploy the Trials backend with live event support before updating the game server.
 With native HTTPS, server-specific credentials, bSubmitRecords=True and bUploadGhosts=True
 (the default), every newly saved record ghost queues automatically. No initial scan is needed.
+For local CakePHP testing, the rebuilt bridge also accepts the ghost endpoint at
+`http://127.0.0.1:<port>/trials/discord/game` with `bUseNativeHttps=False`.
+Cleartext remains restricted to that loopback ghost endpoint. Install the updated native
+library and `ServerBTimes.u` together, then restart the game server.
 Set bUploadGhosts=False in [ServerBTimes.BTOnlineService] to keep uploads manual.
 
 The saver preserves the UVX as a hidden .bt-run-*.pending file using a hard link, falling back

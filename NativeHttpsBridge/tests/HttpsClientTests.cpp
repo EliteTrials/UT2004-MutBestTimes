@@ -55,11 +55,18 @@ int main(int argc, char** argv) {
         return std::string(reply) == "http|200|confirmed" ? 0 : 11;
     }
     if (client.begin("http://127.0.0.1/trials/discord/game/challenge", "", key) ||
+        client.begin("http://127.0.0.1:8765/trials/discord/game/record", "", key) ||
+        client.begin("http://127.0.0.1.evil:8765/trials/discord/game/ghost", "download", key) ||
+        client.begin("http://127.0.0.1:65536/trials/discord/game/ghost", "download", key) ||
+        client.begin("http://127.0.0.1:8765/trials/discord/game/ghost?x=1", "download", key) ||
         client.begin("https://user@localhost/trials/discord/game/challenge", "", key) ||
         client.begin(url + "?x=1", "", key) ||
         client.begin(url, "", "bad") ||
         client.begin(url, "bad\r\nheader", key) ||
         client.poll(0) != "error|Invalid request handle.") return 1;
+    int local = client.begin("http://127.0.0.1:1/trials/discord/game/ghost", "download", key);
+    if (!local) return 14;
+    client.cancel(local);
     int handle = client.begin(url, "guid=abc", key);
     if (!handle) return 2;
     std::string result = waitFor(client, handle);
