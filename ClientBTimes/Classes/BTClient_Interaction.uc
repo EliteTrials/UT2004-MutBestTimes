@@ -1138,9 +1138,9 @@ private function float RenderDodgeTiming(
     if (labelOpacity > 0.0) {
         // The first dodge has no previous cooldown interval. Show its timing instead.
         if (BTConfig.bShowDodgeInterval && timing.Interval > 0.0 && timing.Delta >= 0.0) {
-            timingText = FormatTimeCompact(timing.Interval, true);
+            timingText = FormatTimeCompact(BTConfig.GetMetricTime(timing.Interval, player.Level), true);
         } else {
-            timingText = FormatTimeCompact(Abs(timing.Delta), true);
+            timingText = FormatTimeCompact(BTConfig.GetMetricTime(Abs(timing.Delta), player.Level), true);
         }
 
         labelTint = tint;
@@ -1153,7 +1153,7 @@ private function float RenderDodgeTiming(
 
     // Click feedback has its own slot so it can remain visible alongside the dodge result.
     if (clickLabelOpacity > 0.0) {
-        clickText = FormatTimeCompact(Abs(timing.TapDelta), true);
+        clickText = FormatTimeCompact(BTConfig.GetMetricTime(Abs(timing.TapDelta), player.Level), true);
         if (timing.bTapTimingEarly) {
             clickTint = #0xF5AE5BFF;
         } else {
@@ -1318,10 +1318,10 @@ private function RenderJumpTiming(Canvas C, PlayerController player)
         markerX += markerWidth + 4.0*scale;
         if (jumpCount == 2) {
             markerX += (DrawMovementTimingText(C, FormatTimeCompact(
-                secondDuration, true, true), markerX,
+                BTConfig.GetMetricTime(secondDuration, player.Level), true, true), markerX,
                 y, hudScale, 2.0*scale, tint, opacity*splitSlide) + 8.0*scale)*splitSlide;
         }
-        DrawMovementTimingText(C, FormatTimeCompact(duration, true, true), markerX,
+        DrawMovementTimingText(C, FormatTimeCompact(BTConfig.GetMetricTime(duration, player.Level), true, true), markerX,
             y, hudScale, 2.0*scale, tint, opacity);
     }
 
@@ -1464,6 +1464,7 @@ private function RenderWeaponCooldown(Canvas C, PlayerController player)
             deniedUntil = eventAt + 0.25;
         }
     }
+    timingDelta = BTConfig.GetMetricTime(timingDelta, player.Level);
     if (viewedPawn != player.Pawn || eventAt >= 0.0) {
         labelOpacity = FClamp(1.0 - (now - eventAt), 0.0, 1.0);
     }

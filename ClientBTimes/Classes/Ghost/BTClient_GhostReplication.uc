@@ -8,6 +8,8 @@ var private transient Actor.EPhysics LastPhysics;
 var private transient string LastWeaponClass;
 var private transient class<Weapon> FireWeaponClass;
 var private transient float NextWallSample, LastSampleAt, WallReadySince[4];
+var private transient float DodgeCooldownStartedAt;
+var private transient bool bHasDodgeCooldownStart;
 
 event Tick(float deltaTime);
 
@@ -38,6 +40,7 @@ simulated final function UpdateReplayMetrics(BTClient_Ghost ghost, bool bTrackWa
         LastFireSerial = fireSerial;
         LastPhysics = replayPose;
         NextWallSample = 0.0;
+        bHasDodgeCooldownStart = false;
         SpectatorDodgeTiming = emptyDodge;
         SpectatorFireTiming = emptyFire;
         return;
@@ -50,14 +53,18 @@ simulated final function UpdateReplayMetrics(BTClient_Ghost ghost, bool bTrackWa
         SpectatorDodgeTiming.ReadyAt = 0.0;
         SpectatorDodgeTiming.EventAt = now;
         SpectatorDodgeTiming.EventDirection = dodgeDirection;
-        SpectatorDodgeTiming.Delta = ghost.ReplayDodgeDelta/dilation;
-        SpectatorDodgeTiming.Interval = ghost.ReplayDodgeInterval/dilation;
+        SpectatorDodgeTiming.Delta = ghost.ReplayDodgeDelta;
+        SpectatorDodgeTiming.Interval = 0.0;
+        if (bHasDodgeCooldownStart) {
+            SpectatorDodgeTiming.Interval = FMax(0.0, now - DodgeCooldownStartedAt);
+        }
+        bHasDodgeCooldownStart = false;
         directionIndex = int(dodgeDirection) - 1;
         if (LastPhysics == PHYS_Falling && ghost.ReplayDodgeDelta == 0.0) {
             // Older replays only store measured delay for ground dodges.
             if (directionIndex >= 0 && directionIndex < ArrayCount(WallReadySince)
                 && (SpectatorDodgeTiming.WallDirections & (1 << directionIndex)) != 0) {
-                SpectatorDodgeTiming.Delta = (now - WallReadySince[directionIndex])/dilation;
+                SpectatorDodgeTiming.Delta = now - WallReadySince[directionIndex];
             } else {
                 SpectatorDodgeTiming.EventDirection = 0;
             }
@@ -65,6 +72,8 @@ simulated final function UpdateReplayMetrics(BTClient_Ghost ghost, bool bTrackWa
         SpectatorDodgeTiming.WallDirections = 0;
     } else if (LastPhysics == PHYS_Falling && replayPose != PHYS_Falling && SpectatorDodgeTiming.bDodgeInProgress) {
         SpectatorDodgeTiming.bDodgeInProgress = false;
+        DodgeCooldownStartedAt = now;
+        bHasDodgeCooldownStart = true;
         SpectatorDodgeTiming.ReadyAt = now + dilation*class'BTClient_DodgeTiming'.default.DodgeLockout
             /class'BTClient_DodgeTiming'.default.DodgeInputRate;
     }

@@ -1154,7 +1154,7 @@ final simulated function ObserveLocalFirePress(PlayerController player, byte key
         timeLeft = mode.NextFireTime - player.Level.TimeSeconds - mode.PreFireTime;
         if (timeLeft > 0.0) {
             LocalFireTiming.EventAt = player.Level.TimeSeconds;
-            LocalFireTiming.Delta = -timeLeft/player.Level.TimeDilation;
+            LocalFireTiming.Delta = -timeLeft;
             LocalFireTiming.DeniedUntil = LocalFireTiming.EventAt + 0.25;
         }
     }
@@ -1209,7 +1209,7 @@ private simulated function TrackLocalFireTiming(PlayerController player)
                 LocalFireTiming.bShow = true;
             }
         } else if (bFired) {
-            LocalFireTiming.Delta = FMax(0.0, now - LocalFireTiming.Modes[i].ReadyAt)/player.Level.TimeDilation;
+            LocalFireTiming.Delta = FMax(0.0, now - LocalFireTiming.Modes[i].ReadyAt);
             LocalFireTiming.EventAt = now;
             LocalFireTiming.Modes[i].ReadyAt = FMax(now, deadline);
             LocalFireTiming.Modes[i].CooldownLength = FMax(deadline - now, 0.01);

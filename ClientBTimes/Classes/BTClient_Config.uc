@@ -60,6 +60,7 @@ var() globalconfig
     bDisplaySpeed,
     bDisplaySpeedZUnit,
     bDisplaySpeedDeltas,
+    bDisplayGameClockTimers,
     bDisplayJumpTiming,
     bShowDoubleJumpWindow,
     bDisplayLandingDistance,
@@ -91,6 +92,15 @@ var() globalconfig
     StoreFilter;
 
 var private BTClient_Config _ConfigInstance;
+
+// HUD metrics can use game seconds or seconds with the current dilation removed.
+final function float GetMetricTime(float gameSeconds, LevelInfo level)
+{
+    if (bDisplayGameClockTimers) {
+        return gameSeconds;
+    }
+    return gameSeconds/FMax(0.01, level.TimeDilation);
+}
 
 // Thanks to .:..:
 final static function BTClient_Config FindSavedData()
@@ -236,6 +246,7 @@ final function ResetSavedData()
     bDisplaySpeed                   = default.bDisplaySpeed;
     bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
     bDisplaySpeedDeltas             = default.bDisplaySpeedDeltas;
+    bDisplayGameClockTimers         = default.bDisplayGameClockTimers;
     bDisplayJumpTiming              = default.bDisplayJumpTiming;
     bShowDoubleJumpWindow           = default.bShowDoubleJumpWindow;
     bDisplayLandingDistance         = default.bDisplayLandingDistance;
@@ -286,6 +297,7 @@ defaultproperties
     bDisplaySpeed=false
     bDisplaySpeedZUnit=false
     bDisplaySpeedDeltas=true
+    bDisplayGameClockTimers=false
     bDisplayJumpTiming=true
     bShowDoubleJumpWindow=true
     bDisplayLandingDistance=false

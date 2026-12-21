@@ -237,7 +237,7 @@ final function Update(
             GroundedSince = now;
         } else if (!bGrounded) {
             if (action == SA_Jump && bWasGrounded && GroundedSince >= 0.0 && config.bDisplayJumpTiming) {
-                AppendMeasurement(LandingMetrics, SA_LandToJump, Round(1000.0*(now - GroundedSince)/dilation), now);
+                AppendMeasurement(LandingMetrics, SA_LandToJump, Round(1000.0*(now - GroundedSince)), now);
             }
             GroundedSince = -1.0;
         }
@@ -268,7 +268,7 @@ final function Update(
 
         if (config.bDisplayJumpTiming || config.bDisplayLandingDistance) {
             if (currentPhysics == PHYS_Falling || bTrackingFlight) {
-                UpdateFlight(currentPhysics, displacement, action, bGrounded, bWasGrounded, now, elapsedStep/dilation, config.bDisplayLandingDistance);
+                UpdateFlight(currentPhysics, displacement, action, bGrounded, bWasGrounded, now, elapsedStep, config.bDisplayLandingDistance);
             }
         } else if (bTrackingFlight || LandedAt >= 0.0) {
             LandedAt = -1.0;
@@ -676,10 +676,10 @@ private function MeasureTiles(
         }
         if (measurements[i].Action == SA_LandToJump) {
             tiles[i].Text = class'BTClient_Interaction'.static.FormatTimeCompact(
-                value*0.001, true, true) $ "s";
+                config.GetMetricTime(value*0.001, SamplePawn.Level), true, true) $ "s";
         } else if (!bDelta && measurements[i].Action == SA_Landing) {
             tiles[i].Text @= "|" @ class'BTClient_Interaction'.static.FormatTimeCompact(
-                measurements[i].AirTime, true, true) $ "s";
+                config.GetMetricTime(measurements[i].AirTime, SamplePawn.Level), true, true) $ "s";
         }
         C.TextSize(tiles[i].Text, textWidth, tiles[i].TextHeight);
         width = iconSize + gap + textWidth + 2.0*padding;
