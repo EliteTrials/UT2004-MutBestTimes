@@ -4,6 +4,8 @@ Transforms the infamous Assault game mode of **Unreal Tournament 2004** into a h
 
 ## Features
 
+Designing a map? See the [Trials map guide](Docs/Trials-Map-Guide.md) for STR, RTR, GTR and optional LevelConfigManager setup.
+
 ### Leaderboards
 
 #### Top Players - All Time
