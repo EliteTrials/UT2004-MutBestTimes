@@ -187,11 +187,9 @@ protected function InitializeSoloSupreme()
 
     // Maps with zero(placeholder) objectives or more than one are considered hubs which are maps with multiple levels.
     isSupremeMap = Objectives.Length != 1;
-    if( isSupremeMap )
-    {
-        // We'll acquire them again soon. Doing this let us lose track of levels that have been removed from a map.
+    // A replacement package may have reverted to a single objective.
+    if (UsedSlot >= 0)
         RDat.Rec[UsedSlot].SubLevels.Length = 0;
-    }
     for( i = 0; i < Objectives.Length; ++ i )
     {
         myLevel = Spawn( class'BTClient_LevelReplication', Objectives[i] );

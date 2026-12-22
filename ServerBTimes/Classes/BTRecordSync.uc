@@ -13,6 +13,8 @@ var config bool bRunning, bPulling, bVersions, bActivity;
 var config int ActivityCursor, ActivityAdded, ActivitySkipped;
 var private int ActivityCount;
 var config string LastScannedFile;
+var config bool bTrustLegacyLevels;
+var config int LevelsQueued, LevelsSkipped;
 var private array<string> VersionFiles;
 var private bool bInventoryReady, bPublishLoaded;
 var config string LastSyncAt, LastCursor;
@@ -192,7 +194,7 @@ final function Command(PlayerController sender, string action)
         if (!bRunning && AutoEnabled())
             SetTimer(1.0, false);
     }
-    else if (action ~= "activity" || action ~= "versions" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    else if (action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
         {
@@ -211,7 +213,7 @@ final function Command(PlayerController sender, string action)
         }
         if (action ~= "rescan")
             Completed.Length = 0;
-        if ((action ~= "versions" || action ~= "activity") && !CanPublishVersions())
+        if ((action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
             return;
@@ -223,7 +225,10 @@ final function Command(PlayerController sender, string action)
             ActivityAdded = 0;
             ActivitySkipped = 0;
         }
-        bVersions = action ~= "versions";
+        bTrustLegacyLevels = action ~= "versionslegacy";
+        bVersions = action ~= "versions" || bTrustLegacyLevels;
+        LevelsQueued = 0;
+        LevelsSkipped = 0;
         bInventoryReady = false;
         LastScannedFile = "";
         bPulling = action ~= "pull";
@@ -245,7 +250,8 @@ final function Command(PlayerController sender, string action)
     }
     if (bVersions)
     {
-        sender.ClientMessage("Map version sync running=" $ bRunning @ "files=" $ BoardIndex $ "/" $ VersionFiles.Length @ "failed=" $ Failed);
+        sender.ClientMessage("Map version sync running=" $ bRunning @ "files=" $ BoardIndex $ "/" $ VersionFiles.Length @ "failed=" $ Failed
+            @ "sublevels queued=" $ LevelsQueued @ "skipped=" $ LevelsSkipped);
         return;
     }
     sender.ClientMessage("Record sync running=" $ bRunning @ "saved boards=" $ Completed.Length
@@ -474,7 +480,7 @@ private final function bool CanPublishVersions()
         && class'BTOnlineService'.default.RecordServerKey != "" && class'BTOnlineService'.static.IsConfigured();
 }
 
-private final function PublishVersion(string fileName, string digest)
+private final function bool PublishVersion(string fileName, string digest, optional string sublevel)
 {
     local int board;
     local string tierField;
@@ -485,7 +491,9 @@ private final function PublishVersion(string fileName, string digest)
     if (board >= 0)
         tierField = "&tier=" $ Clamp(Round(BT.RDat.Rec[board].MapTier * 100.0), 0, 99999)
             $ "&play_centihours=" $ Max(0, int(BT.RDat.Rec[board].PlayHours * 100.0));
-    BT.RecordOutbox.Enqueue("kind=map_version&server_key="
+    if (sublevel != "")
+        tierField = "&sublevel=" $ class'BTOnlineService'.static.EncodeField(sublevel, 200);
+    return BT.RecordOutbox.Enqueue("kind=map_version&server_key="
         $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
         $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
         $ "&mode=" $ ModeFor(fileName) $ "&map=" $ class'BTOnlineService'.static.EncodeField(fileName, 200)
@@ -525,6 +533,45 @@ private final function BuildInventory()
     bInventoryReady = true;
 }
 
+private final function PublishSavedLevels(string fileName, string digest)
+{
+    local int board, known, i, child;
+    local string savedHash, childName;
+
+    if (ModeFor(fileName) != "Solo")
+        return;
+    board = BT.RDat.AliasBoard(fileName, digest, known);
+    if (board < 0)
+        board = BT.RDat.FindRecord(fileName);
+    if (board < 0 && known == 0)
+        board = BT.RDat.FindRecord(BT.RDat.ModernName(fileName));
+    if (board < 0 || BT.RDat.Rec[board].SubLevels.Length == 0)
+        return;
+
+    savedHash = BT.RDat.VersionHash(board, BT.RDat.Rec[board].LastMapVersion);
+    if (!(savedHash ~= digest) && !(bTrustLegacyLevels && savedHash == "" && BT.RDat.Rec[board].LastMapVersion == 0))
+    {
+        LevelsSkipped += BT.RDat.Rec[board].SubLevels.Length;
+        Log("Skipped saved sublevels for" @ fileName @ "missing or changed package version", 'BTRecordSync');
+        return;
+    }
+
+    for (i = 0; i < BT.RDat.Rec[board].SubLevels.Length; ++i)
+    {
+        child = BT.RDat.Rec[board].SubLevels[i];
+        if (child < 0 || child >= BT.RDat.Rec.Length || child == board)
+        {
+            ++LevelsSkipped;
+            continue;
+        }
+        childName = BT.RDat.Rec[child].TMN;
+        if (childName != "" && !(childName ~= fileName) && PublishVersion(fileName, digest, childName))
+            ++LevelsQueued;
+        else
+            ++LevelsSkipped;
+    }
+}
+
 private final function ScanVersion()
 {
     local string fileName, digest;
@@ -537,11 +584,11 @@ private final function ScanVersion()
         BuildInventory();
     if (BoardIndex >= VersionFiles.Length)
     {
-        Pause("Map version scan finished. Files:" @ BoardIndex);
+        Pause("Map version scan finished. Files:" @ BoardIndex @ "sublevels queued=" $ LevelsQueued @ "skipped=" $ LevelsSkipped);
         return;
     }
 
-    // Only one disk hash and one outstanding write at a time. Replaying a checkpoint is safe.
+    // Only one disk hash and one outstanding package at a time. Replaying a checkpoint is safe.
     fileName = VersionFiles[BoardIndex++];
     digest = BT.ReadMapMD5(fileName);
     if (digest == "")
@@ -549,8 +596,10 @@ private final function ScanVersion()
         ++Failed;
         Log("Failed to hash" @ fileName, 'BTRecordSync');
     }
+    else if (PublishVersion(fileName, digest))
+        PublishSavedLevels(fileName, digest);
     else
-        PublishVersion(fileName, digest);
+        ++Failed;
     LastScannedFile = fileName;
     if (BoardIndex % 10 == 0)
         SaveConfig();
@@ -560,11 +609,21 @@ event Timer()
 {
     local int i, budget;
     local BoardState stateNow;
+    local BTClient_LevelReplication trial;
     if (bPublishLoaded)
     {
         bPublishLoaded = false;
         if (CanPublishVersions())
+        {
             PublishVersion(BT.PhysicalMapName, BT.CurrentMapMD5);
+            // Only the loaded package knows its objectives. Inventory scans reuse saved links.
+            if (ModeFor(BT.PhysicalMapName) == "Solo" && BT.MRI != none
+                && BT.MRI.BaseLevel != none && BT.MRI.BaseLevel.NextLevel != none)
+                for (trial = BT.MRI.BaseLevel; trial != none; trial = trial.NextLevel)
+                    if (trial.MapIndex >= 0 && trial.MapIndex < BT.RDat.Rec.Length
+                        && !(BT.RDat.Rec[trial.MapIndex].TMN ~= BT.CurrentMapName))
+                        PublishVersion(BT.PhysicalMapName, BT.CurrentMapMD5, BT.RDat.Rec[trial.MapIndex].TMN);
+        }
     }
     if (!bRunning)
     {

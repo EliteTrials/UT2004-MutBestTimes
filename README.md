@@ -141,6 +141,8 @@ For online renames, migrate the Trials plugin first and configure record submiss
 
 After applying the Trials migrations, configure `BTOnlineService` with `bSubmitRecords=True`, a stable `RecordServerKey` and its server-specific API key. Each map load publishes the physical name and file MD5. To inventory existing files as an admin, run `mutate BTRecordSync versions`. Check progress with `mutate BTRecordSync` or stop with `mutate BTRecordSync stop`.
 
+The version scan also queues saved Solo sublevels for matching installed package hashes, without loading maps or submitting times. Check the queued and skipped counts and the server log. If older saves have no recorded hash, use `mutate BTRecordSync versionslegacy` only if those installed files still match the saved layouts. This associates unversioned lists with the current files. Both commands skip known hash mismatches. Load changed hubs once to discover their new objectives.
+
 The scan hashes one installed map at a time and waits for pending online writes. It checkpoints every ten files for map travel. It covers STR-, GTR-, RTR-, AS-Solo-, AS-Group- and generic AS- maps with a known local board or RTR equivalent. Run again after changing files. The backend keeps the last observed version per physical name. Removing a file does not erase its last observation. This operation never assigns versions to old times or sends Discord notifications.
 
 ## Credits
