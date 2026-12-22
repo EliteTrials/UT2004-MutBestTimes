@@ -59,6 +59,7 @@ struct sSoloRecord
 
     var deprecated int SRD[3]; // Deprecated day/month/year fields, read only during migration.
     var int RecordedAt;
+    var string GhostHistory; // Downloaded package identity. Empty for locally recorded ghosts.
     var int ForeignServerId; // Zero for a run owned by this server.
     var int MapVersion; // One-based index into the owning board. Zero means unknown.
 
@@ -501,6 +502,7 @@ final function MergeDataFrom(
                     Rec[mapIdx].PSRL[recIdx].SRT = other.Rec[i].PSRL[j].SRT;
                     Rec[mapIdx].PSRL[recIdx].MapVersion = InternVersion(mapIdx,
                         other.VersionHash(i, other.Rec[i].PSRL[j].MapVersion));
+                    Rec[mapIdx].PSRL[recIdx].GhostHistory = other.Rec[i].PSRL[j].GhostHistory;
                     Rec[mapIdx].PSRL[recIdx].ForeignServerId = other.Rec[i].PSRL[j].ForeignServerId;
                     Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;

@@ -53,6 +53,13 @@ static final function string PackageFor(string mapName, string playerGuid, bool 
     return Eval(playerGuid != "", packagePrefix $ mapName $ "_" $ playerGuid, packagePrefix $ mapName);
 }
 
+// A loaded UT package can remain locked and cached for the entire match.
+// Give each archived run an immutable package name independent of local saves.
+static final function string DownloadPackage(string history, string guid)
+{
+    return "BT_Run_" $ history $ "_" $ Locs(guid);
+}
+
 private function string FormatGhostName(string playerName)
 {
     return playerName $ GhostTag;
@@ -63,6 +70,7 @@ private function BTGhostData LoadOrMigrateGhostData(
     string playerGuid,
     int playerId,
     int mapId,
+    string history,
     bool bForSave,
     optional out int knownGhostRank)
 {
@@ -72,7 +80,10 @@ private function BTGhostData LoadOrMigrateGhostData(
     local bool bNeedsSave, bDynamic;
 
     knownGhostRank = 0;
-    packageName = GetPackageNameFor(mapName, playerGuid);
+    if (history != "")
+        packageName = DownloadPackage(history, playerGuid);
+    else
+        packageName = GetPackageNameFor(mapName, playerGuid);
     ghostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, packageName);
     // Native downloads arrive after GameInfo builds its saved-game manifest.
     // Read through the package loader without rewriting the downloaded file.
@@ -82,6 +93,8 @@ private function BTGhostData LoadOrMigrateGhostData(
         if (bDynamic && (!(ghostData.PLID ~= playerGuid) || !(ghostData.MapName ~= mapName)))
             return none;
     }
+    if (history != "" && (ghostData == none || !(ghostData.PLID ~= playerGuid) || !(ghostData.MapName ~= mapName)))
+        return none;
     if (ghostData != none) {
         if (ghostData.PLID == "" || ghostData.PLID ~= playerGuid) {
             // Numeric IDs are local to the originating server. Only rely on them
@@ -117,7 +130,7 @@ private function BTGhostData LoadOrMigrateGhostData(
                     bNeedsSave = true;
                 }
             }
-            if (bNeedsSave && !bForSave && !bDynamic && !Level.Game.SavePackage(packageName)) {
+            if (bNeedsSave && !bForSave && history == "" && !bDynamic && !Level.Game.SavePackage(packageName)) {
                 Warn("Could not persist updated ghost metadata in" @ packageName);
             }
             return ghostData;
@@ -543,7 +556,7 @@ private function BTGhostPlayback CreateGhostPlayback(
         return none;
     }
 
-    playback.GhostPackageName = GetPackageNameFor(mapName, data.PLID);
+    playback.GhostPackageName = string(data.Outer.Name);
     playback.GhostMapName = mapName;
     playback.GhostMapIndex = mapIndex;
     playback.GhostData = data;
@@ -619,7 +632,8 @@ final function BTGhostData GetGhostData(
     optional out int resolvedPlayerId,
     optional out int knownGhostRank)
 {
-    local int i, loadedGhostRank;
+    local int i, loadedGhostRank, slot;
+    local string history;
     local BTGhostData ghostData;
     local BTGhostPlayback playback;
     local string ghostPackageName;
@@ -631,17 +645,26 @@ final function BTGhostData GetGhostData(
         mapId = BT.RDat.FindRecord(mapName) + 1;
     }
     resolvedPlayerId = playerId;
-    if (!bNew && (mapId <= 0 || mapId > BT.RDat.Rec.Length || playerId <= 0 || BT.RDat.FindRecordSlot(mapId - 1, playerId) < 0))
-        return none;
+    if (!bNew) {
+        if (mapId <= 0 || mapId > BT.RDat.Rec.Length || playerId <= 0)
+            return none;
+        slot = BT.RDat.FindRecordSlot(mapId - 1, playerId);
+        if (slot < 0)
+            return none;
+        history = BT.RDat.Rec[mapId - 1].PSRL[slot].GhostHistory;
+    }
     knownGhostRank = 0;
-    ghostPackageName = GetPackageNameFor(mapName, playerGuid);
+    if (history != "")
+        ghostPackageName = DownloadPackage(history, playerGuid);
+    else
+        ghostPackageName = GetPackageNameFor(mapName, playerGuid);
     for (i = 0; i < Ghosts.Length + CustomGhosts.Length; ++i) {
         if (i < Ghosts.Length) {
             playback = Ghosts[i];
         } else {
             playback = CustomGhosts[i - Ghosts.Length];
         }
-        if (playback != none && playback.GhostPackageName == ghostPackageName
+        if (playback != none && playback.GhostPackageName ~= ghostPackageName
             && playback.GhostData != none && playback.GhostData.PLID == playerGuid) {
             if (!bNew && !MatchesRun(playback.GhostData, mapId - 1, playerId))
                 return none;
@@ -650,7 +673,7 @@ final function BTGhostData GetGhostData(
         }
     }
 
-    ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, bNew, loadedGhostRank);
+    ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, history, bNew, loadedGhostRank);
     if (!bNew && !MatchesRun(ghostData, mapId - 1, playerId))
         return none;
     knownGhostRank = loadedGhostRank;

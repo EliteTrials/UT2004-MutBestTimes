@@ -53,6 +53,26 @@ int main() {
         check(header == "get|9|524288");
         return source.substr(524288);
     };
+    // Interrupt a run-specific download, then resume without exposing partial data.
+    const std::string run = "restore|42|BT_Run_42_abc.uvx";
+    const auto part = "../Saves/.bt-" + digest + ".part";
+    int firstChunks = 0;
+    bool interrupted = true;
+    auto flaky = [&](const std::string& header, const std::string& bytes) -> std::string {
+        if (header == "get|9|0") ++firstChunks;
+        if (interrupted && header == "get|9|524288") throw std::runtime_error("offline");
+        return best(header, bytes);
+    };
+    check(restoreBest(run, flaky) == "error|offline");
+    check(fs::file_size(part) == 524288 && !fs::exists("../Saves/BT_Run_42_abc.uvx"));
+    interrupted = false;
+    check(restoreBest(run, flaky) == "restored" && firstChunks == 1 && !fs::exists(part));
+    check(restoreBest(run, flaky) == "present" && firstChunks == 1);
+    // A corrupted checkpoint must fail verification and be discarded before retry.
+    std::ofstream(part, std::ios::binary).write(std::string(524288, 'x').data(), 524288);
+    check(restoreBest("restore|42|BT_Repair.uvx", best) == "error|Ghost checksum mismatch");
+    check(!fs::exists(part) && !fs::exists("../Saves/BT_Repair.uvx"));
+    check(restoreBest("restore|42|BT_Repair.uvx", best) == "restored");
     check(restoreBest("restore|42|BT_Current.uvx", best) == "restored");
     check(restoreBest("restore|42|BT_Current.uvx", best) == "present");
     check(restoreBest("restore|43|BT_Deleted.uvx", best) == "absent");

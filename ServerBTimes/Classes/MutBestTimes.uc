@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 805;
+const BTServerBuildRevision             = 808;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -5308,6 +5308,7 @@ private function SetSoloRecordTime( PlayerController player, int mapIndex, int r
 {
     RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion = RDat.InternVersion(mapIndex, CurrentMapMD5);
     RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
+    RDat.Rec[mapIndex].PSRL[recordIndex].GhostHistory = "";
     RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId = 0;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
     RDat.RankingsDataStamp = "";
@@ -7954,6 +7955,8 @@ final function bool SaveRecords()
     saved = RDatManager.Save();
     UnClock(elapsed);
     ReportSlowWork("records package save", elapsed);
+    if (saved && GhostSync != none)
+        GhostSync.RecordsSaved();
     return saved;
 }
 

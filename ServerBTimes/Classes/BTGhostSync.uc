@@ -8,6 +8,8 @@ struct RestoreItem
 };
 
 var config array<RestoreItem> Restores;
+// Keep the recovery intent until the record package contains the new ghost link.
+var config array<RestoreItem> AwaitingSave;
 var config string RestoreDestination;
 var private bool bRestoring, bNewRestores;
 var config array<string> Pending;
@@ -22,8 +24,20 @@ var private PlayerController Requester;
 
 event PostBeginPlay()
 {
+    local int i;
+    for (i = 0; i < AwaitingSave.Length; ++i)
+        Restores[Restores.Length] = AwaitingSave[i];
+    AwaitingSave.Length = 0;
     if (Pending.Length > 0 || Restores.Length > 0)
         SetTimer(3.0, false);
+}
+
+final function RecordsSaved()
+{
+    if (AwaitingSave.Length == 0)
+        return;
+    AwaitingSave.Length = 0;
+    SaveConfig();
 }
 
 private final function string Target()
@@ -91,8 +105,7 @@ private final function bool CurrentRun(out int board, out int slot, out string f
     if (slot < 0 || Round(bt.RDat.Rec[board].PSRL[slot].SRT * 1000.0) != item.Millis
         || bt.RDat.Rec[board].PSRL[slot].RecordedAt != item.Stamp)
         return false;
-    fileName = class'BTGhostManager'.static.PackageFor(bt.RDat.Rec[board].TMN,
-        bt.PDat.Player[player].PLID, bt.bUseCompactGhostFormat) $ ".uvx";
+    fileName = class'BTGhostManager'.static.DownloadPackage(item.History, item.Guid) $ ".uvx";
     return true;
 }
 
@@ -104,8 +117,11 @@ private final function CompleteRestore(string reply)
     bt = MutBestTimes(Owner);
     if ((reply == "restored" || reply == "present") && CurrentRun(board, slot, fileName))
     {
-        if ((bt.RDat.Rec[board].PSRL[slot].Flags & 8) == 0)
+        if ((bt.RDat.Rec[board].PSRL[slot].Flags & 8) == 0
+            || bt.RDat.Rec[board].PSRL[slot].GhostHistory != Restores[0].History)
         {
+            AwaitingSave[AwaitingSave.Length] = Restores[0];
+            bt.RDat.Rec[board].PSRL[slot].GhostHistory = Restores[0].History;
             bt.RDat.Rec[board].PSRL[slot].Flags = bt.RDat.Rec[board].PSRL[slot].Flags | 8;
             bt.RDatManager.MarkDirty();
             bt.RDatManager.ScheduleSave();

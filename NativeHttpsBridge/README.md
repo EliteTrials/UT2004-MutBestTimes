@@ -112,10 +112,20 @@ Deploy the updated Trials plugin first, then replace the server packages and nat
 With native HTTPS and a server key configured, BTOnlineService defaults to bDownloadGhosts=True.
 Run `mutate BTRecordSync pull` to queue linked ghosts for incoming current personal bests.
 If a ghost arrives after its record, the next pull can pick it up. Pending restores survive map travel.
-Use `mutate BTGhostSync status` to check progress. Matching files are reused. Automatic pulls replace a slower replay only after the backend
-verifies the archived file for the same player and board. With automatic uploads enabled, an
-unknown local ghost is archived first. Otherwise unarchived files are kept. Equal, faster,
-unidentified and multi-object local replays are kept. Manual downloads never replace files.
+Use `mutate BTGhostSync status` to check progress. Automatic restores store each run as
+`BT_Run_<history-id>_<player-guid>.uvx` in Saves. A faster run can start during the same match
+even if UT2004 still has the previous recording open. Locally recorded and older downloaded
+files remain on disk. Allow space for them when sizing the server. Manual downloads never replace files.
+
+The current record selects the playback package. A deleted or superseded time is excluded from
+automatic restoration. Its history and archived bytes remain on the backend. A local save made
+before this change continues to use the original package name until a linked ghost is restored.
+
+Downloads resume at full chunk boundaries and are checked before publication. BTGhostSync.ini
+keeps pending restores through the next successful records database save. If the server exits
+after downloading a ghost but before that save, it checks the file again on startup and restores
+the link only if the run is still current. Preserve BTGhostSync.ini with the Saves directory.
+
 New record submissions use three fractional digits. Previously rounded times remain unchanged.
 
 ### Automatic record sync
