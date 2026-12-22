@@ -29,7 +29,7 @@ var automated GUIEditBox ItemsSearchBox;
 
 var private automated GUIButton LockerButton, AllItemsButton, UnequipButton, TransferCreditsButton;
 var private automated GUILabel EmptyItemsLabel, PreviewTitle;
-var private automated GUIScrollTextBox PreviewDetails;
+var private automated BTGUI_WrappedScrollTextBox PreviewDetails;
 var private automated GUIImage PreviewIcon;
 var private array<LockerSlot> Slots;
 var private int HoveredItemId;
@@ -927,7 +927,7 @@ defaultproperties
     End Object
     PreviewTitle=oPreviewTitle
 
-    Begin Object Class=GUIScrollTextBox Name=oPreviewDetails
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oPreviewDetails
         StyleName="NoBackground"
         WinLeft=0.015
         WinTop=0.657

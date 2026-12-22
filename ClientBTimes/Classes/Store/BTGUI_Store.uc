@@ -9,7 +9,7 @@ var automated GUIVertImageListBox lb_ItemsListBox;
 var automated GUIButton b_Buy, b_RedeemKey;
 var automated GUIImage i_ItemIcon;
 var automated BTGUI_SectionPanel sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
-var automated GUIScrollTextBox eb_ItemDescription;
+var automated BTGUI_WrappedScrollTextBox eb_ItemDescription;
 var automated BTGUI_CategoryTreeListBox CategoriesListBox;
 var automated GUILabel ItemsCountLabel;
 var automated GUIEditBox ItemsSearchBox;
@@ -690,7 +690,7 @@ defaultproperties
     End Object
     PreviewTitle=oPreviewTitle
 
-    Begin Object Class=GUIScrollTextBox Name=oItemDescription
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oItemDescription
         StyleName="NoBackground"
         WinHeight=0.19
         WinLeft=0.720
