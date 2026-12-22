@@ -81,9 +81,19 @@ static final function bool UseNativeHttps()
     return default.bUseNativeHttps;
 }
 
+static final function int GamePathLength(string host)
+{
+    if (Right(host, Len("/trials/discord/game")) == "/trials/discord/game")
+        return Len("/trials/discord/game");
+    if (Right(host, Len("/besttimes/discord/game")) == "/besttimes/discord/game")
+        return Len("/besttimes/discord/game");
+    return 0;
+}
+
 static final function bool IsConfigured()
 {
     local string port;
+    local int pathLength;
 
     if (UseNativeHttps())
         return class'BTDiscordAuth'.static.IsHex(GetApiKey(), 64)
@@ -92,8 +102,9 @@ static final function bool IsConfigured()
     port = Mid(GetHost(), 17);
     // Direct CakePHP access is allowed only on loopback. The legacy relay
     // continues to use the bare loopback address and port.
-    if (Right(port, Len("/trials/discord/game")) == "/trials/discord/game")
-        port = Left(port, Len(port) - Len("/trials/discord/game"));
+    pathLength = GamePathLength(port);
+    if (pathLength > 0)
+        port = Left(port, Len(port) - pathLength);
 
     return class'BTDiscordAuth'.static.IsHex(GetApiKey(), 64)
         && Left(GetHost(), 17) == "http://127.0.0.1:"
@@ -105,8 +116,7 @@ static final function bool IsConfigured()
 // A legacy relay address has no ghost endpoint.
 static final function bool CanTransferGhosts()
 {
-    return IsConfigured() && (UseNativeHttps()
-        || Right(GetHost(), Len("/trials/discord/game")) == "/trials/discord/game");
+    return IsConfigured() && (UseNativeHttps() || GamePathLength(GetHost()) > 0);
 }
 
 // The bridge accepts ASCII form data only. Escape UTF-8 bytes before sending.

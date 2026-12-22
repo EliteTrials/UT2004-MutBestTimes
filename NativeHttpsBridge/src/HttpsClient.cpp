@@ -23,7 +23,7 @@ constexpr size_t MaxJobs = 32;
 // Only the ghost endpoint may use cleartext, and only on a numeric loopback port.
 bool localGhostUrl(const std::string& url) {
     const std::string prefix = "http://127.0.0.1:";
-    const std::string path = "/trials/discord/game/ghost";
+    const std::string path = "/besttimes/discord/game/ghost";
     if (url.compare(0, prefix.size(), prefix) != 0) return false;
     const auto slash = url.find('/', prefix.size());
     if (slash == std::string::npos || url.substr(slash) != path) return false;
@@ -52,7 +52,7 @@ bool validRequest(const std::string& url, const std::string& body, const std::st
         if (!std::isalnum(c) && c != '.' && c != '-' && c != ':') return false;
     }
     const std::string path = url.substr(slash);
-    const std::string prefix = "/trials/discord/game/";
+    const std::string prefix = "/besttimes/discord/game/";
     if (path.compare(0, prefix.size(), prefix) != 0) return false;
     const std::string op = path.substr(prefix.size());
     return op == "challenge" || op == "redeem" || op == "restore" ||

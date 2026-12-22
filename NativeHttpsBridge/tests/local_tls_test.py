@@ -88,7 +88,7 @@ def main():
                     status, response = 200, b'{"stored":123}'
                 self.send_response(status)
                 if status == 302:
-                    self.send_header("Location", "/trials/discord/game/status")
+                    self.send_header("Location", "/besttimes/discord/game/status")
                 self.send_header("Content-Length", str(len(response) + 2))
                 self.end_headers()
                 self.wfile.write(response + b"\r\n")
@@ -103,7 +103,7 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            base = f"https://localhost:{server.server_port}/trials/discord/game"
+            base = f"https://localhost:{server.server_port}/besttimes/discord/game"
             env = os.environ.copy()
             env["BT_HTTPS_CA_BUNDLE"] = str(cert)
             subprocess.run([executable, base, "trusted"], env=env, check=True)

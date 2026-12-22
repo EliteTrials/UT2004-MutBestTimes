@@ -18,7 +18,7 @@ static std::string waitFor(HttpsClient& client, int handle) {
 int main(int argc, char** argv) {
     HttpsClient client;
     const std::string key(64, 'a');
-    const std::string url = "https://127.0.0.1:1/trials/discord/game/challenge";
+    const std::string url = "https://127.0.0.1:1/besttimes/discord/game/challenge";
     if (argc == 3) {
         std::string base = argv[1], mode = argv[2];
         if (mode == "media") {
@@ -54,17 +54,17 @@ int main(int argc, char** argv) {
         }
         return std::string(reply) == "http|200|confirmed" ? 0 : 11;
     }
-    if (client.begin("http://127.0.0.1/trials/discord/game/challenge", "", key) ||
-        client.begin("http://127.0.0.1:8765/trials/discord/game/record", "", key) ||
-        client.begin("http://127.0.0.1.evil:8765/trials/discord/game/ghost", "download", key) ||
-        client.begin("http://127.0.0.1:65536/trials/discord/game/ghost", "download", key) ||
-        client.begin("http://127.0.0.1:8765/trials/discord/game/ghost?x=1", "download", key) ||
-        client.begin("https://user@localhost/trials/discord/game/challenge", "", key) ||
+    if (client.begin("http://127.0.0.1/besttimes/discord/game/challenge", "", key) ||
+        client.begin("http://127.0.0.1:8765/besttimes/discord/game/record", "", key) ||
+        client.begin("http://127.0.0.1.evil:8765/besttimes/discord/game/ghost", "download", key) ||
+        client.begin("http://127.0.0.1:65536/besttimes/discord/game/ghost", "download", key) ||
+        client.begin("http://127.0.0.1:8765/besttimes/discord/game/ghost?x=1", "download", key) ||
+        client.begin("https://user@localhost/besttimes/discord/game/challenge", "", key) ||
         client.begin(url + "?x=1", "", key) ||
         client.begin(url, "", "bad") ||
         client.begin(url, "bad\r\nheader", key) ||
         client.poll(0) != "error|Invalid request handle.") return 1;
-    int local = client.begin("http://127.0.0.1:1/trials/discord/game/ghost", "download", key);
+    int local = client.begin("http://127.0.0.1:1/besttimes/discord/game/ghost", "download", key);
     if (!local) return 14;
     client.cancel(local);
     int handle = client.begin(url, "guid=abc", key);
