@@ -2,6 +2,8 @@
 
 Build your map in UnrealEd using the Assault game type. BestTimes uses the map prefix, objectives and, for Group Trials, the group manager to select the mode.
 
+The top views below are example layouts and are not to scale. Teal marks show starts and routes, gold diamonds show objectives, and blue outlines show walls.
+
 | Mode | Filename example | Layout |
 | --- | --- | --- |
 | STR · Solo Trials | `STR-TrainingRun.ut2` | One finish objective. Players can run the course independently and retry. |
@@ -25,11 +27,17 @@ Install the package before testing. Enable MutBestTimes as well if you want to t
 
 ## STR · Solo Trials
 
+![Top-down example of a solo course with one start and one finish](Diagrams/STR-top.svg)
+
 Use one objective for the finish. Keep the route short enough to repeat comfortably and ensure one player can complete it alone. A solo finish lets players try again without ending everyone else's run. BestTimes also detects single-objective maps as Solo, so use multiple objectives for RTR.
 
 For several separate courses in one map, see [Solo maps with multiple levels](Solo-Supreme-Maps.md). BestTimes calls this a Supreme map and uses the objective and start tags to identify each course.
 
+![Top-down Supreme hub and separate courses](Diagrams/Supreme-top.svg)
+
 ## RTR · Regular Trials
+
+![Top-down example of three connected rooms with objectives in order](Diagrams/RTR-top.svg)
 
 Place two or more objectives and build a route that makes their order clear. Set **DefensePriority** on the objectives to reflect the intended Assault order, with higher priorities first. Connect each objective to its own trigger or interaction and make later objectives inaccessible until the earlier steps are complete. Finish with the final objective at the exit.
 
@@ -42,6 +50,10 @@ Place **Trigger_ASRoundEnd** from `UT2k4Assault` anywhere in the map. Give it a 
 When triggered in stock Assault, the actor ends the round for the attackers. BestTimes replaces the objective Event with `BT_SOLORECORD` when initializing Solo and Group levels, allowing individual or group finishes without ending everyone else's round. Test the map with the intended game mode and mods.
 
 ## GTR · Group Trials
+
+![Top-down example of a group splitting between two pads and regrouping at the finish](Diagrams/GTR-top.svg)
+
+In this example, the two pads represent linked group volumes that can complete a shared task before the group reaches the finish.
 
 Install TrialGroup in `System` and load `TrialGroup.u` in UnrealEd with `obj load file=TrialGroup.u`. Then place these actors from its package.
 

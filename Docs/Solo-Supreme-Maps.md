@@ -2,6 +2,10 @@
 
 BestTimes calls a Solo map with multiple playable levels a **Supreme** map. Players spawn in a hub, choose a level, and set a separate time on each level. Everything lives in one map file.
 
+![Top-down Supreme layout showing an untagged hub start, three level pods and separate courses with matching start and objective tags](Diagrams/Supreme-top.svg)
+
+The purple dotted lines represent travel through the generated level pods. Each course has its own PlayerStart and finish with the same tag. The layout is an example and is not to scale.
+
 ## Set up the map
 
 1. Save the map with a Solo prefix, such as `STR-TrainingHub` or `AS-Solo-TrainingHub`.

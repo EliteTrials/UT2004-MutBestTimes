@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" role="img" aria-labelledby="title desc">
+  <title id="title">Solo Trials top view</title>
+  <desc id="desc">One player follows a winding course from a PlayerStart to a single finish objective.</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#233e52" stroke-width="1"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#55dfd2"/></marker>
+  </defs>
+  <rect width="800" height="300" rx="8" fill="#0c1b29"/>
+  <rect width="800" height="300" rx="8" fill="url(#grid)"/>
+  <path d="M32 98H190V48H465V98H768V238H465V188H190V238H32Z" fill="#183449" stroke="#76a5bf" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M286 48V89H332V48M361 188V153H405V188" fill="#0c1b29" stroke="#76a5bf" stroke-width="3"/>
+  <path d="M94 165H153V140H237L268 116H420L444 140H564L595 165H700" fill="none" stroke="#55dfd2" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#arrow)"/>
+  <circle cx="94" cy="165" r="10" fill="#55dfd2" stroke="#0c1b29" stroke-width="2"/>
+  <path d="M700 151L714 165L700 179L686 165Z" fill="#f5c45c" stroke="#0c1b29" stroke-width="2"/>
+  <g font-family="Arial, sans-serif" font-size="16" fill="#e6f2fa" text-anchor="middle">
+    <text x="94" y="213">PlayerStart</text><text x="326" y="137">Course</text><text x="700" y="213">Finish</text>
+  </g>
+  <text x="24" y="278" font-family="Arial, sans-serif" font-size="14" fill="#a8c6da">TOP VIEW · Dashed line shows the run</text>
+</svg>

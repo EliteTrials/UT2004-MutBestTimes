@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 370" role="img" aria-labelledby="title desc">
+  <title id="title">Group Trials top view</title>
+  <desc id="desc">A group splits between two pads, completes a shared task, and reunites at the GroupObjective.</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#233e52" stroke-width="1"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#55dfd2"/></marker>
+  </defs>
+  <rect width="800" height="370" rx="8" fill="#0c1b29"/>
+  <rect width="800" height="370" rx="8" fill="url(#grid)"/>
+  <path d="M28 117H170V86H236V34H492V86H552V117H606V86H772V254H606V223H552V254H492V306H236V254H170V223H28Z" fill="#183449" stroke="#76a5bf" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M236 137H492V203H236Z" fill="#0c1b29" stroke="#76a5bf" stroke-width="3"/>
+  <g fill="none" stroke="#55dfd2" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#arrow)">
+    <path d="M76 170H145L216 83H350"/><path d="M76 170H145L216 257H350"/>
+    <path d="M420 83H504L554 170H630"/><path d="M420 257H504L554 170H630"/>
+    <path d="M630 170H715"/>
+  </g>
+  <g fill="#55dfd2" stroke="#0c1b29" stroke-width="2"><circle cx="68" cy="161" r="9"/><circle cx="88" cy="179" r="9"/></g>
+  <g fill="#317b86" stroke="#55dfd2" stroke-width="2"><rect x="350" y="60" width="70" height="46" rx="3"/><rect x="350" y="234" width="70" height="46" rx="3"/></g>
+  <path d="M715 156L729 170L715 184L701 170Z" fill="#f5c45c" stroke="#0c1b29" stroke-width="2"/>
+  <g font-family="Arial, sans-serif" font-size="16" fill="#e6f2fa" text-anchor="middle">
+    <text x="79" y="208">Group start</text><text x="385" y="53">Pad A</text><text x="385" y="300">Pad B</text>
+    <text x="364" y="177">Separate routes</text><text x="686" y="215">GroupObjective</text>
+  </g>
+  <text x="24" y="348" font-family="Arial, sans-serif" font-size="14" fill="#a8c6da">TOP VIEW · Both pads can feed a shared group task</text>
+</svg>
