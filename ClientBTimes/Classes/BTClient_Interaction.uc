@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1120;
+const BTClientBuildRevision = 1123;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -2322,7 +2322,8 @@ private function RenderLevelNotice(
     float opacity,
     optional string keyLabel,
     optional string alternate,
-    optional bool bCheckpointNotice)
+    optional bool bCheckpointNotice,
+    optional bool bMapCheckpointNotice)
 {
     local float X, Y, W, H, titleWidth, titleHeight, detailWidth, detailHeight, keyWidth, textWidth;
     local float alternateWidth, alternateHeight, keyHeight;
@@ -2348,6 +2349,9 @@ private function RenderLevelNotice(
     bracketColor = C.MakeColor(40, 137, 185, 255);
     if (bCheckpointNotice) {
         bracketColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        if (bMapCheckpointNotice) {
+            bracketColor = class'BTClient_Resources'.default.MapCheckpointDiscColor;
+        }
     }
     C.Font = titleFont;
     title = class'BTStaticUtils'.static.FitMessageText(C, title, textWidth);
@@ -2746,7 +2750,7 @@ private function RenderLevelActors(Canvas C, PlayerController player, float scal
         if (LevelUseKey != "") {
             bLevelPodNoticePending = false;
             RenderLevelNotice(C, scale, "Saved checkpoint", "Open checkpoint menu", 1.0,
-                LevelUseKey, "", true);
+                LevelUseKey, "", true, checkpointInfo != none && checkpointInfo.bMapCheckpoint);
             return;
         }
     }
@@ -2803,7 +2807,7 @@ private function RenderCheckpointMarker(
     local float titleMaxWidth, statusMaxWidth, titleRowWidth;
     local byte oldStyle;
     local Font oldFont, titleFont, hintFont;
-    local Color oldColor;
+    local Color oldColor, discColor;
     local bool bOldCenter;
 
     if (checkpointInfo == none || screen.X < 8.0 || screen.X > C.ClipX - 8.0 || screen.Y > C.ClipY - 4.0) {
@@ -2910,14 +2914,22 @@ private function RenderCheckpointMarker(
     textY = Y + (H - textHeight - statusHeight - 5.0*scale)*0.5;
     C.bCenter = false;
     C.Style = 5;
-    DrawMarkerPanel(C, X, Y, W, H, opacity, class'BTClient_Resources'.default.CheckpointDiscColor);
+    discColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+    if (checkpointInfo.bMapCheckpoint) {
+        discColor = class'BTClient_Resources'.default.MapCheckpointDiscColor;
+    }
+    DrawMarkerPanel(C, X, Y, W, H, opacity, discColor);
 
     leaderHeight = FMax(0.0, screen.Y - discSize*0.5 - (Y + H));
     C.DrawColor = C.MakeColor(232, 181, 72, byte(255.0*opacity));
+    if (checkpointInfo.bMapCheckpoint) {
+        C.DrawColor = discColor;
+        C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
+    }
     C.SetPos(screen.X - scale, Y + H);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0*scale, leaderHeight, 0, 0, 1, 1);
 
-    C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+    C.DrawColor = discColor;
     C.DrawColor.A = byte(float(C.DrawColor.A)*opacity);
     C.SetPos(screen.X - discSize*0.5, screen.Y - discSize*0.5);
     C.DrawTile(Texture'CheckpointDiscIcon', discSize, discSize, 0, 0, 64, 64);
