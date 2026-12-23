@@ -60,7 +60,7 @@ private function int MedalIndex(string medalName)
     if (medalName ~= "Gold") {
         return 6;
     }
-    if (medalName ~= "Dev") {
+    if (medalName ~= "Architect") {
         return 7;
     }
     return 0;

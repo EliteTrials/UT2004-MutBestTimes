@@ -751,7 +751,7 @@ defaultproperties
     Achievements(59)=(Title="Good Enough",ID=medal_bronze,CatID="cat_medals_rankings",Description="Earn a Bronze record medal",Points=2,EffectColor=(R=191,G=128,B=65,A=255))
     Achievements(60)=(Title="Temporarily Second Best",ID=medal_silver,CatID="cat_medals_rankings",Description="Earn a Silver record medal",Points=2,EffectColor=(R=192,G=216,B=236,A=255))
     Achievements(61)=(Title="Gold Digger",ID=medal_gold,CatID="cat_medals_rankings",Description="Earn a Gold record medal",Points=3,EffectColor=(R=242,G=185,B=55,A=255))
-    Achievements(62)=(Title="Unpaid Tester",ID=medal_dev,CatID="cat_medals_rankings",Description="Earn a Dev record medal",Points=5,EffectColor=(R=220,G=78,B=238,A=255))
+    Achievements(62)=(Title="Architect's Rival",ID=medal_architect,CatID="cat_medals_rankings",Description="Earn an Architect record medal",Points=5,EffectColor=(R=220,G=78,B=238,A=255))
     Achievements(63)=(Title="Fastest on the Grid",ID=medal_star,CatID="cat_medals_rankings",Description="Set or tie the fastest time on a ranked map",Points=5,EffectColor=(R=255,G=209,B=104,A=255),EffectType=TET_Shine)
 
     Achievements(64)=(Title="I Can Stop Anytime",ID=medals_5,CatID="cat_medals_rankings",Type=MedalsEarned,Count=1000,Description="Earn 1,000 record medals",Points=20,EffectColor=(R=255,G=221,B=69,A=255),EffectType=TET_Pulse)

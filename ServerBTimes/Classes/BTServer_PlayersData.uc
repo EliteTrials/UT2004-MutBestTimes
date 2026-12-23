@@ -10,7 +10,8 @@ class BTServer_PlayersData extends Object
 // Data structure changelog:
 //      Version 1 30/11/2026: Added SavedDataVersion
 //      Version 2 03/12/2026: Converted packed dates to Unix timestamps.
-const VERSION = 2;
+//      Version 3: Renamed the Dev medal achievement to Architect.
+const VERSION = 3;
 const VERSION_UNIX_TIMESTAMPS = 2;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
@@ -161,7 +162,7 @@ final function bool Init( MutBestTimes mut )
 
 final function bool ConvertData()
 {
-    local int i;
+    local int i, oldSlot, newSlot;
 
     if (SavedDataVersion >= VERSION) {
         return false;
@@ -178,6 +179,22 @@ final function bool ConvertData()
             Player[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].LastPlayedDate);
             Player[i].RegisterDate = 0;
             Player[i].LastPlayedDate = 0;
+        }
+    }
+
+    if (SavedDataVersion < 3) {
+        for (i = 0; i < Player.Length; ++i) {
+            oldSlot = FindAchievementStatusByID(i, 'medal_dev');
+            if (oldSlot == -1) continue;
+            newSlot = FindAchievementStatusByID(i, 'medal_architect');
+            if (newSlot == -1) {
+                Player[i].Achievements[oldSlot].ID = 'medal_architect';
+            } else {
+                if (Player[i].Achievements[oldSlot].Progress == -1) {
+                    Player[i].Achievements[newSlot].Progress = -1;
+                }
+                Player[i].Achievements.Remove(oldSlot, 1);
+            }
         }
     }
 

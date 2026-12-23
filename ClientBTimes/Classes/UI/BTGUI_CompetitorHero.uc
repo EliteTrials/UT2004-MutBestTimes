@@ -497,7 +497,7 @@ defaultproperties
     MedalTierLabels(3)="Bronze"
     MedalTierLabels(4)="Silver"
     MedalTierLabels(5)="Gold"
-    MedalTierLabels(6)="Dev"
+    MedalTierLabels(6)="Architect"
 
     bAcceptsInput=true
     bTabStop=true

@@ -4459,12 +4459,12 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                         medalTier = 5;
                     } else if (params[i] ~= "gold") {
                         medalTier = 6;
-                    } else if (params[i] ~= "dev") {
+                    } else if (params[i] ~= "architect") {
                         medalMask = byte(medalMask | (1 << 6));
                     } else if (params[i] ~= "star") {
                         medalMask = byte(medalMask | class'BTClient_Resources'.default.MedalStarMask);
                     } else {
-                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire|iron|copper|bronze|silver|gold|dev|star] ...");
+                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire|iron|copper|bronze|silver|gold|architect|star] ...");
                         break;
                     }
 

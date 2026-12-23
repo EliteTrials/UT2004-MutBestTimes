@@ -83,7 +83,7 @@ done
 for texture_name in BTTimerFontBold8 BTTimerFontBold10 BTTimerFontBold12 BTTimerFontBold14 BTTimerFontBold17 BTTimerFontBold21 BTTimerFontBold24 BTTimerFontBold29 BTTimerFontBold37; do
     cp -f "$project_dir/Resources/$texture_name.bmp" "$build_dir/Resources/$texture_name.bmp"
 done
-for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev MedalTAS MedalGleamSweep TopRecordIcon; do
+for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalArchitect MedalTAS MedalGleamSweep TopRecordIcon; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
 for texture_name in AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault; do

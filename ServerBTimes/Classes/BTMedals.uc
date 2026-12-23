@@ -11,7 +11,7 @@ enum ERecordMedal
     RM_Bronze,
     RM_Silver,
     RM_Gold,
-    RM_Dev
+    RM_Architect
 };
 
 var private float DisplayWeights[7];
@@ -45,13 +45,13 @@ static final function bool IsLeadingTime(BTServer_RecordsData records, int mapIn
 }
 
 // The caller must verify the owner, version and timing context before supplying a target.
-// Dev eligibility is a live display distinction and is never written to record flags.
-static final function byte GetDevDisplayMask(float time, float target, bool bHasComparableTarget, bool bIsOwner)
+// Architect eligibility is a live display distinction and is never written to record flags.
+static final function byte GetArchitectDisplayMask(float time, float target, bool bHasComparableTarget, bool bIsOwner)
 {
     if (!bHasComparableTarget || bIsOwner || time <= 0.0 || target <= 0.0 || time >= target) {
         return 0;
     }
-    return 0x40; // RM_Dev is the seventh display tier.
+    return 0x40; // RM_Architect is the seventh display tier.
 }
 
 static final function byte GetDisplayMask(BTServer_RecordsData records, int mapIndex, int recordIndex)
@@ -237,7 +237,7 @@ private function AwardMedalKindAchievement(int playerIndex, int tierIndex)
         case 3: achievementId = 'medal_bronze'; break;
         case 4: achievementId = 'medal_silver'; break;
         case 5: achievementId = 'medal_gold'; break;
-        case 6: achievementId = 'medal_dev'; break;
+        case 6: achievementId = 'medal_architect'; break;
     }
 
     if (achievementId != '') {
@@ -480,7 +480,7 @@ private function int AwardMedals(int mapIndex, int recordIndex)
 
 defaultproperties
 {
-    // Leaderboard display only, Sapphire through Dev.
+    // Leaderboard display only, Sapphire through Architect.
     DisplayWeights(0)=0.25
     DisplayWeights(1)=0.5
     DisplayWeights(2)=1.0

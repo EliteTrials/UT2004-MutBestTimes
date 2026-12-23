@@ -879,7 +879,7 @@ static final function string GetRecordMedalName(int tier)
         case 4: return "Bronze";
         case 5: return "Silver";
         case 6: return "Gold";
-        case 7: return "Dev";
+        case 7: return "Architect";
     }
     return "";
 }
