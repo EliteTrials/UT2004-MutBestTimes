@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1109;
+const BTClientBuildRevision = 1120;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1131,20 +1131,27 @@ private function float RenderDodgeTiming(
     local float crosshairHUDScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
     local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight, tapOpacity, clickLabelOpacity;
     local float lineY, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
+    local float timerLeft, timerTextHeight, barY, rowSize;
+    local float timerCenterY, groupWidth, groupHeight, groupTop, barX, barWidth, barGap;
     local float clickX, clickSlide, slideRemaining, sampleWidth, sampleHeight;
     local byte wallDirections, oldStyle;
     local int direction;
-    local Color oldColor, tint, labelTint, barTint, clickTint;
+    local Color oldColor, tint, labelTint, clickTint;
     local bool bOldCenter, bDrawTimer, bCenteredTimer;
     local string timingText, clickText;
     local Font oldFont;
 
+    rowSize = DodgeTimerRowSize;
+    if (BTConfig.bSingleDodgeProgressBar
+        && (BTConfig.DodgeBarPosition == DBP_Above || BTConfig.DodgeBarPosition == DBP_Below)) {
+        rowSize += 12.0;
+    }
     // Keep the speed widget in place even when the dodge timer has faded.
     if (bReserveRow) {
         timerHUDScale = BTConfig.GetHUDScale(player, BTConfig.MovementHUDScale);
         resolutionScale = GetHUDResolutionScale(C);
         timerScale = resolutionScale*timerHUDScale;
-        rowHeight = DodgeTimerRowSize*timerScale;
+        rowHeight = rowSize*timerScale;
     }
 
     viewedPawn = Pawn(player.ViewTarget);
@@ -1241,24 +1248,19 @@ private function float RenderDodgeTiming(
         if (BTConfig.DodgeTimerPosition == DTP_Midway) {
             lineY = (C.ClipY*0.5 + bottomRowY)*0.5 - lineHeight*0.5;
         } else if (BTConfig.DodgeTimerPosition == DTP_AboveSpeed) {
-            lineY = bottomRowY + (DodgeTimerRowSize*timerScale - lineHeight)*0.5;
+            lineY = bottomRowY + (rowSize*timerScale - lineHeight)*0.5;
         } else {
             lineY = crosshair.Z + DodgeCrosshairGap*timerScale;
         }
     }
     tint = #0xC2B7F4FF;
-    barTint = tint;
-    if (tapOpacity > 0.0 && timing.bTapEarly
-        && (timing.bDodgeInProgress || timing.ReadyAt > now)) {
-        barTint = #0xF5AE5BFF;
-    }
     oldStyle = C.Style;
     oldColor = C.DrawColor;
     bOldCenter = C.bCenter;
     C.Style = 5;
     C.bCenter = false;
 
-    if (labelOpacity > 0.0 || clickLabelOpacity > 0.0) {
+    if (!BTConfig.bSingleDodgeProgressBar && (labelOpacity > 0.0 || clickLabelOpacity > 0.0)) {
         if (!bCenteredTimer) {
             labelOffset = FMax(34.0*timerScale, crosshair.X + 8.0*timerScale);
             if (BTConfig.bDisplayFireRate) {
@@ -1274,12 +1276,69 @@ private function float RenderDodgeTiming(
             timingText = FormatTimeCompact(BTConfig.GetMetricTime(Abs(timing.Delta), player.Level), true);
         }
 
+    }
+    if (BTConfig.bSingleDodgeProgressBar) {
+        // Measure the timer even during click feedback, when the result may have faded.
+        oldFont = C.Font;
+        C.Font = class'BTClient_Resources'.static.GetRecordTimeFont(C, 0.62,, timerHUDScale);
+        if (timingText == "") {
+            C.TextSize("00.000", labelWidth, timerTextHeight);
+        } else {
+            C.TextSize(timingText, labelWidth, timerTextHeight);
+        }
+        C.Font = oldFont;
+        barWidth = BTConfig.GetDodgeBarWidth()*timerScale;
+        barGap = 5.0*timerScale;
+        groupWidth = labelWidth + barGap + barWidth;
+        groupHeight = timerTextHeight;
+        if (BTConfig.DodgeBarPosition == DBP_Above || BTConfig.DodgeBarPosition == DBP_Below) {
+            groupWidth = FMax(labelWidth, barWidth);
+            groupHeight += barGap + lineHeight;
+        }
+
+        // Anchor the entire timer and bar together at the selected HUD position.
+        timerCenterY = lineY + lineHeight*0.5;
+        if (!bCenteredTimer) {
+            timerCenterY = crosshair.Z + DodgeCrosshairGap*timerScale + groupHeight*0.5;
+        }
+        groupTop = timerCenterY - groupHeight*0.5;
+        timerLeft = centerX - groupWidth*0.5;
+        switch (BTConfig.DodgeBarPosition) {
+            case DBP_Above:
+                barX = centerX - barWidth*0.5;
+                barY = groupTop;
+                timerLeft = centerX - labelWidth*0.5;
+                timerCenterY = barY + lineHeight + barGap + timerTextHeight*0.5;
+                break;
+            case DBP_Below:
+                timerLeft = centerX - labelWidth*0.5;
+                timerCenterY = groupTop + timerTextHeight*0.5;
+                barX = centerX - barWidth*0.5;
+                barY = groupTop + timerTextHeight + barGap;
+                break;
+            case DBP_Right:
+                barX = timerLeft + labelWidth + barGap;
+                barY = timerCenterY - lineHeight*0.5;
+                break;
+            default:
+                barX = timerLeft;
+                timerLeft += barWidth + barGap;
+                barY = timerCenterY - lineHeight*0.5;
+                break;
+        }
+    }
+    if (labelOpacity > 0.0) {
         labelTint = tint;
         if (denialOpacity > 0.0) {
             labelTint = default.TimeNegativeColor;
         }
-        labelWidth = DrawMovementTimingText(C, timingText, centerX + labelOffset, lineY + lineHeight*0.5,
-            timerHUDScale, 2.0*timerScale, labelTint, labelOpacity, bCenteredTimer);
+        if (BTConfig.bSingleDodgeProgressBar) {
+            DrawMovementTimingText(C, timingText, timerLeft, timerCenterY,
+                timerHUDScale, 2.0*timerScale, labelTint, labelOpacity);
+        } else {
+            labelWidth = DrawMovementTimingText(C, timingText, centerX + labelOffset, lineY + lineHeight*0.5,
+                timerHUDScale, 2.0*timerScale, labelTint, labelOpacity, bCenteredTimer);
+        }
     }
 
     // Click feedback has its own slot so it can remain visible alongside the dodge result.
@@ -1290,7 +1349,9 @@ private function float RenderDodgeTiming(
         } else {
             clickTint = #0xC2B7F4FF;
         }
-        if (bCenteredTimer) {
+        if (BTConfig.bSingleDodgeProgressBar) {
+            clickX = centerX + groupWidth*0.5 + 6.0*timerScale;
+        } else if (bCenteredTimer) {
             clickX = centerX + FMax(20.0*timerScale, labelWidth*0.5 + 5.0*timerScale) + 27.0*timerScale;
         } else {
             oldFont = C.Font;
@@ -1300,42 +1361,64 @@ private function float RenderDodgeTiming(
             clickX = centerX + labelOffset + FMax(labelWidth, sampleWidth) + 6.0*timerScale;
         }
         // Ease the click label outward from the timer, as the jump split does.
-        clickX -= 8.0*timerScale*(1.0 - clickSlide);
-        DrawMovementTimingText(C, clickText, clickX, lineY + lineHeight*0.5,
+        if (BTConfig.bSingleDodgeProgressBar) {
+            clickX -= 3.0*timerScale*(1.0 - clickSlide);
+        } else {
+            clickX -= 8.0*timerScale*(1.0 - clickSlide);
+            timerCenterY = lineY + lineHeight*0.5;
+        }
+        DrawMovementTimingText(C, clickText, clickX, timerCenterY,
             timerHUDScale, 2.0*timerScale, clickTint, clickLabelOpacity);
     }
 
     if (recoveryOpacity > 0.0 || denialOpacity > 0.0) {
         lineWidth = 21.0*timerScale;
+        if (BTConfig.bSingleDodgeProgressBar) {
+            lineWidth = BTConfig.GetDodgeBarWidth()*timerScale;
+        }
         lineGap = 5.0*timerScale;
         if (bCenteredTimer) {
             lineGap = FMax(20.0*timerScale, labelWidth*0.5 + 5.0*timerScale);
         }
         leftX = centerX - lineGap - lineWidth;
         rightX = centerX + lineGap;
+        if (BTConfig.bSingleDodgeProgressBar) {
+            leftX = barX;
+        } else {
+            barY = lineY;
+        }
         C.DrawColor = #0x9184B8FF;
         C.DrawColor.A = byte(125.0*recoveryOpacity);
         if (tapOpacity > 0.0) {
-            C.DrawColor = barTint;
-            C.DrawColor.A = byte((125.0 + 85.0*tapOpacity)*recoveryOpacity);
+            if (timing.bTapEarly && (timing.bDodgeInProgress || timing.ReadyAt > now)) {
+                // Keep the warning on the track so the cooldown fill stays readable.
+                C.DrawColor = #0xF5AE5BFF;
+                C.DrawColor.A = byte(100.0*tapOpacity*recoveryOpacity);
+            } else {
+                C.DrawColor.A = byte((125.0 + 85.0*tapOpacity)*recoveryOpacity);
+            }
         }
         if (denialOpacity > 0.0) {
             C.DrawColor = default.TimeNegativeColor;
             C.DrawColor.A = byte(230.0*denialOpacity);
         }
-        C.SetPos(leftX, lineY);
+        C.SetPos(leftX, barY);
         C.DrawTile(Texture'Engine.WhiteTexture', lineWidth, lineHeight, 0, 0, 1, 1);
-        C.SetPos(rightX, lineY);
-        C.DrawTile(Texture'Engine.WhiteTexture', lineWidth, lineHeight, 0, 0, 1, 1);
+        if (!BTConfig.bSingleDodgeProgressBar) {
+            C.SetPos(rightX, lineY);
+            C.DrawTile(Texture'Engine.WhiteTexture', lineWidth, lineHeight, 0, 0, 1, 1);
+        }
         // Keep the cooldown fill visible even while the denial fades behind it.
         if (progress > 0.0 && recoveryOpacity > 0.0) {
             fillWidth = lineWidth*progress;
-            C.DrawColor = barTint;
+            C.DrawColor = tint;
             C.DrawColor.A = byte(210.0*recoveryOpacity);
-            C.SetPos(leftX, lineY);
+            C.SetPos(leftX, barY);
             C.DrawTile(Texture'Engine.WhiteTexture', fillWidth, lineHeight, 0, 0, 1, 1);
-            C.SetPos(rightX + lineWidth - fillWidth, lineY);
-            C.DrawTile(Texture'Engine.WhiteTexture', fillWidth, lineHeight, 0, 0, 1, 1);
+            if (!BTConfig.bSingleDodgeProgressBar) {
+                C.SetPos(rightX + lineWidth - fillWidth, lineY);
+                C.DrawTile(Texture'Engine.WhiteTexture', fillWidth, lineHeight, 0, 0, 1, 1);
+            }
         }
     }
 

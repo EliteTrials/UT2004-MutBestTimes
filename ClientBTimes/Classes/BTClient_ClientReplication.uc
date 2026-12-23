@@ -6,6 +6,8 @@ class BTClient_ClientReplication extends BTClient_DiscordLinkReplication
     dependson(BTClient_DodgeTiming)
     dependson(BTLevelCompletionEventInfo);
 
+const MinimumBufferedSecondClick = 0.385;
+
 enum ETitleEffectType
 {
     TET_None,
@@ -360,7 +362,7 @@ struct sDodgeTimingTrackerState
 
 var private transient sDodgeTimingTrackerState LocalDodgeTiming;
 var private transient PlayerInput DodgeMovementInput;
-var private transient float NextDodgeInputLookupAt, BufferedDodgeTapAt;
+var private transient float NextDodgeInputLookupAt, BufferedDodgeTapAt, DodgeBufferCooldownStartedAt;
 var private transient Pawn DodgeBufferPawn;
 var private transient Actor.EDoubleClickDir BufferedDodgeTap, PreviousDodgeBufferDirection;
 var private transient bool bDodgeTraceInitialized, bDodgeTraceHasDone;
@@ -1391,6 +1393,7 @@ private simulated function ClearDodgeInputBuffer()
     BufferedDodgeTap = DCLICK_None;
     PreviousDodgeBufferDirection = DCLICK_None;
     BufferedDodgeTapAt = 0.0;
+    DodgeBufferCooldownStartedAt = 0.0;
 }
 
 private simulated function Actor.EDoubleClickDir ReadDodgeBufferPress(PlayerInput input)
@@ -1553,7 +1556,7 @@ final simulated function UpdateDodgeInputBuffer(PlayerController player, bool bE
 {
     local PlayerInput input;
     local Actor.EDoubleClickDir direction, press;
-    local float now, remaining;
+    local float now, remaining, dilation, sinceCooldown;
 
     if (!bEnabled || player == none || player.Pawn == none || player.Pawn.Health <= 0
         || !player.IsInState('PlayerWalking') || !player.DodgingIsEnabled()
@@ -1574,33 +1577,40 @@ final simulated function UpdateDodgeInputBuffer(PlayerController player, bool bE
 
     direction = player.DoubleClickDir;
     press = ReadDodgeBufferPress(input);
+    dilation = FMax(0.01, player.Level.TimeDilation);
     if (direction == DCLICK_Done) {
+        if (PreviousDodgeBufferDirection != DCLICK_Done) {
+            // The input timer has already advanced on the first observed cooldown frame.
+            DodgeBufferCooldownStartedAt = now + FMin(0.0, input.DoubleClickTimer)*dilation
+                /class'BTClient_DodgeTiming'.default.DodgeInputRate;
+            BufferedDodgeTap = DCLICK_None;
+        }
         if (press != DCLICK_None) {
             BufferedDodgeTap = press;
             BufferedDodgeTapAt = now;
         }
-    } else if (direction == DCLICK_None && PreviousDodgeBufferDirection == DCLICK_Done) {
+    } else if (BufferedDodgeTap != DCLICK_None) {
         remaining = input.DoubleClickTime
             - (now - BufferedDodgeTapAt)*class'BTClient_DodgeTiming'.default.DodgeInputRate
-                /FMax(0.01, player.Level.TimeDilation);
-        if (BufferedDodgeTap != DCLICK_None && remaining > 0.0) {
-            // Seed the stock double-click timer with the time still left on the tap.
-            if (bTrace) {
-                Log("Buffer restored " $ DodgeTraceDirection(BufferedDodgeTap)
-                    $ " age=" $ (now - BufferedDodgeTapAt) $ " remaining=" $ remaining, 'BTDodgeTrace');
-            }
-            player.DoubleClickDir = BufferedDodgeTap;
-            input.DoubleClickTimer = remaining;
-            if (press == BufferedDodgeTap && now > BufferedDodgeTapAt) {
+                /dilation;
+        if (press != DCLICK_None) {
+            sinceCooldown = (now - DodgeBufferCooldownStartedAt)/dilation;
+            if (press == BufferedDodgeTap && remaining > 0.0 && DodgeBufferCooldownStartedAt > 0.0
+                && sinceCooldown > MinimumBufferedSecondClick
+                && (direction == DCLICK_None || direction == press)) {
+                // Restore only on the matching second press, after the minimum interval.
+                if (bTrace) {
+                    Log("Buffer restored " $ DodgeTraceDirection(press) $ " sinceCooldown=" $ sinceCooldown
+                        $ " remaining=" $ remaining, 'BTDodgeTrace');
+                }
+                player.DoubleClickDir = BufferedDodgeTap;
+                input.DoubleClickTimer = remaining;
                 RepeatDodgeBufferEdge(input, press);
             }
-        } else if (press != DCLICK_None) {
-            player.DoubleClickDir = press;
-            input.DoubleClickTimer = input.DoubleClickTime;
+            BufferedDodgeTap = DCLICK_None;
+        } else if (remaining <= 0.0 || direction == DCLICK_Active) {
+            BufferedDodgeTap = DCLICK_None;
         }
-        BufferedDodgeTap = DCLICK_None;
-    } else {
-        BufferedDodgeTap = DCLICK_None;
     }
     PreviousDodgeBufferDirection = direction;
 }
