@@ -157,8 +157,12 @@ private function ClearMarkers()
 private function CreateGhostController()
 {
     local PlayerReplicationInfo PRI;
+    local float elapsed;
 
+    Clock(elapsed);
     Controller = Spawn( GhostControllerClass );
+    UnClock(elapsed);
+    BT.ReportSlowWork("ghost controller spawn", elapsed);
     if (Controller == none || Controller.PlayerReplicationInfo == none) {
         return;
     }
@@ -471,7 +475,7 @@ private function PlayNextFrame()
 {
     local BTClient_Ghost p;
     local int eventCount;
-    local float elapsed, remaining;
+    local float elapsed, remaining, spawnElapsed;
 
     if (bControlsWatchView && Controller != none && Controller.Pawn != none && CustomController != none
         && (CustomController.ViewTarget != Controller.Pawn || IsDisabled())) {
@@ -518,7 +522,10 @@ private function PlayNextFrame()
 
     p = BTClient_Ghost(Controller.Pawn);
     if (p == none || !Controller.HasGhostPawn()) {
+        Clock(spawnElapsed);
         p = BTClient_Ghost(Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset));
+        UnClock(spawnElapsed);
+        BT.ReportSlowWork("ghost pawn creation", spawnElapsed);
         if (p == none) {
             // Retry on a subsequent sample if the current position cannot spawn a ghost.
             if (++NextFrameIndex >= GhostData.GetMoveCount()) {

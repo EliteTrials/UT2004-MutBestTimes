@@ -78,11 +78,15 @@ final function ResumePlayerRecording(
 {
     local BTGhostRecorder recorder;
     local int i, usedFrameCount, velocityCount, accelerationCount, rotationCount;
+    local float elapsed;
 
+    Clock(elapsed);
     recorder = FindPlayerRecorder(player);
     if (recorder == none) {
         recorder = Spawn(class'BTGhostRecorder', player);
         if (recorder == none) {
+            UnClock(elapsed);
+            BT.ReportSlowWork("ghost recording restoration", elapsed);
             return;
         }
         Recorders[Recorders.Length] = recorder;
@@ -115,6 +119,8 @@ final function ResumePlayerRecording(
     }
     recorder.ResumeGhostCapturing(fps);
     recorder.ResumeTimeline(timeline, usedFrameCount, elapsedTime);
+    UnClock(elapsed);
+    BT.ReportSlowWork("ghost recording restoration", elapsed);
 }
 
 final function RewindPlayerRecording(PlayerController player, int frameCount, float elapsedTime)

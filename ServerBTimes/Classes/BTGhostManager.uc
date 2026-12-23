@@ -543,6 +543,7 @@ private function BTGhostPlayback CreateGhostPlayback(
     local int playerId;
     local int ghostRank;
     local BTGhostPlayback playback;
+    local float elapsed;
 
     playerId = data.PlayerId;
     if (playerId == 0) {
@@ -551,7 +552,10 @@ private function BTGhostPlayback CreateGhostPlayback(
 
     if (!MatchesRun(data, mapIndex, playerId))
         return none;
+    Clock(elapsed);
     playback = Spawn( GhostPlaybackClass, Owner );
+    UnClock(elapsed);
+    BT.ReportSlowWork("ghost playback spawn", elapsed);
     if (playback == none) {
         return none;
     }
@@ -637,6 +641,7 @@ final function BTGhostData GetGhostData(
     local BTGhostData ghostData;
     local BTGhostPlayback playback;
     local string ghostPackageName;
+    local float elapsed;
 
     if (playerId == 0) {
         playerId = BT.FindPlayerId(playerGuid);
@@ -673,7 +678,10 @@ final function BTGhostData GetGhostData(
         }
     }
 
+    Clock(elapsed);
     ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, history, bNew, loadedGhostRank);
+    UnClock(elapsed);
+    BT.ReportSlowWork("ghost data loading", elapsed);
     if (!bNew && !MatchesRun(ghostData, mapId - 1, playerId))
         return none;
     knownGhostRank = loadedGhostRank;

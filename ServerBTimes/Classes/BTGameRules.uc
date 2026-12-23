@@ -34,6 +34,16 @@ function bool OverridePickupQuery(Pawn Other, Pickup item, out byte bAllowPickup
 
 function ScoreObjective( PlayerReplicationInfo scorer, int score )
 {
+    local float elapsed;
+
+    Clock(elapsed);
+    ProcessScoreObjective(scorer, score);
+    UnClock(elapsed);
+    BT.ReportSlowWork("objective scoring", elapsed);
+}
+
+private function ProcessScoreObjective(PlayerReplicationInfo scorer, int score)
+{
     local PlayerController LastHitBy;
     local Controller scorerController;
     local Pawn P;
