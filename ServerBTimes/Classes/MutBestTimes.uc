@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 817;
+const BTServerBuildRevision             = 819;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;

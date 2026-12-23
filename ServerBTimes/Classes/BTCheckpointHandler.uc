@@ -19,7 +19,7 @@ struct sLevelCheckpoint
     var int TeamIndex;
     var BTCheckpointData.CheckpointState State;
     var bool bRestoreTimeline;
-    var bool bSpawnApplied, bMapSpawnPending;
+    var bool bSpawnApplied, bSpawnPending, bSpawnFailed, bRecovering;
     var int SavedRunIndex;
 };
 
@@ -731,6 +731,7 @@ private function DestroyCheckpointReplicationInfo(BTClient_ClientReplication cli
     }
 
     checkpointInfo = client.CPRI;
+    checkpointInfo.bCheckpointRecoveryAvailable = false;
     if (UsesCheckpointLives()) {
         checkpointInfo.bCheckpointHasLocation = false;
         checkpointInfo.bCheckpointWillRespawn = false;
@@ -845,6 +846,7 @@ private function DetachCheckpoint(Controller player, optional bool bDelayUseRese
     }
 
     checkpointInfo = client.CPRI;
+    checkpointInfo.bCheckpointRecoveryAvailable = false;
     if (!bDelayUseResetUntilRespawn) {
         if (!IsCheckpointPractice(player)) {
             if (!UsesCheckpointLives()) {
@@ -944,6 +946,7 @@ final function ClearPlayerSetCheckpointOnObjective(PlayerController player)
         return;
     }
 
+    Log("Clearing personal checkpoint on objective for" @ player @ "on" @ BT.CurrentMapName, 'BTCheckpoints');
     RemoveSavedCheckpoint(player, false, true);
 }
 
@@ -953,6 +956,7 @@ final function ClearMapCheckpointOnSuicide(Controller player)
 
     index = FindActive(player);
     if (HasActiveCheckpoint(index) && !Active[index].State.History[Active[index].State.Current].bPlayerSet) {
+        Log("Clearing map checkpoint on suicide for" @ player @ "on" @ BT.CurrentMapName, 'BTCheckpoints');
         DetachCheckpoint(player, true);
     }
 }
@@ -968,6 +972,7 @@ final function bool HasCommandCheckpoint(Controller player)
 private function bool SetMapCheckpoint(Controller player, Actor checkpointSource)
 {
     local BTClient_ClientReplication client;
+    local int placementError;
 
     // Players with a 'Client Spawn' and defenders should not be able to set checkpoints
     client = BT.GetRep(player);
@@ -976,9 +981,12 @@ private function bool SetMapCheckpoint(Controller player, Actor checkpointSource
         return false;
     }
 
-    if (CaptureCheckpoint(PlayerController(player), client, checkpointSource, false)) {
+    if (CaptureCheckpoint(PlayerController(player), client, checkpointSource, false, placementError)) {
         Level.Game.BroadcastLocalizedMessage(CheckpointSetMessageClass,
             int(client.GetRunTimerElapsed(client)*100.0), player.PlayerReplicationInfo);
+    } else if (placementError != 0) {
+        PlayerController(player).ClientMessage("Checkpoint denied: there is not enough room to respawn here.");
+        return false;
     } else {
         PlayerController(player).ClientMessage( "Checkpoint denied" );
         return false;
@@ -990,6 +998,7 @@ private function bool SetMapCheckpoint(Controller player, Actor checkpointSource
 final function bool SetPersonalCheckpoint(PlayerController player, bool bGhost)
 {
     local BTClient_ClientReplication client;
+    local int placementError;
 
     if (player.Pawn == none
         || player.Pawn.Health <= 0
@@ -1004,8 +1013,10 @@ final function bool SetPersonalCheckpoint(PlayerController player, bool bGhost)
         return false;
     }
 
-    if (!CaptureCheckpoint(player, client, none, bGhost)) {
-        if (bGhost) {
+    if (!CaptureCheckpoint(player, client, none, bGhost, placementError)) {
+        if (placementError != 0) {
+            player.ClientMessage("Checkpoint denied: there is not enough room to respawn here.");
+        } else if (bGhost) {
             player.ClientMessage("No ghost marker is available in this level.");
         } else {
             BT.SendErrorMessage(player, BT.lzCS_Failed);
@@ -1043,7 +1054,8 @@ private function bool CaptureCheckpoint(
     PlayerController player,
     BTClient_ClientReplication client,
     Actor source,
-    bool bGhost)
+    bool bGhost,
+    out int placementError)
 {
     local BTCheckpointData.CheckpointSnapshot snapshot;
     local BTCheckpointReplicationInfo checkpointInfo;
@@ -1074,6 +1086,13 @@ private function bool CaptureCheckpoint(
         snapshot.UseLimit = int(source.GetPropertyText("CheckPointUses"));
     }
 
+    // Nothing below this point may change checkpoint state until the respawn
+    // cylinder and, when needed, the staging start have been checked.
+    if (!CanPlaceCheckpointSnapshot(player, snapshot, player.Pawn.Class, true)) {
+        placementError = 1;
+        return false;
+    }
+
     bKeepHistory = SupportsCheckpointHistory();
     if (bKeepHistory && BT.GhostManager != none && BT.GhostManager.Saver != none) {
         recorder = BT.GhostManager.Saver.FindPlayerRecorder(player);
@@ -1093,6 +1112,7 @@ private function bool CaptureCheckpoint(
 
     ClearPendingUseReset(player);
     index = FindOrCreateActive(player, levelName);
+    Active[index].bSpawnFailed = false;
     if (client.bCheckpointCleared && client.ClientSpawnPawn == player.Pawn) {
         // Clearing an eligible checkpoint can leave the same timed run in progress.
         Active[index].State.FirstSnapshotId = checkpointInfo.CheckpointNumber;
@@ -1121,6 +1141,7 @@ private function bool CaptureCheckpoint(
     client.bCheckpointCleared = false;
 
     checkpointInfo.bCheckpointHistoryEnabled = bKeepHistory;
+    checkpointInfo.bCheckpointRecoveryAvailable = false;
     checkpointInfo.bCheckpointHasLocation = true;
     checkpointInfo.CheckpointLocation = snapshot.Location;
     checkpointInfo.bMapCheckpoint = !snapshot.bPlayerSet;
@@ -1138,6 +1159,119 @@ private function bool CaptureCheckpoint(
     }
 
     return true;
+}
+
+// Test the spawn cylinder against the world with an isolated, non-replicated
+// actor. A short trace can miss a cylinder that starts inside BSP.
+static final function bool FitsCheckpointCylinder(Actor tracer, Pawn ignoredPawn, vector location, class<Pawn> pawnClass, bool bCrouched)
+{
+    local BTCheckpointCollisionProbe probe;
+    local vector delta, origin;
+    local Actor hit;
+    local float radius, height;
+    local bool bFits;
+
+    if (pawnClass == none || (bCrouched && !pawnClass.default.bCanCrouch)) {
+        return false;
+    }
+    radius = pawnClass.default.CollisionRadius;
+    height = pawnClass.default.CollisionHeight;
+    if (bCrouched) {
+        radius = pawnClass.default.CrouchRadius;
+        height = pawnClass.default.CrouchHeight;
+    }
+    if (radius <= 0 || height <= 0) {
+        return false;
+    }
+
+    // Leave a small contact tolerance for floors and walls.
+    radius = FMax(0.1, radius - 0.5);
+    height = FMax(0.1, height - 0.5);
+    origin = location + vect(0,0,1);
+    probe = tracer.Spawn(class'BTCheckpointCollisionProbe',,, origin);
+    if (probe == none) {
+        return false;
+    }
+    bFits = probe.SetCollisionSize(radius, height);
+    if (bFits) {
+        probe.bCollideWorld = true;
+        bFits = probe.SetLocation(location) && VSize(probe.Location - location) < 0.1;
+    }
+    probe.Destroy();
+    if (!bFits) {
+        return false;
+    }
+
+    // Check blocking actors separately without enabling actor collision on
+    // the probe, which would otherwise touch triggers and volumes.
+    foreach tracer.CollidingActors(class'Actor', hit, radius + height, location) {
+        if (hit == ignoredPawn || !hit.bBlockActors || !hit.bCollideActors) {
+            continue;
+        }
+        delta = hit.Location - location;
+        if (Abs(delta.Z) < height + hit.CollisionHeight - 0.5) {
+            delta.Z = 0;
+            if (VSize(delta) < radius + hit.CollisionRadius - 0.5) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+private function class<Pawn> GetCheckpointPawnClass(Controller player)
+{
+    local ASPlayerReplicationInfo pri;
+    local class<Pawn> overrideClass;
+
+    pri = ASPlayerReplicationInfo(player.PlayerReplicationInfo);
+    if (pri != none && pri.PawnOverrideClass != "") {
+        overrideClass = class<Pawn>(DynamicLoadObject(pri.PawnOverrideClass, class'Class', true));
+        if (overrideClass != none) {
+            return overrideClass;
+        }
+    }
+    if (player.PawnClass != none) {
+        return player.PawnClass;
+    }
+    return Level.Game.GetDefaultPlayerClass(player);
+}
+
+private function bool CanPlaceCheckpointSnapshot(
+    PlayerController player, out BTCheckpointData.CheckpointSnapshot snapshot, class<Pawn> pawnClass,
+    optional bool bReadOnly)
+{
+    if (!FitsCheckpointCylinder(self, player.Pawn, snapshot.Location, pawnClass, snapshot.bMapSpawnCrouched)) {
+        return false;
+    }
+    // Checkpoint pawns are first spawned at a regular start, then relocated.
+    return FindCheckpointStagingStart(player, pawnClass, bReadOnly) != none;
+}
+
+private function FailCheckpointSpawn(int index, BTClient_ClientReplication client, string reason)
+{
+    local int current;
+
+    current = Active[index].State.Current;
+    Warn("Checkpoint spawn failed:" @ reason @ "map=" $ Active[index].LevelName
+        @ "controller=" $ client.Owner
+        @ "location=" $ Active[index].State.History[current].Location);
+    Active[index].bSpawnFailed = true;
+    Active[index].bSpawnPending = false;
+    if (IsRestoringCheckpoint(Controller(client.Owner))) {
+        return;
+    }
+    client.ClientSpawnPawn = none;
+    if (client.CPRI != none) {
+        client.CPRI.bSpawnedAtCheckpoint = false;
+        client.CPRI.bCheckpointWillRespawn = false;
+        NotifyCheckpointStateChanged(client, client.CPRI);
+    }
+    if (SupportsCheckpointHistory()) {
+        PlayerController(client.Owner).ClientMessage("Could not respawn at your checkpoint. Use the level start to open checkpoint history.");
+    } else {
+        PlayerController(client.Owner).ClientMessage("Could not respawn at your checkpoint. You have returned to the normal start.");
+    }
 }
 
 final function NavigationPoint FindCheckpointStart(Controller player)
@@ -1163,19 +1297,17 @@ final function NavigationPoint FindCheckpointStart(Controller player)
 
     snapshot = Active[index].State.History[Active[index].State.Current];
     Active[index].bSpawnApplied = false;
-    Active[index].bMapSpawnPending = !snapshot.bPlayerSet;
+    Active[index].bSpawnPending = false;
     Active[index].StagingStart = none;
-    spawnLocation = snapshot.Location;
-    if (snapshot.bMapSpawnCrouched || IsCheckpointPractice(player) || Active[index].State.bPractice || snapshot.bGhostCheckpoint) {
-        // Create the pawn at a normal trial start before placing it in the checkpoint.
-        safeStart = FindCheckpointStagingStart(player);
-        if (safeStart == none) {
-            return none;
-        }
-
-        Active[index].StagingStart = safeStart;
-        spawnLocation = safeStart.Location;
+    safeStart = FindCheckpointStagingStart(player, GetCheckpointPawnClass(player));
+    if (safeStart == none
+        || !FitsCheckpointCylinder(self, player.Pawn, snapshot.Location, GetCheckpointPawnClass(player), snapshot.bMapSpawnCrouched)
+        || !FitsCheckpointCylinder(self, player.Pawn, safeStart.Location, GetCheckpointPawnClass(player), false)) {
+        FailCheckpointSpawn(index, client, "no fitting staging start or checkpoint cylinder");
+        return none;
     }
+    Active[index].StagingStart = safeStart;
+    spawnLocation = safeStart.Location;
 
     start = Active[index].Start;
     if (start == none) {
@@ -1184,12 +1316,16 @@ final function NavigationPoint FindCheckpointStart(Controller player)
     } else {
         start.SetRotation(snapshot.Rotation);
         if (!start.SetLocation(spawnLocation)) {
+            FailCheckpointSpawn(index, client, "could not move checkpoint start");
             return none;
         }
     }
 
     if (start != none) {
         start.bPlayerSet = snapshot.bPlayerSet;
+        Active[index].bSpawnPending = true;
+    } else {
+        FailCheckpointSpawn(index, client, "could not create checkpoint start");
     }
 
     return start;
@@ -1200,7 +1336,7 @@ private function bool CanUseActiveCheckpoint(int index, BTClient_ClientReplicati
     local Controller player;
     local int useLimit;
 
-    if (!HasActiveCheckpoint(index) || Active[index].LevelName != GetPlayerLevelName(client)) {
+    if (!HasActiveCheckpoint(index) || Active[index].bSpawnFailed || Active[index].LevelName != GetPlayerLevelName(client)) {
         return false;
     }
 
@@ -1223,12 +1359,40 @@ private function bool CanUseActiveCheckpoint(int index, BTClient_ClientReplicati
     return useLimit <= 0 || Active[index].State.CurrentUses < useLimit;
 }
 
-private function PlayerStart FindCheckpointStagingStart(Controller player)
+private function PlayerStart FindCheckpointStagingStart(Controller player, class<Pawn> pawnClass, optional bool bReadOnly)
 {
     local PlayerStart start;
+    local BTClient_ClientReplication client;
+
+    if (bReadOnly) {
+        client = BT.GetRep(player);
+    }
 
     foreach AllActors(class'PlayerStart', start) {
-        if (BTServer_CheckPointNavigation(start) == none && BT.CurMode.ModeValidatePlayerStart(player, start)) {
+        if (BTServer_CheckPointNavigation(start) != none) {
+            continue;
+        }
+        // ModeValidatePlayerStart may change the player's pawn override. During
+        // placement checks, use the read-only solo start rule instead.
+        if (bReadOnly) {
+            if (BTServer_SoloMode(BT.CurMode) != none && client != none && client.PlayingLevel != none) {
+                if (!client.PlayingLevel.IsValidPlayerStart(player, start)) {
+                    continue;
+                }
+            } else if (ASGameInfo(Level.Game) != none) {
+                if (!start.bEnabled) {
+                    continue;
+                }
+            } else if (player.PlayerReplicationInfo == none
+                || (player.PlayerReplicationInfo.Team == none && start.TeamNumber != 255)
+                || (player.PlayerReplicationInfo.Team != none
+                    && start.TeamNumber != player.PlayerReplicationInfo.Team.TeamIndex)) {
+                continue;
+            }
+        } else if (!BT.CurMode.ModeValidatePlayerStart(player, start)) {
+            continue;
+        }
+        if (FitsCheckpointCylinder(self, player.Pawn, start.Location, pawnClass, false)) {
             return start;
         }
     }
@@ -1265,12 +1429,12 @@ private function bool PlaceCrouchedCheckpointPawn(Pawn pawn, PlayerController pl
     return bMoved;
 }
 
-private function ClearFailedMapCheckpoint(
+private function HandleFailedCheckpointSpawn(
     Controller player,
     BTClient_ClientReplication client,
     int index)
 {
-    if (index < 0 || !Active[index].bMapSpawnPending || IsRestoringCheckpoint(player)) {
+    if (index < 0 || !Active[index].bSpawnPending || IsRestoringCheckpoint(player)) {
         return;
     }
 
@@ -1280,15 +1444,47 @@ private function ClearFailedMapCheckpoint(
         player.Pawn.Anchor = Active[index].StagingStart;
         player.StartSpot = Active[index].StagingStart;
     }
-    client.ClientSpawnPawn = none;
-    client.NetUpdateTime = Level.TimeSeconds - 1;
-    DetachCheckpoint(player);
-    PlayerController(player).ClientMessage("Could not respawn at the map checkpoint. Re-enter its volume to set it again.");
+    FailCheckpointSpawn(index, client, "spawn used a different start");
 }
 
 final function bool IsRestoringCheckpoint(Controller player)
 {
     return player != none && RestoringPlayer == player;
+}
+
+final function bool IsCheckpointSpawnFailed(Controller player)
+{
+    local int index;
+
+    index = FindActive(player);
+    return HasActiveCheckpoint(index) && Active[index].bSpawnFailed;
+}
+
+private function PrepareFailedCheckpointFallback(Pawn pawn, BTClient_ClientReplication client, int index)
+{
+    local PlayerController player;
+    local BTCheckpointReplicationInfo checkpointInfo;
+
+    if (!SupportsCheckpointHistory() || IsRestoringCheckpoint(Controller(client.Owner))) {
+        return;
+    }
+    player = PlayerController(pawn.Controller);
+    checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+    if (player == none || checkpointInfo == none) {
+        return;
+    }
+
+    // The fallback must not become a fresh eligible run. Keep the existing
+    // clock and history while restricting the pawn to practice.
+    Active[index].State.bPractice = true;
+    EnterPractice(player, checkpointInfo);
+    ApplyPracticeToPawn(pawn);
+    client.ResumeRunTimer();
+    if (BT.GhostManager != none && BT.GhostManager.Saver != none) {
+        DiscardPlayerRecording(player);
+    }
+    InvalidateHistoryFrames(index, -1);
+    NotifyCheckpointStateChanged(client, checkpointInfo);
 }
 
 private function int GetSnapshotId(int index, int snapshotIndex)
@@ -1302,7 +1498,7 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     local BTCheckpointData.CheckpointSnapshot snapshot;
     local PlayerController player;
     local BTCheckpointReplicationInfo checkpointInfo;
-    local bool bPractice, bHasDraft, bLimited;
+    local bool bPractice, bHasDraft, bLimited, bMoved;
     local BTGhostRecorder recorder;
 
     player = PlayerController(pawn.Controller);
@@ -1316,14 +1512,19 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
         || pawn.LastStartSpot != Active[index].Start) {
         if (client != none && !IsRestoringCheckpoint(player)) {
             client.ClientSpawnPawn = none;
-            if (index >= 0) {
+            if (index >= 0 && !Active[index].bSpawnPending && !Active[index].bSpawnFailed) {
                 Active[index].UsedMapCheckpointVolumes.Length = 0;
             }
-            ClearFailedMapCheckpoint(player, client, index);
-            if (bLimited) {
+            HandleFailedCheckpointSpawn(player, client, index);
+            if (index >= 0 && Active[index].bSpawnFailed) {
+                PrepareFailedCheckpointFallback(pawn, client, index);
+            }
+            if (bLimited && (index < 0 || !Active[index].bSpawnFailed)) {
                 ApplyNormalSpawnLives(player, client);
             }
-            ClearCheckpointSpawnState(client);
+            if (index < 0 || !Active[index].bSpawnFailed) {
+                ClearCheckpointSpawnState(client);
+            }
         }
         return false;
     }
@@ -1336,44 +1537,45 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
 
     checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
     if (checkpointInfo == none) {
-        ClearFailedMapCheckpoint(player, client, index);
+        HandleFailedCheckpointSpawn(player, client, index);
         return false;
     }
 
     snapshot = Active[index].State.History[Active[index].State.Current];
     bPractice = IsCheckpointPractice(player) || Active[index].State.bPractice || snapshot.bGhostCheckpoint;
     if (snapshot.bMapSpawnCrouched) {
-        if (!PlaceCrouchedCheckpointPawn(pawn, player, snapshot.Location)) {
-            ClearFailedMapCheckpoint(player, client, index);
-            if (bLimited) {
-                ApplyNormalSpawnLives(player, client);
-            }
-            return false;
+        bMoved = PlaceCrouchedCheckpointPawn(pawn, player, snapshot.Location);
+    } else {
+        bMoved = pawn.SetLocation(snapshot.Location);
+    }
+    if (!bMoved) {
+        FailCheckpointSpawn(index, client, "pawn relocation failed");
+        PrepareFailedCheckpointFallback(pawn, client, index);
+        if (Active[index].StagingStart != none && !IsRestoringCheckpoint(player)) {
+            pawn.LastStartSpot = Active[index].StagingStart;
+            pawn.Anchor = Active[index].StagingStart;
+            player.StartSpot = Active[index].StagingStart;
         }
-    } else if (bPractice) {
+        return false;
+    }
+
+    if (bPractice) {
         BlockCheckpointInteractions(pawn);
-        if (!pawn.SetLocation(snapshot.Location)) {
-            ClearFailedMapCheckpoint(player, client, index);
-            return false;
-        }
     }
-
-    if (bPractice || snapshot.bMapSpawnCrouched) {
-        if (snapshot.bMapSpawnCrouched) {
-            Active[index].Start.SetCollisionSize(pawn.CollisionRadius, pawn.CollisionHeight);
-        }
-        Active[index].Start.SetLocation(pawn.Location);
-        pawn.Anchor = Active[index].Start;
-        player.ClientSetLocation(pawn.Location, snapshot.Rotation);
+    if (snapshot.bMapSpawnCrouched) {
+        Active[index].Start.SetCollisionSize(pawn.CollisionRadius, pawn.CollisionHeight);
     }
+    Active[index].Start.SetLocation(pawn.Location);
+    pawn.Anchor = Active[index].Start;
+    player.ClientSetLocation(pawn.Location, snapshot.Rotation);
 
-    Active[index].bMapSpawnPending = false;
+    Active[index].bSpawnPending = false;
     client.ClientSpawnPawn = pawn;
     checkpointInfo.bSpawnedAtCheckpoint = true;
     if (snapshot.bPlayerSet && !bPractice && !PlayerSetCheckpointCanCompleteMap()) {
         BlockCheckpointInteractions(pawn, true);
     }
-    ApplyPlayerState(pawn, snapshot, SupportsCheckpointHistory());
+    ApplyPlayerState(pawn, snapshot, SupportsCheckpointHistory() && !Active[index].bRecovering);
     if (bPractice) {
         EnterPractice(player, checkpointInfo);
     }
@@ -1386,8 +1588,10 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     checkpointInfo.CheckpointLocation = pawn.Location;
     checkpointInfo.bMapCheckpoint = !snapshot.bPlayerSet;
     checkpointInfo.bCheckpointWillRespawn = false;
-    ++Active[index].State.Uses;
-    ++Active[index].State.CurrentUses;
+    if (!Active[index].bRecovering) {
+        ++Active[index].State.Uses;
+        ++Active[index].State.CurrentUses;
+    }
     if (bLimited && !bPractice) {
         BT.RoundSession.RecordCheckpointRespawn(client);
     }
@@ -1402,7 +1606,14 @@ final function bool ApplyCheckpointSpawn(Pawn pawn, BTClient_ClientReplication c
     }
     NotifyCheckpointStateChanged(client, checkpointInfo);
 
-    if (snapshot.bGhostCheckpoint || Active[index].bRestoreTimeline) {
+    if (Active[index].bRecovering) {
+        // Recovery is practice. Keep the live clock and never splice an old ghost into it.
+        if (BT.GhostManager != none && BT.GhostManager.Saver != none) {
+            DiscardPlayerRecording(player);
+        }
+        InvalidateHistoryFrames(index, -1);
+        Active[index].bRecovering = false;
+    } else if (snapshot.bGhostCheckpoint || Active[index].bRestoreTimeline) {
         client.RestoreCheckpointTimer(snapshot.ElapsedTime);
     } else if (BT.bSoloMap) {
         client.ResumeRunTimer();
@@ -1461,6 +1672,9 @@ final function ClearDepletedCheckpoint(Controller player)
         && UsesCheckpointLives() && !IsCheckpointPractice(player)) {
         client = BT.GetRep(player);
         if (client != none && client.CheckpointLivesRemaining == 0) {
+            if (HasActiveCheckpoint(FindActive(player))) {
+                Log("Clearing depleted checkpoint for" @ player @ "on" @ BT.CurrentMapName, 'BTCheckpoints');
+            }
             DetachCheckpoint(player);
         }
     }
@@ -1601,7 +1815,11 @@ final function string SendCheckpointHistory(BTClient_ClientReplication client, i
                 label @= "(ghost)";
             }
 
-            client.ClientCheckpointHistoryEntry(requestId, GetSnapshotId(index, i), Active[index].State.History[i].ElapsedTime, i == Active[index].State.Current, label);
+            if (i == Active[index].State.Current && Active[index].bSpawnFailed) {
+                label @= "(recovery)";
+            }
+            client.ClientCheckpointHistoryEntry(requestId, GetSnapshotId(index, i), Active[index].State.History[i].ElapsedTime,
+                i == Active[index].State.Current && !Active[index].bSpawnFailed, label);
         }
         return "";
     }
@@ -1631,7 +1849,7 @@ final function string RestoreCheckpointHistory(BTClient_ClientReplication client
 {
     local PlayerController player;
     local int index, previous, previousUses;
-    local bool bPreviousPractice;
+    local bool bPreviousPractice, bPreviousFailed;
 
     if (!CanOpenHistory(client)) {
         return "Return to your checkpoint to restore an earlier one.";
@@ -1641,21 +1859,38 @@ final function string RestoreCheckpointHistory(BTClient_ClientReplication client
     index = FindActive(player);
     snapshotId -= Active[index].State.FirstSnapshotId + 1;
     previous = Active[index].State.Current;
-    if (snapshotId < 0 || snapshotId >= Active[index].State.History.Length || snapshotId == previous) {
+    if (snapshotId < 0 || snapshotId >= Active[index].State.History.Length
+        || (snapshotId == previous && !Active[index].bSpawnFailed)) {
         return "That checkpoint is unavailable.";
     }
+    if (!CanPlaceCheckpointSnapshot(player, Active[index].State.History[snapshotId], GetCheckpointPawnClass(player), true)) {
+        return "There is still not enough room to respawn at that checkpoint.";
+    }
+    if (Active[index].State.History[snapshotId].UseLimit > 0
+        && Active[index].State.CurrentUses >= Active[index].State.History[snapshotId].UseLimit) {
+        return "That checkpoint has reached its use limit.";
+    }
 
+    bPreviousFailed = Active[index].bSpawnFailed;
+    Active[index].bSpawnFailed = false;
+    Active[index].bRecovering = bPreviousFailed;
     previousUses = Active[index].State.CurrentUses;
     bPreviousPractice = Active[index].State.bPractice;
     Active[index].State.Current = snapshotId;
-    Active[index].State.CurrentUses = 0;
+    // Keep the existing use count when recovering; it must never replenish lives.
+    if (!bPreviousFailed) {
+        Active[index].State.CurrentUses = 0;
+    }
     Active[index].State.bPractice = true;
-    Active[index].bRestoreTimeline = true;
+    // Recovery enters practice without rewinding the live run timer.
+    Active[index].bRestoreTimeline = !bPreviousFailed && snapshotId != previous;
 
     if (!RestartFromCheckpoint(player)) {
         Active[index].State.Current = previous;
         Active[index].State.CurrentUses = previousUses;
         Active[index].State.bPractice = bPreviousPractice;
+        Active[index].bSpawnFailed = bPreviousFailed;
+        Active[index].bRecovering = false;
         Active[index].bRestoreTimeline = false;
         return "Could not respawn at that checkpoint.";
     }
@@ -1863,6 +2098,21 @@ final function RefreshCheckpointAvailability(BTClient_ClientReplication client, 
     local BTCheckpointReplicationInfo checkpointInfo;
     local NavigationPoint start;
     local int index;
+
+    index = FindActive(Controller(client.Owner));
+    if (HasActiveCheckpoint(index) && Active[index].bSpawnFailed) {
+        checkpointInfo = GetOrCreateCheckpointReplicationInfo(client);
+        if (checkpointInfo != none) {
+            checkpointInfo.bCheckpointHistoryEnabled = SupportsCheckpointHistory();
+            checkpointInfo.bCheckpointRecoveryAvailable = SupportsCheckpointHistory()
+                && pawn != none && pawn.LastStartSpot != none && BTServer_CheckPointNavigation(pawn.LastStartSpot) == none;
+            if (checkpointInfo.bCheckpointRecoveryAvailable) {
+                checkpointInfo.CheckpointRecoveryStart = pawn.LastStartSpot.Location;
+            }
+            NotifyCheckpointStateChanged(client, checkpointInfo);
+        }
+        return;
+    }
 
     if (!SupportsCheckpointHistory()) {
         index = FindActive(Controller(client.Owner));

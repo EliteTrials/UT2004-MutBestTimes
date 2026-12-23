@@ -671,7 +671,8 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
             GhostManager.RestartGhostFor(c, true, other.Location);
         }
     }
-    else if (CheckPointHandler == none || !CheckPointHandler.IsRestoringCheckpoint(c)) {
+    else if (CheckPointHandler == none
+        || (!CheckPointHandler.IsRestoringCheckpoint(c) && !CheckPointHandler.IsCheckpointSpawnFailed(c))) {
         if (CheckPointHandler != none) {
             CheckPointHandler.InvalidateCheckpointRecording(c);
         }
