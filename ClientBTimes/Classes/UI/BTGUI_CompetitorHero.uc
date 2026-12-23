@@ -12,8 +12,7 @@ var automated BTGUI_SectionPanel PreviewCanvas;
 var automated BTGUI_PawnPreviewComponent PawnPreview;
 var automated GUIImage StatsCanvas;
 var private automated GUIButton MedalTargetButton;
-var private automated GUIButton DiscordButton;
-var private automated GUIButton PlayerLinkButton;
+var private automated GUIButton ProfileLinkButton;
 
 var private BTClient_ClientReplication StatsClient;
 var private float LastStatsRequestTime, StatsLoadingSince;
@@ -100,36 +99,14 @@ private function bool OpenMedalTarget(GUIComponent sender)
     return true;
 }
 
-private function bool CopyPlayerLinkCode(GUIComponent sender)
+private function bool OpenProfileLink(GUIComponent sender)
 {
-    PlayerOwner().ConsoleCommand("mutate trialslinkcopy");
-    return true;
-}
+    local BTGUI_ProfileLinkDialog dialog;
 
-private function bool UpdateDiscordButton(Canvas C)
-{
-    if (StatsClient == none || StatsClient.bDeleteMe) {
-        StatsClient = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
-    }
-
-    if (StatsClient == none || !StatsClient.bDiscordAvailable) {
-        DiscordButton.Caption = "Discord unavailable";
-    } else if (StatsClient.DiscordProfile.Username != "") {
-        DiscordButton.Caption = "Discord linked";
-    } else {
-        DiscordButton.Caption = "Discord not linked";
-    }
-    return true;
-}
-
-private function bool OpenDiscordLink(GUIComponent sender)
-{
-    local BTGUI_DiscordLinkDialog dialog;
-
-    if (!Controller.OpenMenu(string(class'BTGUI_DiscordLinkDialog'))) {
+    if (!Controller.OpenMenu(string(class'BTGUI_ProfileLinkDialog'))) {
         return false;
     }
-    dialog = BTGUI_DiscordLinkDialog(Controller.TopPage());
+    dialog = BTGUI_ProfileLinkDialog(Controller.TopPage());
     if (dialog != none) {
         dialog.Setup(class'BTClient_ClientReplication'.static.GetRep(PlayerOwner()));
     }
@@ -523,22 +500,8 @@ defaultproperties
     End Object
     PawnPreview=oPawnPreview
 
-    Begin Object Class=GUIButton Name=oPlayerLink
-        Caption="Link player"
-        StyleName="BTButton"
-        WinLeft=0.025
-        WinTop=0.70
-        WinWidth=0.25
-        WinHeight=0.06
-        bBoundToParent=true
-        bScaleToParent=true
-        Hint="Copy a code to link this player in Account on the Trials site."
-        OnClick=CopyPlayerLinkCode
-    End Object
-    PlayerLinkButton=oPlayerLink
-
-    Begin Object Class=GUIButton Name=oDiscord
-        Caption="Discord not linked"
+    Begin Object Class=GUIButton Name=oProfileLink
+        Caption="Link Profile"
         StyleName="BTSecondaryButton"
         WinLeft=0.025
         WinTop=0.78
@@ -546,11 +509,10 @@ defaultproperties
         WinHeight=0.06
         bBoundToParent=true
         bScaleToParent=true
-        Hint="View your Discord link or connect your account."
-        OnPreDraw=UpdateDiscordButton
-        OnClick=OpenDiscordLink
+        Hint="Manage your Trials player and Discord links."
+        OnClick=OpenProfileLink
     End Object
-    DiscordButton=oDiscord
+    ProfileLinkButton=oProfileLink
 
     Begin Object Class=GUIButton Name=oMedalTarget
         Caption="View Medal Challenges"

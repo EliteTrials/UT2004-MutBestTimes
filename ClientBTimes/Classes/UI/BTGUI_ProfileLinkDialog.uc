@@ -1,11 +1,12 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTGUI_DiscordLinkDialog extends BTGUI_ScoreboardBase;
+class BTGUI_ProfileLinkDialog extends BTGUI_ScoreboardBase;
 
-var private automated BTGUI_SectionPanel WindowBackground, LinkFrame;
-var private automated GUILabel StatusLabel, InstructionArea, DetailLabel, InviteLabel;
-var private string InstructionOne, InstructionTwo;
+var private automated BTGUI_SectionPanel WindowBackground, PlayerFrame, LinkFrame;
+var private automated BTGUI_WrappedScrollTextBox PlayerInstructions, InstructionArea;
+var private automated GUILabel StatusLabel, DetailLabel, InviteLabel;
+var private string InstructionOne, InstructionTwo, DisplayedInstructions;
 var private automated GUIEditBox CommandField;
-var private automated GUIButton PrimaryButton, CancelButton, CloseButton, InviteButton;
+var private automated GUIButton PlayerButton, PrimaryButton, CancelButton, CloseButton, InviteButton;
 var private BTClient_ClientReplication Client;
 var private bool bInviteRequested;
 
@@ -15,7 +16,7 @@ function Opened(GUIComponent sender)
 
     super.Opened(sender);
     width = FMin(600.0, Controller.ResX - 24.0);
-    height = FMin(410.0, Controller.ResY - 24.0);
+    height = FMin(540.0, Controller.ResY - 24.0);
     SetPosition((Controller.ResX - width)*0.5, (Controller.ResY - height)*0.5, width, height, true);
     bInit = false;
 }
@@ -24,6 +25,7 @@ final function Setup(BTClient_ClientReplication client)
 {
     Client = client;
     bInviteRequested = false;
+    PlayerInstructions.SetContent("Enter the copied code in Account on the Trials site.");
 }
 
 private function SetVisible(GUIComponent component, bool bVisible)
@@ -64,67 +66,11 @@ private function SetErrorDetail(string message)
     InstructionTwo = Mid(message, splitAt + 1);
 }
 
-private function bool DrawInstructions(Canvas C)
-{
-    local GUIFont menuFont;
-    local Font oldFont;
-    local Color oldColor;
-    local byte oldStyle;
-    local array<string> lines;
-    local float x, y, width, bottom, textWidth, lineHeight;
-    local int paragraph, i;
-    local string message;
-
-    x = InstructionArea.ActualLeft();
-    y = InstructionArea.ActualTop();
-    width = InstructionArea.ActualWidth();
-    bottom = y + InstructionArea.ActualHeight();
-    if (width <= 0 || bottom <= y) {
-        return true;
-    }
-
-    oldFont = C.Font;
-    oldColor = C.DrawColor;
-    oldStyle = C.Style;
-    menuFont = Controller.GetMenuFont("UT2SmallFont");
-    if (menuFont != none) {
-        // The dialog has a fixed pixel size even on large displays.
-        C.Font = menuFont.GetFont(Min(Controller.ResX, 1024));
-    }
-    C.Style = 1;
-    C.DrawColor = class'Canvas'.static.MakeColor(183, 199, 213, 255);
-    C.StrLen("Ag", textWidth, lineHeight);
-    lineHeight += 2;
-    for (paragraph = 0; paragraph < 2; ++paragraph) {
-        message = InstructionOne;
-        if (paragraph == 1) {
-            message = InstructionTwo;
-        }
-        if (message == "") {
-            continue;
-        }
-        lines.Length = 0;
-        C.WrapStringToArray(message, lines, width);
-        for (i = 0; i < lines.Length && y + lineHeight <= bottom; ++i) {
-            if (y + 2 * lineHeight > bottom && (i + 1 < lines.Length || (paragraph == 0 && InstructionTwo != ""))) {
-                lines[i] = class'BTStaticUtils'.static.FitMessageText(C, lines[i], width, true);
-            }
-            C.SetPos(x, y);
-            C.DrawTextClipped(lines[i]);
-            y += lineHeight;
-        }
-    }
-    C.Font = oldFont;
-    C.DrawColor = oldColor;
-    C.Style = oldStyle;
-    return true;
-}
-
 private function bool UpdateDialog(Canvas C)
 {
     local bool bPending, bCode, bInvite;
     local int seconds;
-    local string command;
+    local string command, instructions;
 
     if (Client == none || Client.bDeleteMe) {
         Client = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
@@ -170,7 +116,7 @@ private function bool UpdateDialog(Canvas C)
         StatusLabel.Caption = "Discord linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(99, 205, 181, 255);
         InstructionOne = Client.DiscordProfile.DisplayName $ " (@" $ Client.DiscordProfile.Username $ ")";
-        InstructionTwo = "Manage record DMs with /notifications in Discord. Player linking is separate.";
+        InstructionTwo = "Manage record DMs with /notifications in Discord.";
         SetPrimary("View Discord Profile", Client.DiscordProfile.UserId != "", true);
     } else if (Client.DiscordLinkState == 1) {
         StatusLabel.Caption = "Requesting a code";
@@ -204,8 +150,16 @@ private function bool UpdateDialog(Canvas C)
         StatusLabel.Caption = "Discord not linked";
         StatusLabel.TextColor = class'Canvas'.static.MakeColor(238, 244, 250, 255);
         InstructionOne = "Link Discord to receive private record notifications and restore this link on join.";
-        InstructionTwo = "To link your Trials player, use Link player and enter the code in Account on the Trials site.";
+        InstructionTwo = "";
         SetPrimary("Link Discord", true, true);
+    }
+    instructions = InstructionOne;
+    if (InstructionTwo != "") {
+        instructions $= "|" $ InstructionTwo;
+    }
+    if (instructions != DisplayedInstructions) {
+        DisplayedInstructions = instructions;
+        InstructionArea.SetContent(instructions);
     }
     return true;
 }
@@ -214,6 +168,10 @@ private function bool HandleButton(GUIComponent sender)
 {
     if (sender == CloseButton) {
         Controller.CloseMenu(true);
+        return true;
+    }
+    if (sender == PlayerButton) {
+        PlayerOwner().ConsoleCommand("mutate trialslinkcopy");
         return true;
     }
     if (sender == InviteButton && Client != none) {
@@ -257,11 +215,11 @@ event Free()
 
 defaultproperties
 {
-    WindowName="Competitor Discord Link"
+    WindowName="Link Profile"
     WinLeft=0.30
     WinTop=0.35
     WinWidth=600
-    WinHeight=410
+    WinHeight=540
     bAllowedAsLast=true
     bResizeWidthAllowed=false
     bResizeHeightAllowed=false
@@ -284,15 +242,54 @@ defaultproperties
     End Object
     WindowBackground=oWindowBackground
 
+    Begin Object Class=BTGUI_SectionPanel Name=oPlayerFrame
+        Caption="TRIALS PLAYER"
+        HeaderHeight=26
+        bUseGradient=false
+        bDrawBody=true
+        WinLeft=0.04
+        WinTop=0.10
+        WinWidth=0.92
+        WinHeight=0.22
+        RenderWeight=0.10
+    End Object
+    PlayerFrame=oPlayerFrame
+
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oPlayerInstructions
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+        bNoTeletype=true
+        WinLeft=0.07
+        WinTop=0.16
+        WinHeight=0.08
+        WinWidth=0.86
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    PlayerInstructions=oPlayerInstructions
+
+    Begin Object Class=GUIButton Name=oPlayerButton
+        Caption="Copy player code"
+        FontScale=FNS_Small
+        StyleName="BTPrimaryButton"
+        WinLeft=0.49
+        WinTop=0.24
+        WinWidth=0.44
+        WinHeight=0.07
+        TabOrder=0
+        OnClick=HandleButton
+    End Object
+    PlayerButton=oPlayerButton
+
     Begin Object Class=BTGUI_SectionPanel Name=oLinkFrame
         Caption="DISCORD ACCOUNT"
         HeaderHeight=26
         bUseGradient=false
         bDrawBody=true
         WinLeft=0.04
-        WinTop=0.13
+        WinTop=0.34
         WinWidth=0.92
-        WinHeight=0.68
+        WinHeight=0.50
         RenderWeight=0.10
     End Object
     LinkFrame=oLinkFrame
@@ -302,24 +299,28 @@ defaultproperties
         TextColor=(R=238,G=244,B=250,A=255)
         FontScale=FNS_Small
         WinLeft=0.07
-        WinTop=0.24
+        WinTop=0.40
         WinWidth=0.86
-        WinHeight=0.09
+        WinHeight=0.065
     End Object
     StatusLabel=oStatus
 
-    Begin Object Class=GUILabel Name=oInstructions
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oInstructions
+        StyleName="NoBackground"
+        FontScale=FNS_Small
+        bNoTeletype=true
         WinLeft=0.07
-        WinTop=0.34
+        WinTop=0.48
         WinWidth=0.86
-        WinHeight=0.19
-        OnDraw=DrawInstructions
+        WinHeight=0.14
+        bBoundToParent=true
+        bScaleToParent=true
     End Object
     InstructionArea=oInstructions
 
     Begin Object Class=GUIEditBox Name=oCommand
         WinLeft=0.07
-        WinTop=0.53
+        WinTop=0.62
         WinWidth=0.86
         WinHeight=0.085
         bReadOnly=true
@@ -333,7 +334,7 @@ defaultproperties
         TextColor=(R=158,G=197,B=214,A=255)
         FontScale=FNS_Small
         WinLeft=0.07
-        WinTop=0.62
+        WinTop=0.70
         WinWidth=0.86
         WinHeight=0.07
     End Object
@@ -344,7 +345,7 @@ defaultproperties
         TextFont="UT2SmallFont"
         FontScale=FNS_Small
         WinLeft=0.07
-        WinTop=0.72
+        WinTop=0.76
         WinWidth=0.61
         WinHeight=0.075
     End Object
@@ -355,7 +356,7 @@ defaultproperties
         FontScale=FNS_Small
         StyleName="BTSecondaryButton"
         WinLeft=0.69
-        WinTop=0.715
+        WinTop=0.755
         WinWidth=0.27
         WinHeight=0.085
         TabOrder=0
