@@ -172,6 +172,12 @@ private final function Pause(string reason)
 final function Command(PlayerController sender, string action)
 {
     local int index;
+    if (action ~= "retarget")
+    {
+        if (BT.RecordOutbox != none)
+            BT.RecordOutbox.Retarget(sender);
+        return;
+    }
     if (BT.RecordOutbox != none)
         BT.RecordOutbox.Report(sender, action ~= "retry");
     if (Left(action, 4) ~= "map ")

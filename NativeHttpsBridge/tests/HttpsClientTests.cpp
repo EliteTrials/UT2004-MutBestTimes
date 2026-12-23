@@ -67,6 +67,21 @@ int main(int argc, char** argv) {
     int local = client.begin("http://127.0.0.1:1/besttimes/discord/game/ghost", "download", key);
     if (!local) return 14;
     client.cancel(local);
+    int alternate = client.begin("https://127.0.0.1:1/custom/api/restore", "guid=abc", key);
+    if (!alternate) return 15;
+    client.cancel(alternate);
+    if (client.begin("http://127.0.0.1:1/custom/api/record", "", key) ||
+        client.begin("https://localhost/custom/../restore", "", key) ||
+        client.begin("https://localhost/custom/%2e%2e/restore", "", key) ||
+        client.begin("https://localhost/custom/restore?x=1", "", key)) return 16;
+    // A cancelled ghost job can still be shutting down on its worker thread.
+    local = 0;
+    for (int i = 0; i < 100 && !local; ++i) {
+        local = client.begin("http://127.0.0.1:1/custom/api/ghost", "download", key);
+        if (!local) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (!local) return 17;
+    client.cancel(local);
     int handle = client.begin(url, "guid=abc", key);
     if (!handle) return 2;
     std::string result = waitFor(client, handle);

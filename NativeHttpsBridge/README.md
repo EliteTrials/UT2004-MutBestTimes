@@ -51,11 +51,11 @@ In `System/MutBestTimes.ini` set the following under `[ServerBTimes.BTDiscordAut
 bEnabled=True
 bUseNativeHttps=True
 bNotifyRecords=True
-Host=https://eliotvu.com/besttimes/discord/game
+Host=https://eliotvu.com/besttimes/api/v1/game
 ApiKey=YOUR_64_HEX_CHARACTER_GAME_KEY
 ~~~
 
-The key must match `TRIALS_DISCORD_GAME_KEY` on the web host. Keep it private. The URL must use HTTPS and end in `/besttimes/discord/game` without a trailing slash. The bridge verifies the certificate and hostname, refuses redirects and does not use proxies. If the server's libcurl cannot locate its CA certificates, set `BT_HTTPS_CA_BUNDLE` to a trusted PEM bundle in the game server's environment.
+The key must match the configured game API key on the web host. Keep it private. Set `Host` to the game API base URL without a trailing slash. The bridge appends the requested operation and accepts any valid HTTPS host and base path. It verifies the certificate and hostname, refuses redirects and does not use proxies. If the server's libcurl cannot locate its CA certificates, set `BT_HTTPS_CA_BUNDLE` to a trusted PEM bundle in the game server's environment.
 
 Restart the server, link an account from the Competitor Dossier, confirm in Discord, and verify the link and a record notification. To return to the relay, set `bUseNativeHttps=False` and restore the loopback `Host`.
 
@@ -72,7 +72,7 @@ requires libcurl.so.4 and libcrypto.so.3 or libcrypto.so.1.1 at runtime. Windows
 BCrypt and libcurl-x64.dll. The server process must see the saves at ../Saves relative to its working directory.
 Use the normal System working directory and a filesystem supporting hard links for restores.
 
-Set bUseNativeHttps=True, Host=https://eliotvu.com/besttimes/discord/game, RecordServerKey
+Set bUseNativeHttps=True, Host=https://eliotvu.com/besttimes/api/v1/game, RecordServerKey
 and the matching server-specific ApiKey in [ServerBTimes.BTOnlineService].
 Configure TRIALS_GHOST_ROOT and TRIALS_RECORD_KEYS on the backend, then sync records first.
 
@@ -82,7 +82,7 @@ Deploy the Trials backend with live event support before updating the game serve
 With native HTTPS, server-specific credentials, bSubmitRecords=True and bUploadGhosts=True
 (the default), every newly saved record ghost queues automatically. No initial scan is needed.
 For local CakePHP testing, the rebuilt bridge also accepts the ghost endpoint at
-`http://127.0.0.1:<port>/besttimes/discord/game` with `bUseNativeHttps=False`.
+`http://127.0.0.1:<port>/besttimes/api/v1/game` with `bUseNativeHttps=False`.
 Cleartext remains restricted to that loopback ghost endpoint. Install the updated native
 library and `ServerBTimes.u` together, then restart the game server.
 Set bUploadGhosts=False in [ServerBTimes.BTOnlineService] to keep uploads manual.

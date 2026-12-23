@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 809;
+const BTServerBuildRevision             = 817;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -74,6 +74,7 @@ var BTCheckpointHandler                             CheckPointHandler;
 var BTRoundSession                                  RoundSession;
 var private BTRoundStartListener                    RoundStartListener;
 var private bool                                    bRoundSessionPrepared;
+var private bool                                    bReportedInvalidWorkClock;
 
 struct sTrailerInfo
 {
@@ -5939,6 +5940,15 @@ private function LiftPlayer(PlayerController player)
 
 final function ReportSlowWork(string operation, float elapsed)
 {
+    // Native Clock/UnClock can return an invalid wrapped duration on some
+    // engine builds. Do not report it as a real stall on every operation.
+    if (!(elapsed >= 0.0 && elapsed <= 86400.0)) {
+        if (!bReportedInvalidWorkClock) {
+            bReportedInvalidWorkClock = true;
+            Log("Invalid native work-clock duration for" @ operation @ "(" $ elapsed $ "). Slow-work sample ignored.", 'BTRecords');
+        }
+        return;
+    }
     if (elapsed >= 1.0) {
         Warn("Slow" @ operation @ "on" @ CurrentMapName @ "took" @ elapsed @ "seconds.");
     }

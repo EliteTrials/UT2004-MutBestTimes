@@ -34,6 +34,40 @@ final function Report(PlayerController sender, bool retry)
     }
     sender.ClientMessage("Online record writes pending=" $ Pending.Length @ "paused=" $ bPaused
         @ "failed attempts=" $ WriteFailures @ "last HTTP=" $ LastHttpStatus);
+    if (HasPending() && Destination != Target())
+        sender.ClientMessage("Queued writes belong to a different destination. Restore the original configuration or use BTRecordSync retarget for the same server key.");
+    else if (HasPending() && !class'BTOnlineService'.default.bSubmitRecords)
+        sender.ClientMessage("Record submission is disabled in BTOnlineService.");
+    else if (HasPending() && !class'BTOnlineService'.static.IsConfigured())
+        sender.ClientMessage("Check the BTOnlineService host, HTTPS setting and API key.");
+}
+
+// Moving queued data to another host must be an explicit admin action.
+final function Retarget(PlayerController sender)
+{
+    local int separator;
+
+    if (!HasPending() || bWaiting)
+    {
+        sender.ClientMessage("No idle pending writes to retarget.");
+        return;
+    }
+    if (!class'BTOnlineService'.default.bSubmitRecords || !class'BTOnlineService'.static.IsConfigured()
+        || class'BTOnlineService'.default.RecordServerKey == "")
+    {
+        sender.ClientMessage("Configure record submission and the server key before retargeting.");
+        return;
+    }
+    separator = InStr(Destination, "|");
+    if (separator < 0 || Mid(Destination, separator + 1) != class'BTOnlineService'.default.RecordServerKey)
+    {
+        sender.ClientMessage("Cannot retarget writes to a different server key.");
+        return;
+    }
+    Destination = Target();
+    bPaused = false;
+    FlushQueue();
+    sender.ClientMessage("Pending writes retargeted to the configured host. Delivery will resume.");
 }
 
 private final function FlushQueue()

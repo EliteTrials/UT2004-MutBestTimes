@@ -20,14 +20,7 @@ constexpr size_t MaxBody = 2048;
 constexpr size_t MaxReply = 2048;
 constexpr size_t MaxJobs = 32;
 
-// Only the ghost endpoint may use cleartext, and only on a numeric loopback port.
-bool localGhostUrl(const std::string& url) {
-    const std::string prefix = "http://127.0.0.1:";
-    const std::string path = "/besttimes/discord/game/ghost";
-    if (url.compare(0, prefix.size(), prefix) != 0) return false;
-    const auto slash = url.find('/', prefix.size());
-    if (slash == std::string::npos || url.substr(slash) != path) return false;
-    const auto port = url.substr(prefix.size(), slash - prefix.size());
+bool validPort(const std::string& port) {
     if (port.empty() || port.size() > 5) return false;
     unsigned value = 0;
     for (unsigned char c : port) {
@@ -37,24 +30,58 @@ bool localGhostUrl(const std::string& url) {
     return value >= 1 && value <= 65535;
 }
 
+// Accept configured paths without tying the bridge to a particular site or route.
+// Reject query strings, credentials, encoded separators and traversal segments.
+bool requestPath(const std::string& url, std::string& path, bool& loopback) {
+    const bool https = url.compare(0, 8, "https://") == 0;
+    const bool http = url.compare(0, 7, "http://") == 0;
+    if (!https && !http) return false;
+    const size_t start = https ? 8 : 7;
+    const size_t slash = url.find('/', start);
+    if (slash == std::string::npos || slash == start) return false;
+    const std::string authority = url.substr(start, slash - start);
+    const size_t colon = authority.find(':');
+    const std::string host = authority.substr(0, colon);
+    if (host.empty()) return false;
+    for (unsigned char c : host)
+        if (!std::isalnum(c) && c != '.' && c != '-') return false;
+    if (colon != std::string::npos && !validPort(authority.substr(colon + 1))) return false;
+    loopback = http && host == "127.0.0.1" && colon != std::string::npos;
+    if (http && !loopback) return false;
+    path = url.substr(slash);
+    size_t segment = 1;
+    for (size_t i = 1; i <= path.size(); ++i) {
+        if (i == path.size() || path[i] == '/') {
+            const auto part = path.substr(segment, i - segment);
+            if (part.empty() || part == "." || part == "..") return false;
+            segment = i + 1;
+        } else {
+            const unsigned char c = path[i];
+            if (!std::isalnum(c) && c != '-' && c != '_' && c != '.') return false;
+        }
+    }
+    return true;
+}
+
+bool localGhostUrl(const std::string& url) {
+    std::string path;
+    bool loopback = false;
+    return requestPath(url, path, loopback) && loopback && path.size() >= 6
+        && path.compare(path.size() - 6, 6, "/ghost") == 0;
+}
+
 bool validRequest(const std::string& url, const std::string& body, const std::string& key) {
-    const bool local = localGhostUrl(url);
-    if (url.size() > 512 || (!local && url.compare(0, 8, "https://") != 0) ||
+    std::string path;
+    bool local = false;
+    if (url.size() > 512 || !requestPath(url, path, local) ||
         body.size() > MaxBody || key.size() != 64) return false;
     for (unsigned char c : key) if (!std::isxdigit(c)) return false;
     for (unsigned char c : body) if (c < 32 || c > 126) return false;
+    const std::string op = path.substr(path.find_last_of('/') + 1);
+    // Cleartext remains limited to the loopback ghost transport.
+    if (local && op != "ghost") return false;
     if (local) return body == "upload" || body == "download" || body.rfind("stage|", 0) == 0
         || body.rfind("send|", 0) == 0 || body.rfind("restore|", 0) == 0;
-    const size_t slash = url.find('/', 8);
-    if (slash == std::string::npos || slash == 8) return false;
-    for (size_t i = 8; i < slash; ++i) {
-        unsigned char c = url[i];
-        if (!std::isalnum(c) && c != '.' && c != '-' && c != ':') return false;
-    }
-    const std::string path = url.substr(slash);
-    const std::string prefix = "/besttimes/discord/game/";
-    if (path.compare(0, prefix.size(), prefix) != 0) return false;
-    const std::string op = path.substr(prefix.size());
     return op == "challenge" || op == "redeem" || op == "restore" ||
         op == "cancel" || op == "status" || op == "confirm" || op == "record" || op == "identity" ||
         (op == "ghost" && (body == "upload" || body == "download" ||
