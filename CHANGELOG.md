@@ -5,6 +5,17 @@ Player highlights and fixes since the **v7c** release.
 The in-game Changelog shows these entries by date. To update it, edit this file and run
 `python Scripts/Build-Changelog.py`. Commit the generated `.uci` alongside this file.
 
+## 2026-12-24
+
+- Checkpoints now check that you have room to respawn before being placed. Invalid placements leave your previous checkpoint intact.
+- If a checkpoint respawn fails unexpectedly, you can recover checkpoint history from the normal start in practice mode.
+- Map-placed checkpoint markers now use their disc color consistently.
+- Combined player and Discord account linking into the Link Profile dialog.
+- Added adjustable width and placement for the single dodge progress bar.
+- Updated the missed-record sound and renamed the Dev medal to Architect.
+- Fixed clipped descriptions in the store and locker.
+- Improved recovery of queued record submissions when the game service is unavailable.
+
 ## 2026-12-21
 
 - Added an in-game Changelog tab to the Liandri Trial Briefing.
