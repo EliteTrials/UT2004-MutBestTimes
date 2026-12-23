@@ -51,6 +51,8 @@ cp -f "$project_dir/Resources/SpeedActionIcons.tga" "$build_dir/Resources/SpeedA
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/TimerBackdropGradient.tga" "$build_dir/Resources/TimerBackdropGradient.tga"
 cp -f "$project_dir/Resources/ButtonFade.tga" "$build_dir/Resources/ButtonFade.tga"
+cp -f "$project_dir/Resources/BlackRoundedBackground.tga" "$build_dir/Resources/BlackRoundedBackground.tga"
+cp -f "$project_dir/Resources/BlackRoundedBackgroundBorder.tga" "$build_dir/Resources/BlackRoundedBackgroundBorder.tga"
 cp -f "$project_dir/Resources/TabButtonFade.tga" "$build_dir/Resources/TabButtonFade.tga"
 cp -f "$project_dir/Resources/TabButtonFadeInverted.tga" "$build_dir/Resources/TabButtonFadeInverted.tga"
 cp -f "$project_dir/Resources/TrialActionButton.tga" "$build_dir/Resources/TrialActionButton.tga"

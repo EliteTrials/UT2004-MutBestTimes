@@ -58,6 +58,10 @@ copy /Y "Resources\TimerBackdropGradient.tga" "..\..\%compiledPackageName%\Resou
 if errorlevel 1 exit /b 1
 copy /Y "Resources\ButtonFade.tga" "..\..\%compiledPackageName%\Resources\ButtonFade.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\BlackRoundedBackground.tga" "..\..\%compiledPackageName%\Resources\BlackRoundedBackground.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\BlackRoundedBackgroundBorder.tga" "..\..\%compiledPackageName%\Resources\BlackRoundedBackgroundBorder.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\TabButtonFade.tga" "..\..\%compiledPackageName%\Resources\TabButtonFade.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TabButtonFadeInverted.tga" "..\..\%compiledPackageName%\Resources\TabButtonFadeInverted.tga" >NUL

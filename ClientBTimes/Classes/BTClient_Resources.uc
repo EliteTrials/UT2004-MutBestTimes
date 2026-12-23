@@ -23,6 +23,8 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=TrialActionButton file="Resources/TrialActionButton.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TimerBackdropGradient file="Resources/TimerBackdropGradient.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=ButtonFade file="Resources/ButtonFade.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=BlackRoundedBackground file="Resources/BlackRoundedBackground.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=BlackRoundedBackgroundBorder file="Resources/BlackRoundedBackgroundBorder.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TabButtonFade file="Resources/TabButtonFade.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TabButtonFadeInverted file="Resources/TabButtonFadeInverted.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=HUDBackgroundGradientTintable file="Resources/HUDBackgroundGradientTintable.tga" mips=off DXT=5 LODSet=5 ALPHA=1
