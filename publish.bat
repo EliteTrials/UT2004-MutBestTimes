@@ -25,7 +25,7 @@ if not defined bt_version (
     goto publish_failed
 )
 set "bt_client_package=ClientBTimes%bt_version%"
-for %%F in ("%bt_client_package%.u" "ServerBTimes.u" "ServerBTimes.ucl") do (
+for %%F in ("%bt_client_package%.u" "BTAPI.u" "ServerBTimes.u" "ServerBTimes.ucl") do (
     if not exist "%bt_ut2004_dir%\System\%%~F" (
         echo Required build output missing: "%bt_ut2004_dir%\System\%%~F" >&2
         set "bt_publish_status=1"
@@ -38,7 +38,7 @@ for %%D in (System Textures Web) do (
     if not exist "%bt_out_dir%\%%D" mkdir "%bt_out_dir%\%%D"
     if errorlevel 1 goto publish_failed_with_status
 )
-for %%F in ("%bt_client_package%.u" "ServerBTimes.u" "ServerBTimes.ucl") do (
+for %%F in ("%bt_client_package%.u" "BTAPI.u" "ServerBTimes.u" "ServerBTimes.ucl") do (
     copy /y "%bt_ut2004_dir%\System\%%~F" "%bt_out_dir%\System\" >nul
     if errorlevel 1 goto publish_failed_with_status
 )

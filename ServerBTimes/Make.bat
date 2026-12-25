@@ -9,7 +9,12 @@ set inin=MutBestTimes
 title %packageName%
 color 0F
 
+if not exist "..\..\BTAPI\Classes" mkdir "..\..\BTAPI\Classes"
+copy /y "..\BTAPI\Classes\BTService.uc" "..\..\BTAPI\Classes\BTService.uc" >nul || exit /b 1
+
 cd ..\..\System
+if exist BTAPI.u del /q BTAPI.u
+if exist BTAPI.u exit /b 1
 
 if exist %packageName%.u (
     del %packageName%.u /q

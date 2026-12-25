@@ -33,7 +33,7 @@ if [ -z "$version" ] || ! printf '%s\n' "$version" | grep -Eq '^[[:alnum:]]+$'; 
     exit 1
 fi
 client_package=ClientBTimes$version
-for file in "$client_package.u" ServerBTimes.u ServerBTimes.ucl; do
+for file in "$client_package.u" BTAPI.u ServerBTimes.u ServerBTimes.ucl; do
     if [ ! -f "$ut2004_dir/System/$file" ]; then
         echo "Required build output missing: $ut2004_dir/System/$file" >&2
         exit 1
@@ -43,6 +43,7 @@ done
 out_dir=$project_dir/out
 mkdir -p "$out_dir/System" "$out_dir/Textures" "$out_dir/Web"
 cp -f "$ut2004_dir/System/$client_package.u" \
+    "$ut2004_dir/System/BTAPI.u" \
     "$ut2004_dir/System/ServerBTimes.u" \
     "$ut2004_dir/System/ServerBTimes.ucl" \
     "$project_dir/ServerBTimes/System/BTAchievements.ini" "$out_dir/System/"

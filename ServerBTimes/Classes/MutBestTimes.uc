@@ -2190,6 +2190,8 @@ event PostBeginPlay()
     if (AssaultGame != none) {
         RoundStartListener = Spawn(class'BTRoundStartListener', self, 'StartRound');
     }
+    if (Level.NetMode != NM_Client)
+        Spawn(class'BTStoreService', self);
     CurMode.ModePostBeginPlay();
     if (MRI.MapLevel == none && MRI.BaseLevel != none) {
         LevelActivityTracker = Spawn(class'BTLevelActivityTracker', self);
