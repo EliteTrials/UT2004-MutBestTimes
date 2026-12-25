@@ -41,6 +41,9 @@ static final function string RecordDetails(MutBestTimes bt, int board, int slot)
         && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Right(country, 1)) >= 0)
         colors $= ":" $ country;
     hundredths = Round(run.Points * 100.0);
+    // Transport-only bit: eligible even when this origin has fewer than five PBs.
+    if (bt.RDat.Rec[board].bMapIsActive && !bt.RDat.Rec[board].bIgnoreStats)
+        run.Flags = run.Flags | 2048;
     return string(run.Flags) $ ":" $ hundredths $ ":" $ run.CheckpointUses
         $ ":" $ run.ObjectivesCount $ ":" $ run.ExtraPoints $ ":" $ int(bt.RDat.IsRankedMap(board)) $ colors;
 }

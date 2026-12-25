@@ -27,6 +27,15 @@ var private int PageRow, BufferedPages;
 var private string ReadAhead;
 const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
+var private int MedalBoard, MedalRow;
+var private bool bMedalsScanned, bReplayMedals;
+var config bool bForceMedals;
+struct MedalEntry
+{
+    var int PlayerId, Mask;
+};
+var private array<MedalEntry> SentMedals;
+var private string SentBoard;
 var private int PlayerHead[256];
 var private array<int> NextPlayer;
 
@@ -38,7 +47,16 @@ var private BoardState Current;
 
 final function Initialize(MutBestTimes mutator)
 {
+    local int i;
     BT = mutator;
+    BT.RDat.bGroupTargets = Level.NetMode != NM_Standalone && CanPublishVersions();
+    if (BT.RDat.bGroupTargets && BT.RDat.TargetDestination != Target())
+    {
+        for (i = 0; i < BT.RDat.Rec.Length; ++i)
+            BT.RDat.Rec[i].GroupTargets.Length = 0;
+        BT.RDat.TargetDestination = Target();
+        BT.RDatManager.MarkDirty();
+    }
     ConnectionState = "not checked this map";
     LastResult = "none";
     // GameReplicationInfo receives the configured server name after PostBeginPlay.
@@ -70,6 +88,7 @@ private final function SelectDestination()
 {
     if (Destination != Target())
     {
+        bForceMedals = true;
         Completed.Length = 0;
         LastSyncAt = "";
         LastCursor = "";
@@ -146,6 +165,11 @@ private final function Pause(string reason)
         else
             ++PullFailures;
     }
+    MedalBoard = 0;
+    MedalRow = 0;
+    bMedalsScanned = false;
+    bReplayMedals = false;
+    SentMedals.Length = 0;
     bScheduled = false;
     bRunning = false;
     SetTimer(0, false);
@@ -200,7 +224,7 @@ final function Command(PlayerController sender, string action)
         if (!bRunning && AutoEnabled())
             SetTimer(1.0, false);
     }
-    else if (action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    else if (action ~= "medals" || action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
         {
@@ -219,7 +243,7 @@ final function Command(PlayerController sender, string action)
         }
         if (action ~= "rescan")
             Completed.Length = 0;
-        if ((action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
+        if ((action ~= "medals" || action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
             return;
@@ -237,7 +261,9 @@ final function Command(PlayerController sender, string action)
         LevelsSkipped = 0;
         bInventoryReady = false;
         LastScannedFile = "";
-        bPulling = action ~= "pull";
+        bPulling = action ~= "pull" || action ~= "medals";
+        bReplayMedals = action ~= "medals";
+        if (bReplayMedals) bForceMedals = true;
         SelectDestination();
         BoardIndex = 0;
         Cursor = 0;
@@ -781,15 +807,139 @@ private final function IndexPlayers()
     }
 }
 
+private final function MedalAccepted()
+{
+    local int i, slot, board;
+    board = BT.RDat.FindRecord(SentBoard);
+    if (board >= 0)
+    {
+        for (i = 0; i < SentMedals.Length; ++i)
+        {
+            // PB order may have changed while awaiting the acknowledgement.
+            slot = BT.RDat.FindRecordSlot(board, SentMedals[i].PlayerId);
+            if (slot >= 0)
+                BT.RDat.Rec[board].PSRL[slot].SyncedMedals = byte(SentMedals[i].Mask);
+        }
+        BT.RDatManager.MarkDirty();
+        bNeedsSave = true;
+    }
+    SentMedals.Length = 0;
+    bWaiting = false;
+}
+
+// Before consuming remote replacements, preserve all locally earned awards,
+// including backfilled rows and local medals on a peer's imported record.
+private final function SendMedals()
+{
+    local int budget, mask;
+    local string body, entry;
+    local MedalEntry sent;
+    local BTServer_RecordsData.sSoloRecord run;
+
+    budget = 1024;
+    while (MedalBoard < BT.RDat.Rec.Length && budget > 0)
+    {
+        SentBoard = BT.RDat.Rec[MedalBoard].TMN;
+        while (MedalRow < BT.RDat.Rec[MedalBoard].PSRL.Length && budget-- > 0)
+        {
+            run = BT.RDat.Rec[MedalBoard].PSRL[MedalRow];
+            mask = class'BTServer_RecordsData'.static.GetEarnedMedalMask(run.Flags) & 63;
+            if (mask != 0 && (bForceMedals || mask != run.SyncedMedals) && InvalidRowReason(BT.PDat, run) == "")
+            {
+                if (body == "")
+                    body = "kind=medals&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
+                        $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
+                        $ "&mode=" $ ModeFor(SentBoard) $ "&map=" $ class'BTOnlineService'.static.EncodeField(SentBoard, 200) $ "&entries=";
+                entry = Eval(SentMedals.Length > 0, ",", "") $ BT.PDat.Player[run.PLs-1].PLID $ ":" $ mask;
+                if (Len(body) + Len(entry) > 2036 || SentMedals.Length >= 48)
+                    break;
+                body $= entry;
+                sent.PlayerId = run.PLs;
+                sent.Mask = mask;
+                SentMedals[SentMedals.Length] = sent;
+            }
+            ++MedalRow;
+        }
+        if (body != "")
+        {
+            Request = Spawn(class'BTDiscordRecordNotifier', self);
+            if (Request == none || SentMedals.Length == 0)
+            {
+                Pause("Cannot submit medal batch.");
+                return;
+            }
+            bWaiting = true;
+            Request.OnBatchAccepted = MedalAccepted;
+            Request.Begin(body, SentMedals.Length);
+            return;
+        }
+        if (MedalRow >= BT.RDat.Rec[MedalBoard].PSRL.Length)
+        {
+            ++MedalBoard;
+            MedalRow = 0;
+        }
+    }
+    bMedalsScanned = MedalBoard >= BT.RDat.Rec.Length;
+    if (bMedalsScanned) bForceMedals = false;
+}
+
+private final function bool ApplyTargets(int board, string encoded)
+{
+    local array<string> parts;
+    local int i, ms;
+    local bool changed;
+
+    if (encoded == "" || !BT.RDat.bGroupTargets) return true;
+    if (encoded != "0")
+    {
+        Split(encoded, ":", parts);
+        if (parts.Length != 6) return false;
+        for (i = 0; i < parts.Length; ++i)
+        {
+            ms = int(parts[i]);
+            if (ms <= 0 || ms > 604800000 || string(ms) != parts[i]) return false;
+            if (i > 0 && ms > int(parts[i-1])) return false;
+        }
+    }
+    changed = BT.RDat.Rec[board].GroupTargets.Length != parts.Length;
+    for (i = 0; !changed && i < parts.Length; ++i)
+        changed = BT.RDat.Rec[board].GroupTargets[i] != int(parts[i]);
+    if (changed)
+    {
+        BT.RDat.Rec[board].GroupTargets.Length = parts.Length;
+        for (i = 0; i < parts.Length; ++i)
+            BT.RDat.Rec[board].GroupTargets[i] = int(parts[i]);
+        if (parts.Length == 0) BT.RDat.SetMedalsInitialized(board, false);
+        ++BT.MedalTarget.Revision;
+        BT.RDatManager.MarkDirty();
+        bNeedsSave = true;
+    }
+    return true;
+}
+
 private final function bool ApplyChange(string line)
 {
     local array<string> fields;
     local int board, player, slot, ms, stamp, bucket, origin;
-    local string boardName, guid, display, history;
-    local bool removing, ranked;
+    local string boardName, guid, display, history, targets;
+    local bool removing, ranked, hasMedals;
+    local int mask, retained;
     local BTServer_RecordsData.sSoloRecord run;
 
     Split(line, ",", fields);
+    if (fields.Length >= 9 && Left(fields[fields.Length-1], 1) == "t")
+    {
+        targets = Mid(fields[fields.Length-1], 1);
+        if (targets == "") return false;
+        fields.Length = fields.Length - 1;
+    }
+    if (fields.Length >= 9 && Left(fields[fields.Length-1], 1) == "m")
+    {
+        mask = int(Mid(fields[fields.Length-1], 1));
+        if (mask < 0 || mask > 63 || fields[fields.Length-1] != ("m" $ mask)) return false;
+        hasMedals = true;
+        fields.Length = fields.Length - 1;
+    }
     if (fields.Length >= 9 && Len(fields[fields.Length - 1]) < 12 && Left(fields[fields.Length - 1], 1) == "f")
     {
         origin = int(Mid(fields[fields.Length - 1], 1));
@@ -830,6 +980,7 @@ private final function bool ApplyChange(string line)
     player = PlayerHead[bucket] - 1;
     while (player >= 0 && !(BT.PDat.Player[player].PLID ~= guid))
         player = NextPlayer[player] - 1;
+    if (board >= 0 && !ApplyTargets(board, targets)) return false;
     if (removing && (board < 0 || player < 0))
         return true;
     if (player < 0)
@@ -839,7 +990,10 @@ private final function bool ApplyChange(string line)
         IndexPlayers();
     }
     if (board < 0)
+    {
         board = BT.RDat.CreateRecord(boardName, stamp);
+        if (board < 0 || !ApplyTargets(board, targets)) return false;
+    }
     slot = BT.RDat.FindRecordByPlayerIndex(board, player);
     if (removing)
     {
@@ -855,6 +1009,14 @@ private final function bool ApplyChange(string line)
     }
     if (slot >= 0 && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) <= ms)
     {
+        if (hasMedals)
+            BT.RDat.Rec[board].PSRL[slot].SyncedMedals = byte(mask);
+        if (hasMedals && BT.Medals.MergeEarned(board, slot, mask))
+        {
+            ++BT.MedalTarget.Revision;
+            BT.UpdateLevelReplicationState(board);
+            bNeedsSave = true;
+        }
         // A replay can become available after we have already applied the PB.
         if (history != "" && BT.GhostSync != none
             && BT.RDat.Rec[board].PSRL[slot].ForeignServerId == origin
@@ -866,7 +1028,10 @@ private final function bool ApplyChange(string line)
 
     ranked = BT.RDat.IsRankedMap(board);
     if (slot >= 0)
+    {
+        retained = class'BTServer_RecordsData'.static.GetEarnedMedalMask(BT.RDat.Rec[board].PSRL[slot].Flags);
         BT.DeletePlayerRecord(board, player, true);
+    }
     run.ForeignServerId = origin;
     run.PLs = player + 1;
     run.SRT = float(ms) / 1000.0;
@@ -874,6 +1039,7 @@ private final function bool ApplyChange(string line)
     if (fields.Length == 9)
         run.MapVersion = BT.RDat.InternVersion(board, fields[8]);
     run.Flags = int(fields[3]);
+    run.SyncedMedals = byte(mask);
     run.CheckpointUses = -1;
     slot = BT.RDat.OpenRecordSlot(BT.RDat.Rec[board].PSRL, run.SRT);
     BT.RDat.Rec[board].PSRL[slot] = run;
@@ -887,7 +1053,9 @@ private final function bool ApplyChange(string line)
         BT.Ranks.RecordChanged(board, slot, -1);
     else
         BT.RDat.SetPendingRankPoints(board, true);
-    BT.Medals.AwardPersonalBest(board, slot, ranked);
+    BT.Medals.MergeEarned(board, slot, retained | mask);
+    if (!hasMedals)
+        BT.Medals.AwardPersonalBest(board, slot, ranked);
     ++BT.MedalTarget.Revision;
     BT.UpdateLevelReplicationState(board);
     bNeedsSave = true;
@@ -900,6 +1068,11 @@ private final function Pull()
     local string key;
     local int limit, first;
     local bool finishing, flushing;
+    if (!bMedalsScanned && CanPublishVersions())
+    {
+        SendMedals();
+        return;
+    }
     if (NextPlayer.Length < BT.PDat.Player.Length)
     {
         IndexPlayers();
@@ -1021,7 +1194,12 @@ private final function Pull()
         key $= "&after=" $ ReadAhead;
     else
         key $= "&after=0";
-    Request.Begin("kind=pull&groups=1&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
+    if (bReplayMedals)
+    {
+        key $= "&replay_medals=1";
+        bReplayMedals = false;
+    }
+    Request.Begin("kind=pull&groups=1&medals=1&targets=1&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
 }
 
 event Destroyed()

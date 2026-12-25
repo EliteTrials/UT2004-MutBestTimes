@@ -5,7 +5,11 @@ var automated GUIButton ViewMapButton, ViewPlayerButton, ViewGhostButton, WatchG
 var private automated BTGUI_GhostLoopToggle LoopGhostToggle;
 var private automated BTGUI_SectionPanel MapSectionBackground;
 var private automated BTGUI_SectionPanel RecordInfoBackground;
-var private automated GUIImage MapSummaryCanvas;
+var private automated GUIImage MapSummaryCanvas, TargetCanvas;
+var private BTRecordReplicationInfo PendingTargets;
+var private int TargetMs[8], RecordMs;
+var private string TierName[8];
+var private bool bComparable;
 
 var private string PlayerId, MapId, RecordMapName, RecordPlayerName, RecordTimeText, RecordDateText;
 var private int RecordRank;
@@ -52,9 +56,13 @@ function bool InternalOnPreDrawLayout(Canvas C)
     infoHeight = FMax(0.0, footerTop - infoTop - 8);
     RecordInfoBackground.SetPosition(x, infoTop, width, infoHeight, true);
     rowsTop = infoTop + RecordInfoBackground.HeaderHeight + 6;
+    y = FMin(112, FMax(0, footerTop - rowsTop - 64));
+    if (y < 72) y = 0;
+    TargetCanvas.SetVisibility(y > 0);
+    TargetCanvas.SetPosition(x + 8, footerTop - 14 - y, width - 16, y, true);
     rowsHeight = FMin(
         InternalGetRowHeight(C) * DataRows.Length + 3,
-        FMax(0.0, footerTop - rowsTop - 12)
+        FMax(0.0, footerTop - rowsTop - y - 18)
     );
     RowsListBox.SetPosition(x + 8, rowsTop, width - 16, rowsHeight, true);
     y = footerTop + footerInset;
@@ -228,15 +236,90 @@ private static function string FormatDodgeTiming(float time)
     return class'BTClient_Interaction'.static.FormatTimeCompact(time, true);
 }
 
+private function ReadSpecialTargets(BTRecordReplicationInfo source)
+{
+    TargetMs[6] = source.ArchitectMillis;
+    TargetMs[7] = source.TasMillis;
+}
+
+function bool DrawTargets(Canvas C)
+{
+    local int i, tier;
+    local float x, y, w, h, tw, th, iconW, top;
+    local Texture icon;
+    local string value;
+    local Font savedFont;
+    local Color savedColor;
+    local byte savedStyle;
+    local bool savedCenter;
+
+    if (PendingTargets != none && !PendingTargets.bTargetsPending) {
+        ReadSpecialTargets(PendingTargets);
+        PendingTargets.Abandon();
+        PendingTargets = none;
+    }
+    w = int((TargetCanvas.ActualWidth() - 6) / 2);
+    h = int(TargetCanvas.ActualHeight() / 4) - 3;
+    if (h < 14 || w < 70) return true;
+    savedFont = C.Font;
+    savedColor = C.DrawColor;
+    savedStyle = C.Style;
+    savedCenter = C.bCenter;
+    C.bCenter = false;
+    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
+    iconW = FMin(38, h * 1.8);
+    for (i = 0; i < 8; ++i) {
+        tier = i;
+        if (i < 6) tier = 5-i;
+        if (tier == 7 && TargetMs[tier] <= 0) continue;
+        x = TargetCanvas.ActualLeft() + (i % 2)*(w+6);
+        y = TargetCanvas.ActualTop() + (i / 2)*(h+3);
+        C.Style = 1;
+        C.DrawColor = class'Canvas'.static.MakeColor(12,16,20,255);
+        C.SetPos(x,y);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture',w,h,0,0,1,1);
+        if (tier == 7) icon = Texture'MedalTAS';
+        else icon = class'BTClient_Resources'.default.MedalIcons[tier+1];
+        C.Style = 5;
+        C.DrawColor = class'Canvas'.static.MakeColor(255,255,255,255);
+        C.SetPos(x+3,y+(h-iconW/2)/2);
+        C.DrawTileClipped(icon,iconW,iconW/2,0,0,icon.USize,icon.VSize);
+        value = "-";
+        if (TargetMs[tier] > 0)
+            value = class'BTClient_Interaction'.static.FormatTimeCompact(float(TargetMs[tier])/1000);
+        C.StrLen(value,tw,th);
+        top = y + (h-th)/2;
+        C.DrawColor = SummaryTitleColor;
+        if (w > iconW+tw+24)
+            DrawRecordSummaryText(C,x+iconW+7,top,w-iconW-tw-16,TierName[tier]);
+        C.DrawColor = SummaryCardValueColor;
+        if (tier == 7 && bComparable && RecordMs <= TargetMs[tier])
+            C.DrawColor = class'Canvas'.static.MakeColor(76,240,191,255);
+        C.SetPos(x+w-tw-5,top);
+        C.DrawTextClipped(value);
+    }
+    C.Style = savedStyle;
+    C.Font = savedFont;
+    C.DrawColor = savedColor;
+    C.bCenter = savedCenter;
+    return true;
+}
+
 function ApplyData( BTQueryDataReplicationInfo queryRI )
 {
     local BTRecordReplicationInfo myQueryRI;
+    local int i;
 
     myQueryRI = BTRecordReplicationInfo(queryRI);
 
     if (myQueryRI == none)
         return;
 
+    for (i = 0; i < 6; ++i) TargetMs[i] = myQueryRI.Targets[i];
+    ReadSpecialTargets(myQueryRI);
+    if (myQueryRI.bTargetsPending) PendingTargets = myQueryRI;
+    RecordMs = Round(myQueryRI.RecordTime * 1000);
+    bComparable = myQueryRI.bComparable;
     RecordMapName = myQueryRI.MapName;
     RecordPlayerName = myQueryRI.PlayerName;
     RecordRank = myQueryRI.RecordRank;
@@ -315,6 +398,22 @@ defaultproperties
     DataRows(4)=(Caption="Ghost Recorded")
     DataRows(5)=(Caption="Your Record",Format=F_Time)
     DataRows(6)=(Caption="Set Checkpoint")
+
+    TierName(0)="Sapphire"
+    TierName(1)="Iron"
+    TierName(2)="Copper"
+    TierName(3)="Bronze"
+    TierName(4)="Silver"
+    TierName(5)="Gold"
+    TierName(6)="Architect"
+    TierName(7)="TAS"
+    Begin Object Class=GUIImage Name=oTargetCanvas
+        Image=none
+        RenderWeight=0.25
+        OnDraw=DrawTargets
+        bAcceptsInput=false
+    End Object
+    TargetCanvas=oTargetCanvas
 
     SummaryTitleColor=(R=241,G=246,B=252,A=255)
     SummaryAccentColor=(R=112,G=211,B=227,A=255)

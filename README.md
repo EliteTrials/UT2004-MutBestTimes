@@ -2,6 +2,10 @@
 
 Transforms the infamous Assault game mode of **Unreal Tournament 2004** into a highly competitive speed running mode.
 
+Integrating another server mod? See [BTAPI](BTAPI/README.md) for store ownership and credit payments.
+
+[Server group medal sync](Docs/Medal-Sync.md) covers deployment and reconciliation.
+
 ## Features
 
 Designing a map? See the [Trials map guide](Docs/Trials-Map-Guide.md) for STR, RTR, GTR and optional LevelConfigManager setup.

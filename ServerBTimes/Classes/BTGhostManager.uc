@@ -811,7 +811,9 @@ final function BTGhostPlayback SetCustomGhostsFor(
     optional vector startLocation,
     optional bool bPersonalBest,
     optional bool bWatchReplay,
-    optional bool bLoopWatch)
+    optional bool bLoopWatch,
+    optional BTGhostData medalData,
+    optional string medal)
 {
     local int i, j, frameIndex, playerId;
     local float distance;
@@ -820,12 +822,24 @@ final function BTGhostPlayback SetCustomGhostsFor(
     local array<BTGhostPlayback> newGhosts;
 
     for (i = 0; i < playerGuids.Length; ++i) {
-        data = GetGhostData(mapName, playerGuids[i], false, 0, mapIndex + 1, playerId);
-        playback = none;
-        if (data != none && data.GetMoveCount() > 0 && data.UsedGhostFPS > 0) {
-            playback = CreateGhostPlayback(data, mapName, mapIndex,, true);
+        if (medalData != none) {
+            playback = Spawn(GhostPlaybackClass, Owner);
+            if (playback == none) return none;
+            playback.GhostData = medalData;
+            playback.GhostMapName = mapName;
+            playback.GhostMapIndex = mapIndex;
+            playback.GhostPackageName = string(medalData.Outer.Name);
+            playback.GhostPlayerId = -1;
+            playback.GhostName = FormatGhostName(medal) @ "in" @ mapName;
+            playback.GhostChar = "Jakob";
         } else {
-            ClearMissingGhostFlag(mapIndex, playerId);
+            data = GetGhostData(mapName, playerGuids[i], false, 0, mapIndex + 1, playerId);
+            playback = none;
+            if (data != none && data.GetMoveCount() > 0 && data.UsedGhostFPS > 0) {
+                playback = CreateGhostPlayback(data, mapName, mapIndex,, true);
+            } else {
+                ClearMissingGhostFlag(mapIndex, playerId);
+            }
         }
 
         if (playback == none) {

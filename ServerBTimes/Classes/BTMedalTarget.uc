@@ -90,7 +90,7 @@ final function bool BuildTarget(
     }
     reference = BT.PDat.Player[playerIndex].Records[index];
     mapIndex = reference >>> 16;
-    if (mapIndex >= RecordsData.Rec.Length || !RecordsData.IsRankedMap(mapIndex)) {
+    if (mapIndex >= RecordsData.Rec.Length || !RecordsData.HasMedalTargets(mapIndex)) {
         return false;
     }
 
@@ -135,7 +135,7 @@ final function float GetNextTarget(
     local float boundary, maximum, candidate;
 
     tier = 0;
-    if (mapIndex < 0 || mapIndex >= RecordsData.Rec.Length || !RecordsData.IsRankedMap(mapIndex)) {
+    if (mapIndex < 0 || mapIndex >= RecordsData.Rec.Length || !RecordsData.HasMedalTargets(mapIndex)) {
         return 0.0;
     }
     for (i = 6; i > 0; --i) {
@@ -149,6 +149,12 @@ final function float GetNextTarget(
 
     tier = byte(i + 1);
     boundary = class'BTMedals'.static.GetTargetTime(RecordsData, mapIndex, recordIndex, tier);
+    if (RecordsData.bGroupTargets) {
+        ticks = RecordsData.Rec[mapIndex].GroupTargets[tier-1];
+        if (personalTime > 0.0)
+            ticks = Min(ticks, Round(personalTime * 1000.0) - 1);
+        return FMax(0.0, float(ticks) / 1000.0);
+    }
     maximum = boundary;
     if (personalTime > 0.0) {
         maximum = FMin(maximum, personalTime);
@@ -217,7 +223,7 @@ final function Act(BTClient_ClientReplication client, int requestId, int mapInde
     local BTMedalTargetQuery query;
 
     if (mapIndex < 0 || mapIndex >= RecordsData.Rec.Length || RecordsData.Rec[mapIndex].TMN != mapName
-        || !RecordsData.IsRankedMap(mapIndex)) {
+        || !RecordsData.HasMedalTargets(mapIndex)) {
         status = "That trial is no longer available.";
     } else {
         recordIndex = RecordsData.FindRecordSlot(mapIndex, client.PlayerId);

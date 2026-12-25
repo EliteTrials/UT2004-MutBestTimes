@@ -423,7 +423,8 @@ private function bool CmdGhostChat(PlayerController sender, string value)
         if (arguments[i] ~= "watch") {
             bWatchReplay = true;
         } else if (arguments[i] != "") {
-            ranks @= arguments[i];
+            if (ranks == "") ranks = arguments[i];
+            else ranks @= arguments[i];
         }
     }
 
@@ -457,11 +458,18 @@ private function int ParseGhostRank(string token)
     return int(token);
 }
 
+function MedalReady(PlayerController sender, string medal, bool watch, BTGhostData data, int board)
+{
+    CmdGhost(sender, medal, watch, false, data, board);
+}
+
 private function bool CmdGhost(
     PlayerController sender,
     string value,
     optional bool bWatchReplay,
-    optional bool bStartPersonalBest)
+    optional bool bStartPersonalBest,
+    optional BTGhostData medalData,
+    optional int medalBoard)
 {
     local BTClient_ClientReplication CRI;
     local BTClient_LevelReplication myLevel;
@@ -488,6 +496,7 @@ private function bool CmdGhost(
     }
 
     CRI = GetRep(sender);
+    if (CRI == none) return false;
     playerGuid = sender.GetPlayerIdHash();
     playerId = CRI.PlayerId;
 
@@ -501,6 +510,13 @@ private function bool CmdGhost(
     }
 
     mapIndex = myLevel.MapIndex;
+    if (medalData != none) {
+        if (mapIndex != medalBoard || GhostSync == none || !GhostSync.CanRestore()) return true;
+        playerGuids.Length = 1;
+    } else if (class'BTMedalGhostRequest'.static.IsMedal(value)) {
+        class'BTMedalGhostRequest'.static.Start(self, sender, Caps(value), mapIndex, bWatchReplay);
+        return true;
+    }
     // The ghost flag can be cleared while a replacement package is being written.
     // Let the manager check cached or saved move data before reporting a ghost unavailable.
     if (bPersonalBest) {
@@ -525,7 +541,7 @@ private function bool CmdGhost(
     isSpectating = sender.PlayerReplicationInfo.bIsSpectator || sender.PlayerReplicationInfo.bOnlySpectator;
     bLimitGhosts = Level.NetMode != NM_StandAlone && !sender.PlayerReplicationInfo.bAdmin;
 
-    while (true) {
+    while (medalData == none) {
         comma = InStr(value, ",");
         token = value;
         if (comma != -1) {
@@ -539,7 +555,7 @@ private function bool CmdGhost(
 
         recordIndex = ParseGhostRank(token) - 1;
         if (recordIndex < 0) {
-            SendErrorMessage(sender, "Use !ghost 1,2,3 to race or !ghost 1,2,3 watch to watch.");
+            SendErrorMessage(sender, "Use !ghost 1,2,3 to race or !ghost medals to list targets. Add watch to spectate.");
             return true;
         }
 
@@ -601,7 +617,7 @@ private function bool CmdGhost(
         RDat.Rec[mapIndex].TMN, mapIndex, playerGuids,
         sender, true,
         summonLocation,
-        bPersonalBest, bWatchReplay, CRI.bLoopGhostWatch
+        bPersonalBest, bWatchReplay, CRI.bLoopGhostWatch, medalData, value
     );
     if (playback == none) {
         SendErrorMessage(sender, "The requested ghost recordings could not be loaded.");
@@ -620,6 +636,10 @@ private function bool CmdGhost(
         sender.ClientSetViewTarget(playback.Controller.Pawn);
         SendSucceedMessage(sender, "You're now watching" @ playback.GhostName $ "!");
     } else {
+        if (medalData != none) {
+            SendSucceedMessage(sender, "Racing" @ value @ "ghost. Type !ghost to stop.");
+            return true;
+        }
         SendSucceedMessage(sender, "Racing"
             @ playerGuids.Length
             @ Eval(playerGuids.Length == 1, "ghost.", "ghosts.")

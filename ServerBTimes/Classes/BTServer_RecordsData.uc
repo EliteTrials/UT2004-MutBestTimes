@@ -61,6 +61,7 @@ struct sSoloRecord
     var int RecordedAt;
     var string GhostHistory; // Downloaded package identity. Empty for locally recorded ghosts.
     var int ForeignServerId; // Zero for a run owned by this server.
+    var byte SyncedMedals; // Standard awards acknowledged by the group, independent of PB time.
     var int MapVersion; // One-based index into the owning board. Zero means unknown.
 
     /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
@@ -110,6 +111,8 @@ struct long sBTRecordInfo
     var string TMN "MapName";
     var array<string> MapDigests;
     var int LastMapVersion;
+    // Sapphire through Gold, in exact milliseconds. Empty means no group benchmark.
+    var array<int> GroupTargets;
     // Fixed 32-character digest followed by the former name. Aliases move with this board.
     var array<string> MapAliases;
 
@@ -181,6 +184,8 @@ struct long sBTRecordInfo
 
 /** The list of all records made on this server. FIXME: Should be called Maps, as it currently stands ambiguous with solo records. */
 var array<sBTRecordInfo> Rec "Maps";
+var transient bool bGroupTargets;
+var string TargetDestination;
 var int DataVersion "SavedDataVersion";
 var string SavedSignature;
 var int SavedPointsVersion;
@@ -251,6 +256,13 @@ final function SetMedalsInitialized(int mapIndex, bool bInitialized)
 static final function int GetMinMapRecords()
 {
     return MIN_MAP_RECORDS;
+}
+
+final function bool HasMedalTargets(int board)
+{
+    if (bGroupTargets)
+        return Rec[board].GroupTargets.Length == 6;
+    return IsRankedMap(board);
 }
 
 final function bool IsRankedMap(int mapIndex)

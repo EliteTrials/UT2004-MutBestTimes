@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 820;
+const BTServerBuildRevision             = 822;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -1805,7 +1805,9 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
 // Expects params to consist of: "record:mapIndex:playerIndex"
 final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplication CRI, BTRecordReplicationInfo recordData, string mapId, string playerId )
 {
-    local int mapIndex, playerIndex, recordIndex, requesterRecordIndex;
+    local int mapIndex, playerIndex, recordIndex, requesterRecordIndex, tier, version;
+    local string digest;
+    local BTRecordTargets lookup;
     local BTClient_LevelReplication activeLevel;
 
     mapIndex = QueryMapIndex( mapId );
@@ -1832,6 +1834,25 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
             activeLevel = MRI.MapLevel;
         }
         recordData.bIsCurrentMap = activeLevel != none && mapIndex == activeLevel.MapIndex;
+    }
+    for (tier = 1; tier <= 6; ++tier)
+        if (RDat.bGroupTargets) {
+            if (RDat.HasMedalTargets(mapIndex))
+                recordData.Targets[tier-1] = RDat.Rec[mapIndex].GroupTargets[tier-1];
+        } else {
+            recordData.Targets[tier-1] = int(1000 * class'BTMedals'.static.GetTargetTime(RDat, mapIndex, recordIndex, tier));
+        }
+
+    version = RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion;
+    digest = RDat.VersionHash(mapIndex, version);
+    recordData.bComparable = Len(digest) == 32 && (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 1) == 0;
+    if (digest == "") {
+        digest = RDat.VersionHash(mapIndex, RDat.Rec[mapIndex].LastMapVersion);
+        if (recordData.bIsCurrentMap) digest = CurrentMapMD5;
+    }
+    if (Len(digest) == 32 && GhostSync != none && GhostSync.CanRestore()) {
+        lookup = Spawn(class'BTRecordTargets', recordData);
+        if (lookup != none) lookup.BeginLookup(recordData, digest);
     }
     recordData.Completed = RDat.Rec[mapIndex].PSRL[recordIndex].ObjectivesCount;
     recordData.AverageDodgeTiming = 0.00;
