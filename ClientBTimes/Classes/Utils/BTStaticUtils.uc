@@ -204,11 +204,8 @@ final static function ApplyCompactScrollBar(GUIScrollBarBase scrollBar, GUIContr
         return;
     }
 
-    controller.RegisterStyle(class'BTClient_STY_ScrollGrip', true);
-    controller.RegisterStyle(class'BTClient_STY_ScrollZone', true);
-    controller.RegisterStyle(class'BTClient_STY_VertUpButton', true);
-    controller.RegisterStyle(class'BTClient_STY_VertDownButton', true);
-
+    // The shared scroll styles are registered once by BTClient_Interaction.
+    // They are temporary controller styles and are purged during level changes.
     gripButton = scrollBar.MyGripButton;
     if (gripButton != none) {
         gripButton.StyleName = "BTVertGrip";
