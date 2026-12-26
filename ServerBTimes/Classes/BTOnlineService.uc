@@ -6,6 +6,8 @@ var() globalconfig string RecordServerKey;
 var() globalconfig bool bSubmitRecords;
 // Zero disables scheduled pulls, including the initial pull after travel.
 var() globalconfig int SyncIntervalSeconds;
+// Apply group moderation after a successful pull. Local votes and settings remain the fallback.
+var() globalconfig bool bSyncMapSettings;
 var() globalconfig int PlaytimeIntervalSeconds;
 var() globalconfig bool bUploadGhosts, bDownloadGhosts;
 var() globalconfig bool bUseNativeHttps;
@@ -43,7 +45,7 @@ static final function string RecordDetails(MutBestTimes bt, int board, int slot)
         colors $= ":" $ country;
     hundredths = Round(run.Points * 100.0);
     // Transport-only bit: eligible even when this origin has fewer than five PBs.
-    if (bt.RDat.Rec[board].bMapIsActive && !bt.RDat.Rec[board].bIgnoreStats)
+    if (bt.RDat.Rec[board].bMapIsActive && !bt.RDat.IgnoreStats(board))
         run.Flags = run.Flags | 2048;
     return string(run.Flags) $ ":" $ hundredths $ ":" $ run.CheckpointUses
         $ ":" $ run.ObjectivesCount $ ":" $ run.ExtraPoints $ ":" $ int(bt.RDat.IsRankedMap(board)) $ colors;

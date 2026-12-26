@@ -28,6 +28,10 @@ var private int PageRow, BufferedPages;
 var private string ReadAhead;
 const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
+var private bool bReadingSettings;
+var private string SettingsRevision, PendingRevision, SettingsCursor;
+var private array<int> PendingTiers;
+var private array<byte> PendingUnranked;
 var private int MedalBoard, MedalRow;
 var private bool bMedalsScanned, bReplayMedals;
 var config bool bForceMedals;
@@ -158,6 +162,11 @@ private final function string Target()
 
 private final function Pause(string reason)
 {
+    bReadingSettings = false;
+    PendingRevision = "";
+    SettingsCursor = "";
+    PendingTiers.Length = 0;
+    PendingUnranked.Length = 0;
     LastResult = reason;
     if (bPulling && bRunning && !bStopped)
     {
@@ -1075,12 +1084,109 @@ private final function bool ApplyChange(string line)
     return true;
 }
 
+// Stage a whole group snapshot before replacing any effective settings.
+private final function bool ReadSettings()
+{
+    local array<string> fields, row;
+    local int i, board, tier;
+    local string boardName;
+
+    Split(PendingPage, "|", fields);
+    PendingPage = "";
+    if (fields.Length < 2 || Len(fields[1]) != 64)
+        return false;
+    if (fields[0] == "unchanged" && fields[1] == SettingsRevision && SettingsCursor == "")
+    {
+        Pause("Pull complete.");
+        return true;
+    }
+    if (fields[0] == "restart")
+    {
+        Pause("Group settings changed during pull. Retrying.");
+        return true;
+    }
+    if (PendingRevision != "" && PendingRevision != fields[1])
+        return false;
+    PendingRevision = fields[1];
+    if (fields[0] == "settings")
+    {
+        if (fields.Length < 4 || !class'BTDiscordAuth'.static.IsDigits(fields[2])
+            || int(fields[2]) <= int(SettingsCursor))
+            return false;
+        SettingsCursor = fields[2];
+        for (i = 3; i < fields.Length; ++i)
+        {
+            row.Length = 0;
+            Split(fields[i], ",", row);
+            if (row.Length != 4 || (row[2] != "0" && row[2] != "1")
+                || (row[3] != "-1" && !class'BTDiscordAuth'.static.IsDigits(row[3])))
+                return false;
+            boardName = DecodeField(row[0]);
+            tier = int(row[3]);
+            if (boardName == "" || !(ModeFor(boardName) ~= DecodeField(row[1])) || tier < -1 || tier > 1200)
+                return false;
+            board = BT.RDat.FindRecord(boardName);
+            if (board < 0)
+                continue;
+            PendingUnranked[board] = byte(row[2] == "0");
+            PendingTiers[board] = tier + 1;
+        }
+        return true;
+    }
+    if (fields[0] != "ready" || fields.Length != 2)
+        return false;
+    for (board = 0; board < BT.RDat.Rec.Length; ++board)
+        ApplySettings(board);
+    SettingsRevision = PendingRevision;
+    Pause("Pull complete.");
+    return true;
+}
+
+private final function ApplySettings(int board)
+{
+    local float previousTier;
+    local bool wasRanked;
+    local BTServer_VotingHandler voting;
+
+    previousTier = BT.RDat.EffectiveTier(board);
+    wasRanked = BT.RDat.IsRankedMap(board);
+    if (board < PendingTiers.Length)
+    {
+        BT.RDat.Rec[board].GroupTierPlusOne = PendingTiers[board];
+        BT.RDat.Rec[board].bGroupUnranked = PendingUnranked[board] != 0;
+    }
+    else
+    {
+        BT.RDat.Rec[board].GroupTierPlusOne = 0;
+        BT.RDat.Rec[board].bGroupUnranked = false;
+    }
+    if (previousTier != BT.RDat.EffectiveTier(board))
+    {
+        voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+        if (voting != none)
+            voting.NotifyMapVoteTierChanged(board, previousTier);
+    }
+    if (wasRanked != BT.RDat.IsRankedMap(board) && BT.Ranks != none)
+        BT.Ranks.MapRecordsImported(board);
+    if (wasRanked != BT.RDat.IsRankedMap(board) || previousTier != BT.RDat.EffectiveTier(board))
+    {
+        ++BT.MedalTarget.Revision;
+        BT.UpdateLevelReplicationState(board);
+    }
+}
+
 private final function Pull()
 {
     local array<string> fields;
     local string key;
     local int limit, first;
     local bool finishing, flushing;
+    if (bReadingSettings && PendingPage != "")
+    {
+        if (!ReadSettings())
+            Pause("Invalid group map settings.");
+        return;
+    }
     if (!bMedalsScanned && CanPublishVersions())
     {
         SendMedals();
@@ -1171,6 +1277,12 @@ private final function Pull()
             LastSyncAt = fields[2];
             if (first == 4)
                 RepairCursor = fields[3];
+            if (class'BTOnlineService'.default.bSyncMapSettings && BT.RDat.bGroupTargets)
+            {
+                bReadingSettings = true;
+                PendingPage = "";
+                return;
+            }
             Pause("Pull complete.");
             return;
         }
@@ -1191,6 +1303,21 @@ private final function Pull()
     ConnectionState = "checking";
     Request.OnPullResponse = PullResponse;
     Request.OnChanges = ReceiveChanges;
+    if (bReadingSettings)
+    {
+        key = class'BTOnlineService'.static.EncodeField(key, 128);
+        if (SettingsCursor == "")
+        {
+            key $= "&settings=0";
+            if (SettingsRevision != "")
+                key $= "&revision=" $ SettingsRevision;
+        }
+        else
+            key $= "&settings=" $ SettingsCursor $ "&revision=" $ PendingRevision;
+        // The loopback transport can append CRLF to the final field. Keep cursors internal.
+        Request.Begin("kind=pull&server_key=" $ key $ "&groups=1", -1);
+        return;
+    }
     if (BT.GhostSync != none && BT.GhostSync.CanRestore())
     {
         key = class'BTOnlineService'.static.EncodeField(key, 128) $ "&ghosts=1";

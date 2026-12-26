@@ -695,7 +695,7 @@ private function byte GetMapVoteCategory(int voteIndex)
     }
     mapIndex = MapVoteMapIndices[voteIndex].MapIndex;
     if (mapIndex >= 0) {
-        return GetTierCategory(BT.RDat.Rec[mapIndex].MapTier);
+        return GetTierCategory(BT.RDat.EffectiveTier(mapIndex));
     }
 
     return GetTierCategory(0.0);
@@ -730,7 +730,9 @@ private function string ApplyMapVoteTier(
     CacheMapVoteMapIndices();
     mapIndex = MapVoteMapIndices[voteIndex].MapIndex;
     if (mapIndex >= 0) {
-        currentTier = BT.RDat.Rec[mapIndex].MapTier;
+        if (BT.RDat.Rec[mapIndex].GroupTierPlusOne > 0)
+            return "This difficulty is managed by the server group.";
+        currentTier = BT.RDat.EffectiveTier(mapIndex);
     }
     if (currentTier == newTier) {
         return "";
@@ -998,7 +1000,7 @@ final function NotifyMapVoteTierChanged(int mapIndex, float previousTier)
     if (MapVoteMapIndices.Length == 0 || !CanBuildMapVoteCatalog()) {
         return;
     }
-    if (GetTierCategory(previousTier) != GetTierCategory(BT.RDat.Rec[mapIndex].MapTier)) {
+    if (GetTierCategory(previousTier) != GetTierCategory(BT.RDat.EffectiveTier(mapIndex))) {
         CacheMapVoteMapIndices();
         // Only top-level maps affect the difficulty category membership.
         for (i = 0; i < MapVoteMapIndices.Length; ++i) {

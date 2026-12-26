@@ -167,7 +167,7 @@ private function string GetMapRatingStatus(int recordCount)
 {
     local int required;
 
-    if (RecordsSource.Rec[SourceIndex].bIgnoreStats) {
+    if (RecordsSource.IgnoreStats(SourceIndex)) {
         return "Ranking is disabled for this map.";
     }
     if (!RecordsSource.Rec[SourceIndex].bMapIsActive) {
@@ -296,7 +296,7 @@ state SendPlayerRecords extends SendRecords
         {
             recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
         }
-        if( RecordsSource.Rec[mapIndex].bIgnoreStats )
+        if( RecordsSource.IgnoreStats(mapIndex) )
         {
             recordRank.Flags = recordRank.Flags | 0x02/**RFLAG_UNRANKED*/;
         }
@@ -362,7 +362,7 @@ state SendMapLevels extends SendRecords
             // Date is realized as the registration date as oppossed to the last record date.
             recordRank.Date     = RecordsSource.Rec[mapIndex].RegisteredAt;
         }
-        if( RecordsSource.Rec[mapIndex].bIgnoreStats )
+        if( RecordsSource.IgnoreStats(mapIndex) )
         {
             recordRank.Flags = recordRank.Flags | 0x02/**RFLAG_UNRANKED*/;
         }

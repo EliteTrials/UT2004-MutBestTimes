@@ -169,6 +169,8 @@ struct long sBTRecordInfo
 
     /** Configured map difficulty rating. Added by voltz */
     var float MapTier;
+    var transient bool bGroupUnranked;
+    var transient int GroupTierPlusOne;
 
     /** List of players (index) whom rated this map as "like". */
     var array<int> Dislikers;
@@ -265,9 +267,21 @@ final function bool HasMedalTargets(int board)
     return IsRankedMap(board);
 }
 
+final function float EffectiveTier(int board)
+{
+    if (Rec[board].GroupTierPlusOne > 0)
+        return (Rec[board].GroupTierPlusOne - 1) / 100.0;
+    return Rec[board].MapTier;
+}
+
+final function bool IgnoreStats(int board)
+{
+    return Rec[board].bIgnoreStats || Rec[board].bGroupUnranked;
+}
+
 final function bool IsRankedMap(int mapIndex)
 {
-    return Rec[mapIndex].bMapIsActive && !Rec[mapIndex].bIgnoreStats && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
+    return Rec[mapIndex].bMapIsActive && !IgnoreStats(mapIndex) && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
 }
 
 final function bool Init(MutBestTimes mut)
@@ -710,7 +724,7 @@ final function PopulateMapVoteStats(
 
     item.bHasStats = true;
     item.PlayCentihours = int(Rec[mapIndex].PlayHours*100.0);
-    item.Tier = Rec[mapIndex].MapTier;
+    item.Tier = EffectiveTier(mapIndex);
     item.RecordCount = Rec[mapIndex].PSRL.Length;
 
     if (!bSublevel) {

@@ -495,7 +495,7 @@ final function ProgressMapTierCompletion(MutBestTimes BT, int playerIndex, int m
     local name achievementType;
     local int tierGroup;
 
-    tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+    tierGroup = GetMapTierAchievementGroup(BT.RDat.EffectiveTier(mapIndex));
     switch (tierGroup) {
         case 0: achievementType = 'FinishTier0To3'; break;
         case 1: achievementType = 'FinishTier4To6'; break;
@@ -523,7 +523,7 @@ final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTier
 
     for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
         if (bMapTiers) {
-            tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+            tierGroup = GetMapTierAchievementGroup(BT.RDat.EffectiveTier(mapIndex));
         } else {
             tierGroup = -1;
         }

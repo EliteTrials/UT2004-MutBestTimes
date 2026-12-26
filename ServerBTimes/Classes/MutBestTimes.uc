@@ -22,7 +22,7 @@ class MutBestTimes extends Mutator
 //  Minor Version  // minor new features
 //  Revision // quick fix
 const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 822;
+const BTServerBuildRevision             = 823;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -2443,7 +2443,7 @@ final function QueryPlayerRecords( int playerIndex, out array<string> records )
                 /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[0].SRT))*10.0)
             @ TimeToStr(RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
             @ cWhite$"-"
-            @ Eval( RDat.Rec[mapIndex].bIgnoreStats, cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
+            @ Eval( RDat.IgnoreStats(mapIndex), cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
     }
 }
 
@@ -2505,7 +2505,7 @@ final function GetMissingRecords( PlayerController PC, out array<string> records
     NumRecs = RDat.Rec.Length;
     for( CurRec = 0; CurRec < NumRecs; ++ CurRec )
     {
-        if( RDat.Rec[CurRec].bIgnoreStats )
+        if( RDat.IgnoreStats(CurRec) )
         {
             continue;
         }
@@ -2550,7 +2550,7 @@ final function GetBadRecords( PlayerController PC, out array<string> records, ou
     NumRecs = RDat.Rec.Length;
     for( CurRec = 0; CurRec < NumRecs; ++ CurRec )
     {
-        if( RDat.Rec[CurRec].bIgnoreStats )
+        if( RDat.IgnoreStats(CurRec) )
         {
             continue;
         }
@@ -4397,6 +4397,8 @@ final function SetMapTier(int mapIndex, float newTier)
     if (mapIndex < 0 || mapIndex >= RDat.Rec.Length) {
         return;
     }
+    if (RDat.Rec[mapIndex].GroupTierPlusOne > 0)
+        return;
     oldTier = RDat.Rec[mapIndex].MapTier;
     if (oldTier == newTier) {
         return;

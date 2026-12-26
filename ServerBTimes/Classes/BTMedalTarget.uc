@@ -116,8 +116,8 @@ final function bool BuildTarget(
         && !RecordsData.Rec[mapIndex].TMGhostDisabled;
     voting = BTServer_VotingHandler(Level.Game.VotingHandler);
     if (voting != none) {
-        row.Difficulty = voting.GetTierCategory(RecordsData.Rec[mapIndex].MapTier);
-        if (RecordsData.Rec[mapIndex].MapTier <= 0.0) {
+        row.Difficulty = voting.GetTierCategory(RecordsData.EffectiveTier(mapIndex));
+        if (RecordsData.EffectiveTier(mapIndex) <= 0.0) {
             row.Difficulty = 255;
         }
     }
