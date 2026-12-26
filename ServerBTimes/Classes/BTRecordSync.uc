@@ -12,6 +12,7 @@ var config string Destination;
 var config bool bRunning, bPulling, bVersions, bActivity;
 var config int ActivityCursor, ActivityAdded, ActivitySkipped;
 var private int ActivityCount;
+var config int HoursReported;
 var config string LastScannedFile;
 var config bool bTrustLegacyLevels;
 var config int LevelsQueued, LevelsSkipped;
@@ -204,6 +205,8 @@ final function Command(PlayerController sender, string action)
     }
     if (BT.RecordOutbox != none)
         BT.RecordOutbox.Report(sender, action ~= "retry");
+    if (BT.ParticipationTracker != none && BT.ParticipationTracker.Queue != none && action ~= "retry")
+        BT.ParticipationTracker.Queue.Report(sender, true);
     if (Left(action, 4) ~= "map ")
     {
         index = FindBoard(Mid(action, 4));
@@ -253,6 +256,7 @@ final function Command(PlayerController sender, string action)
         {
             ActivityCursor = 0;
             ActivityAdded = 0;
+            HoursReported = 0;
             ActivitySkipped = 0;
         }
         bTrustLegacyLevels = action ~= "versionslegacy";
@@ -293,7 +297,7 @@ final function Command(PlayerController sender, string action)
 private final function string ActivityStatus()
 {
     return "Activity sync running=" $ bRunning @ "players=" $ ActivityCursor $ "/" $ BT.PDat.Player.Length
-        @ "added=" $ ActivityAdded @ "skipped=" $ ActivitySkipped;
+        @ "dates added=" $ ActivityAdded @ "dates skipped=" $ ActivitySkipped @ "hours reported=" $ HoursReported;
 }
 
 private final function ActivityReply(int status, string response)
@@ -309,6 +313,7 @@ private final function ActivityReply(int status, string response)
         // Timer pauses the sync when the notifier is destroyed.
         return;
     }
+    HoursReported += ActivityCount;
     ActivityAdded += added;
     ActivitySkipped += NextCursor - ActivityCursor - added;
     ActivityCursor = NextCursor;
@@ -335,13 +340,16 @@ private final function SendActivity()
     now = BT.GetCurrentTimestamp();
     ActivityCount = 0;
     NextCursor = ActivityCursor;
-    while (NextCursor < BT.PDat.Player.Length && NextCursor - ActivityCursor < 128 && ActivityCount < 40)
+    while (NextCursor < BT.PDat.Player.Length && NextCursor - ActivityCursor < 128 && ActivityCount < 30)
     {
         guid = BT.PDat.Player[NextCursor].PLID;
         stamp = BT.PDat.Player[NextCursor].LastPlayedAt;
-        if (stamp > 0 && stamp <= now && class'BTDiscordAuth'.static.IsHex(guid, 32))
+        // Legacy saves can have hours without a date. Never infer a login.
+        if (stamp < 0 || stamp > now)
+            stamp = 0;
+        if ((stamp > 0 || BT.PDat.Player[NextCursor].PlayHours >= 0.01) && class'BTDiscordAuth'.static.IsHex(guid, 32))
         {
-            entry = guid $ ":" $ stamp;
+            entry = guid $ ":" $ stamp $ ":" $ Max(0, int(BT.PDat.Player[NextCursor].PlayHours * 100.0));
             if (Len(body) + Len(entry) + 1 > 2000)
                 break;
             if (ActivityCount > 0)
@@ -524,7 +532,12 @@ private final function bool PublishVersion(string fileName, string digest, optio
         tierField = "&tier=" $ Clamp(Round(BT.RDat.Rec[board].MapTier * 100.0), 0, 99999)
             $ "&play_centihours=" $ Max(0, int(BT.RDat.Rec[board].PlayHours * 100.0));
     if (sublevel != "")
+    {
         tierField = "&sublevel=" $ class'BTOnlineService'.static.EncodeField(sublevel, 200);
+        board = BT.RDat.FindRecord(sublevel);
+        if (board >= 0)
+            tierField $= "&play_centihours=" $ Max(0, int(BT.RDat.Rec[board].PlayHours * 100.0));
+    }
     return BT.RecordOutbox.Enqueue("kind=map_version&server_key="
         $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
         $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)

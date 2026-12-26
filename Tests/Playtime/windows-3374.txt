@@ -1,0 +1,95 @@
+7.445 PlayProbe: start 4249634 STR-TechChallenge-01-C.MutBestTimes0 False
+7.855 PlayProbe: sample 500 4250134 1.10 0.55 1844674360770560.00 49
+8.364 PlayProbe: sample 1008 4250642 1.10 0.56 1844674360770560.00 110
+8.858 PlayProbe: sample 1510 4251144 1.10 0.55 1844674360770560.00 169
+9.359 PlayProbe: sample 2015 4251649 0.50 0.55 1844674360770560.00 229
+9.867 PlayProbe: sample 2515 4252149 0.50 0.25 1844674360770560.00 289
+10.375 PlayProbe: sample 3023 4252657 0.50 0.25 1844674360770560.00 350
+10.637 PlayProbe: state 3286 PlayerWaiting only=False spec=True pawn=False bot=False slot=-1 brief=True level=None practice=False
+10.876 PlayProbe: sample 3524 4253158 0.50 0.25 1844674360770560.00 410
+11.015 PlayProbe: state 3682 PlayerWaiting only=False spec=True pawn=False bot=False slot=0 brief=True level=None practice=False
+11.374 PlayProbe: sample 4032 4253666 0.50 0.25 1844674360770560.00 471
+11.884 PlayProbe: sample 4532 4254166 0.50 0.25 1844674360770560.00 531
+12.377 PlayProbe: sample 5032 4254666 2.00 0.29 1844674360770560.00 591
+12.537 PlayProbe: state 5199 PlayerWalking only=False spec=False pawn=True bot=False slot=0 brief=False level=None practice=False
+12.884 PlayProbe: sample 5533 4255167 2.00 1.00 1844674360770560.00 651
+13.334 PlayProbe: cp1 5991 True
+13.371 PlayProbe: sample 6033 4255667 2.00 1.00 1844674360770560.00 711
+13.843 PlayProbe: cp2 6491 True
+13.873 PlayProbe: sample 6533 4256167 2.00 1.00 1844674360770560.00 771
+14.238 PlayProbe: restore 6891
+14.238 PlayProbe: state 6899 PlayerWalking only=False spec=False pawn=True bot=False slot=0 brief=False level=None practice=True
+14.372 PlayProbe: sample 7033 4256667 2.00 1.00 1844674360770560.00 831
+14.884 PlayProbe: sample 7533 4257167 2.00 1.00 1844674360770560.00 891
+15.228 PlayProbe: death 7891
+15.228 PlayProbe: state 7900 Dead only=False spec=False pawn=False bot=False slot=0 brief=False level=None practice=True
+15.354 PlayProbe: stall 8000
+15.554 PlayProbe: sample 8200 4257834 1.00 1.13 1844674360770560.00 948
+15.554 PlayProbe: stall_end 8200
+16.045 PlayProbe: sample 8700 4258334 1.00 0.50 1844674360770560.00 1008
+16.555 PlayProbe: sample 9200 4258834 1.00 0.50 1844674360770560.00 1068
+16.555 PlayProbe: state 9200 PlayerWalking only=False spec=False pawn=True bot=False slot=0 brief=False level=None practice=True
+17.049 PlayProbe: sample 9708 4259342 1.00 0.51 1844674360770560.00 1129
+17.56 PlayProbe: sample 10208 4259842 1.00 0.50 1844674360770560.00 1189
+18.052 PlayProbe: sample 10710 4260344 1.00 0.50 1844674360770560.00 1241
+18.523 PlayProbe: spectate 11185
+18.523 PlayProbe: state 11193 Spectating only=True spec=False pawn=False bot=False slot=0 brief=False level=None practice=True
+18.552 PlayProbe: sample 11210 4260844 1.00 0.50 1844674360770560.00 1301
+19.066 PlayProbe: sample 11710 4261344 1.00 0.50 1844674360770560.00 1361
+19.558 PlayProbe: sample 12210 4261844 1.00 0.50 1844674360770560.00 1421
+20.049 PlayProbe: sample 12712 4262346 1.00 0.50 1844674360770560.00 1476
+20.576 PlayProbe: sample 13219 4262853 1.00 0.51 1844674360770560.00 1536
+21.027 PlayProbe: join 13685
+21.027 PlayProbe: state 13694 PlayerWaiting only=False spec=True pawn=False bot=False slot=0 brief=False level=None practice=True
+21.056 PlayProbe: sample 13719 4263353 1.00 0.50 1844674360770560.00 1596
+21.556 PlayProbe: sample 14220 4263854 1.00 0.50 1844674360770560.00 1656
+22.067 PlayProbe: sample 14727 4264361 1.00 0.51 1844674360770560.00 1717
+22.58 PlayProbe: sample 15227 4264861 1.00 0.50 1844674360770560.00 1777
+23.049 PlayProbe: state 15694 PlayerWalking only=False spec=False pawn=True bot=False slot=0 brief=False level=None practice=True
+23.079 PlayProbe: sample 15727 4265361 1.00 0.50 1844674360770560.00 1837
+23.569 PlayProbe: sample 16227 4265861 1.00 0.50 1844674360770560.00 1897
+24.084 PlayProbe: sample 16727 4266361 1.00 0.50 1844674360770560.00 1957
+24.574 PlayProbe: sample 17228 4266862 1.00 0.50 1844674360770560.00 2017
+25.024 PlayProbe: reconnect 17686
+25.054 PlayProbe: sample 17728 4267362 1.00 0.50 1844674360770560.00 2077
+25.087 PlayProbe: logout 4267370 STR-TechChallenge-01-C.UT04Trial_Player
+25.245 PlayProbe: state 17904 PlayerWaiting only=False spec=True pawn=False bot=False slot=-1 brief=True level=None practice=False
+25.451 PlayProbe: state 18103 PlayerWaiting only=False spec=True pawn=False bot=False slot=0 brief=True level=None practice=False
+25.585 PlayProbe: sample 18228 4267862 1.00 0.50 1844674360770560.00 2136
+26.075 PlayProbe: sample 18729 4268363 1.00 0.50 1844674360770560.00 2196
+26.59 PlayProbe: sample 19236 4268870 1.00 0.51 1844674360770560.00 2257
+26.641 PlayProbe: state 19295 PlayerWalking only=False spec=False pawn=True bot=False slot=0 brief=False level=None practice=False
+27.09 PlayProbe: sample 19737 4269371 1.00 0.50 1844674360770560.00 2317
+27.58 PlayProbe: sample 20237 4269871 1.00 0.50 1844674360770560.00 2377
+28.076 PlayProbe: sample 20737 4270371 1.00 0.50 1844674360770560.00 2437
+28.587 PlayProbe: sample 21237 4270871 1.00 0.50 1844674360770560.00 2497
+29.076 PlayProbe: sample 21737 4271371 1.00 0.50 1844674360770560.00 2557
+29.589 PlayProbe: sample 22237 4271871 1.00 0.50 1844674360770560.00 2617
+30.079 PlayProbe: sample 22737 4272371 1.00 0.50 1844674360770560.00 2677
+30.593 PlayProbe: sample 23237 4272871 1.00 0.50 1844674360770560.00 2737
+30.852 PlayProbe: travel 23504
+30.914 PlayProbe: travel_hook 4273138
+31.09 PlayProbe: sample 23741 4273375 1.00 0.50 1844674360770560.00 2792
+31.579 PlayProbe: sample 24241 4273875 1.00 0.50 1844674360770560.00 2852
+32.097 PlayProbe: sample 24742 4274376 1.00 0.50 1844674360770560.00 2912
+32.587 PlayProbe: sample 25249 4274883 1.00 0.51 1844674360770560.00 2973
+33.101 PlayProbe: sample 25750 4275384 1.00 0.50 1844674360770560.00 3033
+33.615 PlayProbe: sample 26258 4275892 1.00 0.51 1844674360770560.00 3094
+34.107 PlayProbe: sample 26758 4276392 1.00 0.50 1844674360770560.00 3154
+34.598 PlayProbe: sample 27259 4276893 1.00 0.50 1844674360770560.00 3214
+34.837 PlayProbe: logout 4277134 STR-TechChallenge-01-C.UT04Trial_Player
+36.243 PlayProbe: start 4278436 STR-TechChallenge-01-C.MutBestTimes1 True
+36.466 PlayProbe: state 327 PlayerWaiting only=False spec=True pawn=False bot=False slot=-1 brief=True level=None practice=False
+36.652 PlayProbe: sample 506 4278942 1.10 0.56 1844674360770560.00 50
+36.652 PlayProbe: state 506 PlayerWaiting only=False spec=True pawn=False bot=False slot=0 brief=True level=None practice=False
+37.165 PlayProbe: sample 1006 4279442 1.10 0.55 1844674360770560.00 110
+37.657 PlayProbe: sample 1506 4279942 1.10 0.55 1844674360770560.00 170
+38.148 PlayProbe: sample 2006 4280442 1.10 0.55 1844674360770560.00 230
+38.659 PlayProbe: sample 2506 4280942 0.50 0.25 1844674360770560.00 290
+39.149 PlayProbe: sample 3006 4281442 0.50 0.25 1844674360770560.00 350
+39.661 PlayProbe: sample 3507 4281943 0.50 0.25 1844674360770560.00 410
+40.173 PlayProbe: sample 4015 4282451 0.50 0.25 1844674360770560.00 471
+40.665 PlayProbe: sample 4522 4282958 0.50 0.25 1844674360770560.00 532
+41.178 PlayProbe: sample 5022 4283458 2.00 0.28 1844674360770560.00 592
+41.672 PlayProbe: sample 5523 4283959 2.00 1.00 1844674360770560.00 652
+42.162 PlayProbe: sample 6023 4284459 2.00 1.00 1844674360770560.00 712

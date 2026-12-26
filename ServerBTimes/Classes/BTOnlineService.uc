@@ -6,6 +6,7 @@ var() globalconfig string RecordServerKey;
 var() globalconfig bool bSubmitRecords;
 // Zero disables scheduled pulls, including the initial pull after travel.
 var() globalconfig int SyncIntervalSeconds;
+var() globalconfig int PlaytimeIntervalSeconds;
 var() globalconfig bool bUploadGhosts, bDownloadGhosts;
 var() globalconfig bool bUseNativeHttps;
 var() globalconfig string Host;
@@ -183,6 +184,7 @@ static final function string EncodeField(string value, int maxBytes)
 defaultproperties
 {
     SyncIntervalSeconds=120
+    PlaytimeIntervalSeconds=60
     bSubmitRecords=true
     bUploadGhosts=true
     bDownloadGhosts=true

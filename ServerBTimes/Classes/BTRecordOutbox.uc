@@ -70,7 +70,7 @@ final function Retarget(PlayerController sender)
     sender.ClientMessage("Pending writes retargeted to the configured host. Delivery will resume.");
 }
 
-private final function FlushQueue()
+final function FlushQueue()
 {
     SaveConfig();
     if (!bWaiting && !bPaused && HasPending())

@@ -95,6 +95,7 @@ var() globalconfig bool                             bUseCompactGhostFormat;
 var() globalconfig int                              GhostPlaybackFPS;
 
 var BTRecordSync RecordSync;
+var BTPlaytimeTracker ParticipationTracker;
 var BTGhostSync GhostSync;
 var BTRecordOutbox RecordOutbox;
 var BTServer_RecordsData                            RDat;
@@ -2075,6 +2076,14 @@ event PreBeginPlay()
     RecordSync = Spawn(class'BTRecordSync', self);
     if (RecordSync != none)
         RecordSync.Initialize(self);
+    if (class'BTOnlineService'.default.PlaytimeIntervalSeconds > 0
+        && class'BTOnlineService'.default.bSubmitRecords && class'BTOnlineService'.static.IsConfigured()
+        && class'BTOnlineService'.default.RecordServerKey != "" && CurrentMapMD5 != "")
+    {
+        ParticipationTracker = Spawn(class'BTPlaytimeTracker', self);
+        if (ParticipationTracker != none)
+            ParticipationTracker.Initialize(self);
+    }
 
     MRI = Spawn( Class'BTClient_MutatorReplicationInfo' );
     MRI.MapRatingMinRecords = class'BTServer_RecordsData'.static.GetMinMapRecords();
@@ -5061,6 +5070,11 @@ function ServerTraveling( string URL, bool bItems )
     local Controller c;
 
     FullLog( "*** ServerTraveling ***" );
+    if (ParticipationTracker != none)
+    {
+        ParticipationTracker.Freeze();
+        ParticipationTracker = none;
+    }
     // No sync callbacks may write after the final save locks both data packages.
     if (RecordSync != none)
         RecordSync.Destroy();
@@ -6797,7 +6811,7 @@ private function UpdatePlayerCountry( PlayerController player, int playerIndex )
 }
 
 // Login activity is live only. Never replay old logins from the persistent record outbox.
-private function ReportOnlineSession(string guid, optional bool closing)
+private function ReportOnlineSession(string guid, int playerIndex, optional bool closing)
 {
     local BTDiscordRecordNotifier request;
     local string key, serverTitle, fields;
@@ -6813,7 +6827,7 @@ private function ReportOnlineSession(string guid, optional bool closing)
         serverTitle = "UT2004";
     fields = "&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
         $ "&server=" $ class'BTOnlineService'.static.EncodeField(serverTitle, 128)
-        $ "&guid=" $ guid;
+        $ "&guid=" $ guid $ "&hours=" $ Max(0, int(PDat.Player[playerIndex].PlayHours * 100.0));
     if (closing)
     {
         // Snapshot the group rating after this player's pending record writes.
@@ -6917,7 +6931,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
         PDat.RankingsDataStamp = "";
     }
     PDat.Player[playerIndex].LastPlayedAt = loginDate;
-    ReportOnlineSession(playerGuid);
+    ReportOnlineSession(playerGuid, playerIndex);
     if (Ranks != none) {
         Ranks.PlayerLoggedIn(playerIndex);
     }
@@ -7010,7 +7024,7 @@ private function ProcessPlayerLogout( PlayerController player )
     PDat.Player[playerIndex].PlayHours += timeSpent;
     PDat.Player[playerIndex].LastKnownRank = GetOverallPlayerRank(playerIndex) - 1;
     PDat.Player[playerIndex].LastKnownPoints = PDat.Player[playerIndex].PLPoints[0]; // 0 = all time
-    ReportOnlineSession(PDat.Player[playerIndex].PLID, true);
+    ReportOnlineSession(PDat.Player[playerIndex].PLID, playerIndex, true);
 
     if( PDat.HasItem( playerIndex, "exp_bonus_1", i ) )
     {
@@ -7052,6 +7066,8 @@ private function ProcessPlayerLogout( PlayerController player )
 function NotifyLogout( Controller Exiting )
 {
     class'BTDiscordUtils'.static.NotifyLogout(self, PlayerController(Exiting));
+    if (ParticipationTracker != none)
+        ParticipationTracker.Leave(Exiting);
     super.NotifyLogout( exiting );
 
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
