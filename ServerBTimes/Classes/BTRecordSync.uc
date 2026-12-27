@@ -28,12 +28,26 @@ var private int PageRow, BufferedPages;
 var private string ReadAhead;
 const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
-var private bool bReadingSettings;
+struct HubLink
+{
+    var string HubName, Digest, ChildName;
+};
+var private array<HubLink> PendingLinks;
+var private array<string> InstalledMaps;
+var private int HubCursor;
+var private bool bApplyingHubs, bReadingSettings, bHaveMaps;
 var private string SettingsRevision, PendingRevision, SettingsCursor;
+struct BoardOverride
+{
+    var string BoardName;
+    var int TierPlusOne;
+    var byte Unranked;
+};
+var private array<BoardOverride> PendingOverrides;
 var private array<int> PendingTiers;
 var private array<byte> PendingUnranked;
 var private int MedalBoard, MedalRow;
-var private bool bMedalsScanned, bReplayMedals;
+var private bool bMedalsScanned, bReplayFeed;
 var config bool bForceMedals;
 struct MedalEntry
 {
@@ -165,6 +179,10 @@ private final function Pause(string reason)
     bReadingSettings = false;
     PendingRevision = "";
     SettingsCursor = "";
+    PendingLinks.Length = 0;
+    HubCursor = 0;
+    bApplyingHubs = false;
+    PendingOverrides.Length = 0;
     PendingTiers.Length = 0;
     PendingUnranked.Length = 0;
     LastResult = reason;
@@ -178,7 +196,7 @@ private final function Pause(string reason)
     MedalBoard = 0;
     MedalRow = 0;
     bMedalsScanned = false;
-    bReplayMedals = false;
+    bReplayFeed = false;
     SentMedals.Length = 0;
     bScheduled = false;
     bRunning = false;
@@ -236,7 +254,7 @@ final function Command(PlayerController sender, string action)
         if (!bRunning && AutoEnabled())
             SetTimer(1.0, false);
     }
-    else if (action ~= "medals" || action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    else if (action ~= "profiles" || action ~= "medals" || action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
         {
@@ -255,7 +273,7 @@ final function Command(PlayerController sender, string action)
         }
         if (action ~= "rescan")
             Completed.Length = 0;
-        if ((action ~= "medals" || action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
+        if ((action ~= "profiles" || action ~= "medals" || action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
             return;
@@ -274,9 +292,9 @@ final function Command(PlayerController sender, string action)
         LevelsSkipped = 0;
         bInventoryReady = false;
         LastScannedFile = "";
-        bPulling = action ~= "pull" || action ~= "medals";
-        bReplayMedals = action ~= "medals";
-        if (bReplayMedals) bForceMedals = true;
+        bReplayFeed = action ~= "medals" || action ~= "profiles";
+        bPulling = action ~= "pull" || bReplayFeed;
+        if (action ~= "medals") bForceMedals = true;
         SelectDestination();
         BoardIndex = 0;
         Cursor = 0;
@@ -939,11 +957,89 @@ private final function bool ApplyTargets(int board, string encoded)
     return true;
 }
 
+static final function string ColoredName(string display, string profile)
+{
+    local array<string> parts;
+    local int i, j, pos, start, dash;
+    local string result, rgb;
+    Split(profile, ":", parts);
+    if (parts.Length < 2 || parts.Length > 33)
+        return display;
+    for (i = 1; i < parts.Length; ++i)
+    {
+        dash = InStr(parts[i], "-");
+        if (dash < 1 || dash > 2 || !class'BTDiscordAuth'.static.IsDigits(Left(parts[i], dash)))
+            return display;
+        pos = int(Left(parts[i], dash));
+        rgb = Mid(parts[i], dash + 1);
+        if (pos < start || pos >= Len(display) || !class'BTDiscordAuth'.static.IsHex(rgb, 6))
+            return display;
+        result $= Mid(display, start, pos - start) $ Chr(27);
+        // A zero channel would terminate an Unreal string.
+        for (j = 0; j < 6; j += 2)
+            result $= Chr(Max(1, class'HttpUtil'.static.HexToDec(Mid(rgb, j, 2))));
+        start = pos;
+    }
+    return result $ Mid(display, start) $ Chr(27) $ Chr(255) $ Chr(255) $ Chr(255);
+}
+
+private final function ApplyProfile(int player, string display, string profile)
+{
+    local string country, colored;
+    local bool changed;
+
+    country = Left(profile, 2);
+    if (BT.PDat.Player[player].IpCountry == "" && Len(country) == 2
+        && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Left(country, 1)) >= 0
+        && InStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Right(country, 1)) >= 0)
+    {
+        BT.PDat.Player[player].IpCountry = country;
+        changed = true;
+    }
+    // Local logins store a trailing white reset, even for an uncolored name.
+    if (InStr(BT.PDat.Player[player].PLNAME, Chr(27)) < 0
+        && (BT.PDat.Player[player].PLNAME == display || BT.PDat.Player[player].LastPlayedAt == 0))
+    {
+        colored = ColoredName(display, profile);
+        if (colored != display)
+        {
+            BT.PDat.Player[player].PLNAME = colored;
+            changed = true;
+        }
+    }
+    if (changed)
+    {
+        BT.PDatManager.MarkDirty();
+        bNeedsSave = true;
+    }
+}
+
+private final function string InstalledName(string boardName)
+{
+    local int i;
+    if (!bHaveMaps)
+    {
+        BT.GetInstalledMaps(InstalledMaps);
+        bHaveMaps = true;
+    }
+    for (i = 0; i < InstalledMaps.Length; ++i)
+        if (InstalledMaps[i] ~= boardName) return InstalledMaps[i];
+    return "";
+}
+
+private final function RefreshVoting()
+{
+    local BTServer_VotingHandler voting;
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none)
+        voting.InvalidateMapVoteCatalog(true);
+}
+
 private final function bool ApplyChange(string line)
 {
     local array<string> fields;
     local int board, player, slot, ms, stamp, bucket, origin;
-    local string boardName, guid, display, history, targets;
+    local string boardName, guid, display, history, targets, profile;
     local bool removing, ranked, hasMedals;
     local int mask, retained;
     local BTServer_RecordsData.sSoloRecord run;
@@ -960,6 +1056,11 @@ private final function bool ApplyChange(string line)
         mask = int(Mid(fields[fields.Length-1], 1));
         if (mask < 0 || mask > 63 || fields[fields.Length-1] != ("m" $ mask)) return false;
         hasMedals = true;
+        fields.Length = fields.Length - 1;
+    }
+    if (fields.Length >= 9 && Left(fields[fields.Length-1], 1) == "p")
+    {
+        profile = Mid(fields[fields.Length-1], 1);
         fields.Length = fields.Length - 1;
     }
     if (fields.Length >= 9 && Len(fields[fields.Length - 1]) < 12 && Left(fields[fields.Length - 1], 1) == "f")
@@ -1015,7 +1116,11 @@ private final function bool ApplyChange(string line)
     {
         board = BT.RDat.CreateRecord(boardName, stamp);
         if (board < 0 || !ApplyTargets(board, targets)) return false;
+        BT.RDat.Rec[board].bMapIsActive = InstalledName(boardName) != "";
+        SettingsRevision = "";
     }
+    if (!removing && profile != "")
+        ApplyProfile(player, display, profile);
     slot = BT.RDat.FindRecordByPlayerIndex(board, player);
     if (removing)
     {
@@ -1084,12 +1189,82 @@ private final function bool ApplyChange(string line)
     return true;
 }
 
+private final function int ActivateBoard(string boardName)
+{
+    local int board;
+    board = BT.RDat.FindRecord(boardName);
+    if (board < 0)
+    {
+        board = BT.RDat.CreateRecord(boardName, int(LastSyncAt));
+        bNeedsSave = true;
+    }
+    if (!BT.RDat.Rec[board].bMapIsActive)
+    {
+        BT.RDat.Rec[board].bMapIsActive = true;
+        if (BT.Ranks != none && BT.RDat.Rec[board].PSRL.Length > 0)
+            BT.Ranks.MapRecordsImported(board);
+        bNeedsSave = true;
+    }
+    return board;
+}
+
+// The feed is ordered by parent. Hash at most one installed package per tick.
+private final function ApplyHub()
+{
+    local int i, j, board, child, hubStart;
+    local string hubName, fileName, digest;
+
+    hubStart = HubCursor;
+    hubName = PendingLinks[hubStart].HubName;
+    while (HubCursor < PendingLinks.Length && PendingLinks[HubCursor].HubName ~= hubName)
+        ++HubCursor;
+    if (hubName ~= BT.CurrentMapName || hubName ~= BT.PhysicalMapName)
+        return;
+    fileName = InstalledName(hubName);
+    if (fileName == "") return;
+    digest = BT.ReadMapMD5(fileName);
+    board = -1;
+    for (i = hubStart; i < HubCursor; ++i)
+    {
+        if (!(PendingLinks[i].Digest ~= digest)) continue;
+        if (board < 0)
+        {
+            board = ActivateBoard(hubName);
+            if (!(BT.RDat.VersionHash(board, BT.RDat.Rec[board].LastMapVersion) ~= digest))
+            {
+                // Missing version metadata can belong to a locally learned legacy hub.
+                if (BT.RDat.Rec[board].LastMapVersion != 0)
+                    BT.RDat.Rec[board].SubLevels.Length = 0;
+                BT.RDat.Rec[board].LastMapVersion = BT.RDat.InternVersion(board, digest);
+                bNeedsSave = true;
+            }
+        }
+        child = ActivateBoard(PendingLinks[i].ChildName);
+        if (child == board) continue;
+        for (j = 0; j < BT.RDat.Rec[board].SubLevels.Length; ++j)
+            if (BT.RDat.Rec[board].SubLevels[j] == child) break;
+        if (j == BT.RDat.Rec[board].SubLevels.Length)
+        {
+            BT.RDat.Rec[board].SubLevels[j] = child;
+            bNeedsSave = true;
+        }
+    }
+    if (board >= 0 && bNeedsSave)
+    {
+        BT.RDat.RankingsDataStamp = "";
+        BT.RDatManager.MarkDirty();
+        ++BT.MedalTarget.Revision;
+    }
+}
+
 // Stage a whole group snapshot before replacing any effective settings.
 private final function bool ReadSettings()
 {
     local array<string> fields, row;
-    local int i, board, tier;
+    local int i, tier;
+    local BoardOverride policy;
     local string boardName;
+    local HubLink link;
 
     Split(PendingPage, "|", fields);
     PendingPage = "";
@@ -1118,6 +1293,18 @@ private final function bool ReadSettings()
         {
             row.Length = 0;
             Split(fields[i], ",", row);
+            if (row.Length == 4 && row[0] == "h")
+            {
+                link.HubName = DecodeField(row[1]);
+                link.Digest = row[2];
+                link.ChildName = DecodeField(row[3]);
+                if (!class'BTDiscordAuth'.static.IsHex(link.Digest, 32)
+                    || ModeFor(link.HubName) != "Solo" || ModeFor(link.ChildName) != "Solo"
+                    || link.HubName ~= link.ChildName)
+                    return false;
+                PendingLinks[PendingLinks.Length] = link;
+                continue;
+            }
             if (row.Length != 4 || (row[2] != "0" && row[2] != "1")
                 || (row[3] != "-1" && !class'BTDiscordAuth'.static.IsDigits(row[3])))
                 return false;
@@ -1125,20 +1312,17 @@ private final function bool ReadSettings()
             tier = int(row[3]);
             if (boardName == "" || !(ModeFor(boardName) ~= DecodeField(row[1])) || tier < -1 || tier > 1200)
                 return false;
-            board = BT.RDat.FindRecord(boardName);
-            if (board < 0)
-                continue;
-            PendingUnranked[board] = byte(row[2] == "0");
-            PendingTiers[board] = tier + 1;
+            // The matching board may only be created when its hub is verified.
+            policy.BoardName = boardName;
+            policy.Unranked = byte(row[2] == "0");
+            policy.TierPlusOne = tier + 1;
+            PendingOverrides[PendingOverrides.Length] = policy;
         }
         return true;
     }
     if (fields[0] != "ready" || fields.Length != 2)
         return false;
-    for (board = 0; board < BT.RDat.Rec.Length; ++board)
-        ApplySettings(board);
-    SettingsRevision = PendingRevision;
-    Pause("Pull complete.");
+    bApplyingHubs = true;
     return true;
 }
 
@@ -1179,8 +1363,42 @@ private final function Pull()
 {
     local array<string> fields;
     local string key;
-    local int limit, first;
+    local int limit, first, board, i;
     local bool finishing, flushing;
+
+    if (bApplyingHubs)
+    {
+        if (HubCursor < PendingLinks.Length)
+        {
+            ApplyHub();
+            return;
+        }
+        if (bNeedsSave)
+        {
+            if (!BT.SaveRecords())
+            {
+                Pause("Could not save pulled hub links.");
+                return;
+            }
+            bNeedsSave = false;
+            RefreshVoting();
+        }
+        if (class'BTOnlineService'.default.bSyncMapSettings)
+        {
+            for (i = 0; i < PendingOverrides.Length; ++i)
+            {
+                board = BT.RDat.FindRecord(PendingOverrides[i].BoardName);
+                if (board < 0) continue;
+                PendingUnranked[board] = PendingOverrides[i].Unranked;
+                PendingTiers[board] = PendingOverrides[i].TierPlusOne;
+            }
+            for (board = 0; board < BT.RDat.Rec.Length; ++board)
+                ApplySettings(board);
+        }
+        SettingsRevision = PendingRevision;
+        Pause("Pull complete.");
+        return;
+    }
     if (bReadingSettings && PendingPage != "")
     {
         if (!ReadSettings())
@@ -1264,6 +1482,7 @@ private final function Pull()
                 }
                 Log("Saved pull through change" @ fields[1] @ "after" @ Max(1, BufferedPages) @ "pages.", 'BTRecordSync');
                 bNeedsSave = false;
+                RefreshVoting();
             }
             if (BT.GhostSync != none)
                 BT.GhostSync.CommitRestores();
@@ -1277,7 +1496,7 @@ private final function Pull()
             LastSyncAt = fields[2];
             if (first == 4)
                 RepairCursor = fields[3];
-            if (class'BTOnlineService'.default.bSyncMapSettings && BT.RDat.bGroupTargets)
+            if (BT.RDat.bGroupTargets)
             {
                 bReadingSettings = true;
                 PendingPage = "";
@@ -1315,7 +1534,7 @@ private final function Pull()
         else
             key $= "&settings=" $ SettingsCursor $ "&revision=" $ PendingRevision;
         // The loopback transport can append CRLF to the final field. Keep cursors internal.
-        Request.Begin("kind=pull&server_key=" $ key $ "&groups=1", -1);
+        Request.Begin("kind=pull&hubs=1&server_key=" $ key $ "&groups=1", -1);
         return;
     }
     if (BT.GhostSync != none && BT.GhostSync.CanRestore())
@@ -1334,12 +1553,12 @@ private final function Pull()
         key $= "&after=" $ ReadAhead;
     else
         key $= "&after=0";
-    if (bReplayMedals)
+    if (bReplayFeed)
     {
         key $= "&replay_medals=1";
-        bReplayMedals = false;
+        bReplayFeed = false;
     }
-    Request.Begin("kind=pull&groups=1&medals=1&targets=1&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
+    Request.Begin("kind=pull&groups=1&profiles=1&medals=1&targets=1&versions=1&server_key=" $ key $ "&ack=" $ Ack, -1);
 }
 
 event Destroyed()
