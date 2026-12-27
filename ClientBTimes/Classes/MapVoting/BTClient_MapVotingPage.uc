@@ -20,6 +20,19 @@ var private int PreferredVoteModeIndex, LastItemUpdateSerial, CategoryModeIndex;
 var private byte SelectedCategoryId;
 var private float CategoryProgress;
 
+function SetDefaultPosition()
+{
+    if (bPositioned) {
+        class'BTGUI_WindowLayout'.static.Restore(self);
+    }
+    super.SetDefaultPosition();
+}
+
+function SaveCurrentPosition()
+{
+    class'BTGUI_WindowLayout'.static.Save(self);
+}
+
 // Removed i_FrameBG access
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
 {
