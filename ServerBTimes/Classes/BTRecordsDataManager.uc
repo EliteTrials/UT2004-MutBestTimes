@@ -4,13 +4,29 @@ class BTRecordsDataManager extends BTDataManagerBase;
 var private BTServer_RecordsData RDat;
 var private MutBestTimes BT;
 
+final function bool TryLoad(string suffix)
+{
+    DataFileName = default.DataFileName $ suffix;
+    RDat = Level.Game.LoadDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
+    if (RDat == none) {
+        if (!PackageExists(Level.Game, DataFileName)) {
+            return true;
+        }
+        Warn("Cannot read existing package" @ DataFileName);
+        return false;
+    }
+    if (!RDat.IsCompatible()) {
+        Warn("Incompatible package" @ DataFileName @ "version" @ RDat.DataVersion @ "signature" @ RDat.SavedSignature);
+        return false;
+    }
+    return true;
+}
+
 final function BTServer_RecordsData Init()
 {
     BT = MutBestTimes(Owner);
-    RDat = Level.Game.LoadDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
-    if( RDat == none )
-    {
-        RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
+    if (RDat == none) {
+        RDat = Level.Game.CreateDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
     }
     if (RDat.Init(BT)) {
         MarkDirty();

@@ -569,7 +569,7 @@ final function SaveRankingsCache(BTServer_RankingsDataCache cache)
         return;
     }
 
-    packageName = class'BTServer_RankingsDataCache'.static.GetPackageName();
+    packageName = class'BTServer_RankingsDataCache'.static.GetPackageName() $ BT.DatabaseSuffix;
     if (cache == none) {
         cache = Level.Game.CreateDataObject(class'BTServer_RankingsDataCache', packageName, packageName);
         if (cache == none) {

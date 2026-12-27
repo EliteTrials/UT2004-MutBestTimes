@@ -568,7 +568,7 @@ private function bool LoadStorage(optional bool bCreate)
     }
 
     if (CheckpointsDataPackageName == "") {
-        CheckpointsDataPackageName = "BTCheckpoints_"$BT.CurrentMapName;
+        CheckpointsDataPackageName = "BTCheckpoints_"$BT.CurrentMapName$BT.DatabaseSuffix;
         Clock(elapsed);
         Storage = Level.Game.LoadDataObject(class'BTCheckpointData', "Checkpoints", CheckpointsDataPackageName);
         UnClock(elapsed);

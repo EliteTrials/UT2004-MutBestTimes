@@ -56,6 +56,12 @@ struct sPendingLostRecords
 var array<sPendingLostRecords> PendingLostRecords;
 var bool bLegacyLostRecordsImported;
 
+final function bool IsCompatible()
+{
+    return SavedDataVersion >= 0 && SavedDataVersion <= VERSION
+        && SavedMedalsVersion <= class'BTServer_RecordsData'.static.GetMedalsVersion();
+}
+
 final function bool NeedsEntryMigration()
 {
     return SavedDataVersion < VERSION;

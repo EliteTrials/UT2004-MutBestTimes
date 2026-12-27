@@ -102,6 +102,8 @@ var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
 var private BTRecentRecordsDataManager              RecentRecordsManager;
 var private BTServer_MapAchievementTracker          MapAchievementTracker;
+var string DatabaseSuffix;
+var private bool bSkipRankingsCacheSave;
 var private BTServer_RankingsDataCache              RankingsDataCache;
 
 var BTServer_PlayersData                            PDat;
@@ -7947,12 +7949,21 @@ final function RefreshRecentRecordGhost(int mapIndex, int recordIndex)
 private function LoadData()
 {
     local string cachePackage;
-    local int i;
+    local int i, attempt;
 
-    PDatManager = Spawn( class'BTPlayersDataManager', self );
+    PDatManager = Spawn(class'BTPlayersDataManager', self);
+    RDatManager = Spawn(class'BTRecordsDataManager', self);
+
+    // Check both before either migration runs. Record owners are indices into this player table.
+    while (!PDatManager.TryLoad(DatabaseSuffix) || !RDatManager.TryLoad(DatabaseSuffix)) {
+        ++attempt;
+        DatabaseSuffix = "_Fallback" $ attempt;
+        Warn("BestTimes database rejected. Original files preserved. Trying database suffix" @ DatabaseSuffix);
+    }
+    if (DatabaseSuffix != "") {
+        Warn("BestTimes running with fallback packages" @ PDatManager.GetDataFileName() @ "and" @ RDatManager.GetDataFileName());
+    }
     PDat = PDatManager.Init();
-
-    RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
     if (RDat.bMedalAwardsReset) {
         for (i = 0; i < PDat.Player.Length; ++i) {
@@ -7962,14 +7973,22 @@ private function LoadData()
     }
 
     if (bShowRankings) {
-        cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName();
+        cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName() $ DatabaseSuffix;
         RankingsDataCache = Level.Game.LoadDataObject(class'BTServer_RankingsDataCache', cachePackage, cachePackage);
+        if ((RankingsDataCache == none && class'BTDataManagerBase'.static.PackageExists(Level.Game, cachePackage))
+            || (RankingsDataCache != none && RankingsDataCache.SavedDataVersion > class'BTServer_RankingsDataCache'.static.GetDataVersion())) {
+            Warn("Preserving incompatible rankings cache" @ cachePackage @ "and rebuilding in memory");
+            RankingsDataCache = none;
+            bSkipRankingsCacheSave = true;
+        }
     }
 
     RecentRecordsManager = Spawn(class'BTRecentRecordsDataManager', self);
     if (RecentRecordsManager != none) {
-        RecentRecordsManager.Init();
-        ImportLegacyRecentRecords();
+        RecentRecordsManager.Init(DatabaseSuffix);
+        if (DatabaseSuffix == "") {
+            ImportLegacyRecentRecords();
+        }
         class'BTLegacyRecentRecords'.static.ImportLostRecords(RecentRecordsManager, PDat);
     }
 }
@@ -8051,7 +8070,7 @@ final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap
     bSavedRecords = SaveRecords();
     bSavedPlayers = SavePlayers();
 
-    if (bServerTravel && bSavedRecords && bSavedPlayers && Ranks != none) {
+    if (!bSkipRankingsCacheSave && bServerTravel && bSavedRecords && bSavedPlayers && Ranks != none) {
         Ranks.SaveRankingsCache(RankingsDataCache);
     }
     if (RecentRecordsManager != none) {
@@ -8072,6 +8091,11 @@ private function bool MergeRecordsData( string uvxFileName )
         {
             Log( string(sourceRDat), self.Name );
         }
+        return false;
+    }
+
+    if (!sourceRDat.IsCompatible()) {
+        Warn("Refusing to merge incompatible records from" @ uvxFileName);
         return false;
     }
 
@@ -8097,6 +8121,14 @@ private function bool ExportRecordData( string MapName )
     }
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
+    if (tempRecObj != none && !tempRecObj.IsCompatible()) {
+        Warn("Refusing incompatible record object for" @ MapName);
+        return false;
+    }
+    if (tempRecObj == none && class'BTDataManagerBase'.static.PackageExists(Level.Game, "BestTimes_RecordObject_"@MapName)) {
+        Warn("Refusing to overwrite unreadable record object for" @ MapName);
+        return false;
+    }
     if( tempRecObj == None )
         tempRecObj = Level.Game.CreateDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
 
@@ -8119,6 +8151,10 @@ private function bool ImportRecordData( string MapName )
     local bool bWasActive;
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
+    if (tempRecObj != none && !tempRecObj.IsCompatible()) {
+        Warn("Refusing incompatible record object for" @ MapName);
+        return false;
+    }
     if( tempRecObj == None )
     {
         FullLog( MapName@"was not found!" );

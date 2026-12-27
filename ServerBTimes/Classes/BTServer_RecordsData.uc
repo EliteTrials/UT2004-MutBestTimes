@@ -284,6 +284,14 @@ final function bool IsRankedMap(int mapIndex)
     return Rec[mapIndex].bMapIsActive && !IgnoreStats(mapIndex) && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
 }
 
+final function bool IsCompatible()
+{
+    return (SavedSignature == "" || SavedSignature == SIGNATURE)
+        && DataVersion >= 0 && DataVersion <= VERSION
+        && SavedPointsVersion <= POINTS_VERSION && SavedMedalsVersion <= MEDALS_VERSION
+        && SavedAchievementsVersion <= ACHIEVEMENTS_VERSION;
+}
+
 final function bool Init(MutBestTimes mut)
 {
     bMedalAwardsReset = false;

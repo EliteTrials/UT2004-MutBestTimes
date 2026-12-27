@@ -25,14 +25,24 @@ var private int PlayerHistoryBuckets[1024];
 var private array<int> NextPlayerHistory;
 var private bool bSendingPages;
 
-final function Init()
+final function Init(string suffix)
 {
-    local int i;
+    local int i, attempt;
 
     BT = MutBestTimes(Owner);
-    History = Level.Game.LoadDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
-    if (History == none) {
-        History = Level.Game.CreateDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
+    DataFileName = default.DataFileName $ suffix;
+    while (true) {
+        History = Level.Game.LoadDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
+        if (History != none && History.IsCompatible()) {
+            break;
+        }
+        if (History == none && !PackageExists(Level.Game, DataFileName)) {
+            History = Level.Game.CreateDataObject(class'BTServer_RecentRecordsData', DataFileName, DataFileName);
+            break;
+        }
+        ++attempt;
+        Warn("Incompatible recent records package" @ DataFileName @ "using" @ default.DataFileName $ suffix $ "_History" $ attempt);
+        DataFileName = default.DataFileName $ suffix $ "_History" $ attempt;
     }
     if (History != none && History.RingCapacity <= 0) {
         // Keep the stored cap stable so saved ring offsets still work after an upgrade.

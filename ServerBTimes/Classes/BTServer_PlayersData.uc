@@ -151,6 +151,12 @@ var array<sMedalTargetPins> PinnedMedalTargets;
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
 
+final function bool IsCompatible()
+{
+    return (SavedSignature == "" || SavedSignature == SIGNATURE)
+        && SavedDataVersion >= 0 && SavedDataVersion <= VERSION;
+}
+
 final function bool Init( MutBestTimes mut )
 {
     if (SavedSignature == "") {

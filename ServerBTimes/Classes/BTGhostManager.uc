@@ -37,7 +37,7 @@ event PreBeginPlay()
 
 private function string GetPackageNameFor(string mapName, optional string playerGuid)
 {
-    return PackageFor(mapName, playerGuid, BT.bUseCompactGhostFormat);
+    return PackageFor(mapName, playerGuid, BT.bUseCompactGhostFormat) $ BT.DatabaseSuffix;
 }
 
 static final function string PackageFor(string mapName, string playerGuid, bool compact)
@@ -72,7 +72,8 @@ private function BTGhostData LoadOrMigrateGhostData(
     int mapId,
     string history,
     bool bForSave,
-    optional out int knownGhostRank)
+    optional out int knownGhostRank,
+    optional out string rejectedPackage)
 {
     local string packageName, legacyPackageName;
     local BTGhostData ghostData, legacyGhostData;
@@ -92,6 +93,13 @@ private function BTGhostData LoadOrMigrateGhostData(
         bDynamic = ghostData != none;
         if (bDynamic && (!(ghostData.PLID ~= playerGuid) || !(ghostData.MapName ~= mapName)))
             return none;
+    }
+    // Distinguish an unsupported recording from a missing one before any migration or creation.
+    if ((ghostData != none && !ghostData.IsCompatible())
+        || (ghostData == none && bForSave && class'BTDataManagerBase'.static.PackageExists(Level.Game, packageName))) {
+        rejectedPackage = packageName;
+        Warn("Preserving incompatible ghost package" @ packageName);
+        return none;
     }
     if (history != "" && (ghostData == none || !(ghostData.PLID ~= playerGuid) || !(ghostData.MapName ~= mapName)))
         return none;
@@ -144,9 +152,9 @@ private function BTGhostData LoadOrMigrateGhostData(
         return none;
     }
 
-    legacyPackageName = GhostDataPackagePrefix $ mapName $ "_" $ playerGuid;
+    legacyPackageName = GhostDataPackagePrefix $ mapName $ "_" $ playerGuid $ BT.DatabaseSuffix;
     legacyGhostData = Level.Game.LoadDataObject(GhostDataClass, GHOST_OBJECT_NAME, legacyPackageName);
-    if (legacyGhostData == none || (!bForSave && legacyGhostData.PlayerRecordTime <= 0.0)
+    if (legacyGhostData == none || !legacyGhostData.IsCompatible() || (!bForSave && legacyGhostData.PlayerRecordTime <= 0.0)
         || (legacyGhostData.MapName != "" && !(legacyGhostData.MapName ~= mapName))
         || (legacyGhostData.PLID != "" && !(legacyGhostData.PLID == playerGuid))) {
         return none;
@@ -266,7 +274,7 @@ private function ConvertGhosts( BTClient_LevelReplication myLevel, string packag
     foreach Level.Game.AllDataObjects( GhostDataClass, data, packageName )
     {
         ghostData = BTGhostData(data);
-        if (ghostData == none || ghostData.GetMoveCount() == 0 || ghostData.PLID == "")
+        if (ghostData == none || !ghostData.IsCompatible() || ghostData.GetMoveCount() == 0 || ghostData.PLID == "")
             continue;
 
         playerIndex = BT.PDat.FindPlayerByID(ghostData.PLID);
@@ -340,7 +348,7 @@ final function SpawnGhosts(BTClient_LevelReplication myLevel, array<string> play
         }
 
         if (!bFoundGhostPackage && BT != none && BT.bUseCompactGhostFormat) {
-            legacyPackageName = GhostDataPackagePrefix $ mapName;
+            legacyPackageName = GhostDataPackagePrefix $ mapName $ BT.DatabaseSuffix;
             for (i = 0; i < manifest.ManifestEntries.Length; ++ i) {
                 if (manifest.ManifestEntries[i] ~= legacyPackageName) {
                     ConvertGhosts(myLevel, legacyPackageName);
@@ -637,6 +645,7 @@ final function BTGhostData GetGhostData(
     optional out int knownGhostRank)
 {
     local int i, loadedGhostRank, slot;
+    local string rejectedPackage;
     local string history;
     local BTGhostData ghostData;
     local BTGhostPlayback playback;
@@ -679,10 +688,10 @@ final function BTGhostData GetGhostData(
     }
 
     Clock(elapsed);
-    ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, history, bNew, loadedGhostRank);
+    ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, history, bNew, loadedGhostRank, rejectedPackage);
     UnClock(elapsed);
     BT.ReportSlowWork("ghost data loading", elapsed);
-    if (!bNew && !MatchesRun(ghostData, mapId - 1, playerId))
+    if (rejectedPackage != "" || (!bNew && !MatchesRun(ghostData, mapId - 1, playerId)))
         return none;
     knownGhostRank = loadedGhostRank;
     if (bNew) {
