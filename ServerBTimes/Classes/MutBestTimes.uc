@@ -4501,7 +4501,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                     } else if (params[i] ~= "star") {
                         medalMask = byte(medalMask | class'BTClient_Resources'.default.MedalStarMask);
                     } else {
-                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire|iron|copper|bronze|silver|gold|architect|star] ...");
+                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire, iron, copper, bronze, silver, gold, architect, star] ...");
                         break;
                     }
 
@@ -4657,7 +4657,7 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             break;
 
         case "deletetoprecord":
-            sender.ClientMessage( class'HUD'.default.RedColor $ "DeleteTopRecord is deprecated, please instead use Erase or DeletePlayerRecord <PlayerId> |MapId|!" );
+            sender.ClientMessage( class'HUD'.default.RedColor $ "DeleteTopRecord is deprecated, please instead use Erase or DeletePlayerRecord <PlayerId> <MapId>!" );
             break;
 
         case "eraseplayerrecord":
@@ -8469,7 +8469,7 @@ defaultproperties
     Commands(23)=(Cmd="RemoveItem",Params=("PartOfPlayerName","ItemID"),Help="Remove an item from the specified player")
     Commands(24)=(Cmd="GivePremium",Params=("PartOfPlayerName"),Help="Gives premium to the specified player")
     Commands(25)=(Cmd="RemovePremium",Params=("PartOfPlayerName"),Help="Removes premium from the specified player")
-    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName|All"),Help="Resets accolade progress of the specified player")
+    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName or All"),Help="Resets accolade progress of the specified player")
     Commands(27)=(Cmd="BT_ResetExperience",Params=("None"),Help="Resets everyone experience to 0")
     Commands(28)=(Cmd="BT_ResetCurrency",Params=("None"),Help="Resets everyone's Liandri Credit balance to 0")
     Commands(29)=(Cmd="BT_ResetObjectives",Params=("None"),Help="Resets everyone completed objectives count to 0")

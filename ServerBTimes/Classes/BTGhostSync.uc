@@ -282,7 +282,7 @@ final function Command(PlayerController sender, string action)
     }
     if (!(action ~= "upload") && !(action ~= "download"))
     {
-        sender.ClientMessage("Usage: mutate BTGhostSync upload|download|status|stop|retry");
+        sender.ClientMessage("Usage: mutate BTGhostSync upload, download, status, stop or retry");
         return;
     }
     if (!class'BTOnlineService'.static.CanTransferGhosts()

@@ -5,6 +5,7 @@ class BTGUI_ChatPing extends Object
 static final function Send(GUIComponent source, string message)
 {
     message = class'GUIComponent'.static.StripColorCodes(message);
+    message = Repl(message, "|", " / ");
     if (message != "") {
         source.PlayerOwner().Say(message);
     }
