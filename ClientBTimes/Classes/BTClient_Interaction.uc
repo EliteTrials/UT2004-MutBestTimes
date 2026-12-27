@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1126;
+const BTClientBuildRevision = 1130;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1130,7 +1130,7 @@ private function float RenderDodgeTiming(
     local float now, dilation, elapsed, scale, weaponScale, centerX, centerY, sideX;
     local float crosshairHUDScale, resolutionScale, timerHUDScale, timerScale, arrowPitch;
     local float recoveryOpacity, denialOpacity, labelOpacity, progress, rowHeight, tapOpacity, clickLabelOpacity;
-    local float lineY, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
+    local float lineY, crosshairDodgeTop, lineWidth, lineHeight, lineGap, leftX, rightX, fillWidth, labelOffset, labelWidth;
     local float timerLeft, timerTextHeight, barY, rowSize;
     local float timerCenterY, groupWidth, groupHeight, groupTop, barX, barWidth, barGap;
     local float clickX, clickSlide, slideRemaining, sampleWidth, sampleHeight;
@@ -1238,9 +1238,15 @@ private function float RenderDodgeTiming(
     if (wallDirections != 0 || !bCenteredTimer) {
         crosshair = GetCrosshairBounds(C, player, viewedPawn.Weapon);
     }
-    if (BTConfig.bDisplayFireRate
-        && (((labelOpacity > 0.0 || clickLabelOpacity > 0.0) && !bCenteredTimer) || (wallDirections & 8) != 0)) {
+    if (BTConfig.bDisplayFireRate) {
         weaponScale = FClamp(C.ClipY/720.0, 0.65, 2.0)*crosshairHUDScale;
+    }
+    crosshairDodgeTop = crosshair.Z + DodgeCrosshairGap*timerScale;
+    if (!bCenteredTimer && BTConfig.bDisplayFireRate) {
+        // The weapon cooldown brackets sit below the crosshair. Keep the dodge
+        // timer below those fire-angle indicators instead of drawing over them.
+        crosshairDodgeTop = GetWeaponCooldownTop(C, player, crosshair.Z, weaponScale, timerScale)
+            + 28.0*weaponScale + 4.0*timerScale;
     }
     centerX = C.ClipX*0.5;
     if (bDrawTimer) {
@@ -1250,7 +1256,7 @@ private function float RenderDodgeTiming(
         } else if (BTConfig.DodgeTimerPosition == DTP_AboveSpeed) {
             lineY = bottomRowY + (rowSize*timerScale - lineHeight)*0.5;
         } else {
-            lineY = crosshair.Z + DodgeCrosshairGap*timerScale;
+            lineY = crosshairDodgeTop;
         }
     }
     tint = #0xC2B7F4FF;
@@ -1299,7 +1305,7 @@ private function float RenderDodgeTiming(
         // Anchor the entire timer and bar together at the selected HUD position.
         timerCenterY = lineY + lineHeight*0.5;
         if (!bCenteredTimer) {
-            timerCenterY = crosshair.Z + DodgeCrosshairGap*timerScale + groupHeight*0.5;
+            timerCenterY = crosshairDodgeTop + groupHeight*0.5;
         }
         groupTop = timerCenterY - groupHeight*0.5;
         timerLeft = centerX - groupWidth*0.5;
