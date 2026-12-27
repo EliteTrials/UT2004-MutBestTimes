@@ -1144,8 +1144,7 @@ final function bool SaveCompletedGhost(
         BT.GhostSync.QueueSaved(ghostInfo.RecordEvent, packageName $ ".uvx");
 
     BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags | 0x08;
-    if (!bLeavingMap && Level.NetMode == NM_DedicatedServer)
-        BT.RDatManager.ScheduleSave();
+    BT.RDatManager.MarkDirty();
     if (!bLeavingMap) {
         BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
     }
@@ -1194,7 +1193,7 @@ private function ClearMissingGhostFlag(int mapIndex, int playerId)
     recordIndex = BT.RDat.FindRecordSlot(mapIndex, playerId);
     if (recordIndex >= 0 && (BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08) != 0) {
         BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags = BT.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & ~0x08;
-        BT.RDatManager.ScheduleSave();
+        BT.RDatManager.MarkDirty();
         BT.RefreshRecentRecordGhost(mapIndex, recordIndex);
         BT.UpdateLevelReplicationState(mapIndex);
     }

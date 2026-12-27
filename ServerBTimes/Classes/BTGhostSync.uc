@@ -124,7 +124,6 @@ private final function CompleteRestore(string reply)
             bt.RDat.Rec[board].PSRL[slot].GhostHistory = Restores[0].History;
             bt.RDat.Rec[board].PSRL[slot].Flags = bt.RDat.Rec[board].PSRL[slot].Flags | 8;
             bt.RDatManager.MarkDirty();
-            bt.RDatManager.ScheduleSave();
             bt.RefreshRecentRecordGhost(board, slot);
             bt.UpdateLevelReplicationState(board);
         }

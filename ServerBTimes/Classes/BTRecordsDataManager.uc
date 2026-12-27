@@ -34,23 +34,6 @@ final function BTServer_RecordsData Init()
     return RDat;
 }
 
-// A local session can disappear without travel or logout. Dedicated servers
-// coalesce finishes on a fixed deadline so continuous play cannot defer the save.
-final function PersistFinish()
-{
-    if (Level.NetMode == NM_DedicatedServer) {
-        ScheduleSave();
-        return;
-    }
-    FlushRecords(true);
-}
-
-final function ScheduleSave()
-{
-    if (TimerRate == 0)
-        SetTimer(5.0, false);
-}
-
 event Timer()
 {
     FlushRecords(false);
