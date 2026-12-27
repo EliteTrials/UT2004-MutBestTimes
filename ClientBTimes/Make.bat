@@ -10,6 +10,10 @@ if not defined version (
     echo Client package version missing from "%project_dir%PackageVersion.txt" >&2
     exit /b 1
 )
+if not exist "%project_dir%..\..\System\BTPlayerRepresentationContract.u" (
+    echo Build BTPlayerRepresentationContract before ClientBTimes. >&2
+    exit /b 1
+)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Bump-BuildRevision.ps1" "%project_dir%Classes\BTClient_Interaction.uc" "BTClientBuildRevision"
 if errorlevel 1 exit /b %errorlevel%
 :: DO NOT CHANGE VX

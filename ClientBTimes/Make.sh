@@ -20,6 +20,11 @@ compiled_package_name=${package_name}VX
 build_dir=$ut2004_dir/$compiled_package_name
 system_dir=$ut2004_dir/System
 
+if [ ! -f "$system_dir/BTPlayerRepresentationContract.u" ]; then
+    echo "Build BTPlayerRepresentationContract before ClientBTimes." >&2
+    exit 1
+fi
+
 if [ ! -x "$system_dir/ucc-bin" ]; then
     echo "UT2004 Linux compiler not found or not executable: $system_dir/ucc-bin" >&2
     exit 1

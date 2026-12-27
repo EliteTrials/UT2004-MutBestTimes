@@ -34,7 +34,19 @@ if not exist "%bt_ut2004_dir%\System\MutBestTimes.ini" (
     echo Installed default server config.
 )
 
-echo Installation validated. Building ClientBTimes...
+echo Installation validated. Building BTPlayerRepresentationContract...
+pushd "%bt_project_dir%BTPlayerRepresentationContract" || exit /b 1
+call Make.bat
+if errorlevel 1 goto build_failed
+popd
+
+echo Building BTPlayerRepresentationVX...
+pushd "%bt_project_dir%BTPlayerRepresentationVX" || exit /b 1
+call Make.bat
+if errorlevel 1 goto build_failed
+popd
+
+echo Building ClientBTimes...
 pushd "%bt_project_dir%ClientBTimes" || exit /b 1
 call Make.bat
 if errorlevel 1 goto build_failed
@@ -49,6 +61,14 @@ popd
 if not exist "%bt_ut2004_dir%\System\ServerBTimes.u" (
     echo Server build did not produce "%bt_ut2004_dir%\System\ServerBTimes.u" >&2
     exit /b 1
+)
+set "bt_representation_version="
+for /f "usebackq delims=" %%V in ("%bt_project_dir%BTPlayerRepresentationVX\PackageVersion.txt") do if not defined bt_representation_version set "bt_representation_version=%%V"
+for %%F in (BTPlayerRepresentationContract.u BTPlayerRepresentation%bt_representation_version%.u) do (
+    if not exist "%bt_ut2004_dir%\System\%%~F" (
+        echo Required rendering package missing: "%bt_ut2004_dir%\System\%%~F" >&2
+        exit /b 1
+    )
 )
 echo Client and server builds completed.
 exit /b 0

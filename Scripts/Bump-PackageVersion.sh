@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-    echo "Usage: Bump-ClientPackageVersion.sh <version-file>" >&2
+    echo "Usage: Bump-PackageVersion.sh <version-file>" >&2
     exit 1
 fi
 
@@ -51,4 +51,4 @@ old_version=$(sed -n '1{s/\r$//;p;}' "$version_file")
 new_version=$(sed -n '1{s/\r$//;p;}' "$version_tmp")
 mv -f "$version_tmp" "$version_file"
 trap - EXIT HUP INT TERM
-printf 'Client package version %s -> %s\n' "$old_version" "$new_version"
+printf 'Package version %s -> %s\n' "$old_version" "$new_version"
