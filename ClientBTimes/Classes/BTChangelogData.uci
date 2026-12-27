@@ -90,7 +90,7 @@ static final function string Entry(int dateIndex, int index)
                 case 4: return "Refined ghost shading and opacity controls.";
                 case 5: return "Fixed cases where saved ghosts could be played for the wrong record or disappear after a record changed.";
                 case 6: return "Improved local record saving after a finish or an administrator's deletion.";
-                case 7: return "Added Trials account linking and clearer character and equipment previews.";
+                case 7: return "Added BestTimes account linking and clearer character and equipment previews.";
             }
             break;
         case 2:

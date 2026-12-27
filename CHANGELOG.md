@@ -25,7 +25,7 @@ The in-game Changelog shows these entries by date. To update it, edit this file 
 - Refined ghost shading and opacity controls.
 - Fixed cases where saved ghosts could be played for the wrong record or disappear after a record changed.
 - Improved local record saving after a finish or an administrator's deletion.
-- Added Trials account linking and clearer character and equipment previews.
+- Added BestTimes account linking and clearer character and equipment previews.
 
 ## 2026-12-20
 
