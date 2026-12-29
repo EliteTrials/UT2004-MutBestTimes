@@ -5,6 +5,12 @@ Player highlights and fixes since the **v7c** release.
 The in-game Changelog shows these entries by date. To update it, edit this file and run
 `python Scripts/Build-Changelog.py`. Commit the generated `.uci` alongside this file.
 
+## 2026-12-29
+
+- Refreshed the escape menu frame and main tabs, with clearer backgrounds and an unobstructed close button.
+- Improved vertical tab and medal target row hover and selection feedback.
+- Made dialog sections and window borders more consistent across menus.
+
 ## 2026-12-24
 
 - Checkpoints now check that you have room to respawn before being placed. Invalid placements leave your previous checkpoint intact.

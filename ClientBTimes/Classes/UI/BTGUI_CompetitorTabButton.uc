@@ -5,6 +5,7 @@ class BTGUI_CompetitorTabButton extends GUIButton;
 
 var Texture Icon;
 var bool bSelected;
+var private float GradientStrength, LastGradientUpdate;
 
 final static preoperator Color #(int rgbInt)
 {
@@ -20,6 +21,7 @@ final static preoperator Color #(int rgbInt)
 function InternalOnRendered(Canvas C)
 {
     local float width, height, iconSize, oldClipX, oldClipY, oldOrgX, oldOrgY, oldCurX, oldCurY;
+    local float now, deltaTime, targetStrength;
     local byte oldStyle;
     local bool bHovered;
     local Color oldDrawColor, iconTint;
@@ -28,6 +30,22 @@ function InternalOnRendered(Canvas C)
     height = ActualHeight();
     bHovered = Controller.MouseX >= ActualLeft() && Controller.MouseX <= ActualLeft() + width
         && Controller.MouseY >= ActualTop() && Controller.MouseY <= ActualTop() + height;
+    now = Controller.ViewportOwner.Actor.Level.TimeSeconds;
+    if (LastGradientUpdate == 0.0) {
+        LastGradientUpdate = now;
+    }
+    deltaTime = FClamp(now - LastGradientUpdate, 0.0, 0.1);
+    LastGradientUpdate = now;
+    if (bSelected || MenuState == MSAT_Pressed) {
+        targetStrength = 1.0;
+    } else if (bHovered) {
+        targetStrength = 0.45;
+    }
+    if (GradientStrength < targetStrength) {
+        GradientStrength = FMin(targetStrength, GradientStrength + deltaTime/0.22);
+    } else {
+        GradientStrength = FMax(targetStrength, GradientStrength - deltaTime/0.18);
+    }
     oldClipX = C.ClipX;
     oldClipY = C.ClipY;
     oldOrgX = C.OrgX;
@@ -39,39 +57,35 @@ function InternalOnRendered(Canvas C)
 
     C.SetOrigin(ActualLeft(), ActualTop());
     C.SetClip(width, height);
-    if (bSelected) {
-        C.Style = 5;
-        C.DrawColor = #0x1B568AC8;
+    C.Style = 5;
+    C.DrawColor = #0x14384BFF;
+    if (bSelected)
+        C.DrawColor = #0x124B63FF;
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+    // Match the site's vertical tab mask, with a stronger fade for selection.
+    if (GradientStrength > 0.0) {
+        C.DrawColor = #0x1E5E94FF;
+        C.DrawColor.A = byte(255.0*GradientStrength);
         C.SetPos(0, 0);
-        C.DrawTileClipped(Texture'TabButtonFade', width, height, 0, 0, 512, 64);
+        C.DrawTileClipped(Texture'VerticalTabGradient', width, height, 0, 0, 512, 64);
     }
-    if (bHovered) {
-        C.Style = 5;
-        C.DrawColor = #0x2F8FC058;
-        C.SetPos(0, 0);
-        C.DrawTileClipped(Texture'TabButtonFade', width, height, 0, 0, 512, 64);
-    }
-
-    if (bSelected) {
-        C.Style = 5;
-        C.DrawColor = #0xE8B548FF;
-        C.SetPos(width - 3.0, 0.0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', 3.0, height, 0.0, 0.0, 1.0, 1.0);
-    } else if (bHovered) {
-        C.Style = 5;
-        C.DrawColor = #0x2889B9D0;
-        C.SetPos(width - 2.0, 0.0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', 2.0, height, 0.0, 0.0, 1.0, 1.0);
-    }
+    C.DrawColor = #0x1C465AFF;
+    if (bSelected)
+        C.DrawColor = #0x71C9E8FF;
+    else if (bHovered)
+        C.DrawColor = #0x287C9BFF;
+    C.SetPos(width - 2, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 2, height, 0, 0, 1, 1);
 
     if (Icon != none) {
-        iconSize = FMin(width, height) * 0.88;
+        iconSize = FMin(width, height) * 0.68;
         if (bSelected) {
-            iconTint = #0xFFD166FF;
-        } else if (MenuState == MSAT_Watched) {
+            iconTint = #0xFFFFFFFF;
+        } else if (bHovered || MenuState == MSAT_Watched) {
             iconTint = #0xE5F5FFFF;
         } else {
-            iconTint = #0xAFCBD6FF;
+            iconTint = #0xC9C9C9FF;
         }
         C.Style = 5;
         C.DrawColor = iconTint;
@@ -91,7 +105,7 @@ function InternalOnRendered(Canvas C)
 
 defaultproperties
 {
-    StyleName="BTTabButton"
+    StyleName="NoBackground"
     FontScale=FNS_Small
     bAutoShrink=false
     bUseCaptionHeight=false

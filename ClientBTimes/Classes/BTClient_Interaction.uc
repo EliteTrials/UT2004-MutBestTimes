@@ -8,7 +8,7 @@ class BTClient_Interaction extends Interaction
     dependson(BTClient_ClientReplication)
     dependson(BTClient_DodgeTiming);
 
-const BTClientBuildRevision = 1130;
+const BTClientBuildRevision = 1142;
 const BottomHUDStart = 0.795;
 const DodgeTimerRowSize = 16.0;
 const LandingDistanceRowSize = 24.0;
@@ -1802,6 +1802,7 @@ event Initialized()
     GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_SecondaryButton', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_PrimaryButton', true);
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_TabButton', true );
+    GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_EscapeTabButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_CloseButton', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle( class'BTClient_STY_ContextMenu', true );
     GUIController(ViewportOwner.GUIController).RegisterStyle(class'BTClient_STY_ContextSelection', true);
@@ -1997,6 +1998,7 @@ private function ModifyMenu()
             leaderboardsPanel.MyButton.Style = Menu.c_Main.Controller.GetStyle( "AdvancedButton", leaderboardsPanel.FontScale );
         }
 
+        class'BTGUI_EscapeMenu'.static.Apply(Menu, UT2K4Tab_PlayerLoginControls(gamePanel));
         bMenuModified = true;
     }
 }

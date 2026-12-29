@@ -9,7 +9,7 @@ final function GUIButton CreateCloseButton(GUIMultiComponent window)
     bDrawTitleBottomBorder = false;
     StyleName = "BTTrialHeader";
     Style = Controller.GetStyle(StyleName, FontScale);
-    AddTrialWindowFrame(window);
+    class'BTGUI_WindowHeader'.static.AddTrialWindowFrame(window);
     CloseButton = GUIButton(window.AddComponent("XInterface.GUIButton"));
     CloseButton.FontScale = FNS_Small;
     CloseButton.StyleName = "BTCloseButton";
@@ -24,7 +24,7 @@ final function GUIButton CreateCloseButton(GUIMultiComponent window)
     return CloseButton;
 }
 
-private function AddTrialWindowFrame(GUIMultiComponent window)
+static final function AddTrialWindowFrame(GUIMultiComponent window)
 {
     local BTGUI_SectionPanel frameBorder;
     local BTGUI_TrialFrameOverlay frameCorners;
@@ -40,7 +40,7 @@ private function AddTrialWindowFrame(GUIMultiComponent window)
     frameBorder.HeaderHeight = 0.0;
     frameBorder.bDrawBody = false;
     frameBorder.bDrawBorder = true;
-    frameBorder.BorderTint = class'Canvas'.static.MakeColor(40, 137, 185, 230);
+    frameBorder.BorderTint = class'Canvas'.static.MakeColor(32, 158, 215, 255);
     frameBorder.RenderWeight = 0.90;
 
     frameCorners = BTGUI_TrialFrameOverlay(window.AddComponent(string(class'BTGUI_TrialFrameOverlay')));
@@ -50,7 +50,7 @@ private function AddTrialWindowFrame(GUIMultiComponent window)
     frameCorners.WinHeight = 1.0;
     frameCorners.bBoundToParent = true;
     frameCorners.bScaleToParent = true;
-    frameCorners.AccentTint = class'Canvas'.static.MakeColor(40, 137, 185, 255);
+    frameCorners.AccentTint = class'Canvas'.static.MakeColor(45, 154, 198, 255);
     frameCorners.RenderWeight = 0.95;
 }
 
@@ -80,7 +80,7 @@ private function bool DrawWindowHeader(Canvas C)
 
     C.Style = 1;
     if (bDrawTitleBackground) {
-        C.DrawColor = #0x102A3DFF;
+        C.DrawColor = #0x0A2540FF;
         C.SetPos(x, y);
         C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
     }

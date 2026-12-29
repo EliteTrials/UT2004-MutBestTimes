@@ -34,6 +34,7 @@ function InitComponent(GUIController inController, GUIComponent inOwner)
     Trials.List.OnClick = OnPingListClick;
     Trials.List.OnDrawItem = DrawTrial;
     Trials.List.GetItemHeight = TrialHeight;
+    Trials.List.bDrawSelectionBorder = false;
     Trials.List.OnChange = SelectionChanged;
     Trials.List.OnDblClick = UseAction;
     Trials.List.OnPreDraw = UpdateTrialHover;
@@ -360,7 +361,8 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     local Color oldColor;
     local byte oldStyle;
     local float targetX, textWidth, textHeight, upgrade, detailY, hoverAge, bracketStretch;
-    local bool bHovered;
+    local bool bHovered, bCurrent;
+    local byte hoverAlpha;
     local Color medalColor;
     local string text, medalName, upgradeText;
 
@@ -369,6 +371,7 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     }
     row = Rows[item];
     bHovered = (item == HoveredTrialIndex);
+    bCurrent = bSelected || bPending || item == Trials.List.Index;
     hoverAge = PlayerOwner().Level.TimeSeconds - TrialHoverStartedAt;
     oldFont = C.Font;
     oldColor = C.DrawColor;
@@ -383,14 +386,17 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     C.Style = 1;
     C.SetPos(x, y);
     C.DrawColor = #0x10253AFF;
-    if (bSelected || bPending) {
-        C.DrawColor = #0x203A50FF;
+    if (bCurrent) {
+        C.DrawColor = #0x20465BFF;
+    } else if ((item & 1) != 0) {
+        C.DrawColor = #0x132D43FF;
     }
     C.Style = 5;
     C.DrawTile(Texture'BTScoreBoardBG', w, h, 0, 0, 256, 256);
     C.Style = 1;
     if (bHovered) {
-        class'BTStaticUtils'.static.DrawSelectionHoverFillAt(C, x, y, w, h);
+        hoverAlpha = byte(100.0*class'BTStaticUtils'.static.GetSelectionHoverFade(hoverAge));
+        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(C, x, y, w, h, hoverAlpha);
     }
 
     targetX = x + w*0.72;
@@ -442,7 +448,7 @@ private function DrawTrial(Canvas C, int item, float x, float y, float w, float 
     C.SetPos(FMax(targetX, x + w - textWidth - 12), detailY);
     C.DrawTextClipped(text);
 
-    if (bSelected || bPending || bHovered) {
+    if (bCurrent || bHovered) {
         bracketStretch = 0.0;
         if (bHovered) {
             bracketStretch = class'BTStaticUtils'.static.GetSelectionHoverStretch(hoverAge);
@@ -482,11 +488,12 @@ defaultproperties
     bTabStop=true
 
     Begin Object Class=BTGUI_SectionPanel Name=oTargetFrame
+        bFitBody=true
         Caption="LIANDRI MEDAL CHALLENGES"
         WinLeft=0.00
         WinTop=0.01
         WinWidth=1.00
-        WinHeight=0.94
+        WinHeight=0.98
         bBoundToParent=true
         bScaleToParent=true
     End Object
@@ -512,7 +519,7 @@ defaultproperties
     End Object
     DifficultyFilter=oDifficultyFilter
 
-    Begin Object Class=GUIButton Name=oPinnedButton
+    Begin Object Class=BTGUI_Button Name=oPinnedButton
         Caption="Show Pinned"
         StyleName="BTButton"
         WinLeft=0.59
@@ -525,7 +532,7 @@ defaultproperties
     End Object
     PinnedButton=oPinnedButton
 
-    Begin Object Class=GUIButton Name=oRefreshButton
+    Begin Object Class=BTGUI_Button Name=oRefreshButton
         Caption="Refresh"
         StyleName="BTButton"
         WinLeft=0.82
@@ -572,7 +579,7 @@ defaultproperties
     End Object
     Status=oTargetStatus
 
-    Begin Object Class=GUIButton Name=oTargetPin
+    Begin Object Class=BTGUI_Button Name=oTargetPin
         Caption="Pin Trial"
         StyleName="BTButton"
         WinLeft=0.686
@@ -585,7 +592,7 @@ defaultproperties
     End Object
     PinButton=oTargetPin
 
-    Begin Object Class=GUIButton Name=oTargetPlay
+    Begin Object Class=BTGUI_Button Name=oTargetPlay
         Caption="Play"
         StyleName="BTButton"
         WinLeft=0.846

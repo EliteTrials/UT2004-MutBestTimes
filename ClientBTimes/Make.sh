@@ -60,6 +60,7 @@ cp -f "$project_dir/Resources/BlackRoundedBackground.tga" "$build_dir/Resources/
 cp -f "$project_dir/Resources/BlackRoundedBackgroundBorder.tga" "$build_dir/Resources/BlackRoundedBackgroundBorder.tga"
 cp -f "$project_dir/Resources/TabButtonFade.tga" "$build_dir/Resources/TabButtonFade.tga"
 cp -f "$project_dir/Resources/TabButtonFadeInverted.tga" "$build_dir/Resources/TabButtonFadeInverted.tga"
+cp -f "$project_dir/Resources/VerticalTabGradient.tga" "$build_dir/Resources/VerticalTabGradient.tga"
 cp -f "$project_dir/Resources/TrialActionButton.tga" "$build_dir/Resources/TrialActionButton.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
 cp -f "$project_dir/Resources/RecordGhostIcon.tga" "$build_dir/Resources/RecordGhostIcon.tga"

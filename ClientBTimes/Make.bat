@@ -70,6 +70,8 @@ copy /Y "Resources\TabButtonFade.tga" "..\..\%compiledPackageName%\Resources\Tab
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TabButtonFadeInverted.tga" "..\..\%compiledPackageName%\Resources\TabButtonFadeInverted.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\VerticalTabGradient.tga" "..\..\%compiledPackageName%\Resources\VerticalTabGradient.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\TrialActionButton.tga" "..\..\%compiledPackageName%\Resources\TrialActionButton.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\PersonalRecordIcon.tga" "..\..\%compiledPackageName%\Resources\PersonalRecordIcon.tga" >NUL
