@@ -8,6 +8,8 @@ var() globalconfig bool bSubmitRecords;
 var() globalconfig int SyncIntervalSeconds;
 // Apply group moderation after a successful pull. Local votes and settings remain the fallback.
 var() globalconfig bool bSyncMapSettings;
+// Use the group course pool and activity policy independently of local map voting.
+var() globalconfig bool bUseGroupRankings;
 var() globalconfig int PlaytimeIntervalSeconds;
 var() globalconfig bool bUploadGhosts, bDownloadGhosts;
 var() globalconfig bool bUseNativeHttps;
@@ -188,6 +190,7 @@ defaultproperties
     SyncIntervalSeconds=120
     PlaytimeIntervalSeconds=60
     bSubmitRecords=true
+    bUseGroupRankings=true
     bUploadGhosts=true
     bDownloadGhosts=true
 }

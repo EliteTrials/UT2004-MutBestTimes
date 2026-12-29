@@ -10,6 +10,9 @@ The in-game Changelog shows these entries by date. To update it, edit this file 
 - Refreshed the escape menu frame and main tabs, with clearer backgrounds and an unobstructed close button.
 - Improved vertical tab and medal target row hover and selection feedback.
 - Made dialog sections and window borders more consistent across menus.
+- Added shared rankings across participating servers, with group-wide activity rules and consistent tie ordering.
+- Improved cross-server syncing of personal bests, player details, and medals; medal uploads now retry in the background without holding up record pulls.
+- Reduced ranking refresh work on large player lists.
 
 ## 2026-12-24
 

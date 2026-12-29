@@ -167,6 +167,15 @@ private function string GetMapRatingStatus(int recordCount)
 {
     local int required;
 
+    if (RecordsSource.bUseGroupRankings) {
+        if (RecordsSource.IsRankedMap(SourceIndex)) {
+            return "";
+        }
+        if (RecordsSource.Rec[SourceIndex].GroupRatingSample == "") {
+            return "Waiting for group ratings.";
+        }
+        return "Unranked in this server group.";
+    }
     if (RecordsSource.IgnoreStats(SourceIndex)) {
         return "Ranking is disabled for this map.";
     }

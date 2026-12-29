@@ -35,7 +35,7 @@ static final function string MakeSourceStamp(int timestamp)
     return string(timestamp)$"-"$Rand(2147483647)$"-"$Rand(2147483647)$"-"$Rand(2147483647);
 }
 
-final function bool HasValidOrder(out array<int> playerIds, int table)
+final function bool HasValidOrder(out array<int> playerIds, int table, optional BTServer_PlayersData groupPlayers)
 {
     local int i, playerIndex, previousIndex;
     local float score, previousScore;
@@ -46,8 +46,17 @@ final function bool HasValidOrder(out array<int> playerIds, int table)
             return false;
         }
         score = Players[playerIndex].Points[table];
-        if (i > 0 && (score > previousScore || (score == previousScore && playerIndex <= previousIndex))) {
+        if (i > 0 && score > previousScore) {
             return false;
+        }
+        if (i > 0 && score == previousScore) {
+            if (groupPlayers != none) {
+                if (!class'BTServer_PlayersData'.static.GroupOrder(groupPlayers, previousIndex, playerIndex)) {
+                    return false;
+                }
+            } else if (playerIndex <= previousIndex) {
+                return false;
+            }
         }
         previousScore = score;
         previousIndex = playerIndex;

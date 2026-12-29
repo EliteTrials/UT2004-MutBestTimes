@@ -143,6 +143,10 @@ When a legacy name has no board or saved redirect, the server checks AS-Solo- ag
 
 For online renames, migrate the Trials plugin first and configure record submission with a server-specific key. The server queues changes through the record outbox. Local and online version IDs are independent. Sync exchanges the MD5 for each known version.
 
+### Group rankings
+
+With record sync configured, `bUseGroupRankings=True` counts rated courses across the server group, including maps missing locally. Voting stays local. See [setup and rollout](Docs/Record-Pull.md#group-ratings).
+
 ### Publishing the installed versions
 
 After applying the Trials migrations, configure `BTOnlineService` with `bSubmitRecords=True`, a stable `RecordServerKey` and its server-specific API key. Each map load publishes the physical name and file MD5. To inventory existing files as an admin, run `mutate BTRecordSync versions`. Check progress with `mutate BTRecordSync` or stop with `mutate BTRecordSync stop`.

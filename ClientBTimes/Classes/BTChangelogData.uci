@@ -37,7 +37,7 @@ static final function string DateLabel(int index)
 static final function int EntryCount(int dateIndex)
 {
     switch (dateIndex) {
-        case 0: return 3;
+        case 0: return 6;
         case 1: return 8;
         case 2: return 8;
         case 3: return 3;
@@ -76,6 +76,9 @@ static final function string Entry(int dateIndex, int index)
                 case 0: return "Refreshed the escape menu frame and main tabs, with clearer backgrounds and an unobstructed close button.";
                 case 1: return "Improved vertical tab and medal target row hover and selection feedback.";
                 case 2: return "Made dialog sections and window borders more consistent across menus.";
+                case 3: return "Added shared rankings across participating servers, with group-wide activity rules and consistent tie ordering.";
+                case 4: return "Improved cross-server syncing of personal bests, player details, and medals; medal uploads now retry in the background without holding up record pulls.";
+                case 5: return "Reduced ranking refresh work on large player lists.";
             }
             break;
         case 1:

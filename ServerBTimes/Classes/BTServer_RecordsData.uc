@@ -113,6 +113,7 @@ struct long sBTRecordInfo
     var int LastMapVersion;
     // Sapphire through Gold, in exact milliseconds. Empty means no group benchmark.
     var array<int> GroupTargets;
+    var string GroupRatingSample; // Sorted group PB milliseconds, or 0 below qualification.
     // Fixed 32-character digest followed by the former name. Aliases move with this board.
     var array<string> MapAliases;
 
@@ -186,8 +187,27 @@ struct long sBTRecordInfo
 
 /** The list of all records made on this server. FIXME: Should be called Maps, as it currently stands ambiguous with solo records. */
 var array<sBTRecordInfo> Rec "Maps";
-var transient bool bGroupTargets;
+var transient bool bGroupTargets, bUseGroupRankings;
+var bool bSavedGroupRankings;
 var string TargetDestination;
+var string RatingCursor;
+var bool bStoresPendingCalibrations;
+var int MedalResetBoard; // One-based next board to invalidate on a forced medal scan.
+// Calibration can arrive before a snapshot creates its first local PB.
+struct PendingCalibration
+{
+    var string BoardName, Sample;
+};
+var array<PendingCalibration> PendingCalibrations;
+
+// Keep unsent awards even if a tombstone removes the local record.
+struct DeferredAward
+{
+    var string BoardName, Guid;
+    var byte Mask;
+};
+var array<DeferredAward> DeferredAwards;
+
 var int DataVersion "SavedDataVersion";
 var string SavedSignature;
 var int SavedPointsVersion;
@@ -281,6 +301,11 @@ final function bool IgnoreStats(int board)
 
 final function bool IsRankedMap(int mapIndex)
 {
+    // Only the group sample determines shared eligibility. bMapIsActive
+    // describes installed files and their sublevels, including for map voting.
+    if (bUseGroupRankings) {
+        return Len(Rec[mapIndex].GroupRatingSample) > 1 && Rec[mapIndex].PSRL.Length > 0;
+    }
     return Rec[mapIndex].bMapIsActive && !IgnoreStats(mapIndex) && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
 }
 
@@ -583,15 +608,56 @@ final function MergeDataFrom(
     }
 }
 
+final function PreserveAwards(int board, int slot, string guid)
+{
+    local int mask, i;
+
+    mask = GetEarnedMedalMask(Rec[board].PSRL[slot].Flags) & 63;
+    if (mask == 0 || (mask == Rec[board].PSRL[slot].SyncedMedals
+        && (MedalResetBoard == 0 || MedalResetBoard > board + 1)))
+        return;
+    for (i = 0; i < DeferredAwards.Length; ++i)
+        if (DeferredAwards[i].BoardName ~= Rec[board].TMN && DeferredAwards[i].Guid ~= guid)
+            break;
+    if (i == DeferredAwards.Length)
+        DeferredAwards.Length = i + 1;
+    DeferredAwards[i].BoardName = Rec[board].TMN;
+    DeferredAwards[i].Guid = guid;
+    DeferredAwards[i].Mask = byte(DeferredAwards[i].Mask | mask);
+}
+
+final function CacheCalibration(string boardName, string sample)
+{
+    local int i;
+    for (i = 0; i < PendingCalibrations.Length; ++i)
+        if (PendingCalibrations[i].BoardName ~= boardName)
+            break;
+    if (i == PendingCalibrations.Length)
+        PendingCalibrations.Length = i + 1;
+    PendingCalibrations[i].BoardName = boardName;
+    PendingCalibrations[i].Sample = sample;
+}
+
 // TODO: Rename to CreateMapIndex
 final function int CreateRecord(string mapName, int registeredAt)
 {
-    local int i;
+    local int i, j;
 
     i = Rec.Length;
     Rec.Length = i + 1;
     Rec[i].TMN = mapName;
     Rec[i].RegisteredAt = registeredAt;
+    if (bUseGroupRankings)
+    {
+        for (j = 0; j < PendingCalibrations.Length; ++j)
+        {
+            if (!(PendingCalibrations[j].BoardName ~= mapName))
+                continue;
+            Rec[i].GroupRatingSample = PendingCalibrations[j].Sample;
+            PendingCalibrations.Remove(j, 1);
+            break;
+        }
+    }
 
     return i;
 }

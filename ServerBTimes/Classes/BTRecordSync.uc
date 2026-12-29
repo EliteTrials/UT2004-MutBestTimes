@@ -26,8 +26,13 @@ var private int PullFailures;
 var private float NextPullAt;
 var private int PageRow, BufferedPages;
 var private string ReadAhead;
+var private bool bStartSnapshot, bSnapshot;
+var private bool bCalibrating, bStartupCalibrated;
 const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
+var private array<BTServer_PlayersData.GroupVisit> PendingActivity;
+var private string ActivityRevision;
+var private int ActivityOffset;
 struct HubLink
 {
     var string HubName, Digest, ChildName;
@@ -46,15 +51,9 @@ struct BoardOverride
 var private array<BoardOverride> PendingOverrides;
 var private array<int> PendingTiers;
 var private array<byte> PendingUnranked;
-var private int MedalBoard, MedalRow;
-var private bool bMedalsScanned, bReplayFeed;
+var private bool bReplayFeed;
 var config bool bForceMedals;
-struct MedalEntry
-{
-    var int PlayerId, Mask;
-};
-var private array<MedalEntry> SentMedals;
-var private string SentBoard;
+var private BTMedalSync MedalSync;
 var private int PlayerHead[256];
 var private array<int> NextPlayer;
 
@@ -69,17 +68,43 @@ final function Initialize(MutBestTimes mutator)
     local int i;
     BT = mutator;
     BT.RDat.bGroupTargets = Level.NetMode != NM_Standalone && CanPublishVersions();
+    BT.RDat.bUseGroupRankings = BT.RDat.bGroupTargets && class'BTOnlineService'.default.bUseGroupRankings;
+    if (BT.RDat.bSavedGroupRankings != BT.RDat.bUseGroupRankings) {
+        BT.RDat.bSavedGroupRankings = BT.RDat.bUseGroupRankings;
+        BT.RDat.RankingsDataStamp = "";
+        for (i = 0; i < BT.RDat.Rec.Length; ++i) {
+            BT.RDat.SetPendingRankPoints(i, true);
+        }
+        BT.RDatManager.MarkDirty();
+    }
     if (BT.RDat.bGroupTargets && BT.RDat.TargetDestination != Target())
     {
         for (i = 0; i < BT.RDat.Rec.Length; ++i)
             BT.RDat.Rec[i].GroupTargets.Length = 0;
+        ResetRatings();
         BT.RDat.TargetDestination = Target();
         BT.RDatManager.MarkDirty();
+    }
+    if (BT.RDat.RatingCursor != "" && !BT.RDat.bUseGroupRankings) {
+        ResetRatings();
+    }
+    if (BT.RDat.bUseGroupRankings && !BT.RDat.bStoresPendingCalibrations) {
+        // Older saves advanced beyond samples for boards that did not exist yet.
+        // Re-read that scope once without dropping already usable samples.
+        if (BT.RDat.RatingCursor != "")
+            BT.RDat.RatingCursor = Left(BT.RDat.RatingCursor, 64) $ ":0";
+        BT.RDat.bStoresPendingCalibrations = true;
+        BT.RDatManager.MarkDirty();
+    }
+    if (BT.RDat.bUseGroupRankings && BT.PDat.GroupActivityRevision != "") {
+        BT.PDat.IndexGroupActivity();
     }
     ConnectionState = "not checked this map";
     LastResult = "none";
     // GameReplicationInfo receives the configured server name after PostBeginPlay.
     bPublishLoaded = CanPublishVersions() && BT.CurrentMapMD5 != "";
+    if (bRunning && bPulling)
+        BeginPull();
     if (bRunning || bPublishLoaded || AutoEnabled())
         SetTimer(1.0, bRunning);
 }
@@ -107,6 +132,10 @@ private final function SelectDestination()
 {
     if (Destination != Target())
     {
+        if (MedalSync != none)
+            MedalSync.Destroy();
+        MedalSync = none;
+        bStartupCalibrated = false;
         bForceMedals = true;
         Completed.Length = 0;
         LastSyncAt = "";
@@ -116,11 +145,19 @@ private final function SelectDestination()
     }
 }
 
+private final function BeginPull()
+{
+    bCalibrating = BT.RDat.bUseGroupRankings && !bStartupCalibrated;
+    bReadingSettings = bCalibrating;
+    if (!bCalibrating)
+        QueueMedals();
+}
+
 private final function StartScheduled()
 {
     if (!AutoEnabled())
         return;
-    if (BT.RecordOutbox.HasPending())
+    if (BT.RecordOutbox.HasPending() && (!BT.RDat.bUseGroupRankings || bStartupCalibrated))
     {
         NextPullAt = Level.TimeSeconds + 2.0;
         SetTimer(2.0, false);
@@ -132,6 +169,7 @@ private final function StartScheduled()
     bRunning = true;
     bVersions = false;
     bPulling = true;
+    BeginPull();
     NextPullAt = 0;
     SetTimer(0.05, true);
 }
@@ -139,6 +177,8 @@ private final function StartScheduled()
 final function OnlineStatus(PlayerController sender)
 {
     sender.ClientMessage("Record endpoint:" @ ConnectionState);
+    sender.ClientMessage("Group rankings=" $ BT.RDat.bUseGroupRankings
+        @ "activity synced=" $ (BT.PDat.GroupActivityRevision != ""));
     sender.ClientMessage("Trials configured=" $ class'BTOnlineService'.static.IsConfigured()
         @ "auto=" $ AutoEnabled() @ "running=" $ bRunning);
     if (AutoEnabled() && !bRunning)
@@ -148,6 +188,8 @@ final function OnlineStatus(PlayerController sender)
         sender.ClientMessage("Last pull UTC (Unix):" @ LastSyncAt @ "cursor" @ LastCursor @ "ghost checkpoint" @ RepairCursor);
     if (bRunning && bPulling)
         sender.ClientMessage("Pull checkpoint" @ Ack @ "read ahead" @ ReadAhead @ "buffered pages=" $ BufferedPages);
+    if (MedalSync != none)
+        sender.ClientMessage(MedalSync.Status());
     sender.ClientMessage("Pull failures=" $ PullFailures @ "last result:" @ LastResult);
     if (BT.RecordOutbox != none)
         BT.RecordOutbox.Report(sender, false);
@@ -155,7 +197,7 @@ final function OnlineStatus(PlayerController sender)
         BT.GhostSync.Command(sender, "status");
 }
 
-private final function string ServerName()
+final function string ServerName()
 {
     local string value;
     if (Level.Game.GameReplicationInfo != none)
@@ -176,7 +218,11 @@ private final function string Target()
 
 private final function Pause(string reason)
 {
+    ActivityOffset = 0;
+    ActivityRevision = "";
+    PendingActivity.Length = 0;
     bReadingSettings = false;
+    bCalibrating = false;
     PendingRevision = "";
     SettingsCursor = "";
     PendingLinks.Length = 0;
@@ -193,11 +239,9 @@ private final function Pause(string reason)
         else
             ++PullFailures;
     }
-    MedalBoard = 0;
-    MedalRow = 0;
-    bMedalsScanned = false;
     bReplayFeed = false;
-    SentMedals.Length = 0;
+    bStartSnapshot = false;
+    bSnapshot = false;
     bScheduled = false;
     bRunning = false;
     SetTimer(0, false);
@@ -246,6 +290,9 @@ final function Command(PlayerController sender, string action)
     if (action ~= "stop")
     {
         bStopped = true;
+        if (MedalSync != none)
+            MedalSync.Destroy();
+        MedalSync = none;
         Pause("Stopped.");
     }
     else if (action ~= "resume")
@@ -254,7 +301,21 @@ final function Command(PlayerController sender, string action)
         if (!bRunning && AutoEnabled())
             SetTimer(1.0, false);
     }
-    else if (action ~= "profiles" || action ~= "medals" || action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
+    else if (action ~= "medals")
+    {
+        if (!CanPublishVersions() || (bRunning && Destination != Target()))
+        {
+            sender.ClientMessage("Check the record server destination and credentials.");
+            return;
+        }
+        SelectDestination();
+        bForceMedals = true;
+        if (!bCalibrating)
+            QueueMedals();
+        sender.ClientMessage("Background medal upload requested.");
+        return;
+    }
+    else if (action ~= "profiles" || action ~= "snapshot" || action ~= "activity" || action ~= "versions" || action ~= "versionslegacy" || action ~= "start" || action ~= "rescan" || action ~= "pull")
     {
         if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
         {
@@ -273,7 +334,7 @@ final function Command(PlayerController sender, string action)
         }
         if (action ~= "rescan")
             Completed.Length = 0;
-        if ((action ~= "profiles" || action ~= "medals" || action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
+        if ((action ~= "profiles" || action ~= "snapshot" || action ~= "versions" || action ~= "versionslegacy" || action ~= "activity") && !CanPublishVersions())
         {
             sender.ClientMessage("Enable bSubmitRecords and configure RecordServerKey with a server-specific API key.");
             return;
@@ -292,10 +353,12 @@ final function Command(PlayerController sender, string action)
         LevelsSkipped = 0;
         bInventoryReady = false;
         LastScannedFile = "";
-        bReplayFeed = action ~= "medals" || action ~= "profiles";
-        bPulling = action ~= "pull" || bReplayFeed;
-        if (action ~= "medals") bForceMedals = true;
+        bReplayFeed = action ~= "profiles";
+        bStartSnapshot = action ~= "snapshot";
+        bPulling = action ~= "pull" || bReplayFeed || bStartSnapshot;
         SelectDestination();
+        if (bPulling)
+            BeginPull();
         BoardIndex = 0;
         Cursor = 0;
         Failed = 0;
@@ -317,6 +380,8 @@ final function Command(PlayerController sender, string action)
             @ "sublevels queued=" $ LevelsQueued @ "skipped=" $ LevelsSkipped);
         return;
     }
+    if (MedalSync != none)
+        sender.ClientMessage(MedalSync.Status());
     sender.ClientMessage("Record sync running=" $ bRunning @ "saved boards=" $ Completed.Length
         @ "scan=" $ BoardIndex $ "/" $ BT.RDat.Rec.Length @ "incomplete boards=" $ Failed @ "skipped rows=" $ SkippedRows);
 }
@@ -538,7 +603,7 @@ private final function SendBatch()
 
 final function bool HasInFlightBatch()
 {
-    return bRunning && bWaiting;
+    return bRunning && bWaiting && !bCalibrating;
 }
 
 private final function bool CanPublishVersions()
@@ -682,7 +747,9 @@ event Timer()
     local int i, budget;
     local BoardState stateNow;
     local BTClient_LevelReplication trial;
-    if (bPublishLoaded)
+    if (!bRunning && !bStartupCalibrated && BT.RDat.bUseGroupRankings && AutoEnabled())
+        StartScheduled();
+    if (bPublishLoaded && !bCalibrating)
     {
         bPublishLoaded = false;
         if (CanPublishVersions())
@@ -706,7 +773,19 @@ event Timer()
     {
         if (Request == none || Request.bDeleteMe)
         {
-            if (bActivity)
+            if (bCalibrating)
+            {
+                // A new server may still need to register its loaded map.
+                Log("Startup calibration unavailable. Retrying with final settings.", 'BTRecordSync');
+                bWaiting = false;
+                bReadingSettings = false;
+                bCalibrating = false;
+                PendingActivity.Length = 0;
+                ActivityOffset = 0;
+                ActivityRevision = "";
+                QueueMedals();
+            }
+            else if (bActivity)
                 Pause("Activity batch failed. Run activity again to retry.");
             else if (bPulling)
             {
@@ -721,7 +800,7 @@ event Timer()
     }
     // Finish the outstanding request before live writes, then refetch any unacknowledged
     // pull page so a concurrent admin deletion cannot be undone by cached data.
-    if (BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
+    if (!bCalibrating && BT.RecordOutbox != none && BT.RecordOutbox.HasPending())
     {
         PendingPage = "";
         PageRow = 0;
@@ -847,80 +926,22 @@ private final function IndexPlayers()
     }
 }
 
-private final function MedalAccepted()
+private final function QueueMedals()
 {
-    local int i, slot, board;
-    board = BT.RDat.FindRecord(SentBoard);
-    if (board >= 0)
-    {
-        for (i = 0; i < SentMedals.Length; ++i)
-        {
-            // PB order may have changed while awaiting the acknowledgement.
-            slot = BT.RDat.FindRecordSlot(board, SentMedals[i].PlayerId);
-            if (slot >= 0)
-                BT.RDat.Rec[board].PSRL[slot].SyncedMedals = byte(SentMedals[i].Mask);
-        }
-        BT.RDatManager.MarkDirty();
-        bNeedsSave = true;
-    }
-    SentMedals.Length = 0;
-    bWaiting = false;
+    if (!CanPublishVersions())
+        return;
+    if (MedalSync == none)
+        MedalSync = Spawn(class'BTMedalSync', self);
+    if (MedalSync == none)
+        return;
+    MedalSync.Start(BT, bForceMedals);
+    bForceMedals = false;
 }
 
-// Before consuming remote replacements, preserve all locally earned awards,
-// including backfilled rows and local medals on a peer's imported record.
-private final function SendMedals()
+final function bool CanSendMedals()
 {
-    local int budget, mask;
-    local string body, entry;
-    local MedalEntry sent;
-    local BTServer_RecordsData.sSoloRecord run;
-
-    budget = 1024;
-    while (MedalBoard < BT.RDat.Rec.Length && budget > 0)
-    {
-        SentBoard = BT.RDat.Rec[MedalBoard].TMN;
-        while (MedalRow < BT.RDat.Rec[MedalBoard].PSRL.Length && budget-- > 0)
-        {
-            run = BT.RDat.Rec[MedalBoard].PSRL[MedalRow];
-            mask = class'BTServer_RecordsData'.static.GetEarnedMedalMask(run.Flags) & 63;
-            if (mask != 0 && (bForceMedals || mask != run.SyncedMedals) && InvalidRowReason(BT.PDat, run) == "")
-            {
-                if (body == "")
-                    body = "kind=medals&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128)
-                        $ "&server=" $ class'BTOnlineService'.static.EncodeField(ServerName(), 128)
-                        $ "&mode=" $ ModeFor(SentBoard) $ "&map=" $ class'BTOnlineService'.static.EncodeField(SentBoard, 200) $ "&entries=";
-                entry = Eval(SentMedals.Length > 0, ",", "") $ BT.PDat.Player[run.PLs-1].PLID $ ":" $ mask;
-                if (Len(body) + Len(entry) > 2036 || SentMedals.Length >= 48)
-                    break;
-                body $= entry;
-                sent.PlayerId = run.PLs;
-                sent.Mask = mask;
-                SentMedals[SentMedals.Length] = sent;
-            }
-            ++MedalRow;
-        }
-        if (body != "")
-        {
-            Request = Spawn(class'BTDiscordRecordNotifier', self);
-            if (Request == none || SentMedals.Length == 0)
-            {
-                Pause("Cannot submit medal batch.");
-                return;
-            }
-            bWaiting = true;
-            Request.OnBatchAccepted = MedalAccepted;
-            Request.Begin(body, SentMedals.Length);
-            return;
-        }
-        if (MedalRow >= BT.RDat.Rec[MedalBoard].PSRL.Length)
-        {
-            ++MedalBoard;
-            MedalRow = 0;
-        }
-    }
-    bMedalsScanned = MedalBoard >= BT.RDat.Rec.Length;
-    if (bMedalsScanned) bForceMedals = false;
+    return !bCalibrating && Destination == Target() && CanPublishVersions()
+        && !BT.RecordOutbox.HasPending() && (!bRunning || bPulling);
 }
 
 private final function bool ApplyTargets(int board, string encoded)
@@ -1128,6 +1149,9 @@ private final function bool ApplyChange(string line)
             && (stamp == 0 || BT.RDat.Rec[board].PSRL[slot].RecordedAt == stamp)
             && Round(BT.RDat.Rec[board].PSRL[slot].SRT * 1000.0) == ms)
         {
+            BT.RDat.PreserveAwards(board, slot, guid);
+            if (BT.RDat.DeferredAwards.Length > 0)
+                QueueMedals();
             if (!BT.DeletePlayerRecord(board, player, true))
                 return false;
             bNeedsSave = true;
@@ -1257,6 +1281,157 @@ private final function ApplyHub()
     }
 }
 
+private final function SetRatingSample(int board, string sample)
+{
+    if (BT.RDat.Rec[board].GroupRatingSample == sample) {
+        return;
+    }
+    BT.RDat.Rec[board].GroupRatingSample = sample;
+    BT.RDat.SetPendingRankPoints(board, true);
+    BT.RDat.RankingsDataStamp = "";
+    if (BT.Ranks != none) {
+        BT.Ranks.MapRecordsImported(board);
+    }
+}
+
+private final function ResetRatings()
+{
+    local int i;
+
+    for (i = 0; i < BT.RDat.Rec.Length; ++i) {
+        SetRatingSample(i, "");
+    }
+    BT.PDat.GroupActivityRevision = "";
+    BT.PDat.GroupActivity.Length = 0;
+    BT.PDat.GroupDates.Length = 0;
+    BT.PDat.RankingsDataStamp = "";
+    BT.PDatManager.MarkDirty();
+    BT.RDat.PendingCalibrations.Length = 0;
+    BT.RDat.RatingCursor = "";
+    BT.RDatManager.MarkDirty();
+}
+
+private final function bool ValidRatingSample(string sample)
+{
+    local array<string> times;
+    local int i, ms, previous;
+
+    if (sample == "0") {
+        return true;
+    }
+    Split(sample, ":", times);
+    if (times.Length < 5 || times.Length > 15) {
+        return false;
+    }
+    for (i = 0; i < times.Length; ++i) {
+        ms = int(times[i]);
+        if (ms < 1 || ms < previous || ms > 604800000 || string(ms) != times[i]) {
+            return false;
+        }
+        previous = ms;
+    }
+    return true;
+}
+
+// Only commit a complete roster. Dates from other servers must never be
+// written to LastPlayedAt, which is the source for this server's backfill.
+private final function bool ReadGroupActivity(out array<string> fields)
+{
+    local int i, days, next;
+    local BTServer_PlayersData.GroupVisit visit;
+
+    if (!BT.RDat.bUseGroupRankings || fields.Length < 4 || !class'BTDiscordAuth'.static.IsHex(fields[1], 64)
+        || !class'BTDiscordAuth'.static.IsDigits(fields[2]) || Len(fields[2]) > 6
+        || !class'BTDiscordAuth'.static.IsDigits(fields[3]) || Len(fields[3]) > 9) {
+        return false;
+    }
+    days = int(fields[2]);
+    next = int(fields[3]);
+    if (fields[1] != ActivityRevision) {
+        ActivityRevision = fields[1];
+        ActivityOffset = 0;
+        PendingActivity.Length = 0;
+    }
+    if (next != 0 && (next <= ActivityOffset || next != ActivityOffset + fields.Length - 4)) {
+        return false;
+    }
+    for (i = 4; i < fields.Length; ++i) {
+        visit.Guid = Left(fields[i], 32);
+        visit.Stamp = int(Mid(fields[i], 33));
+        if (!class'BTDiscordAuth'.static.IsHex(visit.Guid, 32) || visit.Stamp <= 0
+            || fields[i] != (visit.Guid $ ":" $ visit.Stamp)) {
+            return false;
+        }
+        PendingActivity[PendingActivity.Length] = visit;
+    }
+    ActivityOffset = next;
+    if (next != 0) {
+        return true;
+    }
+
+    BT.PDat.GroupActivity = PendingActivity;
+    BT.PDat.IndexGroupActivity();
+    BT.PDat.GroupInactivityDays = days;
+    BT.PDat.GroupActivityRevision = ActivityRevision;
+    BT.PDat.GroupActivityPlayers = BT.PDat.Player.Length;
+    BT.PDat.RankingsDataStamp = "";
+    BT.PDatManager.MarkDirty();
+    if (BT.Ranks != none) {
+        BT.Ranks.GroupActivityChanged();
+    }
+    if (!BT.SavePlayers()) {
+        BT.PDat.GroupActivityRevision = "";
+        Pause("Could not save group activity.");
+    }
+    return true;
+}
+
+private final function bool ReadRatings(out array<string> fields)
+{
+    local array<string> row, samples, names;
+    local array<int> boards;
+    local int i;
+    local string boardName, ratingCursor;
+
+    ratingCursor = fields[1];
+    if (fields.Length < 3 || Mid(ratingCursor, 64, 1) != ":" || !class'BTDiscordAuth'.static.IsHex(Left(ratingCursor, 64), 64)
+        || !class'BTDiscordAuth'.static.IsDigits(Mid(ratingCursor, 65)) || ratingCursor == BT.RDat.RatingCursor) {
+        return false;
+    }
+    for (i = 2; i < fields.Length; ++i) {
+        row.Length = 0;
+        Split(fields[i], ",", row);
+        if (row.Length != 3 || !ValidRatingSample(row[2])) {
+            return false;
+        }
+        boardName = DecodeField(row[0]);
+        if (boardName == "" || DecodeField(row[1]) == "") {
+            return false;
+        }
+        boards[i] = -1;
+        if (ModeFor(boardName) ~= DecodeField(row[1])) {
+            names[i] = boardName;
+            boards[i] = BT.RDat.FindRecord(boardName);
+        }
+        samples[i] = row[2];
+    }
+
+    if (Left(ratingCursor, 64) != Left(BT.RDat.RatingCursor, 64)) {
+        ResetRatings();
+    }
+    for (i = 2; i < fields.Length; ++i) {
+        if (boards[i] >= 0) {
+            SetRatingSample(boards[i], samples[i]);
+        } else if (i < names.Length && names[i] != "") {
+            BT.RDat.CacheCalibration(names[i], samples[i]);
+        }
+    }
+    BT.RDat.RatingCursor = ratingCursor;
+    BT.RDatManager.MarkDirty();
+    bNeedsSave = true;
+    return true;
+}
+
 // Stage a whole group snapshot before replacing any effective settings.
 private final function bool ReadSettings()
 {
@@ -1268,8 +1443,32 @@ private final function bool ReadSettings()
 
     Split(PendingPage, "|", fields);
     PendingPage = "";
+    if (fields.Length >= 2 && fields[0] == "active") {
+        return ReadGroupActivity(fields);
+    }
+    if (BT.RDat.bUseGroupRankings && fields.Length >= 2 && fields[0] == "ratings") {
+        return ReadRatings(fields);
+    }
     if (fields.Length < 2 || Len(fields[1]) != 64)
         return false;
+    if (bNeedsSave) {
+        if (!BT.SaveRecords()) {
+            Pause("Could not save group ratings.");
+            return true;
+        }
+        bNeedsSave = false;
+        RefreshVoting();
+    }
+    if (bCalibrating && (fields[0] == "settings" || fields[0] == "ready" || fields[0] == "unchanged"))
+    {
+        // Fetch the complete settings/hub revision after the pull creates any missing boards.
+        bCalibrating = false;
+        bReadingSettings = false;
+        bStartupCalibrated = true;
+        Log("Startup group calibration complete.", 'BTRecordSync');
+        QueueMedals();
+        return true;
+    }
     if (fields[0] == "unchanged" && fields[1] == SettingsRevision && SettingsCursor == "")
     {
         Pause("Pull complete.");
@@ -1405,12 +1604,7 @@ private final function Pull()
             Pause("Invalid group map settings.");
         return;
     }
-    if (!bMedalsScanned && CanPublishVersions())
-    {
-        SendMedals();
-        return;
-    }
-    if (NextPlayer.Length < BT.PDat.Player.Length)
+    if (!bReadingSettings && NextPlayer.Length < BT.PDat.Player.Length)
     {
         IndexPlayers();
         return;
@@ -1422,6 +1616,43 @@ private final function Pull()
             || !class'BTDiscordAuth'.static.IsDigits(fields[2]))
         {
             Pause("Invalid change feed response.");
+            return;
+        }
+        if (fields[0] == "incremental")
+        {
+            if (fields.Length != 3 || fields[2] != "0" || ReadAhead != "" || BufferedPages != 0)
+            {
+                Pause("Invalid snapshot handoff.");
+                return;
+            }
+            Log("Snapshot saved. Pulling changes after" @ fields[1], 'BTRecordSync');
+            LastCursor = fields[1];
+            bSnapshot = false;
+            bStartSnapshot = false;
+            Ack = "0";
+            PendingPage = "";
+            return;
+        }
+        if (fields[0] == "snapshot")
+        {
+            if (!bSnapshot)
+                Log("Receiving current group personal bests.", 'BTRecordSync');
+            bSnapshot = true;
+            bStartSnapshot = false;
+            // Reuse the durable batch and flush path, including equal-time profile repairs.
+            fields[0] = "batch";
+            bNeedsSave = true;
+            BT.RDatManager.MarkDirty();
+            BT.PDatManager.MarkDirty();
+        }
+        else if (bSnapshot && fields[0] != "flush")
+        {
+            Pause("Unexpected snapshot response.");
+            return;
+        }
+        else if (bStartSnapshot)
+        {
+            Pause("Snapshot unavailable. Update the Trials backend first.");
             return;
         }
         finishing = fields[0] == "complete";
@@ -1480,7 +1711,7 @@ private final function Pull()
                     Pause("Could not save pulled records.");
                     return;
                 }
-                Log("Saved pull through change" @ fields[1] @ "after" @ Max(1, BufferedPages) @ "pages.", 'BTRecordSync');
+                Log(Eval(bSnapshot, "Saved snapshot through position", "Saved pull through change") @ fields[1] @ "after" @ Max(1, BufferedPages) @ "pages.", 'BTRecordSync');
                 bNeedsSave = false;
                 RefreshVoting();
             }
@@ -1528,6 +1759,22 @@ private final function Pull()
         if (SettingsCursor == "")
         {
             key $= "&settings=0";
+            if (BT.RDat.bUseGroupRankings) {
+                if (ActivityOffset > 0) {
+                    key $= "&active=" $ ActivityRevision $ "%3A" $ ActivityOffset;
+                } else {
+                    if (BT.RDat.RatingCursor == "") {
+                        key $= "&ratings=0";
+                    } else {
+                        key $= "&ratings=" $ class'BTOnlineService'.static.EncodeField(BT.RDat.RatingCursor, 80);
+                    }
+                    if (BT.PDat.GroupActivityRevision == "" || BT.PDat.GroupActivityPlayers != BT.PDat.Player.Length) {
+                        key $= "&active=0";
+                    } else {
+                        key $= "&active=" $ BT.PDat.GroupActivityRevision;
+                    }
+                }
+            }
             if (SettingsRevision != "")
                 key $= "&revision=" $ SettingsRevision;
         }
@@ -1553,6 +1800,17 @@ private final function Pull()
         key $= "&after=" $ ReadAhead;
     else
         key $= "&after=0";
+    if (CanPublishVersions())
+    {
+        if (bSnapshot)
+            key $= "&snapshot=page";
+        else if (bStartSnapshot)
+            key $= "&snapshot=start";
+        else if (LastCursor == "")
+            key $= "&snapshot=bootstrap";
+        else
+            key $= "&snapshot=auto";
+    }
     if (bReplayFeed)
     {
         key $= "&replay_medals=1";
@@ -1563,6 +1821,8 @@ private final function Pull()
 
 event Destroyed()
 {
+    if (MedalSync != none)
+        MedalSync.Destroy();
     if (bRunning && !bScheduled)
         SaveConfig();
     if (Request != none)

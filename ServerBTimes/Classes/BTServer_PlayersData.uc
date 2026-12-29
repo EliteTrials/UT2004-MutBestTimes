@@ -135,6 +135,17 @@ var private transient array<int> CompletedAchievementCounts;
 var int SavedDataVersion;
 // Cleared when ranking inputs change and renewed when this data is saved.
 var string RankingsDataStamp;
+// Optional sidecar. Older packages start empty and receive a roster on pull.
+// Rebuild the transient index by GUID so local player order is irrelevant.
+struct GroupVisit
+{
+    var string Guid;
+    var int Stamp;
+};
+var array<GroupVisit> GroupActivity;
+var transient array<int> GroupDates;
+var string GroupActivityRevision;
+var int GroupInactivityDays, GroupActivityPlayers;
 var string SavedSignature;
 
 var int TotalCurrencySpent;
@@ -150,6 +161,43 @@ var array<sMedalTargetPins> PinnedMedalTargets;
 
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
+
+final function IndexGroupActivity()
+{
+    local int head[256];
+    local array<int> links;
+    local int i, bucket, entry;
+
+    GroupDates.Length = 0;
+    GroupDates.Length = Player.Length;
+    links.Length = GroupActivity.Length;
+    for (i = 0; i < GroupActivity.Length; ++i) {
+        bucket = class'HttpUtil'.static.HexToDec(Left(GroupActivity[i].Guid, 2)) & 255;
+        links[i] = head[bucket];
+        head[bucket] = i + 1;
+    }
+    for (i = 0; i < Player.Length; ++i) {
+        bucket = class'HttpUtil'.static.HexToDec(Left(Player[i].PLID, 2)) & 255;
+        for (entry = head[bucket] - 1; entry >= 0; entry = links[entry] - 1) {
+            if (Player[i].PLID ~= GroupActivity[entry].Guid) {
+                GroupDates[i] = GroupActivity[entry].Stamp;
+                break;
+            }
+        }
+    }
+}
+
+static final function bool GroupOrder(BTServer_PlayersData players, int first, int second)
+{
+    local string a, b;
+
+    a = Caps(players.Player[first].PLID);
+    b = Caps(players.Player[second].PLID);
+    if (a == b) {
+        return first < second;
+    }
+    return a < b;
+}
 
 final function bool IsCompatible()
 {

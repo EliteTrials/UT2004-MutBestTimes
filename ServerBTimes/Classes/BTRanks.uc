@@ -44,7 +44,8 @@ var private transient array<int> FreeRecordHandles;
 var private transient int RecordHandlesUsed;
 var private transient array<MapCalibration> Calibrations;
 var private transient array<int> PendingMaps, PendingPlayers;
-var private transient array<bool> PlayerQueued;
+// On 3374, dynamic bool array writes failed to suppress duplicate player scans.
+var private transient array<byte> PlayerQueued;
 var private transient int PlayerCursor, PlayerHead, RefreshCursor;
 var private transient int Today, FirstOfYear, NextYear, FirstOfMonth, NextMonth;
 var private transient int InactivityDays;
@@ -78,7 +79,7 @@ private function CacheRecords(bool bRecalculate)
     }
     RecordCache.Length = rankedRecords;
     for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
-        if (!RDat.Rec[mapIndex].bMapIsActive && !BT.bDebugMode) {
+        if (!RDat.bUseGroupRankings && !RDat.Rec[mapIndex].bMapIsActive && !BT.bDebugMode) {
             continue;
         }
         UpdateCalibration(mapIndex, RDat.Rec[mapIndex].PSRL);
@@ -245,17 +246,21 @@ private function bool FindRecordHandle(out array<BTServer_RecordsData.sSoloRecor
 
 private function bool UpdateDateWindows()
 {
-    local int timestamp, day, month, year, currentDay;
+    local int timestamp, day, month, year, currentDay, days;
     local bool bChanged;
 
     timestamp = BT.GetCurrentTimestamp();
     currentDay = class'BTUnixTime'.static.GetUnixDay(timestamp);
-    if (currentDay == Today && InactivityDays == BT.DaysCountToConsiderPlayerInactive) {
+    days = BT.DaysCountToConsiderPlayerInactive;
+    if (RDat.bUseGroupRankings && PDat.GroupActivityRevision != "") {
+        days = PDat.GroupInactivityDays;
+    }
+    if (currentDay == Today && InactivityDays == days) {
         return false;
     }
     class'BTUnixTime'.static.ToDate(timestamp, year, month, day);
-    bChanged = FirstOfMonth != currentDay - day + 1 || InactivityDays != 0 || BT.DaysCountToConsiderPlayerInactive != 0;
-    InactivityDays = BT.DaysCountToConsiderPlayerInactive;
+    bChanged = FirstOfMonth != currentDay - day + 1 || InactivityDays != 0 || days != 0;
+    InactivityDays = days;
     Today = currentDay;
     FirstOfMonth = currentDay - day + 1;
     FirstOfYear = class'BTUnixTime'.static.GetUnixDay(class'BTUnixTime'.static.FromDate(year, 1, 1));
@@ -273,8 +278,34 @@ private function bool UpdateDateWindows()
 
 private function bool IsActivePlayer(int playerIndex)
 {
-    return InactivityDays == 0 || (PDat.Player[playerIndex].LastPlayedAt != 0
-        && Today - class'BTUnixTime'.static.GetUnixDay(PDat.Player[playerIndex].LastPlayedAt) <= InactivityDays);
+    local int stamp;
+
+    stamp = PDat.Player[playerIndex].LastPlayedAt;
+    if (RDat.bUseGroupRankings && PDat.GroupActivityRevision != "") {
+        stamp = 0;
+        if (playerIndex < PDat.GroupDates.Length) {
+            stamp = PDat.GroupDates[playerIndex];
+        }
+    }
+    return InactivityDays == 0 || (stamp != 0 && Today - class'BTUnixTime'.static.GetUnixDay(stamp) <= InactivityDays);
+}
+
+final function GroupActivityChanged()
+{
+    local int i;
+
+    if (UpdateDateWindows()) {
+        RefreshCursor = 1;
+        PlayerCursor = 0;
+    } else {
+        for (i = 0; i < PDat.Player.Length; ++i) {
+            if (PDat.Player[i].bIsActive != IsActivePlayer(i)) {
+                QueuePlayer(i);
+            }
+        }
+    }
+    bRankingsCacheDirty = true;
+    Enable('Tick');
 }
 
 private function AccumulateRecord(int handle, out PlayerUpdate update)
@@ -528,8 +559,8 @@ private function bool RestoreRankings(BTServer_RankingsDataCache cache)
     local BTServer_RankingsDataCache.PlayerSummary summary;
 
     if (!MatchesCachePeriod(cache) || cache.Players.Length != PDat.Player.Length
-        || !cache.HasValidOrder(cache.OverallPlayers, 0) || !cache.HasValidOrder(cache.YearlyPlayers, 1)
-        || !cache.HasValidOrder(cache.MonthlyPlayers, 2)) {
+        || !cache.HasValidOrder(cache.OverallPlayers, 0, OverallTopList.GroupPlayers) || !cache.HasValidOrder(cache.YearlyPlayers, 1, OverallTopList.GroupPlayers)
+        || !cache.HasValidOrder(cache.MonthlyPlayers, 2, OverallTopList.GroupPlayers)) {
         return false;
     }
 
@@ -649,6 +680,11 @@ final function CalcTopLists(optional BTServer_RankingsDataCache cache)
     DailyTopList = new class'BTRanksList';
     DailyTopList.RanksTable = 2;
 
+    if (RDat.bUseGroupRankings) {
+        OverallTopList.GroupPlayers = PDat;
+        QuarterlyTopList.GroupPlayers = PDat;
+        DailyTopList.GroupPlayers = PDat;
+    }
     Today = -1;
     UpdateDateWindows();
     bRankingsCacheDirty = !bMatchingMaps || bRecalculate || BT.bDebugMode || !RestoreRankings(cache);
@@ -686,6 +722,7 @@ private function bool UpdateCalibration(int mapIndex, out array<BTServer_Records
 {
     local int i, count;
     local float sample[15], variance, middle;
+    local array<string> groupTimes;
     local MapCalibration previous, current;
 
     if (mapIndex >= Calibrations.Length) {
@@ -694,11 +731,23 @@ private function bool UpdateCalibration(int mapIndex, out array<BTServer_Records
     previous = Calibrations[mapIndex];
     current.NextSlot = previous.NextSlot;
     current.bRanked = RDat.IsRankedMap(mapIndex);
+    if (RDat.bUseGroupRankings && Len(RDat.Rec[mapIndex].GroupRatingSample) > 1) {
+        Split(RDat.Rec[mapIndex].GroupRatingSample, ":", groupTimes);
+    }
     count = Min(records.Length, MAX_MAP_RECORDS);
+    if (groupTimes.Length > 0) {
+        count = Min(groupTimes.Length, MAX_MAP_RECORDS);
+    }
     if (count > 0) {
-        current.LeadTime = records[0].SRT;
+        if (records.Length > 0) {
+            current.LeadTime = records[0].SRT;
+        }
         for (i = 0; i < count; ++i) {
-            sample[i] = LogRecordTime(records[i].SRT);
+            if (groupTimes.Length > 0) {
+                sample[i] = LogRecordTime(float(int(groupTimes[i])) / 1000.0);
+            } else {
+                sample[i] = LogRecordTime(records[i].SRT);
+            }
             current.Mean += sample[i];
         }
         current.Mean /= count;
@@ -757,7 +806,7 @@ final function MapRecordsImported(int mapIndex)
     local bool bWasRanked;
 
     bWasRanked = mapIndex < Calibrations.Length && Calibrations[mapIndex].bRanked;
-    if (bWasRanked || RDat.Rec[mapIndex].bMapIsActive) {
+    if (bWasRanked || RDat.IsRankedMap(mapIndex) || RDat.Rec[mapIndex].bMapIsActive) {
         UpdateCalibration(mapIndex, RDat.Rec[mapIndex].PSRL);
         BT.MRI.RecordsCount += int(Calibrations[mapIndex].bRanked) - int(bWasRanked);
         QueueMapScan(mapIndex);
@@ -815,8 +864,8 @@ private function QueuePlayer(int playerIndex)
     if (playerIndex >= PlayerQueued.Length) {
         PlayerQueued.Length = playerIndex + 1;
     }
-    if (!PlayerQueued[playerIndex]) {
-        PlayerQueued[playerIndex] = true;
+    if (PlayerQueued[playerIndex] == 0) {
+        PlayerQueued[playerIndex] = 1;
         PendingPlayers[PendingPlayers.Length] = playerIndex;
     } else if (PendingPlayers[PlayerHead] == playerIndex) {
         PlayerCursor = 0;
@@ -877,7 +926,7 @@ private function bool ProcessPlayer()
         Totals = empty;
     }
     ApplyPlayerTotals(playerIndex, Totals, bActive, true);
-    PlayerQueued[playerIndex] = false;
+    PlayerQueued[playerIndex] = 0;
     PlayerCursor = 0;
     ++PlayerHead;
     if (PlayerHead == PendingPlayers.Length) {

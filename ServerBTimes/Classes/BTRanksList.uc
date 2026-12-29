@@ -2,6 +2,7 @@
 class BTRanksList extends BTList;
 
 var() int RanksTable;
+var transient BTServer_PlayersData GroupPlayers;
 var private transient array<float> PlayerScores;
 
 private function bool ComesBefore(int first, int second)
@@ -10,6 +11,9 @@ private function bool ComesBefore(int first, int second)
 
     firstPoints = PlayerScores[first];
     secondPoints = PlayerScores[second];
+    if (firstPoints == secondPoints && GroupPlayers != none) {
+        return class'BTServer_PlayersData'.static.GroupOrder(GroupPlayers, first, second);
+    }
     return firstPoints > secondPoints || (firstPoints == secondPoints && first < second);
 }
 

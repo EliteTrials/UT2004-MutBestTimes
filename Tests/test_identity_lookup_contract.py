@@ -24,8 +24,9 @@ class IdentityLookupContract(unittest.TestCase):
     def test_login_reuses_local_player_id(self):
         self.assertIn('RequestTrialsIdentity(player, false, false, playerId)', MUTATOR)
         request = MUTATOR.split('private final function RequestTrialsIdentity', 1)[1].split('final function NotifyPostLogin', 1)[0]
-        self.assertLess(request.index('if (link.BelongsTo(player))'), request.index('id = FindPlayerId('))
-        self.assertIn('id = knownPlayerId', request)
+        known = request.index('id = knownPlayerId')
+        self.assertLess(request.index('if (link.BelongsTo(player))'), known)
+        self.assertLess(known, request.index('if (id <= 0) id = FastFindPlayerId(player)'))
 
 
 if __name__ == '__main__':
