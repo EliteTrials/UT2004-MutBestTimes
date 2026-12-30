@@ -4,15 +4,33 @@
 //=============================================================================
 class BTGUI_Pawn extends xPawn;
 
-#exec obj load file="SkaarjAnims.ukx"
-
 var private int PreviewBoneScales;
 
-function SetupPreview(Pawn other)
+function SetupPreview(Pawn other, PlayerController player)
 {
-    if (other != none) {
+    local xUtil.PlayerRecord record;
+    local string characterName;
+
+    // A dead pawn may already have switched to its skeleton mesh.
+    if (other != none && other.Mesh != none
+        && (xPawn(other) == none || (xPawn(other).bAlreadySetup
+            && !xPawn(other).bSkeletized && other.Mesh != xPawn(other).SkeletonMesh))) {
         LinkMesh(other.Mesh);
         Skins = other.Skins;
+    } else {
+        Skins.Length = 0;
+        if (player.PlayerReplicationInfo != none) {
+            characterName = player.PlayerReplicationInfo.CharacterName;
+        }
+        if (characterName != "") {
+            record = class'xUtil'.static.FindPlayerRecord(characterName);
+        }
+        if (record.Species == none && xPlayer(player) != none) {
+            record = xPlayer(player).PawnSetupRecord;
+        }
+        if (record.Species != none && record.MeshName != "") {
+            record.Species.static.Setup(self, record);
+        }
     }
     LoopAnim('Idle_Rest', 1.0);
 }
@@ -54,7 +72,7 @@ defaultproperties
     AmbientGlow=200
     DrawScale=1.0
 
-    Mesh=SkeletalMesh'SkaarjAnims.Skaarj_Skel'
+    Mesh=None
 
     Physics=PHYS_None
     bPhysicsAnimUpdate=false

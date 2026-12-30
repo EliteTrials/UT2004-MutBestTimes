@@ -1,7 +1,7 @@
 class BTGUI_TabBase extends UT2K4TabPanel;
 
 const TrialTabFrameTop = 0.010;
-const TrialTabFrameBottom = 0.950;
+const TrialTabFrameBottom = 0.993;
 const TrialTabListWidth = 0.588;
 const TrialTabDetailsLeft = 0.598;
 
@@ -23,17 +23,17 @@ protected function PingSelection(GUIListBase list)
 
 protected function bool OnPingListClick(GUIComponent sender)
 {
-    local GUIVertImageList grid;
+    local GUIVertList list;
 
-    grid = GUIVertImageList(sender);
-    if (grid != none && !grid.InternalOnClick(sender)) {
+    list = GUIVertList(sender);
+    if (list == none || !list.InternalOnClick(sender)) {
         return false;
     }
     if (Controller.ShiftPressed && sender.IsInClientBounds()) {
         PingSelection(GUIListBase(sender));
         return true;
     }
-    return grid != none;
+    return true;
 }
 
 function string GetChatPing(GUIComponent target, int index)

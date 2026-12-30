@@ -35,6 +35,42 @@ function bool SystemMenuPreDraw(Canvas C)
     return true;
 }
 
+private function SetPositionIfChanged(GUIComponent component, float x, float y, float width, float height)
+{
+    if (Abs(component.ActualLeft() - x) > 0.5 || Abs(component.ActualTop() - y) > 0.5
+        || Abs(component.ActualWidth() - width) > 0.5 || Abs(component.ActualHeight() - height) > 0.5) {
+        component.SetPosition(x, y, width, height, true);
+    }
+}
+
+private function bool LayoutDialog(Canvas C)
+{
+    local float x, y, width, contentTop, contentBottom;
+    local float statusHeight, buttonHeight, buttonWidth, buttonTop, statusTop;
+
+    x = WindowBackground.ActualLeft() + 6.0;
+    width = FMax(0.0, WindowBackground.ActualWidth() - 12.0);
+    contentTop = t_WindowTitle.ActualTop() + t_WindowTitle.ActualHeight() + 6.0;
+    contentBottom = WindowBackground.ActualTop() + WindowBackground.ActualHeight() - 6.0;
+    buttonHeight = RestoreButton.ActualHeight();
+    statusHeight = StatusLabel.ActualHeight();
+    buttonTop = contentBottom - buttonHeight;
+    statusTop = buttonTop - 6.0 - statusHeight;
+
+    if (PracticeNotice.bVisible) {
+        y = contentTop;
+        SetPositionIfChanged(PracticeNotice, x, y, width, PracticeNotice.ActualHeight());
+        contentTop = y + PracticeNotice.ActualHeight() + 6.0;
+    }
+    SetPositionIfChanged(Checkpoints, x, contentTop, width,
+        FMax(0.0, statusTop - 6.0 - contentTop));
+    SetPositionIfChanged(StatusLabel, x, statusTop, width, statusHeight);
+    buttonWidth = FMax(0.0, (width - 6.0)*0.5);
+    SetPositionIfChanged(ClearButton, x, buttonTop, buttonWidth, buttonHeight);
+    SetPositionIfChanged(RestoreButton, x + buttonWidth + 6.0, buttonTop, buttonWidth, buttonHeight);
+    return false;
+}
+
 event Opened(GUIComponent sender)
 {
     super.Opened(sender);
@@ -250,6 +286,7 @@ defaultproperties
     bPersistent=false
     bAllowedAsLast=true
     bCaptureInput=true
+    OnPreDraw=LayoutDialog
     OnTimer=RequestTimedOut
 
     Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground

@@ -201,7 +201,9 @@ final function SwitchDataPanel( BTQueryDataReplicationInfo queryRI )
 
     ClearQueryStatus();
 
-    queryRI.Abandon();
+    // Pending record queries deliver version targets after the initial rows.
+    if (BTRecordReplicationInfo(queryRI) == none || !BTRecordReplicationInfo(queryRI).bTargetsPending)
+        queryRI.Abandon();
 }
 
 private function InternalOnQueryPlayerRecords(string playerId)

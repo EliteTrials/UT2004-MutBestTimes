@@ -135,30 +135,32 @@ static final function InitReplication(MutBestTimes mutator, PlayerController pla
 }
 
 // A lost record targets the previous holder. Player IDs in record rows are one-based.
-static final function NotifyRecord(MutBestTimes mutator, int mapIndex, int recordIndex,
+static final function string NotifyRecord(MutBestTimes mutator, int mapIndex, int recordIndex,
     int playerIndex, float newTime, float previousTime, optional int lostPlayerId, optional float lostTime)
 {
     local string body, guid, target, eventId, mode, serverName;
-    local BTDiscordRecordNotifier request;
-
-    if (!class'BTDiscordAuth'.default.bNotifyRecords || !class'BTDiscordAuth'.static.IsConfigured()
+    local bool notify;
+    notify = class'BTDiscordAuth'.default.bEnabled && class'BTDiscordAuth'.default.bNotifyRecords;
+    if (!class'BTOnlineService'.default.bSubmitRecords || !class'BTOnlineService'.static.IsConfigured()
+        || (lostPlayerId > 0 && !notify) || mutator.RecordOutbox == none
         || mapIndex < 0 || mapIndex >= mutator.RDat.Rec.Length
         || recordIndex < 0 || recordIndex >= mutator.RDat.Rec[mapIndex].PSRL.Length
         || playerIndex < 0 || playerIndex >= mutator.PDat.Player.Length)
-        return;
+        return "";
     guid = mutator.PDat.Player[playerIndex].PLID;
     if (!class'BTDiscordAuth'.static.IsHex(guid, 32))
-        return;
+        return "";
     target = guid;
     eventId = guid $ ":" $ mutator.Level.Year $ "-" $ mutator.Level.Month $ "-" $ mutator.Level.Day
-        $ ":" $ mutator.Level.TimeSeconds $ ":" $ mapIndex $ ":" $ newTime;
+        $ ":" $ mutator.Level.TimeSeconds $ ":" $ mapIndex $ ":" $ class'BTOnlineService'.static.RecordTimeText(newTime)
+        $ ":" $ mutator.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
     if (lostPlayerId > 0)
     {
         if (lostPlayerId > mutator.PDat.Player.Length)
-            return;
+            return "";
         target = mutator.PDat.Player[lostPlayerId - 1].PLID;
         if (!class'BTDiscordAuth'.static.IsHex(target, 32) || target ~= guid)
-            return;
+            return "";
         eventId $= ":lost:" $ target;
         previousTime = lostTime;
     }
@@ -169,17 +171,29 @@ static final function NotifyRecord(MutBestTimes mutator, int mapIndex, int recor
     if (mutator.Level.Game.GameReplicationInfo != none && mutator.Level.Game.GameReplicationInfo.ServerName != "")
         serverName = mutator.Level.Game.StripColor(mutator.Level.Game.GameReplicationInfo.ServerName);
     body = "guid=" $ target $ "&event_id=" $ class'HttpUtil'.static.RawUrlEncode(eventId)
-        $ "&previous_time=" $ previousTime
-        $ "&map=" $ class'HttpUtil'.static.RawUrlEncode(mutator.RDat.Rec[mapIndex].TMN)
-        $ "&player=" $ class'HttpUtil'.static.RawUrlEncode(Left(mutator.Level.Game.StripColor(mutator.PDat.Player[playerIndex].PLNAME), 64))
-        $ "&server=" $ class'HttpUtil'.static.RawUrlEncode(Left(serverName, 128))
+        $ "&previous_time=" $ class'BTOnlineService'.static.RecordTimeText(previousTime)
+        $ "&map=" $ class'BTOnlineService'.static.EncodeField(mutator.RDat.Rec[mapIndex].TMN, 200)
+        $ "&player=" $ class'BTOnlineService'.static.EncodeField(Left(mutator.Level.Game.StripColor(mutator.PDat.Player[playerIndex].PLNAME), 64), 64)
+        $ "&server=" $ class'BTOnlineService'.static.EncodeField(Left(serverName, 128), 128)
         $ "&mode=" $ class'HttpUtil'.static.RawUrlEncode(Left(mode, 32))
-        $ "&time=" $ newTime $ "&rank=" $ (recordIndex + 1)
+        $ "&time=" $ class'BTOnlineService'.static.RecordTimeText(newTime) $ "&rank=" $ (recordIndex + 1)
         $ "&total=" $ mutator.RDat.Rec[mapIndex].PSRL.Length
         $ "&checkpoint=" $ int((mutator.RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x01) != 0);
     if (lostPlayerId > 0)
         body $= "&kind=lost&setter_guid=" $ guid;
-    request = mutator.Spawn(class'BTDiscordRecordNotifier', mutator);
-    if (request != none)
-        request.Begin(body);
+    if (class'BTOnlineService'.default.RecordServerKey != "")
+        body $= "&server_key=" $ class'BTOnlineService'.static.EncodeField(class'BTOnlineService'.default.RecordServerKey, 128);
+    if (!notify)
+        body $= "&notify=0";
+    body $= "&md5=" $ mutator.RDat.VersionHash(mapIndex, mutator.RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion);
+    body $= "&recorded_at=" $ Max(0, mutator.RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt);
+    if (lostPlayerId == 0 && mutator.RDat.Rec[mapIndex].PSRL[recordIndex].PLs > 0)
+    {
+        serverName = "&details=" $ class'BTOnlineService'.static.RecordDetails(mutator, mapIndex, recordIndex);
+        if (Len(body) + Len(serverName) <= 2048)
+            body $= serverName;
+    }
+    if (mutator.RecordOutbox.Enqueue(body))
+        return eventId;
+    return "";
 }

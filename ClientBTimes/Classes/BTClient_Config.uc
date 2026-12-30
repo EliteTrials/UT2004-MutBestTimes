@@ -6,9 +6,29 @@ class BTClient_Config extends Object
     perobjectconfig;
 
 const CONFIG_NAME = "BTConfig";
-const CONFIG_VERSION = 2.1;
+const CONFIG_VERSION = 2.3;
 const MinHUDScale = 0.5;
 const MaxHUDScale = 2.0;
+const MinDodgeBarWidth = 21.0;
+const MaxDodgeBarWidth = 100.0;
+
+enum EDodgeTimerPosition
+{
+    DTP_Crosshair,
+    DTP_Midway,
+    DTP_AboveSpeed
+};
+
+enum EDodgeBarPosition
+{
+    DBP_Above,
+    DBP_Below,
+    DBP_Left,
+    DBP_Right
+};
+
+var() globalconfig EDodgeTimerPosition DodgeTimerPosition;
+var() globalconfig EDodgeBarPosition DodgeBarPosition;
 
 var globalconfig float SavedWithVersion;
 
@@ -21,6 +41,7 @@ var globalconfig float
     RunTimerHUDScale,
     CrosshairHUDScale,
     MovementHUDScale,
+    DodgeBarWidth,
     WorldMarkersHUDScale,
     NotificationsHUDScale,
     StatusHUDScale,
@@ -51,11 +72,16 @@ var() globalconfig
     bDisplaySpeed,
     bDisplaySpeedZUnit,
     bDisplaySpeedDeltas,
+    bDisplayGameClockTimers,
     bDisplayJumpTiming,
     bShowDoubleJumpWindow,
     bDisplayLandingDistance,
     bDisplayFireRate,
     bDisplayDodgeTiming,
+    bShowDodgeInterval,
+    bSingleDodgeProgressBar,
+    bShowDodgeClickTiming,
+    bBufferDodgeDoubleClicks,
     bDodgeTimerAboveSpeed,
     bShowDodgeDirectionalArrows,
     bDisplayPlayerExperience,
@@ -79,6 +105,20 @@ var() globalconfig
     StoreFilter;
 
 var private BTClient_Config _ConfigInstance;
+
+// HUD metrics can use game seconds or seconds with the current dilation removed.
+final function float GetMetricTime(float gameSeconds, LevelInfo level)
+{
+    if (bDisplayGameClockTimers) {
+        return gameSeconds;
+    }
+    return gameSeconds/FMax(0.01, level.TimeDilation);
+}
+
+final function float GetDodgeBarWidth()
+{
+    return FClamp(DodgeBarWidth, MinDodgeBarWidth, MaxDodgeBarWidth);
+}
 
 // Thanks to .:..:
 final static function BTClient_Config FindSavedData()
@@ -129,6 +169,18 @@ private static function PatchSavedData( BTClient_Config cfg )
 
     if (cfg.SavedWithVersion < 2.1) {
         cfg.GhostFadeTransitionDistance = default.GhostFadeTransitionDistance;
+    }
+
+    if (cfg.SavedWithVersion < 2.2) {
+        if (cfg.bDodgeTimerAboveSpeed) {
+            cfg.DodgeTimerPosition = DTP_AboveSpeed;
+        } else {
+            cfg.DodgeTimerPosition = DTP_Crosshair;
+        }
+    }
+
+    if (cfg.SavedWithVersion < 2.3) {
+        cfg.bShowDodgeClickTiming = default.bShowDodgeClickTiming;
     }
 }
 
@@ -184,6 +236,8 @@ final function ResetSavedData()
     RunTimerHUDScale                = default.RunTimerHUDScale;
     CrosshairHUDScale               = default.CrosshairHUDScale;
     MovementHUDScale                = default.MovementHUDScale;
+    DodgeBarWidth                   = default.DodgeBarWidth;
+    DodgeBarPosition                = default.DodgeBarPosition;
     WorldMarkersHUDScale            = default.WorldMarkersHUDScale;
     NotificationsHUDScale           = default.NotificationsHUDScale;
     StatusHUDScale                  = default.StatusHUDScale;
@@ -212,12 +266,17 @@ final function ResetSavedData()
     bDisplaySpeed                   = default.bDisplaySpeed;
     bDisplaySpeedZUnit              = default.bDisplaySpeedZUnit;
     bDisplaySpeedDeltas             = default.bDisplaySpeedDeltas;
+    bDisplayGameClockTimers         = default.bDisplayGameClockTimers;
     bDisplayJumpTiming              = default.bDisplayJumpTiming;
     bShowDoubleJumpWindow           = default.bShowDoubleJumpWindow;
     bDisplayLandingDistance         = default.bDisplayLandingDistance;
     bDisplayFireRate                = default.bDisplayFireRate;
     bDisplayDodgeTiming             = default.bDisplayDodgeTiming;
-    bDodgeTimerAboveSpeed           = default.bDodgeTimerAboveSpeed;
+    bShowDodgeInterval              = default.bShowDodgeInterval;
+    bSingleDodgeProgressBar         = default.bSingleDodgeProgressBar;
+    bShowDodgeClickTiming          = default.bShowDodgeClickTiming;
+    bBufferDodgeDoubleClicks        = default.bBufferDodgeDoubleClicks;
+    DodgeTimerPosition             = default.DodgeTimerPosition;
     bShowDodgeDirectionalArrows     = default.bShowDodgeDirectionalArrows;
     bDisplayPlayerExperience        = default.bDisplayPlayerExperience;
     SaveConfig();
@@ -238,6 +297,8 @@ defaultproperties
     RunTimerHUDScale=1.0
     CrosshairHUDScale=1.0
     MovementHUDScale=1.0
+    DodgeBarWidth=42.0
+    DodgeBarPosition=DBP_Left
     WorldMarkersHUDScale=1.0
     NotificationsHUDScale=1.0
     StatusHUDScale=1.0
@@ -259,12 +320,18 @@ defaultproperties
     bDisplaySpeed=false
     bDisplaySpeedZUnit=false
     bDisplaySpeedDeltas=true
+    bDisplayGameClockTimers=false
     bDisplayJumpTiming=true
     bShowDoubleJumpWindow=true
     bDisplayLandingDistance=false
     bDisplayFireRate=true
     bDisplayDodgeTiming=true
+    bShowDodgeInterval=false
+    bSingleDodgeProgressBar=false
+    bShowDodgeClickTiming=false
+    bBufferDodgeDoubleClicks=false
     bDodgeTimerAboveSpeed=false
+    DodgeTimerPosition=DTP_Crosshair
     bShowDodgeDirectionalArrows=true
     bDisplayPlayerExperience=false
 

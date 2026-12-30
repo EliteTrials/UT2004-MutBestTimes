@@ -81,14 +81,14 @@ private function string PlayerStats(PlayerReplicationInfo player)
     if (player == none) {
         return "";
     }
-    message = "[Trial]" @ player.PlayerName @ "- Score" @ int(player.Score) @ "| Deaths" @ int(player.Deaths);
+    message = "[Trial]" @ player.PlayerName @ "- Score" @ int(player.Score) @ ", Deaths" @ int(player.Deaths);
     assaultPlayer = ASPlayerReplicationInfo(player);
     if (assaultPlayer != none) {
-        message @= "| Objectives" @ (assaultPlayer.DisabledObjectivesCount + assaultPlayer.DisabledFinalObjective);
+        message @= ", Objectives" @ (assaultPlayer.DisabledObjectivesCount + assaultPlayer.DisabledFinalObjective);
     }
     client = class'BTClient_ClientReplication'.static.GetCRI(player);
     if (client != none && client.PersonalTime > 0) {
-        message @= "| Personal Best" @ class'BTClient_Interaction'.static.FormatTimeCompact(client.PersonalTime);
+        message @= ", Personal Best" @ class'BTClient_Interaction'.static.FormatTimeCompact(client.PersonalTime);
     }
     return message;
 }

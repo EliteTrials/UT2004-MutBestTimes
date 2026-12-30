@@ -1,8 +1,10 @@
 class BTClient_STY_TabButton extends BTClient_STY_Button;
 
+var() bool bOpaqueBackground;
+
 function bool DrawTabButton(Canvas C, eMenuState MenuState, float left, float top, float width, float height)
 {
-    local float indicatorSize, stateIntensity;
+    local float indicatorSize, stateIntensity, fillStrength;
     local byte oldStyle;
     local Color oldColor, idleLineColor, activeLineColor, underlineColor;
     local bool bHovered, bSelected;
@@ -16,11 +18,28 @@ function bool DrawTabButton(Canvas C, eMenuState MenuState, float left, float to
     if ((bHovered || bSelected) && MenuState != MSAT_Disabled) {
         backgroundState = MSAT_Watched;
     }
+    if (bOpaqueBackground && height < width*0.65) {
+        oldStyle = C.Style;
+        oldColor = C.DrawColor;
+        C.Style = 1;
+        C.DrawColor = C.MakeColor(13, 52, 68, 255);
+        if (MenuState == MSAT_Disabled) {
+            C.DrawColor = C.MakeColor(21, 43, 53, 255);
+        }
+        C.SetPos(left, top);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
+        C.Style = oldStyle;
+        C.DrawColor = oldColor;
+    }
     fadeTexture = Texture'TabButtonFadeInverted';
     if (height >= width*0.65) {
-        fadeTexture = Texture'TabButtonFade';
+        fadeTexture = Texture'VerticalTabGradient';
+        fillStrength = 0.45;
+        if (bSelected) {
+            fillStrength = 1.0;
+        }
     }
-    stateIntensity = DrawButtonSurface(C, backgroundState, left, top, width, height, false, fadeTexture);
+    stateIntensity = DrawButtonSurface(C, backgroundState, left, top, width, height, false, fadeTexture, fillStrength);
     // The vertical icon rail draws its own right-edge indicator after this style pass.
     if (height >= width*0.65) {
         return true;
@@ -58,9 +77,9 @@ defaultproperties
 	BorderOffsets(0)=12
 	BorderOffsets(2)=12
 
-	FontColors(2)=(R=232,G=181,B=72,A=255)
-	FontColors(3)=(R=232,G=181,B=72,A=255)
-	FontColors(1)=(R=232,G=181,B=72,A=255)
+    FontColors(2)=(R=255,G=255,B=255,A=255)
+    FontColors(3)=(R=255,G=255,B=255,A=255)
+    FontColors(1)=(R=255,G=255,B=255,A=255)
 	FontColors(4)=(R=128,G=128,B=128)
 
 	ImgColors(0)=(R=40,G=137,B=185,A=0)

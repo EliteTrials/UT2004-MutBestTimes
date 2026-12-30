@@ -254,7 +254,7 @@ defaultproperties
 
     Begin Object Class=GUIMultiColumnListBox Name=oRowsListBox
         WinTop=0.01
-        WinHeight=0.98
+        WinHeight=0.983
         WinWidth=0.98
         WinLeft=0.01
         StyleName="BTMultiColumnList"

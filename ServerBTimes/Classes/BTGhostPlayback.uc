@@ -54,6 +54,8 @@ final function InstallMarkers( optional bool replaceOld )
             }
         }
     }
+
+    BT.TrackWork('Markers');
     AddMarkers();
 }
 
@@ -153,6 +155,7 @@ private function CreateGhostController()
 {
     local PlayerReplicationInfo PRI;
 
+    BT.TrackWork('GhostController');
     Controller = Spawn( GhostControllerClass );
     if (Controller == none || Controller.PlayerReplicationInfo == none) {
         return;
@@ -513,6 +516,7 @@ private function PlayNextFrame()
 
     p = BTClient_Ghost(Controller.Pawn);
     if (p == none || !Controller.HasGhostPawn()) {
+        BT.TrackWork('GhostPawn');
         p = BTClient_Ghost(Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset));
         if (p == none) {
             // Retry on a subsequent sample if the current position cannot spawn a ghost.
@@ -649,7 +653,7 @@ private function bool PlayTimeline(BTClient_Ghost p, int eventCount, float elaps
             break;
         }
         if (IsValidTimelinePayload(eventType, stateValue)) {
-            ApplyTimelineEvent(p, eventType, stateValue);
+            ApplyTimelineEvent(p, eventType, stateValue, eventTime);
         }
         ++NextEventIndex;
     }
@@ -811,7 +815,8 @@ private function bool IsValidTimelinePayload(BTGhostData.EMoveDeltaFrameType eve
     return false;
 }
 
-private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFrameType eventType, int stateValue)
+private function ApplyTimelineEvent(
+    BTClient_Ghost p, BTGhostData.EMoveDeltaFrameType eventType, int stateValue, optional float eventTime)
 {
     local BTGhostData.EMoveDeltaFrameType nextType;
     local float nextTime;
@@ -881,7 +886,7 @@ private function ApplyTimelineEvent(BTClient_Ghost p, BTGhostData.EMoveDeltaFram
 
         case FT_Dodge:
             p.SetReplayDodge(EDoubleClickDir(GhostData.Timeline.DodgeFrames[stateValue].Direction),
-                GhostData.Timeline.DodgeFrames[stateValue].Timing);
+                GhostData.Timeline.DodgeFrames[stateValue].Timing, eventTime);
             break;
 
         case FT_Fire:

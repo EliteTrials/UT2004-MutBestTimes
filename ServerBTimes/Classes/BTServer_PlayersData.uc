@@ -10,7 +10,8 @@ class BTServer_PlayersData extends Object
 // Data structure changelog:
 //      Version 1 30/11/2026: Added SavedDataVersion
 //      Version 2 03/12/2026: Converted packed dates to Unix timestamps.
-const VERSION = 2;
+//      Version 3: Renamed the Dev medal achievement to Architect.
+const VERSION = 3;
 const VERSION_UNIX_TIMESTAMPS = 2;
 const SIGNATURE = "EliotVU"; // Change the signature if you bump the version unofficially.
 
@@ -134,6 +135,17 @@ var private transient array<int> CompletedAchievementCounts;
 var int SavedDataVersion;
 // Cleared when ranking inputs change and renewed when this data is saved.
 var string RankingsDataStamp;
+// Optional sidecar. Older packages start empty and receive a roster on pull.
+// Rebuild the transient index by GUID so local player order is irrelevant.
+struct GroupVisit
+{
+    var string Guid;
+    var int Stamp;
+};
+var array<GroupVisit> GroupActivity;
+var transient array<int> GroupDates, GroupPlayerIds;
+var string GroupActivityRevision;
+var int GroupInactivityDays, GroupActivityPlayers;
 var string SavedSignature;
 
 var int TotalCurrencySpent;
@@ -150,6 +162,53 @@ var array<sMedalTargetPins> PinnedMedalTargets;
 var transient int TotalActivePlayersCount;
 var transient bool bCachedData;
 
+final function IndexGroupActivity()
+{
+    local int head[256];
+    local array<int> links;
+    local int i, bucket, entry;
+
+    GroupDates.Length = 0;
+    GroupDates.Length = Player.Length;
+    links.Length = GroupActivity.Length;
+    for (i = 0; i < GroupActivity.Length; ++i) {
+        bucket = class'HttpUtil'.static.HexToDec(Left(GroupActivity[i].Guid, 2)) & 255;
+        links[i] = head[bucket];
+        head[bucket] = i + 1;
+    }
+    for (i = 0; i < Player.Length; ++i) {
+        bucket = class'HttpUtil'.static.HexToDec(Left(Player[i].PLID, 2)) & 255;
+        for (entry = head[bucket] - 1; entry >= 0; entry = links[entry] - 1) {
+            if (Player[i].PLID ~= GroupActivity[entry].Guid) {
+                GroupDates[i] = GroupActivity[entry].Stamp;
+                break;
+            }
+        }
+    }
+}
+
+static final function bool GroupOrder(BTServer_PlayersData players, int first, int second)
+{
+    local string a, b;
+
+    if (first < players.GroupPlayerIds.Length && second < players.GroupPlayerIds.Length
+        && players.GroupPlayerIds[first] != players.GroupPlayerIds[second]) {
+        return players.GroupPlayerIds[first] < players.GroupPlayerIds[second];
+    }
+    a = Caps(players.Player[first].PLID);
+    b = Caps(players.Player[second].PLID);
+    if (a == b) {
+        return first < second;
+    }
+    return a < b;
+}
+
+final function bool IsCompatible()
+{
+    return (SavedSignature == "" || SavedSignature == SIGNATURE)
+        && SavedDataVersion >= 0 && SavedDataVersion <= VERSION;
+}
+
 final function bool Init( MutBestTimes mut )
 {
     if (SavedSignature == "") {
@@ -161,7 +220,7 @@ final function bool Init( MutBestTimes mut )
 
 final function bool ConvertData()
 {
-    local int i;
+    local int i, oldSlot, newSlot;
 
     if (SavedDataVersion >= VERSION) {
         return false;
@@ -178,6 +237,22 @@ final function bool ConvertData()
             Player[i].LastPlayedAt = class'BTUnixTime'.static.ImportPackedDate(Player[i].LastPlayedDate);
             Player[i].RegisterDate = 0;
             Player[i].LastPlayedDate = 0;
+        }
+    }
+
+    if (SavedDataVersion < 3) {
+        for (i = 0; i < Player.Length; ++i) {
+            oldSlot = FindAchievementStatusByID(i, 'medal_dev');
+            if (oldSlot == -1) continue;
+            newSlot = FindAchievementStatusByID(i, 'medal_architect');
+            if (newSlot == -1) {
+                Player[i].Achievements[oldSlot].ID = 'medal_architect';
+            } else {
+                if (Player[i].Achievements[oldSlot].Progress == -1) {
+                    Player[i].Achievements[newSlot].Progress = -1;
+                }
+                Player[i].Achievements.Remove(oldSlot, 1);
+            }
         }
     }
 

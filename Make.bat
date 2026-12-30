@@ -13,6 +13,11 @@ for %%P in (Core Engine TrialGroup) do (
         exit /b 1
     )
 )
+if not exist "%bt_ut2004_dir%\System\BTPlayerRepresentationContract.u" (
+    echo Required package missing: "%bt_ut2004_dir%\System\BTPlayerRepresentationContract.u" >&2
+    echo Build the Contract package separately with BTPlayerRepresentationContract\Make.bat. >&2
+    exit /b 1
+)
 
 fc /b "%bt_project_dir%Scripts\Textures\TextureBTimes.utx" "%bt_ut2004_dir%\Textures\TextureBTimes.utx" >nul 2>&1
 if errorlevel 1 (
@@ -34,7 +39,7 @@ if not exist "%bt_ut2004_dir%\System\MutBestTimes.ini" (
     echo Installed default server config.
 )
 
-echo Installation validated. Building ClientBTimes...
+echo Building ClientBTimes...
 pushd "%bt_project_dir%ClientBTimes" || exit /b 1
 call Make.bat
 if errorlevel 1 goto build_failed

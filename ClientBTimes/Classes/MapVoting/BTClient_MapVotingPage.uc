@@ -20,6 +20,19 @@ var private int PreferredVoteModeIndex, LastItemUpdateSerial, CategoryModeIndex;
 var private byte SelectedCategoryId;
 var private float CategoryProgress;
 
+function SetDefaultPosition()
+{
+    if (bPositioned) {
+        class'BTGUI_WindowLayout'.static.Restore(self);
+    }
+    super.SetDefaultPosition();
+}
+
+function SaveCurrentPosition()
+{
+    class'BTGUI_WindowLayout'.static.Save(self);
+}
+
 // Removed i_FrameBG access
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
 {
@@ -289,7 +302,7 @@ function bool InternalOnPreDraw(Canvas C)
 
 private function LayoutBrowser()
 {
-    local float pageWidth, pageHeight, insetX, insetY;
+    local float pageWidth, pageHeight, insetX, insetY, sectionInsetX, sectionInsetY;
     local float frameTop, frameBottom, listWidth, detailsLeft, detailsWidth;
     local float contentTop, controlHeight, listTop, bodyBottom, footerTop, footerHeight;
     local float listContentWidth, detailsContentWidth, playWidth, recordsWidth, gapY;
@@ -302,9 +315,11 @@ private function LayoutBrowser()
         return;
     }
 
-    insetX = FClamp(pageWidth*0.012, 8.0, 16.0)/pageWidth;
-    insetY = insetX*pageWidth/pageHeight;
-    gapY = insetY*0.75;
+    insetX = 6.0/pageWidth;
+    insetY = 6.0/pageHeight;
+    sectionInsetX = 7.0/pageWidth;
+    sectionInsetY = 7.0/pageHeight;
+    gapY = insetY;
     frameTop = FMax(t_WindowTitle.WinHeight, t_WindowTitle.ActualHeight()/pageHeight) + insetY;
     frameBottom = 1.0 - insetY;
     mapsLeft = insetX;
@@ -321,10 +336,10 @@ private function LayoutBrowser()
         voteTop = detailsBottom + gapY;
         voteListTop = voteTop + VotesFrame.HeaderHeight/pageHeight + insetY;
         VotesFrame.SetPosition(detailsLeft, voteTop, detailsWidth, frameBottom - voteTop);
-        lb_VoteCountListBox.SetPosition(detailsLeft + insetX, voteListTop, detailsWidth - 2.0*insetX,
-            FMax(0.0, frameBottom - insetY - voteListTop));
-        EmptyVotesLabel.SetPosition(detailsLeft + insetX, (voteListTop + frameBottom)*0.5 - 12.0/pageHeight,
-            detailsWidth - 2.0*insetX, 24.0/pageHeight);
+        lb_VoteCountListBox.SetPosition(detailsLeft + sectionInsetX, voteListTop, detailsWidth - 2.0*sectionInsetX,
+            FMax(0.0, frameBottom - sectionInsetY - voteListTop));
+        EmptyVotesLabel.SetPosition(detailsLeft + sectionInsetX, (voteListTop + frameBottom)*0.5 - 12.0/pageHeight,
+            detailsWidth - 2.0*sectionInsetX, 24.0/pageHeight);
         EmptyVotesLabel.SetVisibility(lb_VoteCountListBox.List.ItemCount == 0);
     }
     MapsFrame.SetPosition(mapsLeft, frameTop, listWidth, frameBottom - frameTop);
@@ -334,38 +349,38 @@ private function LayoutBrowser()
     controlHeight = FClamp(pageHeight*0.038, 26.0, 40.0)/pageHeight;
     listTop = contentTop + controlHeight + gapY;
     footerHeight = FClamp((frameBottom - contentTop)*pageHeight*0.038, 26.0, 40.0)/pageHeight;
-    footerTop = frameBottom - 0.05;
-    bodyBottom = footerTop - gapY*0.5;
-    listContentWidth = listWidth - 2.0*insetX;
-    detailsContentWidth = detailsWidth - 2.0*insetX;
+    footerTop = frameBottom - sectionInsetY - footerHeight;
+    bodyBottom = footerTop - gapY;
+    listContentWidth = listWidth - 2.0*sectionInsetX;
+    detailsContentWidth = detailsWidth - 2.0*sectionInsetX;
 
     searchWidth = listContentWidth;
     if (!bLocalMaps) {
         modeWidth = listContentWidth*0.30;
         searchWidth -= modeWidth + insetX;
-        ComboGameType.SetPosition(mapsLeft + 2.0*insetX + searchWidth, contentTop, modeWidth, controlHeight);
+        ComboGameType.SetPosition(mapsLeft + sectionInsetX + insetX + searchWidth, contentTop, modeWidth, controlHeight);
 
-        progressWidth = categoryWidth - 2.0*insetX;
-        barTop = frameBottom - insetY - 5.0/pageHeight;
+        progressWidth = categoryWidth - 2.0*sectionInsetX;
+        barTop = frameBottom - sectionInsetY - 5.0/pageHeight;
         categoryFooter = barTop - controlHeight;
         CategoryFrame.SetPosition(insetX, frameTop, categoryWidth, frameBottom - frameTop);
-        CategoryTabs.SetPosition(2.0*insetX, contentTop, progressWidth, FMax(0.0, categoryFooter - gapY - contentTop));
-        CategoryProgressLabel.SetPosition(2.0*insetX, categoryFooter, progressWidth, controlHeight);
-        CategoryProgressTrack.SetPosition(2.0*insetX, barTop, progressWidth, 5.0/pageHeight);
-        CategoryProgressFill.SetPosition(2.0*insetX, barTop, progressWidth*CategoryProgress, 5.0/pageHeight);
+        CategoryTabs.SetPosition(insetX + sectionInsetX, contentTop, progressWidth, FMax(0.0, categoryFooter - gapY - contentTop));
+        CategoryProgressLabel.SetPosition(insetX + sectionInsetX, categoryFooter, progressWidth, controlHeight);
+        CategoryProgressTrack.SetPosition(insetX + sectionInsetX, barTop, progressWidth, 5.0/pageHeight);
+        CategoryProgressFill.SetPosition(insetX + sectionInsetX, barTop, progressWidth*CategoryProgress, 5.0/pageHeight);
     }
-    MapNameFilter.SetPosition(mapsLeft + insetX, contentTop, searchWidth, controlHeight);
-    lb_MapListBox.SetPosition(mapsLeft + insetX, listTop, listContentWidth, FMax(0.0, bodyBottom - listTop));
-    EmptyMapsLabel.SetPosition(mapsLeft + insetX, (listTop + bodyBottom - controlHeight)*0.5, listContentWidth, controlHeight);
-    MapCountLabel.SetPosition(mapsLeft + insetX, footerTop, listContentWidth, 0.045);
+    MapNameFilter.SetPosition(mapsLeft + sectionInsetX, contentTop, searchWidth, controlHeight);
+    lb_MapListBox.SetPosition(mapsLeft + sectionInsetX, listTop, listContentWidth, FMax(0.0, bodyBottom - listTop));
+    EmptyMapsLabel.SetPosition(mapsLeft + sectionInsetX, (listTop + bodyBottom - controlHeight)*0.5, listContentWidth, controlHeight);
+    MapCountLabel.SetPosition(mapsLeft + sectionInsetX, footerTop, listContentWidth, footerHeight);
 
-    actionTop = detailsBottom - insetY - footerHeight;
-    MapPanel.SetPosition(detailsLeft + insetX, contentTop, detailsContentWidth, FMax(0.0, actionTop - gapY - contentTop));
+    actionTop = detailsBottom - sectionInsetY - footerHeight;
+    MapPanel.SetPosition(detailsLeft + sectionInsetX, contentTop, detailsContentWidth, FMax(0.0, actionTop - gapY - contentTop));
     playWidth = (detailsContentWidth - 2.0*insetX)*0.33;
     recordsWidth = (detailsContentWidth - 2.0*insetX)*0.42;
-    PlayButton.SetPosition(detailsLeft + insetX, actionTop, playWidth, footerHeight);
-    ViewRecordsButton.SetPosition(detailsLeft + 2.0*insetX + playWidth, actionTop, recordsWidth, footerHeight);
-    b_Random.SetPosition(detailsLeft + 3.0*insetX + playWidth + recordsWidth, actionTop,
+    PlayButton.SetPosition(detailsLeft + sectionInsetX, actionTop, playWidth, footerHeight);
+    ViewRecordsButton.SetPosition(detailsLeft + sectionInsetX + insetX + playWidth, actionTop, recordsWidth, footerHeight);
+    b_Random.SetPosition(detailsLeft + sectionInsetX + 2.0*insetX + playWidth + recordsWidth, actionTop,
         detailsContentWidth - 2.0*insetX - playWidth - recordsWidth, footerHeight);
 }
 

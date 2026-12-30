@@ -6,6 +6,10 @@ class BTClient_ClientReplication extends BTClient_DiscordLinkReplication
     dependson(BTClient_DodgeTiming)
     dependson(BTLevelCompletionEventInfo);
 
+const MaxPendingNotices = 12;
+const MaxNoticeWait = 15.0;
+const MinimumBufferedSecondClick = 0.385;
+
 enum ETitleEffectType
 {
     TET_None,
@@ -349,19 +353,23 @@ var private transient float NextDodgeTimingUpdate;
 struct sDodgeTimingTrackerState
 {
     var BTClient_DodgeTiming.sDodgeTiming Timing;
-    var PlayerInput MovementInput;
-    var float ReadySince[4], LastTapAt, NextInputLookupAt;
+    var float ReadySince[4], LastTapAt, CooldownStartedAt;
     var byte ReadyDirections, LastMovementDirections;
-    var Actor.EDoubleClickDir LastTapDirection, PreviousDirection;
-    var bool bWasFalling;
-    var float PendingSuccessDelta;
-    var byte PendingSuccessDirection;
+    var Actor.EDoubleClickDir LastTapDirection, PreviousDirection, PreviousPawnDirection;
+    var bool bWasFalling, bHasCooldownStart;
     var float NextSendAt, NextRefreshAt, LastSentEventAt;
     var byte LastSentWalls, LastSentDirection;
     var bool bSentRecovery, bSentDodgeInProgress;
 };
 
 var private transient sDodgeTimingTrackerState LocalDodgeTiming;
+var private transient PlayerInput DodgeMovementInput;
+var private transient float NextDodgeInputLookupAt, BufferedDodgeTapAt, DodgeBufferCooldownStartedAt;
+var private transient Pawn DodgeBufferPawn;
+var private transient Actor.EDoubleClickDir BufferedDodgeTap, PreviousDodgeBufferDirection;
+var private transient bool bDodgeTraceInitialized, bDodgeTraceHasDone;
+var private transient float DodgeTraceLastTime, DodgeTraceLastTimer, DodgeTraceDoneAt;
+var private transient Actor.EDoubleClickDir DodgeTraceLastDirection, DodgeTraceLastPawnDirection;
 
 struct sLocalFireModeTiming
 {
@@ -490,9 +498,11 @@ var transient byte CompletionMedalImpactMask;
 var transient int CompletionMedalTotal, CompletionMedalsEarned;
 var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient BTLevelCompletionEventInfo CompletionNotice;
-var private transient float LastCompletionNoticeRenderTime;
+var private transient BTClient_ClientReplication LastSpectatedClient;
+var private transient float SpectatedClientValidUntil;
+var transient bool bTraceCompletionNotices;
 var transient float CompletionRewardY;
-var private transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
+var transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
 
 replication
 {
@@ -534,18 +544,19 @@ replication
         ClientBeginTrialBriefing, ClientSetBriefingMessage, ClientSetBriefingLink, ClientSetBriefingLostMaps,
         ClientReceiveDailyTrophy, ClientReceiveBriefingAchievement, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    // RPCs route to the owning connection. bNetOwner is temporary during property replication.
+    reliable if (Role == ROLE_Authority)
         ClientRankingUpdated, ClientBeginPersonalTitles, ClientAddPersonalTitle,
         ClientFinishPersonalTitles, ClientInvalidatePersonalTitles;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    reliable if (Role == ROLE_Authority)
         ClientSetPersonalLevelRecords;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
         ClientSendText, ClientCleanText, ClientSendMessage, ClientSendConsoleMessage;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    reliable if (Role == ROLE_Authority)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientBriefingActionResult,
         ClientBeginRecentRecords, ClientAddRecentRecord, ClientUpdateRecentRecord, ClientEndRecentRecords,
@@ -581,21 +592,85 @@ replication
         ClientReceiveSpectatorFireTiming, ClientReceiveSpectatorDodgeTiming, ClientReceiveRunTimerClock;
 }
 
-static function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
+static simulated function BTClient_ClientReplication GetCRI( PlayerReplicationInfo PRI )
 {
     local LinkedReplicationInfo LRI;
 
-    if (PRI == none) {
+    if (PRI == none || PRI.bDeleteMe) {
         return none;
     }
     for( LRI = PRI.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
     {
+        if (LRI.bDeleteMe) {
+            return none;
+        }
         if( BTClient_ClientReplication(LRI) != none )
         {
             return BTClient_ClientReplication(LRI);
         }
     }
     return none;
+}
+
+simulated final function BTClient_ClientReplication ResolveSpectatedClient(PlayerController viewer)
+{
+    local Actor target;
+    local Controller realTarget;
+    local PlayerReplicationInfo viewedPRI;
+    local BTClient_ClientReplication client;
+    local bool bSpectating;
+
+    if (viewer == none || viewer.bDeleteMe || viewer.PlayerReplicationInfo == none
+        || viewer.PlayerReplicationInfo.bDeleteMe) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    bSpectating = viewer.PlayerReplicationInfo.bIsSpectator || viewer.PlayerReplicationInfo.bOnlySpectator;
+    target = viewer.ViewTarget;
+    if (target != none && target.bDeleteMe) {
+        target = none;
+    }
+    if ((target != none && target == viewer.Pawn) || (target == viewer && !bSpectating)) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    if (Pawn(target) != none) {
+        viewedPRI = Pawn(target).PlayerReplicationInfo;
+    } else if (Controller(target) != none && target != viewer) {
+        viewedPRI = Controller(target).PlayerReplicationInfo;
+    } else {
+        viewedPRI = PlayerReplicationInfo(target);
+    }
+
+    if (viewedPRI == none && bSpectating && (target == none || target == viewer || Pawn(target) != none)) {
+        realTarget = viewer.RealViewTarget;
+        if (realTarget != none && !realTarget.bDeleteMe && realTarget != viewer) {
+            viewedPRI = realTarget.PlayerReplicationInfo;
+        }
+    }
+
+    if (viewedPRI != none && !viewedPRI.bDeleteMe && viewedPRI != viewer.PlayerReplicationInfo) {
+        client = GetCRI(viewedPRI);
+        if (client != none && !client.bDeleteMe && client != self) {
+            LastSpectatedClient = client;
+            SpectatedClientValidUntil = Level.TimeSeconds + 1.0;
+            return client;
+        }
+    } else if (viewedPRI == viewer.PlayerReplicationInfo
+        || (target != none && target != viewer && Pawn(target) == none && Controller(target) == none)) {
+        LastSpectatedClient = none;
+        return self;
+    }
+
+    // Keep the watched replication actor briefly while its pawn is replaced.
+    if (bSpectating && LastSpectatedClient != none && !LastSpectatedClient.bDeleteMe
+        && Level.TimeSeconds < SpectatedClientValidUntil) {
+        return LastSpectatedClient;
+    }
+    LastSpectatedClient = none;
+    return self;
 }
 
 // Server hooks
@@ -1084,7 +1159,7 @@ final simulated function ObserveLocalFirePress(PlayerController player, byte key
         timeLeft = mode.NextFireTime - player.Level.TimeSeconds - mode.PreFireTime;
         if (timeLeft > 0.0) {
             LocalFireTiming.EventAt = player.Level.TimeSeconds;
-            LocalFireTiming.Delta = -timeLeft/player.Level.TimeDilation;
+            LocalFireTiming.Delta = -timeLeft;
             LocalFireTiming.DeniedUntil = LocalFireTiming.EventAt + 0.25;
         }
     }
@@ -1139,7 +1214,7 @@ private simulated function TrackLocalFireTiming(PlayerController player)
                 LocalFireTiming.bShow = true;
             }
         } else if (bFired) {
-            LocalFireTiming.Delta = FMax(0.0, now - LocalFireTiming.Modes[i].ReadyAt)/player.Level.TimeDilation;
+            LocalFireTiming.Delta = FMax(0.0, now - LocalFireTiming.Modes[i].ReadyAt);
             LocalFireTiming.EventAt = now;
             LocalFireTiming.Modes[i].ReadyAt = FMax(now, deadline);
             LocalFireTiming.Modes[i].CooldownLength = FMax(deadline - now, 0.01);
@@ -1254,7 +1329,40 @@ private final function BTClient_ClientReplication GetTimingViewer(PlayerControll
 
 final simulated function BTClient_DodgeTiming.sDodgeTiming GetLocalDodgeTiming()
 {
-    return LocalDodgeTiming.Timing;
+    local BTClient_DodgeTiming.sDodgeTiming timing;
+    local PlayerController player;
+    local float now, dilation;
+
+    timing = LocalDodgeTiming.Timing;
+    if (DodgeMovementInput == none) {
+        return timing;
+    }
+    player = DodgeMovementInput.Outer;
+    if (player == none || player.Pawn != timing.SourcePawn) {
+        return timing;
+    }
+
+    // Sample after PlayerInput has ticked, when the HUD is actually drawn.
+    timing.bDodgeInProgress = player.DoubleClickDir == DCLICK_Active;
+    if (timing.bDodgeInProgress) {
+        timing.CooldownProgress = 0.0;
+        timing.bHasCooldownProgress = true;
+        timing.ReadyAt = 0.0;
+    } else if (player.DoubleClickDir == DCLICK_Done) {
+        now = player.Level.TimeSeconds;
+        dilation = FMax(0.01, player.Level.TimeDilation);
+        timing.CooldownProgress = FClamp(-DodgeMovementInput.DoubleClickTimer
+            /class'BTClient_DodgeTiming'.default.DodgeLockout, 0.0, 1.0);
+        timing.bHasCooldownProgress = true;
+        timing.ReadyAt = now + FMax(0.0, class'BTClient_DodgeTiming'.default.DodgeLockout
+            + DodgeMovementInput.DoubleClickTimer)*dilation/class'BTClient_DodgeTiming'.default.DodgeInputRate;
+    } else if (timing.bHasCooldownProgress) {
+        timing.CooldownProgress = 1.0;
+        if (timing.ReadyAt > player.Level.TimeSeconds) {
+            timing.ReadyAt = player.Level.TimeSeconds;
+        }
+    }
+    return timing;
 }
 
 final simulated function ClearDodgeTiming()
@@ -1262,15 +1370,17 @@ final simulated function ClearDodgeTiming()
     local sDodgeTimingTrackerState emptyState;
 
     LocalDodgeTiming.Timing.SourcePawn = none;
-    LocalDodgeTiming.MovementInput = none;
     emptyState.Timing.SourcePawn = none;
-    emptyState.MovementInput = none;
     LocalDodgeTiming = emptyState;
 }
 
 final simulated function ClearTimingReferences()
 {
+    ResetDodgeTrace();
     ClearDodgeTiming();
+    ClearDodgeInputBuffer();
+    DodgeMovementInput = none;
+    NextDodgeInputLookupAt = 0.0;
     ClearLocalFireTiming();
     myPawn = none;
     SpectatorDodgeTiming.SourcePawn = none;
@@ -1280,16 +1390,244 @@ final simulated function ClearTimingReferences()
     NextFireTimingUpdate = 0.0;
 }
 
+private simulated function ClearDodgeInputBuffer()
+{
+    DodgeBufferPawn = none;
+    BufferedDodgeTap = DCLICK_None;
+    PreviousDodgeBufferDirection = DCLICK_None;
+    BufferedDodgeTapAt = 0.0;
+    DodgeBufferCooldownStartedAt = 0.0;
+}
+
+private simulated function Actor.EDoubleClickDir ReadDodgeBufferPress(PlayerInput input)
+{
+    if (input.bEdgeForward && input.bWasForward) {
+        return DCLICK_Forward;
+    }
+    if (input.bEdgeBack && input.bWasBack) {
+        return DCLICK_Back;
+    }
+    if (input.bEdgeLeft && input.bWasLeft) {
+        return DCLICK_Left;
+    }
+    if (input.bEdgeRight && input.bWasRight) {
+        return DCLICK_Right;
+    }
+    return DCLICK_None;
+}
+
+private simulated function RepeatDodgeBufferEdge(PlayerInput input, Actor.EDoubleClickDir direction)
+{
+    // Let PlayerInput process a press on the reset frame during its next normal tick.
+    switch (direction) {
+        case DCLICK_Forward: input.bWasForward = false; break;
+        case DCLICK_Back: input.bWasBack = false; break;
+        case DCLICK_Left: input.bWasLeft = false; break;
+        case DCLICK_Right: input.bWasRight = false; break;
+    }
+}
+
+// Observe the physical press before the optional buffer changes the input edges.
+final simulated function ObserveDodgeClick(PlayerController player)
+{
+    local PlayerInput input;
+    local Actor.EDoubleClickDir press, direction;
+    local float now, remaining, tapDelta;
+    local bool bHasTiming, bEarly;
+
+    if (player == none || player.Pawn == none || player.Pawn.Health <= 0
+        || !player.IsInState('PlayerWalking') || player.Level.Pauser != none) {
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none || !input.bEnableDodging) {
+        return;
+    }
+    press = ReadDodgeBufferPress(input);
+    if (press == DCLICK_None) {
+        return;
+    }
+
+    direction = player.DoubleClickDir;
+    LocalDodgeTiming.Timing.TapAt = now;
+    // A successful dodge can already be active by the time we observe its press.
+    bEarly = direction == DCLICK_Done || (direction == DCLICK_Active
+        && !(LocalDodgeTiming.Timing.EventAt == now && LocalDodgeTiming.Timing.Delta >= 0.0));
+    LocalDodgeTiming.Timing.bTapEarly = bEarly;
+    if (direction == DCLICK_Done) {
+        remaining = FMax(0.0, class'BTClient_DodgeTiming'.default.DodgeLockout + input.DoubleClickTimer)
+            *FMax(0.01, player.Level.TimeDilation)/class'BTClient_DodgeTiming'.default.DodgeInputRate;
+        tapDelta = -remaining;
+        bHasTiming = true;
+    } else if (direction != DCLICK_Active && LocalDodgeTiming.bHasCooldownStart
+        && LocalDodgeTiming.Timing.ReadyAt > 0.0) {
+        if (LocalDodgeTiming.PreviousDirection != DCLICK_Done) {
+            tapDelta = FMax(0.0, now - LocalDodgeTiming.Timing.ReadyAt);
+        }
+        bHasTiming = true;
+    }
+    if (bHasTiming) {
+        // A subsequent untimed tap or dodge must not erase the fading label.
+        LocalDodgeTiming.Timing.TapTimingAt = now;
+        LocalDodgeTiming.Timing.TapDelta = tapDelta;
+        LocalDodgeTiming.Timing.bTapTimingEarly = bEarly;
+        LocalDodgeTiming.Timing.bTapHasTiming = true;
+    }
+}
+
+final simulated function ResetDodgeTrace()
+{
+    bDodgeTraceInitialized = false;
+    bDodgeTraceHasDone = false;
+    DodgeTraceLastTime = 0.0;
+    DodgeTraceLastTimer = 0.0;
+    DodgeTraceDoneAt = 0.0;
+    DodgeTraceLastDirection = DCLICK_None;
+    DodgeTraceLastPawnDirection = DCLICK_None;
+}
+
+private static function string DodgeTraceDirection(Actor.EDoubleClickDir direction)
+{
+    switch (direction) {
+        case DCLICK_Left: return "Left";
+        case DCLICK_Right: return "Right";
+        case DCLICK_Forward: return "Forward";
+        case DCLICK_Back: return "Back";
+        case DCLICK_Active: return "Active";
+        case DCLICK_Done: return "Done";
+    }
+    return "None";
+}
+
+// Samples after the controller tick, before the optional buffer changes input.
+final simulated function TraceDodgeTiming(PlayerController player)
+{
+    local PlayerInput input;
+    local xPawn pawn;
+    local Actor.EDoubleClickDir direction, edge, current;
+    local float now, sinceDone, frameTime;
+
+    if (player == none || player.Pawn == none || !player.IsInState('PlayerWalking')) {
+        ResetDodgeTrace();
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none) {
+        return;
+    }
+    pawn = xPawn(player.Pawn);
+    direction = player.DoubleClickDir;
+    edge = ReadDodgeBufferPress(input);
+    if (pawn != none) {
+        current = pawn.CurrentDir;
+    }
+    if (direction == DCLICK_Done && (!bDodgeTraceInitialized || DodgeTraceLastDirection != DCLICK_Done)) {
+        DodgeTraceDoneAt = now;
+        bDodgeTraceHasDone = true;
+    }
+    if (bDodgeTraceHasDone) {
+        sinceDone = now - DodgeTraceDoneAt;
+    }
+    if (bDodgeTraceInitialized) {
+        frameTime = now - DodgeTraceLastTime;
+    }
+    if (!bDodgeTraceInitialized || direction != DodgeTraceLastDirection || edge != DCLICK_None
+        || (current != DCLICK_None && current != DodgeTraceLastPawnDirection)) {
+        Log("t=" $ now $ " frame=" $ frameTime
+            $ " dir=" $ DodgeTraceDirection(direction) $ " timer=" $ input.DoubleClickTimer
+            $ " prevTimer=" $ DodgeTraceLastTimer $ " edge=" $ DodgeTraceDirection(edge)
+            $ " pawnDir=" $ DodgeTraceDirection(current) $ " sinceDone=" $ sinceDone
+            $ " tMs=" $ int(now * 1000.0 + 0.5) $ " frameMs=" $ int(frameTime * 1000.0 + 0.5)
+            $ " timerMs=" $ int(input.DoubleClickTimer * 1000.0)
+            $ " prevTimerMs=" $ int(DodgeTraceLastTimer * 1000.0)
+            $ " sinceDoneMs=" $ int(sinceDone * 1000.0 + 0.5)
+            $ " sinceDoneNormalizedMs=" $ int(sinceDone * 1000.0
+                /FMax(0.01, player.Level.TimeDilation) + 0.5)
+            $ " dilationPermille=" $ int(player.Level.TimeDilation * 1000.0 + 0.5)
+            $ " windowMs=" $ int(input.DoubleClickTime * 1000.0 + 0.5), 'BTDodgeTrace');
+    }
+    bDodgeTraceInitialized = true;
+    DodgeTraceLastTime = now;
+    DodgeTraceLastTimer = input.DoubleClickTimer;
+    DodgeTraceLastDirection = direction;
+    DodgeTraceLastPawnDirection = current;
+}
+
+final simulated function UpdateDodgeInputBuffer(PlayerController player, bool bEnabled, optional bool bTrace)
+{
+    local PlayerInput input;
+    local Actor.EDoubleClickDir direction, press;
+    local float now, remaining, dilation, sinceCooldown;
+
+    if (!bEnabled || player == none || player.Pawn == none || player.Pawn.Health <= 0
+        || !player.IsInState('PlayerWalking') || !player.DodgingIsEnabled()
+        || player.Level.Pauser != none) {
+        ClearDodgeInputBuffer();
+        return;
+    }
+    now = player.Level.TimeSeconds;
+    input = FindDodgeMovementInput(player, now);
+    if (input == none || !input.bEnableDodging || input.DoubleClickTime <= 0.0) {
+        ClearDodgeInputBuffer();
+        return;
+    }
+    if (DodgeBufferPawn != player.Pawn) {
+        ClearDodgeInputBuffer();
+        DodgeBufferPawn = player.Pawn;
+    }
+
+    direction = player.DoubleClickDir;
+    press = ReadDodgeBufferPress(input);
+    dilation = FMax(0.01, player.Level.TimeDilation);
+    if (direction == DCLICK_Done) {
+        if (PreviousDodgeBufferDirection != DCLICK_Done) {
+            // The input timer has already advanced on the first observed cooldown frame.
+            DodgeBufferCooldownStartedAt = now + FMin(0.0, input.DoubleClickTimer)*dilation
+                /class'BTClient_DodgeTiming'.default.DodgeInputRate;
+            BufferedDodgeTap = DCLICK_None;
+        }
+        if (press != DCLICK_None) {
+            BufferedDodgeTap = press;
+            BufferedDodgeTapAt = now;
+        }
+    } else if (BufferedDodgeTap != DCLICK_None) {
+        remaining = input.DoubleClickTime
+            - (now - BufferedDodgeTapAt)*class'BTClient_DodgeTiming'.default.DodgeInputRate
+                /dilation;
+        if (press != DCLICK_None) {
+            sinceCooldown = (now - DodgeBufferCooldownStartedAt)/dilation;
+            if (press == BufferedDodgeTap && remaining > 0.0 && DodgeBufferCooldownStartedAt > 0.0
+                && sinceCooldown > MinimumBufferedSecondClick
+                && (direction == DCLICK_None || direction == press)) {
+                // Restore only on the matching second press, after the minimum interval.
+                if (bTrace) {
+                    Log("Buffer restored " $ DodgeTraceDirection(press) $ " sinceCooldown=" $ sinceCooldown
+                        $ " remaining=" $ remaining, 'BTDodgeTrace');
+                }
+                player.DoubleClickDir = BufferedDodgeTap;
+                input.DoubleClickTimer = remaining;
+                RepeatDodgeBufferEdge(input, press);
+            }
+            BufferedDodgeTap = DCLICK_None;
+        } else if (remaining <= 0.0 || direction == DCLICK_Active) {
+            BufferedDodgeTap = DCLICK_None;
+        }
+    }
+    PreviousDodgeBufferDirection = direction;
+}
+
 final simulated function UpdateDodgeTiming(PlayerController player)
 {
     local xPawn pawn;
     local PlayerInput input;
     local Actor.EDoubleClickDir direction, performedDirection, movementPress;
-    local float now, dilation, previousReadyAt, successDelta, tapWindow;
+    local float now, dilation, successDelta, successInterval, tapWindow;
     local byte availableDirections;
     local int i, performedBit;
     local bool bCanDodge, bDoubleTap, bNewPawn;
-    local int packed, deltaMilliseconds;
+    local int packed, deltaMilliseconds, intervalMilliseconds;
 
     if (player == none) {
         ClearDodgeTiming();
@@ -1323,8 +1661,24 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     }
 
     direction = player.DoubleClickDir;
-    previousReadyAt = LocalDodgeTiming.Timing.ReadyAt;
+    if (direction == DCLICK_Done && LocalDodgeTiming.PreviousDirection != DCLICK_Done) {
+        // PlayerInput starts its dodge lockout when the active dodge lands.
+        LocalDodgeTiming.CooldownStartedAt = now;
+        LocalDodgeTiming.bHasCooldownStart = true;
+    }
     LocalDodgeTiming.Timing.bDodgeInProgress = direction == DCLICK_Active;
+    // The local bar follows the actual input countdown on every frame.
+    if (direction == DCLICK_Done && input != none) {
+        LocalDodgeTiming.Timing.CooldownProgress = FClamp(-input.DoubleClickTimer
+            /class'BTClient_DodgeTiming'.default.DodgeLockout, 0.0, 1.0);
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    } else if (direction == DCLICK_Active) {
+        LocalDodgeTiming.Timing.CooldownProgress = 0.0;
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    } else if (LocalDodgeTiming.PreviousDirection == DCLICK_Done) {
+        LocalDodgeTiming.Timing.CooldownProgress = 1.0;
+        LocalDodgeTiming.Timing.bHasCooldownProgress = true;
+    }
     LocalDodgeTiming.Timing.StatusExpiresAt = now
         + class'BTClient_DodgeTiming'.static.GetStatusLifetime()*dilation;
     // PlayerInput counts down at 1.1 times the undilated frame time in PlayerWalking.
@@ -1372,40 +1726,37 @@ final simulated function UpdateDodgeTiming(PlayerController player)
     }
 
     performedDirection = pawn.CurrentDir;
-    if (performedDirection > DCLICK_None && performedDirection < DCLICK_Active) {
-        pawn.CurrentDir = DCLICK_None;
+    // CurrentDir belongs to the pawn. Observe the controller's dodge transition
+    // without consuming or clearing the pawn's movement state.
+    if (direction == DCLICK_Active && performedDirection > DCLICK_None && performedDirection < DCLICK_Active
+        && (LocalDodgeTiming.PreviousDirection != DCLICK_Active
+            || performedDirection != LocalDodgeTiming.PreviousPawnDirection)) {
+        if (LocalDodgeTiming.bHasCooldownStart) {
+            successInterval = FMax(0.0, now - LocalDodgeTiming.CooldownStartedAt);
+        }
+        LocalDodgeTiming.bHasCooldownStart = false;
         performedBit = int(performedDirection) - 1;
         if ((LocalDodgeTiming.ReadyDirections & (1 << performedBit)) != 0) {
-            successDelta = FMax(0.0, (now - LocalDodgeTiming.ReadySince[performedBit])/dilation);
+            successDelta = FMax(0.0, now - LocalDodgeTiming.ReadySince[performedBit]);
         }
-        if (LocalDodgeTiming.Timing.Delta < 0.0
-            && now - LocalDodgeTiming.Timing.EventAt
-                < class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
-            LocalDodgeTiming.PendingSuccessDirection = performedDirection;
-            LocalDodgeTiming.PendingSuccessDelta = successDelta;
-        } else {
-            SetDodgeFeedback(now, performedDirection, successDelta);
-        }
+        // A successful dodge immediately replaces any earlier denial.
+        SetDodgeFeedback(now, performedDirection, successDelta, successInterval);
+        LocalDodgeTiming.Timing.bTapEarly = false;
         if (direction != DCLICK_Done) {
             LocalDodgeTiming.Timing.ReadyAt = 0.0;
         }
         LocalDodgeTiming.LastTapDirection = DCLICK_None;
     } else if (!bNewPawn && movementPress != DCLICK_None && bCanDodge) {
-        ObserveDodgeDenial(now, dilation, movementPress, direction, previousReadyAt, bDoubleTap);
-    }
-    if (LocalDodgeTiming.PendingSuccessDirection != 0
-        && now - LocalDodgeTiming.Timing.EventAt
-            >= class'BTClient_DodgeTiming'.default.DenialHoldTime*dilation) {
-        SetDodgeFeedback(now, LocalDodgeTiming.PendingSuccessDirection,
-            LocalDodgeTiming.PendingSuccessDelta);
+        ObserveDodgeDenial(now, movementPress, direction, bDoubleTap);
     }
     LocalDodgeTiming.PreviousDirection = direction;
+    LocalDodgeTiming.PreviousPawnDirection = performedDirection;
     LocalDodgeTiming.ReadyDirections = availableDirections;
     LocalDodgeTiming.bWasFalling = pawn.Physics == PHYS_Falling;
 
     if (player.Level.NetMode != NM_Standalone
-        && BuildDodgeNetworkUpdate(player.Level, packed, deltaMilliseconds)) {
-        ServerUpdateDodgeTiming(LocalDodgeTiming.Timing.SourcePawn, packed, deltaMilliseconds);
+        && BuildDodgeNetworkUpdate(player.Level, packed, deltaMilliseconds, intervalMilliseconds)) {
+        ServerUpdateDodgeTiming(LocalDodgeTiming.Timing.SourcePawn, packed, deltaMilliseconds, intervalMilliseconds);
     }
 }
 
@@ -1413,16 +1764,15 @@ private simulated function PlayerInput FindDodgeMovementInput(PlayerController p
 {
     local PlayerInput input;
 
-    if (LocalDodgeTiming.MovementInput != none
-        && LocalDodgeTiming.MovementInput.Outer == player) {
-        return LocalDodgeTiming.MovementInput;
+    if (DodgeMovementInput != none && DodgeMovementInput.Outer == player) {
+        return DodgeMovementInput;
     }
-    if (now >= LocalDodgeTiming.NextInputLookupAt) {
-        LocalDodgeTiming.NextInputLookupAt = now + 0.5;
+    if (now >= NextDodgeInputLookupAt) {
+        NextDodgeInputLookupAt = now + 0.5;
         // PlayerController keeps its PlayerInput reference private.
         foreach AllObjects(class'PlayerInput', input) {
             if (input.Outer == player) {
-                LocalDodgeTiming.MovementInput = input;
+                DodgeMovementInput = input;
                 return input;
             }
         }
@@ -1470,18 +1820,13 @@ private simulated function Actor.EDoubleClickDir ReadDodgeMovementPress(PlayerIn
 
 private simulated function ObserveDodgeDenial(
     float now,
-    float dilation,
     Actor.EDoubleClickDir movementPress,
     Actor.EDoubleClickDir direction,
-    float previousReadyAt,
     bool bDoubleTap)
 {
-    if (bDoubleTap && (direction == DCLICK_Done || LocalDodgeTiming.PreviousDirection == DCLICK_Done)) {
-        if (direction == DCLICK_Done) {
-            previousReadyAt = LocalDodgeTiming.Timing.ReadyAt;
-        }
+    if (bDoubleTap && direction == DCLICK_Done) {
         SetDodgeFeedback(now, movementPress,
-            FMin(-0.001, (now - previousReadyAt)/dilation));
+            FMin(-0.001, now - LocalDodgeTiming.Timing.ReadyAt));
     } else if ((bDoubleTap && direction == DCLICK_Active)
         || (LocalDodgeTiming.bWasFalling && LocalDodgeTiming.PreviousDirection == movementPress)) {
         // A dodge is still active or the engine tried a wall dodge without producing one.
@@ -1489,18 +1834,19 @@ private simulated function ObserveDodgeDenial(
     }
 }
 
-private simulated function SetDodgeFeedback(float now, byte direction, float delta)
+private simulated function SetDodgeFeedback(float now, byte direction, float delta, optional float interval)
 {
     LocalDodgeTiming.Timing.EventAt = now;
     LocalDodgeTiming.Timing.EventDirection = direction;
     LocalDodgeTiming.Timing.Delta = delta;
-    LocalDodgeTiming.PendingSuccessDirection = 0;
+    LocalDodgeTiming.Timing.Interval = interval;
 }
 
 private simulated function bool BuildDodgeNetworkUpdate(
     LevelInfo level,
     out int packed,
-    out int deltaMilliseconds)
+    out int deltaMilliseconds,
+    out int intervalMilliseconds)
 {
     local float now, dilation, eventLifetime;
     local int cooldown, age;
@@ -1546,6 +1892,7 @@ private simulated function bool BuildDodgeNetworkUpdate(
     if (direction != 0) {
         age = Clamp(Round((now - LocalDodgeTiming.Timing.EventAt)*100.0/dilation), 0, 127);
         deltaMilliseconds = Round(FClamp(LocalDodgeTiming.Timing.Delta, -1.0, 3600.0)*1000.0);
+        intervalMilliseconds = Round(FClamp(LocalDodgeTiming.Timing.Interval, 0.0, 3600.0)*1000.0);
         if (LocalDodgeTiming.Timing.Delta < 0.0) {
             deltaMilliseconds = Min(-1, deltaMilliseconds);
         }
@@ -1565,7 +1912,7 @@ private simulated function bool BuildDodgeNetworkUpdate(
     return true;
 }
 
-final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds, int intervalMilliseconds)
 {
     local PlayerController player;
     local Controller controller;
@@ -1576,23 +1923,26 @@ final function ServerUpdateDodgeTiming(Pawn sourcePawn, int packed, int deltaMil
         || sourcePawn.Health <= 0 || Level.TimeSeconds < NextDodgeTimingUpdate
         || packed < 0 || packed >= (1 << 25) || ((packed >> 12) & 7) > 4
         || ((packed >> 23) & 3) > 2
-        || deltaMilliseconds < -1000 || deltaMilliseconds > 3600000) {
+        || deltaMilliseconds < -1000 || deltaMilliseconds > 3600000
+        || intervalMilliseconds < 0 || intervalMilliseconds > 3600000) {
         return;
     }
 
     NextDodgeTimingUpdate = Level.TimeSeconds + 0.075*Level.TimeDilation;
     if (Level.NetMode == NM_ListenServer) {
-        class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds, SpectatorDodgeTiming);
+        class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds,
+            intervalMilliseconds, SpectatorDodgeTiming);
     }
     for (controller = Level.ControllerList; controller != none; controller = controller.NextController) {
         client = GetTimingViewer(PlayerController(controller), sourcePawn);
         if (client != none) {
-            client.ClientReceiveSpectatorDodgeTiming(sourcePawn, packed, deltaMilliseconds);
+            client.ClientReceiveSpectatorDodgeTiming(sourcePawn, packed, deltaMilliseconds, intervalMilliseconds);
         }
     }
 }
 
-private final simulated function ClientReceiveSpectatorDodgeTiming(Pawn sourcePawn, int packed, int deltaMilliseconds)
+private final simulated function ClientReceiveSpectatorDodgeTiming(
+    Pawn sourcePawn, int packed, int deltaMilliseconds, int intervalMilliseconds)
 {
     local BTClient_ClientReplication source;
 
@@ -1600,7 +1950,7 @@ private final simulated function ClientReceiveSpectatorDodgeTiming(Pawn sourcePa
         source = GetCRI(sourcePawn.PlayerReplicationInfo);
         if (source != none) {
             class'BTClient_DodgeTiming'.static.UnpackTiming(sourcePawn, packed, deltaMilliseconds,
-                source.SpectatorDodgeTiming);
+                intervalMilliseconds, source.SpectatorDodgeTiming);
         }
     }
 }
@@ -1820,6 +2170,9 @@ final simulated function ClientShowLevelCompletion(
         return;
     }
 
+    if (bTraceCompletionNotices) {
+        Log("Received finish" @ instigatorPlayerId @ completion.Outcome @ completion.FinishTime @ "medals" @ completion.NewMedals, 'BTNotice');
+    }
     player.ClientMessage(class'BTLevelCompletedMessage'.static.GetConsoleText(completion, playerName));
 
     notice = Spawn(class'BTLevelCompletionEventInfo', Owner);
@@ -1827,6 +2180,8 @@ final simulated function ClientShowLevelCompletion(
         return;
     }
     notice.LifeSpan = 0.0;
+    // Bound queue age even when the HUD or interaction stops ticking.
+    notice.ExpiresAt = Level.TimeSeconds + MaxNoticeWait;
     notice.Completion = completion;
     notice.PlayerName = playerName;
     notice.InstigatorPlayerId = instigatorPlayerId;
@@ -1838,9 +2193,9 @@ final simulated function ClientShowLevelCompletion(
         CompletionNotice.Destroy();
         CompletionNotice = none;
     }
-    if (PendingCompletionNotices.Length >= 12) {
+    if (PendingCompletionNotices.Length >= MaxPendingNotices) {
         for (discardIndex = PendingCompletionNotices.Length - 1; discardIndex >= 0; --discardIndex) {
-            if (PendingCompletionNotices[discardIndex].PlayerName != "") {
+            if (PendingCompletionNotices[discardIndex] == none || PendingCompletionNotices[discardIndex].PlayerName != "") {
                 break;
             }
         }
@@ -1849,7 +2204,9 @@ final simulated function ClientShowLevelCompletion(
             return;
         }
         discardIndex = Max(0, discardIndex);
-        PendingCompletionNotices[discardIndex].Destroy();
+        if (PendingCompletionNotices[discardIndex] != none) {
+            PendingCompletionNotices[discardIndex].Destroy();
+        }
         PendingCompletionNotices.Remove(discardIndex, 1);
     }
     if (playerName == "") {
@@ -1860,39 +2217,46 @@ final simulated function ClientShowLevelCompletion(
     }
 }
 
-final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
-    optional int spectatedPlayerId, optional float frameDelta)
+final simulated function UpdateCompletionNotices(BTClient_ClientReplication watched)
 {
     local BTLevelCompletionEventInfo notice;
-    local int i, noticeIndex;
+    local int i, noticeIndex, spectatedPlayerId;
     local bool bShowMedals;
-    local float renderGap, pausedTime;
 
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
-        // The HUD may stop drawing while the scoreboard or a menu is open.
-        // Preserve the remaining animation time when drawing resumes.
-        renderGap = Level.TimeSeconds - LastCompletionNoticeRenderTime;
-        if (renderGap > FMax(0.5, frameDelta*2.0)) {
-            pausedTime = renderGap - FMax(frameDelta, 0.01);
-            CompletionNotice.StartedAt += pausedTime;
-            CompletionNotice.ExpiresAt += pausedTime;
-            if (CompletionNotice.Completion.NewMedals != 0) {
-                CompletionMedalsStartedAt += pausedTime;
-                CompletionMedalsUntil += pausedTime;
-            }
+    if (watched != none) {
+        spectatedPlayerId = watched.PlayerId;
+    }
+    if (CompletionNotice != none && (CompletionNotice.bDeleteMe
+        || Level.TimeSeconds >= CompletionNotice.ExpiresAt || Level.TimeSeconds < CompletionNotice.StartedAt)) {
+        if (bTraceCompletionNotices) {
+            Log("Expired finish" @ CompletionNotice.InstigatorPlayerId, 'BTNotice');
         }
-        LastCompletionNoticeRenderTime = Level.TimeSeconds;
-        if (Level.TimeSeconds >= CompletionNotice.ExpiresAt) {
+        if (!CompletionNotice.bDeleteMe) {
             CompletionNotice.Destroy();
-            CompletionNotice = none;
+        }
+        CompletionNotice = none;
+        CompletionRewardY = 0;
+    }
+
+    if (CompletionNotice != none && (spectatedPlayerId <= 0 || CompletionNotice.PlayerName == ""
+        || CompletionNotice.InstigatorPlayerId == spectatedPlayerId)) {
+        return;
+    }
+
+    for (i = PendingCompletionNotices.Length - 1; i >= 0; --i) {
+        notice = PendingCompletionNotices[i];
+        if (notice == none || notice.bDeleteMe || Level.TimeSeconds >= notice.ExpiresAt) {
+            if (notice != none && !notice.bDeleteMe) {
+                notice.Destroy();
+            }
+            PendingCompletionNotices.Remove(i, 1);
+            if (bTraceCompletionNotices) {
+                Log("Discarded stale queued finish", 'BTNotice');
+            }
         }
     }
 
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
-        if (spectatedPlayerId <= 0 || CompletionNotice.PlayerName == ""
-            || CompletionNotice.InstigatorPlayerId == spectatedPlayerId) {
-            return CompletionNotice;
-        }
+    if (CompletionNotice != none) {
         for (i = 0; i < PendingCompletionNotices.Length; ++i) {
             if (PendingCompletionNotices[i].InstigatorPlayerId == spectatedPlayerId) {
                 CompletionNotice.Destroy();
@@ -1901,12 +2265,12 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
             }
         }
         if (CompletionNotice != none) {
-            return CompletionNotice;
+            return;
         }
     }
 
     if (PendingCompletionNotices.Length == 0) {
-        return none;
+        return;
     }
 
     // Prefer the watched player's finish over unrelated public messages.
@@ -1921,10 +2285,7 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
     notice = PendingCompletionNotices[noticeIndex];
     bShowMedals = notice.PlayerName == ""
         || (spectatedPlayerId > 0 && notice.InstigatorPlayerId == spectatedPlayerId);
-    if (bShowMedals && notice.Completion.NewMedals != 0
-        && CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
-        return none;
-    }
+    // A finish takes priority over an unrelated standalone medal animation.
     PendingCompletionNotices.Remove(noticeIndex, 1);
     if (!bShowMedals) {
         notice.Completion.MedalMask = 0;
@@ -1933,15 +2294,15 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
     }
     notice.StartedAt = Level.TimeSeconds;
     notice.ExpiresAt = notice.StartedAt + notice.GetDisplayDuration();
-    LastCompletionNoticeRenderTime = Level.TimeSeconds;
+    if (bTraceCompletionNotices) {
+        Log("Showing finish" @ notice.InstigatorPlayerId @ notice.Completion.Outcome @ "pending" @ PendingCompletionNotices.Length, 'BTNotice');
+    }
     CompletionNotice = notice;
     if (notice.Completion.NewMedals != 0) {
         ApplyRecordMedalEvent(notice.Completion.MedalMask, notice.Completion.NewMedals, notice.Completion.MedalTotal);
     } else {
         notice.PlayNotificationSound();
     }
-
-    return notice;
 }
 
 final simulated function ClientShowRecordMedals(byte medals, byte newMedals, optional int medalTotal)
@@ -1949,6 +2310,12 @@ final simulated function ClientShowRecordMedals(byte medals, byte newMedals, opt
     local sPendingRecordMedalEvent pendingEvent;
     local int eventIndex;
 
+    if (bTraceCompletionNotices) {
+        Log("Received medal award" @ newMedals @ medalTotal, 'BTNotice');
+    }
+    if (PendingRecordMedalEvents.Length >= MaxPendingNotices) {
+        PendingRecordMedalEvents.Remove(0, 1);
+    }
     eventIndex = PendingRecordMedalEvents.Length;
     PendingRecordMedalEvents.Length = eventIndex + 1;
     pendingEvent.MedalMask = medals;
@@ -1977,6 +2344,9 @@ simulated event Timer()
     local sPendingRecordMedalEvent pendingEvent;
     local float delay;
 
+    while (PendingRecordMedalEvents.Length > 0 && Level.TimeSeconds - PendingRecordMedalEvents[0].DeliverAt >= MaxNoticeWait) {
+        PendingRecordMedalEvents.Remove(0, 1);
+    }
     if (PendingRecordMedalEvents.Length == 0) {
         return;
     }
@@ -1986,12 +2356,8 @@ simulated event Timer()
         SetTimer(delay, false);
         return;
     }
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe
-        && CompletionNotice.Completion.NewMedals != 0) {
-        SetTimer(1.0, false);
-        return;
-    }
-    if (CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
+    if (CompletionNewMedals != 0 && Level.TimeSeconds >= CompletionMedalsStartedAt
+        && Level.TimeSeconds < CompletionMedalsUntil) {
         SetTimer(CompletionMedalsUntil - Level.TimeSeconds, false);
         return;
     }
@@ -2012,6 +2378,9 @@ private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals, in
     local Sound medalSound;
     local PlayerController player;
 
+    if (bTraceCompletionNotices) {
+        Log("Showing medals" @ medals @ "new" @ newMedals, 'BTNotice');
+    }
     CompletionMedalMask = medals;
     CompletionNewMedals = newMedals;
     CompletionMedalTotal = medalTotal;

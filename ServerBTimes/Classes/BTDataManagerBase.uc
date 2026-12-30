@@ -3,13 +3,36 @@ class BTDataManagerBase extends Info
     abstract;
 
 var private bool bDirty, bLocked;
-var protected const noexport string DataFileName;
+var protected noexport string DataFileName;
 
 // Don't need to call CheckReplacement.
 event PreBeginPlay();
 event PostBeginPlay()
 {
     Disable('Tick');
+}
+
+// LoadDataObject also returns none for an existing package with an unknown object.
+static final function bool PackageExists(GameInfo game, string packageName)
+{
+    local Manifest saves;
+    local int i;
+
+    saves = game.GetSavedGames();
+    if (saves == none) {
+        return false;
+    }
+    for (i = 0; i < saves.ManifestEntries.Length; ++i) {
+        if (saves.ManifestEntries[i] ~= packageName || saves.ManifestEntries[i] ~= (packageName $ ".uvx")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+final function string GetDataFileName()
+{
+    return DataFileName;
 }
 
 final function bool Save(optional bool bOnlyIfDirty)

@@ -17,6 +17,17 @@ var protected transient bool
 var private int HoveredItemIndex;
 var private float HoverStartedAt;
 
+private final function int DisplayedRank(BTGUI_RecordRankingsReplicationInfo source, int index)
+{
+    if (source.RecordRanks[index].RankId != 0) {
+        return source.RecordRanks[index].RankId;
+    }
+    while (index > 0 && source.RecordRanks[index - 1].Time == source.RecordRanks[index].Time) {
+        --index;
+    }
+    return index + 1;
+}
+
 function Free()
 {
     CRI = none;
@@ -296,7 +307,7 @@ function DrawItem(Canvas C, int i, float X, float Y, float W, float H, bool bSel
     GetCellLeftWidth( 0, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 0 );
     DrawStyle.DrawText(C, MenuState, CellLeft + 5, Y, FMax(0, CellWidth - 5), H, TXTA_Left,
-		Eval( recordsPRI.RecordRanks[sortItem].RankId == 0, sortItem + 1, recordsPRI.RecordRanks[sortItem].RankId ), FontScale );
+        string(DisplayedRank(recordsPRI, sortItem)), FontScale );
 
     GetCellLeftWidth( 1, CellLeft, CellWidth );
     DrawStyle.FontColors[0] = GetColumnColor( 1 );

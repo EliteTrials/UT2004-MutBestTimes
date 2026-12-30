@@ -37,19 +37,19 @@ static final function string GetConsoleText(
     }
 
     if (playerName != "") {
-        message = playerName $ " | ";
+        message = playerName $ " - ";
     }
-    message = message $ completion.LevelName $ " | " $ outcome;
+    message = message $ completion.LevelName $ " - " $ outcome;
 
     if (completion.FinishTime >= 0.0) {
         timeText = class'BTClient_Interaction'.static.FormatTimeCompact(completion.FinishTime);
-        message = message $ " | " $ timeText;
+        message = message $ " - " $ timeText;
     }
     if (completion.Rank > 0) {
         message = message $ " (#" $ string(completion.Rank) $ ")";
     }
 
-    return message;
+    return Repl(message, "|", "/");
 }
 
 static final function float Draw(Canvas C, BTLevelCompletionEventInfo eventInfo, float y, float scale)

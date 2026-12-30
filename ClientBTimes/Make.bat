@@ -10,6 +10,10 @@ if not defined version (
     echo Client package version missing from "%project_dir%PackageVersion.txt" >&2
     exit /b 1
 )
+if not exist "%project_dir%..\..\System\BTPlayerRepresentationContract.u" (
+    echo Build BTPlayerRepresentationContract before ClientBTimes. >&2
+    exit /b 1
+)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%project_dir%..\Scripts\Bump-BuildRevision.ps1" "%project_dir%Classes\BTClient_Interaction.uc" "BTClientBuildRevision"
 if errorlevel 1 exit /b %errorlevel%
 :: DO NOT CHANGE VX
@@ -56,11 +60,21 @@ copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resource
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TimerBackdropGradient.tga" "..\..\%compiledPackageName%\Resources\TimerBackdropGradient.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\BentoFeaturedGradient.tga" "..\..\%compiledPackageName%\Resources\BentoFeaturedGradient.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\BentoFeaturedGradientHover.tga" "..\..\%compiledPackageName%\Resources\BentoFeaturedGradientHover.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\ButtonFade.tga" "..\..\%compiledPackageName%\Resources\ButtonFade.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\BlackRoundedBackground.tga" "..\..\%compiledPackageName%\Resources\BlackRoundedBackground.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\BlackRoundedBackgroundBorder.tga" "..\..\%compiledPackageName%\Resources\BlackRoundedBackgroundBorder.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TabButtonFade.tga" "..\..\%compiledPackageName%\Resources\TabButtonFade.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TabButtonFadeInverted.tga" "..\..\%compiledPackageName%\Resources\TabButtonFadeInverted.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\VerticalTabGradient.tga" "..\..\%compiledPackageName%\Resources\VerticalTabGradient.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TrialActionButton.tga" "..\..\%compiledPackageName%\Resources\TrialActionButton.tga" >NUL
 if errorlevel 1 exit /b 1
@@ -104,7 +118,7 @@ for %%T in (BTTimerFontBold8 BTTimerFontBold10 BTTimerFontBold12 BTTimerFontBold
     copy /Y "Resources\%%T.bmp" "..\..\%compiledPackageName%\Resources\%%T.bmp" >NUL
     if errorlevel 1 exit /b 1
 )
-for %%T in (MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev MedalGleamSweep TopRecordIcon) do (
+for %%T in (MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalArchitect MedalTAS MedalGleamSweep TopRecordIcon) do (
     copy /Y "Resources\%%T.tga" "..\..\%compiledPackageName%\Resources\%%T.tga" >NUL
     if errorlevel 1 exit /b 1
 )

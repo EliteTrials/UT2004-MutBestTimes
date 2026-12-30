@@ -16,7 +16,8 @@ var private automated moCheckBox
     cb_DFT,
     cb_PM,
     cb_ABV,
-    cb_DisplayPlayerExperience;
+    cb_DisplayPlayerExperience,
+    cb_DisplayGameClockTimers;
 
 var private automated GUIEditBox eb_ToggleKey;
 
@@ -51,6 +52,7 @@ final function LoadBTConfig(BTClient_Config btConfig)
     eb_ToggleKey.SetText( class'Interactions'.static.GetFriendlyName( btConfig.RankingTableKey ) );
 
     cb_DisplayPlayerExperience.Checked(btConfig.bDisplayPlayerExperience);
+    cb_DisplayGameClockTimers.Checked(btConfig.bDisplayGameClockTimers);
 }
 
 final function SaveBTConfig(BTClient_Config btConfig)
@@ -68,6 +70,7 @@ final function SaveBTConfig(BTClient_Config btConfig)
     btConfig.bAutoBehindView = cb_ABV.IsChecked();
     btConfig.RankingTableKey = class'BTClient_Config'.static.ConvertToKey(eb_ToggleKey.GetText());
     btConfig.bDisplayPlayerExperience = cb_DisplayPlayerExperience.IsChecked();
+    btConfig.bDisplayGameClockTimers = cb_DisplayGameClockTimers.IsChecked();
 }
 
 defaultproperties
@@ -136,7 +139,7 @@ defaultproperties
         WinLeft=0.000
         WinTop=0.365
         WinWidth=0.495
-        WinHeight=0.205
+        WinHeight=0.265
         RenderWeight=0.05
         bAcceptsInput=false
     End Object
@@ -165,6 +168,18 @@ defaultproperties
         OnChange=InternalOnChange
     End Object
     cb_DisplayPlayerExperience=DisplayPlayerExperience
+
+    Begin Object Class=BTGUI_SmallCheckBox Name=DisplayGameClockTimers
+        WinTop=0.555
+        WinLeft=0.014
+        WinWidth=0.467
+        WinHeight=0.050
+        Caption="Display Game Clock Timers"
+        Hint="Show HUD metric times in game seconds. When off, time dilation is removed. Dodge timing starts at readiness unless Total Dodge Interval is enabled. Record and run timers are unaffected."
+        bAutoSizeCaption=True
+        OnChange=InternalOnChange
+    End Object
+    cb_DisplayGameClockTimers=DisplayGameClockTimers
 
     Begin Object Class=BTGUI_SectionPanel Name=oSoundHeading
         Caption="SOUNDS"

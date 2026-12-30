@@ -1,5 +1,6 @@
 // Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
-class BTGUI_TrialScoreboardView extends GUIComponent;
+class BTGUI_TrialScoreboardView extends GUIComponent
+    dependson(BTPlayerRepresentation);
 
 struct ScoreboardBounds
 {
@@ -19,6 +20,9 @@ var private float SecondaryHeaderHeight;
 var private bool bShowNet, bShowHover, bShowCheckpointLives;
 var private float PointerX, PointerY;
 var private string HoverIconHint;
+var private BTPlayerRepresentationProviderContract PlayerRepresentationProvider;
+var private LevelInfo PlayerRepresentationLevel;
+var private bool bPlayerRepresentationProviderChecked, bPlayerRepresentationProviderWasFound;
 var private const Color PanelColor, HeaderColor, PlayerColumnHeaderColor, RowColor, OddRowColor, LocalRowColor,
     HoverRowColor, LabelColor, DetailColor;
 
@@ -26,6 +30,10 @@ final function ClearSource()
 {
     Source = none;
     BTConfig = none;
+    PlayerRepresentationProvider = none;
+    PlayerRepresentationLevel = none;
+    bPlayerRepresentationProviderChecked = false;
+    bPlayerRepresentationProviderWasFound = false;
 }
 
 final function Initialize(BTClient_TrialScoreBoard scoreboard)
@@ -622,6 +630,9 @@ private final function float DrawPlayerName(
     float width)
 {
     local float flagWidth, flagHeight, flagGap, premiumWidth;
+    local float renderedWidth, renderedHeight;
+    local LevelInfo currentLevel;
+    local string coloredName;
     local Color starColor;
 
     if (player.bAdmin || (CRI != none && CRI.bIsPremiumMember)) {
@@ -652,7 +663,26 @@ private final function float DrawPlayerName(
             width -= flagWidth + flagGap;
         }
     }
-    DrawLabel(C, x, y, width, class'UTComp_PRIMock'.static.GetColoredName(player), LabelColor);
+    if (C.Viewport != none && C.Viewport.Actor != none) {
+        currentLevel = C.Viewport.Actor.Level;
+    }
+    if (currentLevel != PlayerRepresentationLevel) {
+        PlayerRepresentationLevel = currentLevel;
+        PlayerRepresentationProvider = none;
+        bPlayerRepresentationProviderChecked = false;
+        bPlayerRepresentationProviderWasFound = false;
+    } else if (bPlayerRepresentationProviderWasFound && PlayerRepresentationProvider == none) {
+        bPlayerRepresentationProviderChecked = false;
+    }
+    if (!bPlayerRepresentationProviderChecked) {
+        PlayerRepresentationProvider = class'BTPlayerRepresentation'.static.FindProvider(C, player);
+        bPlayerRepresentationProviderChecked = true;
+        bPlayerRepresentationProviderWasFound = PlayerRepresentationProvider != none;
+    }
+    coloredName = class'UTComp_PRIMock'.static.GetColoredName(player);
+    class'BTPlayerRepresentation'.static.RenderPlayerPresentation(
+        C, player, coloredName, C.Font, LabelColor, 1.0, x, y, width, LineHeight,
+        'Scoreboard', renderedWidth, renderedHeight, PlayerRepresentationProvider, true);
     return x;
 }
 

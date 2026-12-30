@@ -24,6 +24,7 @@ var private array<PreviewModel> StandaloneModels;
 var private BTGUI_ItemPreviewProp HeldWeaponModel;
 var private string PreviewItemId;
 var private bool bHasVisualPreview, bShowingLoadout;
+var private float NextAppearanceAttempt;
 
 event Free()
 {
@@ -34,7 +35,6 @@ event Free()
 function InitPawn3D()
 {
     local PlayerController player;
-    local Pawn source;
 
     if (IsPawnPreviewUsable()) {
         return;
@@ -48,17 +48,27 @@ function InitPawn3D()
     if (player == none) {
         return;
     }
-    source = player.Pawn;
-    if (Vehicle(source) != none) {
-        source = Vehicle(source).Driver;
-    }
     Pawn3D = player.Spawn(class'BTGUI_Pawn', player);
     if (Pawn3D != none) {
-        Pawn3D.SetupPreview(source);
+        SetupPawnAppearance(player);
     }
     else {
         Warn("Could not spawn BTGUI_Pawn!!!");
     }
+}
+
+private function SetupPawnAppearance(PlayerController player)
+{
+    local Pawn source;
+
+    if (player == none) {
+        return;
+    }
+    source = player.Pawn;
+    if (Vehicle(source) != none) {
+        source = Vehicle(source).Driver;
+    }
+    Pawn3D.SetupPreview(source, player);
 }
 
 function DestroyPawn3D()
@@ -123,6 +133,16 @@ function OnInternalRender( Canvas C )
         ForgetPlayerItemReferences();
         return;
     }
+    if (Pawn3D.Mesh == none) {
+        // The character selection can arrive after the menu opens.
+        if (Pawn3D.Level.TimeSeconds >= NextAppearanceAttempt) {
+            NextAppearanceAttempt = Pawn3D.Level.TimeSeconds + 1.0;
+            SetupPawnAppearance(PlayerOwner());
+        }
+        if (Pawn3D.Mesh == none && StandaloneModels.Length == 0) {
+            return;
+        }
+    }
     if (ActualWidth() <= 16.0 || ActualHeight() <= 44.0) {
         return;
     }
@@ -147,7 +167,7 @@ function OnInternalRender( Canvas C )
     viewportBounds.Width = ActualWidth() - 16.0;
     viewportBounds.Height = ActualHeight() - 44.0;
 
-    if (StandaloneModels.Length > 0 && !bShowingLoadout) {
+    if (StandaloneModels.Length > 0 && (!bShowingLoadout || Pawn3D.Mesh == none)) {
         previewRot.Yaw -= 6500;
         DrawStandaloneModels(C, viewportBounds, camLoc, pivot, x, previewRot);
     } else {

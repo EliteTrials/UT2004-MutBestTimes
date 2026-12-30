@@ -21,8 +21,8 @@ class MutBestTimes extends Mutator
 //  Major Version // Major modification
 //  Minor Version  // minor new features
 //  Revision // quick fix
-const BTVersion                         = "5.1.0";
-const BTServerBuildRevision             = 774;
+const BTVersion                         = "5.3.0";
+const BTServerBuildRevision             = 836;
 const CREDITS                           = "Copyright 2005-2026 Eliot van Uytfanghe and .:..:";
 const MaxRecentRecords                  = 15;
 const MaxHistoryLength                  = 25;
@@ -35,10 +35,6 @@ const EXP_ImprovedRecord                = 25;
 const EXP_FirstRecord                   = 40;
 const EXP_TiedRecord                    = 30;
 const EXP_Objective                     = 4;
-
-const groupNum = 2;
-const soloNum = 1;
-const regularNum = 0;
 
 struct sCmdInfo
 {
@@ -74,6 +70,8 @@ var BTCheckpointHandler                             CheckPointHandler;
 var BTRoundSession                                  RoundSession;
 var private BTRoundStartListener                    RoundStartListener;
 var private bool                                    bRoundSessionPrepared;
+var private BTFrameMonitor FrameMonitor;
+var() globalconfig int ServerHitchThresholdMs;
 
 struct sTrailerInfo
 {
@@ -93,10 +91,16 @@ var() globalconfig bool                             bSpawnGhost;
 var() globalconfig bool                             bUseCompactGhostFormat;
 var() globalconfig int                              GhostPlaybackFPS;
 
+var BTRecordSync RecordSync;
+var BTPlaytimeTracker ParticipationTracker;
+var BTGhostSync GhostSync;
+var BTRecordOutbox RecordOutbox;
 var BTServer_RecordsData                            RDat;
 var BTRecordsDataManager                            RDatManager;
 var private BTRecentRecordsDataManager              RecentRecordsManager;
 var private BTServer_MapAchievementTracker          MapAchievementTracker;
+var string DatabaseSuffix;
+var private bool bSkipRankingsCacheSave;
 var private BTServer_RankingsDataCache              RankingsDataCache;
 
 var BTServer_PlayersData                            PDat;
@@ -131,7 +135,7 @@ var enum ERecordTeam
     RT_Blue
 } RecordByTeam;
 
-var string CurrentMapName;
+var string CurrentMapName, CurrentMapMD5, PhysicalMapName;
 
 // TODO: Remove and replace with MRI.MapLevel.MapIndex or MRI.MapIndex
 var int UsedSlot; // Current active map index into RDat.Rec[]
@@ -152,7 +156,7 @@ var private transient int AchievementMigrationPlayerIndex, AchievementMigrationM
 var private config bool bUpdateWebOnNextMap;
 
 // Legacy config input for the one-time Recent Records import.
-var private globalconfig string LastRecords[MaxRecentRecords];
+var private deprecated globalconfig string LastRecords[MaxRecentRecords];
 var globalconfig string EventDescription;
 // Minutes east of UTC in the server's system clock. Leave zero for a UTC clock.
 var globalconfig int TimestampUTCOffsetMinutes;
@@ -638,6 +642,7 @@ final function AchievementEarned( int playerIndex, name id )
         return;
     }
 
+    TrackWork('Achievement');
     // Above PC == none because currency should always be given even for offline players!.
     ach = AchievementsManager.Achievements[achievementIndex];
     PDat.GiveAchievementPoints( self, playerIndex, ach.Points );
@@ -890,6 +895,7 @@ final function PlayerEarnedTrophy( int playerIndex, BTChallenges.sChallenge chal
     if( PDat.HasTrophy( playerIndex, challenge.ID ) )
         return;
 
+    TrackWork('Trophy');
     PDat.AddTrophy( playerIndex, challenge.ID );
 
     rep.ClientInvalidateAchievementSummary();
@@ -1379,7 +1385,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
 
     stats.OverallRank = GetOverallPlayerRank(playerIndex);
     stats.RankedPlayersCount = MRI.RankedPlayersCount;
-    stats.Rating = PDat.Player[playerIndex].PLPoints[0];
+    stats.Rating = class'BTGUI_PlayerRankingsReplicationInfo'.static.DisplayRating(PDat.Player[playerIndex].PLPoints[0]);
     stats.RankedRecords = PDat.Player[playerIndex].PLRankedRecords[0];
     stats.NumberOneRecords = PDat.Player[playerIndex].PLTopRecords[0];
     stats.PersonalRecords = PDat.Player[playerIndex].Records.Length;
@@ -1801,7 +1807,9 @@ final function BTQueryMapDataReplicationInfo BuildMapData( BTClient_ClientReplic
 // Expects params to consist of: "record:mapIndex:playerIndex"
 final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplication CRI, BTRecordReplicationInfo recordData, string mapId, string playerId )
 {
-    local int mapIndex, playerIndex, recordIndex, requesterRecordIndex;
+    local int mapIndex, playerIndex, recordIndex, requesterRecordIndex, tier, version;
+    local string digest;
+    local BTRecordTargets lookup;
     local BTClient_LevelReplication activeLevel;
 
     mapIndex = QueryMapIndex( mapId );
@@ -1828,6 +1836,25 @@ final function BTRecordReplicationInfo BuildRecordData( BTClient_ClientReplicati
             activeLevel = MRI.MapLevel;
         }
         recordData.bIsCurrentMap = activeLevel != none && mapIndex == activeLevel.MapIndex;
+    }
+    for (tier = 1; tier <= 6; ++tier)
+        if (RDat.bGroupTargets) {
+            if (RDat.HasMedalTargets(mapIndex))
+                recordData.Targets[tier-1] = RDat.Rec[mapIndex].GroupTargets[tier-1];
+        } else {
+            recordData.Targets[tier-1] = int(1000 * class'BTMedals'.static.GetTargetTime(RDat, mapIndex, recordIndex, tier));
+        }
+
+    version = RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion;
+    digest = RDat.VersionHash(mapIndex, version);
+    recordData.bComparable = Len(digest) == 32 && (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 1) == 0;
+    if (digest == "") {
+        digest = RDat.VersionHash(mapIndex, RDat.Rec[mapIndex].LastMapVersion);
+        if (recordData.bIsCurrentMap) digest = CurrentMapMD5;
+    }
+    if (Len(digest) == 32 && GhostSync != none && GhostSync.CanRestore()) {
+        lookup = Spawn(class'BTRecordTargets', recordData);
+        if (lookup != none) lookup.BeginLookup(recordData, digest);
     }
     recordData.Completed = RDat.Rec[mapIndex].PSRL[recordIndex].ObjectivesCount;
     recordData.AverageDodgeTiming = 0.00;
@@ -1859,7 +1886,7 @@ final function BTPlayerProfileReplicationInfo BuildPlayerProfileData( BTPlayerPr
     profileData.CountryCode = PDat.Player[playerIndex].IpCountry;
     profileData.RegisterDate = PDat.Player[playerIndex].RegisteredAt;
     profileData.LastPlayedDate = PDat.Player[playerIndex].LastPlayedAt;
-    profileData.RankedELORating = PDat.Player[playerIndex].PLPoints[0];
+    profileData.RankedELORating = class'BTGUI_PlayerRankingsReplicationInfo'.static.DisplayRating(PDat.Player[playerIndex].PLPoints[0]);
     profileData.RankedELORatingChange = profileData.RankedELORating - PDat.Player[playerIndex].LastknownPoints;
     profileData.NumStars = PDat.Player[playerIndex].PLTopRecords[0];
     profileData.NumRankedRecords = PDat.Player[playerIndex].RankedRecords.Length;
@@ -2011,6 +2038,13 @@ event PreBeginPlay()
     local string Credits;
     local GameObjective Obj;
 
+    if (ServerHitchThresholdMs > 0 && (Level.NetMode == NM_DedicatedServer || Level.NetMode == NM_ListenServer)) {
+        FrameMonitor = Spawn(class'BTFrameMonitor', self);
+        if (FrameMonitor != none) {
+            FrameMonitor.ThresholdMs = ServerHitchThresholdMs;
+        }
+    }
+
     ConfigureMaplistManager();
 
     FullLog( "====================================" );
@@ -2042,6 +2076,22 @@ event PreBeginPlay()
     // CurrentMapName = Outer.name;
 
     LoadData();
+    RecordOutbox = Spawn(class'BTRecordOutbox', self);
+    if (RecordOutbox != none)
+        RecordOutbox.Initialize(self);
+    GhostSync = Spawn(class'BTGhostSync', self);
+    ResolveCurrentMap();
+    RecordSync = Spawn(class'BTRecordSync', self);
+    if (RecordSync != none)
+        RecordSync.Initialize(self);
+    if (class'BTOnlineService'.default.PlaytimeIntervalSeconds > 0
+        && class'BTOnlineService'.default.bSubmitRecords && class'BTOnlineService'.static.IsConfigured()
+        && class'BTOnlineService'.default.RecordServerKey != "" && CurrentMapMD5 != "")
+    {
+        ParticipationTracker = Spawn(class'BTPlaytimeTracker', self);
+        if (ParticipationTracker != none)
+            ParticipationTracker.Initialize(self);
+    }
 
     MRI = Spawn( Class'BTClient_MutatorReplicationInfo' );
     MRI.MapRatingMinRecords = class'BTServer_RecordsData'.static.GetMinMapRecords();
@@ -2157,6 +2207,8 @@ event PostBeginPlay()
     if (AssaultGame != none) {
         RoundStartListener = Spawn(class'BTRoundStartListener', self, 'StartRound');
     }
+    if (Level.NetMode != NM_Client)
+        Spawn(class'BTStoreService', self);
     CurMode.ModePostBeginPlay();
     if (MRI.MapLevel == none && MRI.BaseLevel != none) {
         LevelActivityTracker = Spawn(class'BTLevelActivityTracker', self);
@@ -2395,11 +2447,11 @@ final function QueryPlayerRecords( int playerIndex, out array<string> records )
             @ recordIndex+1
             @ "-"
             @ Class'BTClient_Interaction'.default.TimePrimaryColor
-            $ (Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
-                /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[0].SRT))*10.0)
-            @ TimeToStr(RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
+            $ (Ranks.GetPointsForTime(mapIndex, RDat.BoardRun(mapIndex, recordIndex).SRT)
+                /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.BoardRun(mapIndex, 0).SRT))*10.0)
+            @ TimeToStr(RDat.BoardRun(mapIndex, recordIndex).SRT)
             @ cWhite$"-"
-            @ Eval( RDat.Rec[mapIndex].bIgnoreStats, cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
+            @ Eval( RDat.IgnoreStats(mapIndex), cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
     }
 }
 
@@ -2461,7 +2513,7 @@ final function GetMissingRecords( PlayerController PC, out array<string> records
     NumRecs = RDat.Rec.Length;
     for( CurRec = 0; CurRec < NumRecs; ++ CurRec )
     {
-        if( RDat.Rec[CurRec].bIgnoreStats )
+        if( RDat.IgnoreStats(CurRec) )
         {
             continue;
         }
@@ -2506,7 +2558,7 @@ final function GetBadRecords( PlayerController PC, out array<string> records, ou
     NumRecs = RDat.Rec.Length;
     for( CurRec = 0; CurRec < NumRecs; ++ CurRec )
     {
-        if( RDat.Rec[CurRec].bIgnoreStats )
+        if( RDat.IgnoreStats(CurRec) )
         {
             continue;
         }
@@ -3639,6 +3691,41 @@ private final function bool ConsumeKey( BTActivateKey handler, out string failur
     return true;
 }
 
+// One-off repair for Zaitek. Check the 2019 backup fingerprint without embedding the GUID.
+final function string RestoreZaitekGuid()
+{
+    local int i, fingerprint, ownerIndex;
+    local string original, stored;
+
+    if (PDat == none || PDatManager == none || PDat.Player.Length < 2321)
+        return "Player 2321 not found.";
+    stored = PDat.Player[2320].PLID;
+    original = Left(stored, 32);
+    for (i = 0; i < Len(original); ++i)
+        fingerprint = (31 * fingerprint + Asc(Caps(Mid(original, i, 1)))) & 0x7FFFFFFF;
+    if (fingerprint != 622365697 || !class'BTDiscordAuth'.static.IsHex(original, 32))
+        return "Player 2321 does not match the Zaitek backup.";
+    if (stored == original)
+        return "Player 2321 already has the original GUID.";
+    if (stored != (original $ "_test"))
+        return "Player 2321 does not have the expected _test suffix.";
+    if (RecordSync != none && RecordSync.bRunning)
+        return "Stop the record sync before restoring the GUID.";
+    ownerIndex = FindPlayerIndex(original);
+    if (ownerIndex >= 0)
+        return "Original GUID already belongs to player" @ (ownerIndex + 1);
+
+    PDat.Player[2320].PLID = original;
+    PDatManager.MarkDirty();
+    if (!SavePlayers())
+    {
+        PDat.Player[2320].PLID = stored;
+        return "Could not save player data. GUID change reverted.";
+    }
+    Log("Restored original GUID for player 2321 (Zaitek).", 'BTRecordSync');
+    return "Restored player 2321. Run mutate BTRecordSync start to retry incomplete boards.";
+}
+
 final private function bool AdminExecuted( PlayerController sender, string command, optional array<string> params )
 {
     local BTClient_ClientReplication Rep;
@@ -3648,6 +3735,10 @@ final private function bool AdminExecuted( PlayerController sender, string comma
 
     switch( command )
     {
+        case "restorezaitekguid":
+            sender.ClientMessage(RestoreZaitekGuid());
+            break;
+
         case "debugobjects":
             DebugObjects();
             break;
@@ -3745,33 +3836,11 @@ final private function bool AdminExecuted( PlayerController sender, string comma
             break;
 
         case "bt_updatemapprefixes":
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 7 ) ~= "AS-Solo" )
-                {
-                    RDat.Rec[i].TMN = "STR" $ Mid( RDat.Rec[i].TMN, 7 );
-                }
-            }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all solo records" );
-
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 8 ) ~= "AS-Group" )
-                {
-                    RDat.Rec[i].TMN = "GTR" $ Mid( RDat.Rec[i].TMN, 8 );
-                }
-            }
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all group records" );
-
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( Left( RDat.Rec[i].TMN, 3 ) ~= "AS-" )
-                {
-                    RDat.Rec[i].TMN = "RTR-" $ Mid( RDat.Rec[i].TMN, 3 );
-                }
-            }
-            RDat.RankingsDataStamp = "";
-            Sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed prefix of all regular records" );
+            j = 0;
+            for (i = 0; i < RDat.Rec.Length; ++i)
+                if (Left(RDat.Rec[i].TMN, 3) ~= "AS-" && RenameBoard(i, RDat.ModernName(RDat.Rec[i].TMN)))
+                    ++j;
+            Sender.ClientMessage("Renamed" @ j @ "maps with verified versions.");
             if (BTServer_VotingHandler(Level.Game.VotingHandler) != none) {
                 BTServer_VotingHandler(Level.Game.VotingHandler).InvalidateMapVoteCatalog(true);
             }
@@ -4130,14 +4199,35 @@ final private function bool AdminExecuted( PlayerController sender, string comma
     return true;
 }
 
+final function bool HasSharedRecords(int mapIndex)
+{
+    local int i;
+    for (i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++i)
+        if (RDat.Rec[mapIndex].PSRL[i].ForeignServerId != 0)
+            return true;
+    return false;
+}
+
 // Note: Deletes all data belonging to @mapIndex, including its ghosts.
+private function ReportDeletionSave(PlayerController sender)
+{
+    if (RDatManager.FlushRecords(false))
+        sender.ClientMessage("Deletion saved locally.");
+    else
+        sender.ClientMessage("Deletion pending local save. Retrying in 30 seconds.");
+}
+
 final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 {
     local BTClient_LevelReplication levelRep;
     local string mapName;
     local bool bPinsChanged;
 
+    if (HasSharedRecords(mapIndex))
+        return;
     mapName = RDat.Rec[mapIndex].TMN;
+    if (RecordOutbox != none)
+        RecordOutbox.QueueDeletion(mapIndex);
     if( Notify != none )
     {
         Notify.NotifyRecordDeleted( mapIndex );
@@ -4145,7 +4235,7 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 
     if( GhostManager != none )
     {
-        GhostManager.ClearGhostsData( mapName );
+        GhostManager.RetirePlayback(mapName);
     }
 
     if (cleanUpOnly) {
@@ -4180,11 +4270,9 @@ final function DeleteRecordBySlot( int mapIndex, optional bool cleanUpOnly )
 }
 
 // Note: mapIndex and playerIndex are assumed valid.
-final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
+final function bool DeletePlayerRecord( int mapIndex, int playerIndex, optional bool fromBackend )
 {
     local int recordIndex, rankCacheId;
-    local string playerGuid, mapName;
-    local bool hasGhost;
 
     recordIndex = RDat.FindRecordByPlayerIndex( mapIndex, playerIndex );
     if( recordIndex == -1 )
@@ -4192,9 +4280,12 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
         return false;
     }
 
-    hasGhost = (RDat.Rec[mapIndex].PSRL[recordIndex].Flags & 0x08/* RFLAG_GHOST */) != 0;
+    if (!fromBackend && RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId != 0)
+        return false;
+    if (!fromBackend && RecordOutbox != none)
+        RecordOutbox.QueueDeletion(mapIndex, recordIndex + 1);
     // Note: Notification must be instigated while we still have the record item.
-    if( Notify != none )
+    if( !fromBackend && Notify != none )
     {
         Notify.NotifySoloRecordDeleted( mapIndex, recordIndex );
     }
@@ -4212,14 +4303,8 @@ final function bool DeletePlayerRecord( int mapIndex, int playerIndex )
     RDatManager.MarkDirty();
     NotifyMapVoteProgressChanged(playerIndex + 1);
 
-    if( GhostManager != none && hasGhost)
-    {
-        playerGuid = PDat.Player[playerIndex].PLID;
-        mapName = RDat.Rec[mapIndex].TMN;
-        if (GhostManager.DeleteGhostsPackage(mapName, playerGuid)) {
-            // LOG?
-        }
-    }
+    if (GhostManager != none)
+        GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
 
     // Update map's points cache if the deleted record was influencing the map's difficulty rating.
     if( Ranks != none )
@@ -4320,6 +4405,8 @@ final function SetMapTier(int mapIndex, float newTier)
     if (mapIndex < 0 || mapIndex >= RDat.Rec.Length) {
         return;
     }
+    if (RDat.Rec[mapIndex].GroupTierPlusOne > 0)
+        return;
     oldTier = RDat.Rec[mapIndex].MapTier;
     if (oldTier == newTier) {
         return;
@@ -4415,12 +4502,12 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                         medalTier = 5;
                     } else if (params[i] ~= "gold") {
                         medalTier = 6;
-                    } else if (params[i] ~= "dev") {
+                    } else if (params[i] ~= "architect") {
                         medalMask = byte(medalMask | (1 << 6));
                     } else if (params[i] ~= "star") {
                         medalMask = byte(medalMask | class'BTClient_Resources'.default.MedalStarMask);
                     } else {
-                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire|iron|copper|bronze|silver|gold|dev|star] ...");
+                        sender.ClientMessage("Usage: mutate testmedalearned [sapphire, iron, copper, bronze, silver, gold, architect, star] ...");
                         break;
                     }
 
@@ -4544,6 +4631,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 break;
             }
 
+            if (HasSharedRecords(UsedSlot))
+            {
+                sender.ClientMessage("This board contains shared records. Delete individual local runs instead.");
+                break;
+            }
             AddHistory( "Record" @ CurrentMapName @ "was deleted by" @ sender.GetHumanReadableName() );
             DeleteRecordBySlot(UsedSlot, true);
             if( MRI.MapLevel != none )
@@ -4567,11 +4659,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             NotifyMapVoteProgressChanged();
 
             UpdateLevelReplicationState( UsedSlot );
-            sender.ClientMessage( class'HUD'.default.GoldColor $ "Deleted record! Modifications have not been saved yet, don't forget to save before exiting the server!" );
+            ReportDeletionSave(sender);
             break;
 
         case "deletetoprecord":
-            sender.ClientMessage( class'HUD'.default.RedColor $ "DeleteTopRecord is deprecated, please instead use Erase or DeletePlayerRecord <PlayerId> |MapId|!" );
+            sender.ClientMessage( class'HUD'.default.RedColor $ "DeleteTopRecord is deprecated, please instead use Erase or DeletePlayerRecord <PlayerId> <MapId>!" );
             break;
 
         case "eraseplayerrecord":
@@ -4607,11 +4699,11 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             if( DeletePlayerRecord( j, i ) )
             {
                 AddHistory( PDat.Player[i].PLName $ "'s record was deleted on map" @ RDat.Rec[j].TMN @ "by admin" @ sender.GetHumanReadableName() );
-                sender.ClientMessage( class'HUD'.default.GoldColor $ PDat.Player[i].PLName @ "'s record on" @ RDat.Rec[j].TMN @ "was successfully deleted! However the modifications have not been saved yet, make sure to save before exiting the server!" );
+                ReportDeletionSave(sender);
             }
             else
             {
-                sender.ClientMessage( class'HUD'.default.RedColor $ "No record found by player" @ PDat.Player[i].PLName );
+                sender.ClientMessage( class'HUD'.default.RedColor $ "No locally owned record for" @ PDat.Player[i].PLName );
             }
             break;
 
@@ -4633,38 +4725,23 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
                 break;
             }
 
-            // Find if the new mapname already exists!
-            j = RDat.Rec.Length;
-            for( i = 0; i < j; ++ i )
+            i = RDat.FindRecord(params[0]);
+            if (i < 0 || !RenameBoard(i, params[1]))
             {
-                if( RDat.Rec[i].TMN ~= params[1] )
-                {
-                    sender.ClientMessage( class'HUD'.default.RedColor $ params[1]@"already exists. Please use 'Mutate DeleteRecordByName' before renaming"@params[0] );
-                    break;
-                }
+                sender.ClientMessage("Rename failed. Check source, file MD5, mode and destination name.");
+                break;
             }
-
-            // Find map to be renamed.
-            for( i = 0; i < j; ++ i )
+            SaveRecords();
+            voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+            if (voting != none) {
+                voting.InvalidateMapVoteCatalog(true);
+            }
+            AddHistory( params[0]@"was renamed to"@params[1]@"by"@Class'HUD'.default.GoldColor$sender.GetHumanReadableName() );
+            if( Notify != none )
             {
-                if( RDat.Rec[i].TMN ~= params[0] )
-                {
-                    RDat.Rec[i].TMN = params[1];
-                    RDatManager.MarkDirty();
-
-                    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
-                    if (voting != none) {
-                        voting.InvalidateMapVoteCatalog(true);
-                    }
-                    AddHistory( params[0]@"was renamed to"@params[1]@"by"@Class'HUD'.default.GoldColor$sender.GetHumanReadableName() );
-                    if( Notify != none )
-                    {
-                        Notify.NotifyRecordMoved( params[0], params[1] );
-                    }
-                    sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed"@params[0]@"to"@params[1] );
-                    break;
-                }
+                Notify.NotifyRecordMoved( params[0], params[1] );
             }
+            sender.ClientMessage( Class'HUD'.default.GoldColor $ "Renamed"@params[0]@"to"@params[1] );
             break;
 
         case "deleterecordbyname":
@@ -4683,9 +4760,15 @@ final private function bool DeveloperExecuted( PlayerController sender, string c
             i = RDat.FindRecord( params[0] );
             if( i != -1 )
             {
+                if (HasSharedRecords(i))
+                {
+                    sender.ClientMessage("This board contains shared records. Delete individual local runs instead.");
+                    break;
+                }
                 AddHistory( "Record"@RDat.Rec[i].TMN @ "was deleted by" @ Class'HUD'.default.GoldColor $ sender.GetHumanReadableName() );
                 sender.ClientMessage( Class'HUD'.default.GoldColor $ "Erased" @ params[0] );
                 DeleteRecordBySlot( i );
+                ReportDeletionSave(sender);
             }
             else
             {
@@ -4737,6 +4820,38 @@ function Mutate( string MutateString, PlayerController Sender )
     // lol this happens to be true sometimes...
     if( Sender == none )
         return;
+
+    if (MutateString ~= "trialslink" || MutateString ~= "trialslinkcopy")
+    {
+        RequestTrialsIdentity(Sender, true, MutateString ~= "trialslinkcopy");
+        return;
+    }
+
+    if (MutateString ~= "BTOnlineStatus")
+    {
+        if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
+            RecordSync.OnlineStatus(Sender);
+        return;
+    }
+
+    if (Left(MutateString, 12) ~= "BTGhostSync " || MutateString ~= "BTGhostSync")
+    {
+        if (IsAdmin(Sender.PlayerReplicationInfo))
+        {
+            if (GhostSync == none)
+                GhostSync = Spawn(class'BTGhostSync', self);
+            if (GhostSync != none)
+                GhostSync.Command(Sender, Mid(MutateString, 12));
+        }
+        return;
+    }
+
+    if (Left(MutateString, 13) ~= "BTRecordSync " || MutateString ~= "BTRecordSync")
+    {
+        if (RecordSync != none && IsAdmin(Sender.PlayerReplicationInfo))
+            RecordSync.Command(Sender, Mid(MutateString, 13));
+        return;
+    }
 
     if (class'BTDiscordUtils'.static.HandleMutate(self, MutateString, Sender))
         return;
@@ -4965,6 +5080,14 @@ function ServerTraveling( string URL, bool bItems )
     local Controller c;
 
     FullLog( "*** ServerTraveling ***" );
+    if (ParticipationTracker != none)
+    {
+        ParticipationTracker.Freeze();
+        ParticipationTracker = none;
+    }
+    // No sync callbacks may write after the final save locks both data packages.
+    if (RecordSync != none)
+        RecordSync.Destroy();
 
     if (UsedSlot != -1) {
         RDat.Rec[UsedSlot].PlayHours += (Level.TimeSeconds - LastTimeSecondsProcessedTime) / 60.0 / 60.0;
@@ -5141,9 +5264,100 @@ final function int GetCurrentTimestamp()
     return class'BTUnixTime'.static.FromLevelClock(Level, TimestampUTCOffsetMinutes);
 }
 
+final function string ReadMapMD5(string mapName)
+{
+    local Security checker;
+    local array<string> results, paths;
+    local int i;
+    if (mapName == "" || InStr(mapName, "/") >= 0 || InStr(mapName, Chr(92)) >= 0
+        || InStr(mapName, ":") >= 0 || InStr(mapName, "..") >= 0)
+        return "";
+    checker = Spawn(class'Engine.Security');
+    if (checker == none)
+        return "";
+    Split(Level.ConsoleCommand("get Core.System Paths"), "\"", paths);
+    for (i = 0; i < paths.Length; ++i)
+    {
+        if (!(Right(paths[i], 5) ~= "*.ut2"))
+            continue;
+        results.Length = 0;
+        checker.LocalPerform(2, Left(paths[i], Len(paths[i]) - 5) $ mapName $ Right(paths[i], 4), "", results);
+        if (results.Length == 1 && class'BTDiscordAuth'.static.IsHex(results[0], 32))
+            break;
+    }
+    if (i == paths.Length)
+    {
+        results.Length = 0;
+        checker.LocalPerform(2, "../Maps/" $ mapName $ ".ut2", "", results);
+    }
+    checker.Destroy();
+    if (results.Length == 1 && class'BTDiscordAuth'.static.IsHex(results[0], 32))
+        return results[0];
+    return "";
+}
+
+private function bool RenameBoard(int board, string newName)
+{
+    local string oldName, digest, mode;
+    local int known;
+    oldName = RDat.Rec[board].TMN;
+    mode = class'BTRecordSync'.static.ModeFor(oldName);
+    if (oldName ~= CurrentMapName || newName == "" || RDat.FindRecord(newName) >= 0
+        || mode != class'BTRecordSync'.static.ModeFor(newName))
+        return false;
+    digest = RDat.VersionHash(board, RDat.Rec[board].LastMapVersion);
+    if (digest == "")
+        digest = ReadMapMD5(oldName);
+    if (digest == "" || RDat.AliasBoard(newName, digest, known) >= 0)
+        return false;
+
+    RDat.Rec[board].LastMapVersion = RDat.InternVersion(board, digest);
+    RDat.Rec[board].MapAliases[RDat.Rec[board].MapAliases.Length] = digest $ oldName;
+    RDat.Rec[board].TMN = newName;
+    RDat.RankingsDataStamp = "";
+    RDatManager.MarkDirty();
+    QueueMapRename(oldName, newName, digest, mode, false);
+    return true;
+}
+
+private function ResolveCurrentMap()
+{
+    local int created;
+    local string oldName;
+    oldName = CurrentMapName;
+    PhysicalMapName = oldName;
+    CurrentMapMD5 = ReadMapMD5(oldName);
+    if (CurrentMapMD5 == "")
+    {
+        Log("No file MD5 for" @ oldName @ "- redirects disabled", 'BTRecords');
+        return;
+    }
+    CurrentMapName = RDat.ResolveLoadedMap(oldName, CurrentMapMD5, created);
+    if (created != 0)
+    {
+        RDatManager.MarkDirty();
+        QueueMapRename(oldName, CurrentMapName, CurrentMapMD5, class'BTRecordSync'.static.ModeFor(oldName), true);
+    }
+}
+
+private function QueueMapRename(string oldName, string newName, string digest, string mode, bool automatic)
+{
+    local string key;
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (RecordOutbox != none && key != "" && class'BTOnlineService'.default.bSubmitRecords
+        && class'BTOnlineService'.static.IsConfigured())
+        RecordOutbox.Enqueue("kind=rename&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
+            $ "&map=" $ class'BTOnlineService'.static.EncodeField(oldName, 200)
+            $ "&new_name=" $ class'BTOnlineService'.static.EncodeField(newName, 200)
+            $ "&mode=" $ mode $ "&md5=" $ digest $ "&automatic=" $ int(automatic));
+}
+
 private function SetSoloRecordTime( PlayerController player, int mapIndex, int recordIndex, float newTime )
 {
+    RDat.Rec[mapIndex].PSRL[recordIndex].MapVersion = RDat.InternVersion(mapIndex, CurrentMapMD5);
     RDat.Rec[mapIndex].LastRecordedAt = RDat.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
+    RDat.Rec[mapIndex].PSRL[recordIndex].GhostHistory = "";
+    RDat.Rec[mapIndex].PSRL[recordIndex].ForeignServerId = 0;
     RDat.Rec[mapIndex].PSRL[recordIndex].SRT = newTime;
     RDat.RankingsDataStamp = "";
     if (Ranks == none) {
@@ -5470,6 +5684,10 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
 
         client = GetRep(C);
         if (client != none) {
+            if (bDebugMode) {
+                Log("Dispatching finish" @ instigatorPlayerId @ completion.Outcome @ completion.FinishTime
+                    @ "medals" @ completion.NewMedals @ "recipient" @ client.PlayerId, 'BTNotice');
+            }
             if (C == instigator) {
                 client.ClientShowLevelCompletion(completion, "", instigatorPlayerId);
             } else {
@@ -5486,99 +5704,51 @@ final function ProcessGroupFinishAchievement( int playerIndex )
     PDatManager.ProgressAchievementByID( playerIndex, 'mode_1' );
 }
 
-final function bool HasRegularRecordOn( int recordSlot, int playerIndex )
+private function CheckRecordMaster(int playerIndex)
 {
-    local int i;
+    local int i, mapIndex, required, remaining, total;
+    local name achievementId;
+    local string mapName;
 
-    if( !class'BTServer_RegularMode'.static.IsRegular( RDat.Rec[recordSlot].TMN ) )
-        return false;
+    if (bGroupMap) {
+        achievementId = 'records_5';
+        required = 4;
+    } else if (BTServer_SoloMode(CurMode) != none) {
+        achievementId = 'records_3';
+        required = 50;
+    } else if (BTServer_RegularMode(CurMode) != none) {
+        achievementId = 'records_4';
+        required = 10;
+    } else {
+        return;
+    }
 
-    for( i = 0; i < RDat.Rec[recordSlot].PSRL.Length; ++ i )
-    {
-        if( RDat.Rec[recordSlot].PSRL[i].PLs-1 == playerIndex )
-        {
-            return true;
+    total = PDat.Player[playerIndex].Records.Length;
+    if (total < required || PDat.FindAchievementStatusByID(playerIndex, achievementId) != -1) {
+        return;
+    }
+
+    // One cached entry per map. Only the high half is stable when ranks shift.
+    remaining = required;
+    for (i = 0; total - i >= remaining; ++i) {
+        mapIndex = PDat.Player[playerIndex].Records[i] >>> 16;
+        if (mapIndex >= RDat.Rec.Length) {
+            continue;
+        }
+        mapName = RDat.Rec[mapIndex].TMN;
+        if (achievementId == 'records_4') {
+            if (!class'BTServer_RegularMode'.static.IsRegular(mapName)) {
+                continue;
+            }
+        } else if (class'BTServer_GroupMode'.static.IsGroup(mapName) != bGroupMap) {
+            // Solo Master historically counts all non-group records.
+            continue;
+        }
+        if (--remaining == 0) {
+            PDatManager.ProgressAchievementByID(playerIndex, achievementId);
+            return;
         }
     }
-    return false;
-}
-
-final function bool HasSoloRecordOn( int mapIndex, int playerIndex )
-{
-    local int i;
-
-    // Ignore all group records
-    if( class'BTServer_GroupMode'.static.IsGroup( RDat.Rec[mapIndex].TMN ) )
-        return false;
-
-    for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
-    {
-        if( RDat.Rec[mapIndex].PSRL[i].PLs-1 == playerIndex )
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-final function bool HasGroupRecordOn( int mapIndex, int playerIndex )
-{
-    local int i;
-
-    // Ignore non group records
-    if( !class'BTServer_GroupMode'.static.IsGroup( RDat.Rec[mapIndex].TMN ) )
-        return false;
-
-    for( i = 0; i < RDat.Rec[mapIndex].PSRL.Length; ++ i )
-    {
-        if( RDat.Rec[mapIndex].PSRL[i].PLs-1 == playerIndex )
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-final function int CountRecordsNum( byte trialMode, int playerIndex )
-{
-    local int i, recNum;
-
-    switch( trialMode )
-    {
-            // Regular
-        case 0:
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( HasRegularRecordOn( i, playerIndex ) )
-                {
-                    ++ recNum;
-                }
-            }
-            break;
-
-            // Solo
-        case 1:
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( HasSoloRecordOn( i, playerIndex ) )
-                {
-                    ++ recNum;
-                }
-            }
-            break;
-
-            // Group
-        case 2:
-            for( i = 0; i < RDat.Rec.Length; ++ i )
-            {
-                if( HasGroupRecordOn( i, playerIndex ) )
-                {
-                    ++ recNum;
-                }
-            }
-            break;
-    }
-    return recNum;
 }
 
 final function TeamFinishedMap( PlayerController finisher, float playTime )
@@ -5697,6 +5867,7 @@ final private function ProcessSoloEnd( PlayerController PC, BTClient_LevelReplic
 
     if (isDirty) {
         RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
+        RDatManager.MarkDirty();
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 
@@ -5732,6 +5903,7 @@ private function LiftPlayer(PlayerController player)
         return;
     }
 
+    TrackWork('LiftPlayer');
     player.ClientFlash( 0.10, vect(255, 255, 0));
 
     client = GetRep(player);
@@ -5770,6 +5942,13 @@ private function LiftPlayer(PlayerController player)
     }
 }
 
+final function TrackWork(name operation)
+{
+    if (FrameMonitor != none) {
+        FrameMonitor.Mark(operation);
+    }
+}
+
 final private function bool SubmitPlayerTime(
     PlayerController player,
     BTClient_ClientReplication client,
@@ -5787,12 +5966,20 @@ final private function bool SubmitPlayerTime(
     local byte oldMedals, recordMedals, newMedals;
     local float previousRecordTime, finishDiff, oldTopTime;
     local int numObjectives;
+    local string ghostEventId;
     local BTServer_RecordsData.sSoloRecord newSoloRecord;
     local int mapIndex;
     local name mapAchievementId;
     local bool bRoundContributor;
 
     bRoundContributor = roundPlayer.PlayerId > 0;
+    if (FrameMonitor != none) {
+        if (bRoundContributor) {
+            FrameMonitor.Mark('Submit', roundPlayer.PlayerId, myLevel.MapIndex, playTime);
+        } else {
+            FrameMonitor.Mark('Submit', client.PlayerId, myLevel.MapIndex, playTime);
+        }
+    }
     if (bRoundContributor && player == none) {
         return SubmitDisconnectedPlayerTime(roundPlayer, myLevel, playTime, bNewTopRecord, previousLeadTime);
     }
@@ -5927,6 +6114,8 @@ final private function bool SubmitPlayerTime(
     if( hasImprovised )
     {
         // Remove player's old time.
+        if (GhostManager != none)
+            GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
         newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
         // This time has its own recording. The saver sets the flag after the package is written.
         newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
@@ -5951,11 +6140,11 @@ final private function bool SubmitPlayerTime(
         RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
 
         SetSoloRecordTime( player, mapIndex, playerRecordIndex, playTime );
-        class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (Ranks != none) {
             if (bFirstRecord) {
                 previousSlot = -1;
             }
+            TrackWork('Rank');
             Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
             newSoloRecord.Points = Ranks.GetPointsForTime(mapIndex, playTime);
             client.SoloRank = playerRecordIndex + 1;
@@ -5964,7 +6153,9 @@ final private function bool SubmitPlayerTime(
             PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
             AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
         }
+        TrackWork('Medals');
         Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+        ghostEventId = class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
         if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
             AwardMapAchievement(player, mapAchievementId);
         }
@@ -5994,7 +6185,7 @@ final private function bool SubmitPlayerTime(
         client.ClientSetPersonalTime( playTime );
 
         if (GhostManager != none && GhostManager.Saver != none && playTime <= 1800.00) {
-            GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime);
+            GhostManager.Saver.QueueGhost(player, playerIndex, mapIndex, playTime, ghostEventId, newSoloRecord.RecordedAt);
         }
 
         if (newSoloRecord.Points >= 1000.00) {
@@ -6108,6 +6299,7 @@ final private function bool SubmitPlayerTime(
         }
     }
 
+    CheckRecordMaster(playerIndex);
     if( CheckPointHandler != none )
     {
         CheckPointHandler.RemoveSavedCheckPoint(player, false, true);
@@ -6165,6 +6357,7 @@ private function bool SubmitDisconnectedPlayerTime(
         previousRecordTime = RDat.Rec[mapIndex].PSRL[playerRecordIndex].SRT;
         oldMedals = class'BTMedals'.static.GetDisplayMask(RDat, mapIndex, playerRecordIndex);
         if (previousRecordTime <= playTime) {
+            CheckRecordMaster(playerIndex);
             ++RDat.Rec[mapIndex].TMFailures;
             if (previousRecordTime == playTime || RDat.Rec[mapIndex].PSRL[0].SRT == playTime) {
                 PDat.AddExperience(self, playerIndex, EXP_TiedRecord + numObjectives);
@@ -6177,6 +6370,8 @@ private function bool SubmitDisconnectedPlayerTime(
         PDat.AddExperience(self, playerIndex, EXP_ImprovedRecord + numObjectives);
     }
 
+    if (GhostManager != none)
+        GhostManager.RetirePlayback(RDat.Rec[mapIndex].TMN, playerIndex + 1);
     newSoloRecord = RDat.Rec[mapIndex].PSRL[playerRecordIndex];
     newSoloRecord.Flags = newSoloRecord.Flags & ~0x08;
     newSoloRecord.RecordedAt = GetCurrentTimestamp();
@@ -6194,18 +6389,21 @@ private function bool SubmitDisconnectedPlayerTime(
     playerRecordIndex = RDat.OpenRecordSlot(RDat.Rec[mapIndex].PSRL, playTime);
     RDat.Rec[mapIndex].PSRL[playerRecordIndex] = newSoloRecord;
     SetSoloRecordTime(none, mapIndex, playerRecordIndex, playTime);
-    class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (Ranks != none) {
         if (bFirstRecord) {
             previousSlot = -1;
         }
+        TrackWork('Rank');
         Ranks.RecordChanged(mapIndex, playerRecordIndex, previousSlot);
     }
     if (bFirstRecord) {
         PDat.AppendCachedRecord(playerIndex, mapIndex, playerRecordIndex);
         AchievementsManager.ProgressDistinctMapRecordAchievements(self, playerIndex, mapIndex);
     }
+    CheckRecordMaster(playerIndex);
+    TrackWork('Medals');
     Medals.AwardPersonalBest(mapIndex, playerRecordIndex, bWasRanked);
+    class'BTDiscordUtils'.static.NotifyRecord(self, mapIndex, playerRecordIndex, playerIndex, playTime, previousRecordTime);
     if (AchievementsManager.TestMapTrigger(mapAchievementId, playTime)) {
         AwardMapAchievementForPlayerIndex(playerIndex, mapAchievementId);
     }
@@ -6305,6 +6503,7 @@ final private function ProcessRegularEnd( PlayerController PC, BTClient_LevelRep
 
     if (isDirty) {
         RecordDisplacedLeads(myLevel.MapIndex, previousLeadTime);
+        RDatManager.MarkDirty();
         UpdateLevelReplicationState( myLevel.MapIndex );
     }
 
@@ -6346,6 +6545,8 @@ private function RecordDisplacedLeads(int mapIndex, float previousLeadTime)
     if (newLeadTime >= previousLeadTime) {
         return;
     }
+
+    TrackWork('Displaced');
 
     // Read the final table so teammates who set the new best stay in first place.
     count = RDat.Rec[mapIndex].PSRL.Length;
@@ -6544,6 +6745,89 @@ private function UpdatePlayerCountry( PlayerController player, int playerIndex )
     }
 }
 
+// Login activity is live only. Never replay old logins from the persistent record outbox.
+private function ReportOnlineSession(string guid, int playerIndex, optional bool closing)
+{
+    local BTDiscordRecordNotifier request;
+    local string key, serverTitle, fields;
+
+    key = class'BTOnlineService'.default.RecordServerKey;
+    if (key == "" || !class'BTOnlineService'.default.bSubmitRecords
+        || !class'BTOnlineService'.static.IsConfigured() || !class'BTDiscordAuth'.static.IsHex(guid, 32))
+        return;
+
+    if (Level.Game.GameReplicationInfo != none)
+        serverTitle = Level.Game.StripColor(Level.Game.GameReplicationInfo.ServerName);
+    if (serverTitle == "")
+        serverTitle = "UT2004";
+    fields = "&server_key=" $ class'BTOnlineService'.static.EncodeField(key, 128)
+        $ "&server=" $ class'BTOnlineService'.static.EncodeField(serverTitle, 128)
+        $ "&guid=" $ guid $ "&hours=" $ Max(0, int(PDat.Player[playerIndex].PlayHours * 100.0));
+    if (closing)
+    {
+        // Snapshot the group rating after this player's pending record writes.
+        if (RecordOutbox != none)
+            RecordOutbox.Enqueue("kind=logout" $ fields);
+        return;
+    }
+    request = Spawn(class'BTDiscordRecordNotifier', self);
+    if (request != none)
+        request.Begin("kind=login" $ fields);
+}
+
+private final function RequestTrialsIdentity(PlayerController player, bool requestCode, optional bool copyCode, optional int knownPlayerId)
+{
+    local BTPlayerIdentityLink link;
+    local int id;
+
+    if (player == none)
+        return;
+
+    if (!class'BTOnlineService'.static.IsConfigured())
+    {
+        if (requestCode)
+            player.ClientMessage("Trials linking needs a valid Host and ApiKey in BTOnlineService.");
+        return;
+    }
+
+    if (class'BTOnlineService'.default.RecordServerKey == "")
+    {
+        if (requestCode)
+            player.ClientMessage("Trials linking needs RecordServerKey in BTOnlineService.");
+
+        return;
+    }
+
+    foreach AllActors(class'BTPlayerIdentityLink', link)
+    {
+        if (link.BelongsTo(player))
+        {
+            if (requestCode)
+                link.RequestCode(copyCode);
+
+            return;
+        }
+    }
+
+    id = knownPlayerId;
+    if (id <= 0) id = FastFindPlayerId(player);
+    if (id <= 0)
+    {
+        if (requestCode)
+            player.ClientMessage("Your Trials player identity is not ready. Rejoin the server and try again.");
+
+        return;
+    }
+
+    link = Spawn(class'BTPlayerIdentityLink', self);
+    if (link != none)
+    {
+        link.Begin(player, id);
+        if (requestCode)
+            link.RequestCode(copyCode);
+    }
+}
+
 // A POST login means a connection has been established and that the player's guid has been retrieved.
 final function NotifyPostLogin(PlayerController player, string playerGuid)
 {
@@ -6582,6 +6866,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
         PDat.RankingsDataStamp = "";
     }
     PDat.Player[playerIndex].LastPlayedAt = loginDate;
+    ReportOnlineSession(playerGuid, playerIndex);
     if (Ranks != none) {
         Ranks.PlayerLoggedIn(playerIndex);
     }
@@ -6591,6 +6876,7 @@ final function NotifyPostLogin(PlayerController player, string playerGuid)
     ProcessPlayerLogin(player, playerIndex);
 
     InitClientReplication(player, client);
+    RequestTrialsIdentity(player, false, false, playerId);
 
     PDatManager.MarkDirty();
 }
@@ -6673,6 +6959,7 @@ private function ProcessPlayerLogout( PlayerController player )
     PDat.Player[playerIndex].PlayHours += timeSpent;
     PDat.Player[playerIndex].LastKnownRank = GetOverallPlayerRank(playerIndex) - 1;
     PDat.Player[playerIndex].LastKnownPoints = PDat.Player[playerIndex].PLPoints[0]; // 0 = all time
+    ReportOnlineSession(PDat.Player[playerIndex].PLID, playerIndex, true);
 
     if( PDat.HasItem( playerIndex, "exp_bonus_1", i ) )
     {
@@ -6714,6 +7001,8 @@ private function ProcessPlayerLogout( PlayerController player )
 function NotifyLogout( Controller Exiting )
 {
     class'BTDiscordUtils'.static.NotifyLogout(self, PlayerController(Exiting));
+    if (ParticipationTracker != none)
+        ParticipationTracker.Leave(Exiting);
     super.NotifyLogout( exiting );
 
     if( Exiting.PlayerReplicationInfo != none && !Level.bLevelChange
@@ -6786,7 +7075,7 @@ final function int FindPlayerIndex( string playerGuid )
     j = PDat.Player.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( PDat.Player[i].PLID == playerGuid )
+        if( PDat.Player[i].PLID ~= playerGuid )
             return i;
     }
     return -1;
@@ -7482,6 +7771,7 @@ final function UpdateLevelReplicationState(int mapIndex, optional int recordRank
     local bool bWeeklyTrial;
     local BTServer_VotingHandler voting;
 
+    TrackWork('Replicate');
     voting = BTServer_VotingHandler(Level.Game.VotingHandler);
     if (voting != none) {
         voting.NotifyMapVoteMapChanged(mapIndex);
@@ -7587,12 +7877,21 @@ final function RefreshRecentRecordGhost(int mapIndex, int recordIndex)
 private function LoadData()
 {
     local string cachePackage;
-    local int i;
+    local int i, attempt;
 
-    PDatManager = Spawn( class'BTPlayersDataManager', self );
+    PDatManager = Spawn(class'BTPlayersDataManager', self);
+    RDatManager = Spawn(class'BTRecordsDataManager', self);
+
+    // Check both before either migration runs. Record owners are indices into this player table.
+    while (!PDatManager.TryLoad(DatabaseSuffix) || !RDatManager.TryLoad(DatabaseSuffix)) {
+        ++attempt;
+        DatabaseSuffix = "_Fallback" $ attempt;
+        Warn("BestTimes database rejected. Original files preserved. Trying database suffix" @ DatabaseSuffix);
+    }
+    if (DatabaseSuffix != "") {
+        Warn("BestTimes running with fallback packages" @ PDatManager.GetDataFileName() @ "and" @ RDatManager.GetDataFileName());
+    }
     PDat = PDatManager.Init();
-
-    RDatManager = Spawn( class'BTRecordsDataManager', self );
     RDat = RDatManager.Init();
     if (RDat.bMedalAwardsReset) {
         for (i = 0; i < PDat.Player.Length; ++i) {
@@ -7602,14 +7901,22 @@ private function LoadData()
     }
 
     if (bShowRankings) {
-        cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName();
+        cachePackage = class'BTServer_RankingsDataCache'.static.GetPackageName() $ DatabaseSuffix;
         RankingsDataCache = Level.Game.LoadDataObject(class'BTServer_RankingsDataCache', cachePackage, cachePackage);
+        if ((RankingsDataCache == none && class'BTDataManagerBase'.static.PackageExists(Level.Game, cachePackage))
+            || (RankingsDataCache != none && RankingsDataCache.SavedDataVersion > class'BTServer_RankingsDataCache'.static.GetDataVersion())) {
+            Warn("Preserving incompatible rankings cache" @ cachePackage @ "and rebuilding in memory");
+            RankingsDataCache = none;
+            bSkipRankingsCacheSave = true;
+        }
     }
 
     RecentRecordsManager = Spawn(class'BTRecentRecordsDataManager', self);
     if (RecentRecordsManager != none) {
-        RecentRecordsManager.Init();
-        ImportLegacyRecentRecords();
+        RecentRecordsManager.Init(DatabaseSuffix);
+        if (DatabaseSuffix == "") {
+            ImportLegacyRecentRecords();
+        }
         class'BTLegacyRecentRecords'.static.ImportLostRecords(RecentRecordsManager, PDat);
     }
 }
@@ -7641,6 +7948,8 @@ private function LockData()
 
 final function bool SaveRecords()
 {
+    local bool saved;
+
     if (LevelActivityTracker != none && !Level.bLevelChange) {
         LevelActivityTracker.FlushActive();
     }
@@ -7648,16 +7957,24 @@ final function bool SaveRecords()
         RDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
     }
 
-    return RDatManager.Save();
+    TrackWork('SaveRecords');
+    saved = RDatManager.Save();
+    if (saved && GhostSync != none)
+        GhostSync.RecordsSaved();
+    return saved;
 }
 
 final function bool SavePlayers()
 {
+    local bool saved;
+
     if (PDat.RankingsDataStamp == "") {
         PDat.RankingsDataStamp = class'BTServer_RankingsDataCache'.static.MakeSourceStamp(GetCurrentTimestamp());
     }
 
-    return PDatManager.Save();
+    TrackWork('SavePlayers');
+    saved = PDatManager.Save();
+    return saved;
 }
 
 final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap, optional bool bServerTravel)
@@ -7675,10 +7992,11 @@ final function SaveAll(optional bool bDrainRecordings, optional bool bLeavingMap
     bSavedRecords = SaveRecords();
     bSavedPlayers = SavePlayers();
 
-    if (bServerTravel && bSavedRecords && bSavedPlayers && Ranks != none) {
+    if (!bSkipRankingsCacheSave && bServerTravel && bSavedRecords && bSavedPlayers && Ranks != none) {
         Ranks.SaveRankingsCache(RankingsDataCache);
     }
     if (RecentRecordsManager != none) {
+        TrackWork('RecentFlush');
         RecentRecordsManager.Save(true);
     }
 }
@@ -7696,6 +8014,11 @@ private function bool MergeRecordsData( string uvxFileName )
         {
             Log( string(sourceRDat), self.Name );
         }
+        return false;
+    }
+
+    if (!sourceRDat.IsCompatible()) {
+        Warn("Refusing to merge incompatible records from" @ uvxFileName);
         return false;
     }
 
@@ -7721,6 +8044,14 @@ private function bool ExportRecordData( string MapName )
     }
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
+    if (tempRecObj != none && !tempRecObj.IsCompatible()) {
+        Warn("Refusing incompatible record object for" @ MapName);
+        return false;
+    }
+    if (tempRecObj == none && class'BTDataManagerBase'.static.PackageExists(Level.Game, "BestTimes_RecordObject_"@MapName)) {
+        Warn("Refusing to overwrite unreadable record object for" @ MapName);
+        return false;
+    }
     if( tempRecObj == None )
         tempRecObj = Level.Game.CreateDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
 
@@ -7743,6 +8074,10 @@ private function bool ImportRecordData( string MapName )
     local bool bWasActive;
 
     tempRecObj = Level.Game.LoadDataObject( Class'BTServer_RecordObject', "BestTimes_RecordObject_"@MapName, "BestTimes_RecordObject_"@MapName );
+    if (tempRecObj != none && !tempRecObj.IsCompatible()) {
+        Warn("Refusing incompatible record object for" @ MapName);
+        return false;
+    }
     if( tempRecObj == None )
     {
         FullLog( MapName@"was not found!" );
@@ -7948,6 +8283,7 @@ event Destroyed()
 
 defaultproperties
 {
+    ServerHitchThresholdMs=150
     UsedSlot=-1
 
     AnnouncementRecordImprovedVeryClose=HolyShit_F
@@ -8057,7 +8393,7 @@ defaultproperties
     Commands(23)=(Cmd="RemoveItem",Params=("PartOfPlayerName","ItemID"),Help="Remove an item from the specified player")
     Commands(24)=(Cmd="GivePremium",Params=("PartOfPlayerName"),Help="Gives premium to the specified player")
     Commands(25)=(Cmd="RemovePremium",Params=("PartOfPlayerName"),Help="Removes premium from the specified player")
-    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName|All"),Help="Resets accolade progress of the specified player")
+    Commands(26)=(Cmd="BT_ResetAchievements",Params=("PartOfPlayerName or All"),Help="Resets accolade progress of the specified player")
     Commands(27)=(Cmd="BT_ResetExperience",Params=("None"),Help="Resets everyone experience to 0")
     Commands(28)=(Cmd="BT_ResetCurrency",Params=("None"),Help="Resets everyone's Liandri Credit balance to 0")
     Commands(29)=(Cmd="BT_ResetObjectives",Params=("None"),Help="Resets everyone completed objectives count to 0")

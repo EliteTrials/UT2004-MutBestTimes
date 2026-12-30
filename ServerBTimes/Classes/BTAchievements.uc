@@ -495,7 +495,7 @@ final function ProgressMapTierCompletion(MutBestTimes BT, int playerIndex, int m
     local name achievementType;
     local int tierGroup;
 
-    tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+    tierGroup = GetMapTierAchievementGroup(BT.RDat.EffectiveTier(mapIndex));
     switch (tierGroup) {
         case 0: achievementType = 'FinishTier0To3'; break;
         case 1: achievementType = 'FinishTier4To6'; break;
@@ -517,10 +517,13 @@ final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTier
 
     AchievementProgressByPlayer.Length = 0;
     AchievementProgressByPlayer.Length = BT.PDat.Player.Length;
+    if (AchievementProgressByPlayer.Length == 0) {
+        return;
+    }
 
     for (mapIndex = 0; mapIndex < BT.RDat.Rec.Length; ++mapIndex) {
         if (bMapTiers) {
-            tierGroup = GetMapTierAchievementGroup(BT.RDat.Rec[mapIndex].MapTier);
+            tierGroup = GetMapTierAchievementGroup(BT.RDat.EffectiveTier(mapIndex));
         } else {
             tierGroup = -1;
         }
@@ -531,6 +534,10 @@ final function PrepareAchievementProgressBackfill(MutBestTimes BT, bool bMapTier
 
         for (recordIndex = 0; recordIndex < BT.RDat.Rec[mapIndex].PSRL.Length; ++recordIndex) {
             playerIndex = BT.RDat.Rec[mapIndex].PSRL[recordIndex].PLs - 1;
+            // Older or partially restored records may have no matching player.
+            if (playerIndex < 0 || playerIndex >= AchievementProgressByPlayer.Length) {
+                continue;
+            }
             switch (tierGroup) {
                 case 0: ++AchievementProgressByPlayer[playerIndex].Tier0To3; break;
                 case 1: ++AchievementProgressByPlayer[playerIndex].Tier4To6; break;
@@ -553,7 +560,7 @@ final function BackfillMapTierProgress(MutBestTimes BT, int firstPlayer, int pla
 {
     local int playerIndex, endPlayer;
 
-    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    endPlayer = Min(firstPlayer + playerCount, Min(BT.PDat.Player.Length, AchievementProgressByPlayer.Length));
     for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         BackfillMapTierMilestone(BT, playerIndex, 'map_tier_0_3', AchievementProgressByPlayer[playerIndex].Tier0To3);
         BackfillMapTierMilestone(BT, playerIndex, 'map_tier_4_6', AchievementProgressByPlayer[playerIndex].Tier4To6);
@@ -570,7 +577,7 @@ final function BackfillDistinctMapRecordProgress(MutBestTimes BT, int firstPlaye
 {
     local int playerIndex, endPlayer;
 
-    endPlayer = Min(firstPlayer + playerCount, BT.PDat.Player.Length);
+    endPlayer = Min(firstPlayer + playerCount, Min(BT.PDat.Player.Length, AchievementProgressByPlayer.Length));
     for (playerIndex = firstPlayer; playerIndex < endPlayer; ++playerIndex) {
         BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_6', AchievementProgressByPlayer[playerIndex].AllMapRecords);
         BackfillDistinctMapRecordMilestone(BT, playerIndex, 'records_7', AchievementProgressByPlayer[playerIndex].RegularMapRecords);
@@ -744,7 +751,7 @@ defaultproperties
     Achievements(59)=(Title="Good Enough",ID=medal_bronze,CatID="cat_medals_rankings",Description="Earn a Bronze record medal",Points=2,EffectColor=(R=191,G=128,B=65,A=255))
     Achievements(60)=(Title="Temporarily Second Best",ID=medal_silver,CatID="cat_medals_rankings",Description="Earn a Silver record medal",Points=2,EffectColor=(R=192,G=216,B=236,A=255))
     Achievements(61)=(Title="Gold Digger",ID=medal_gold,CatID="cat_medals_rankings",Description="Earn a Gold record medal",Points=3,EffectColor=(R=242,G=185,B=55,A=255))
-    Achievements(62)=(Title="Unpaid Tester",ID=medal_dev,CatID="cat_medals_rankings",Description="Earn a Dev record medal",Points=5,EffectColor=(R=220,G=78,B=238,A=255))
+    Achievements(62)=(Title="Architect's Rival",ID=medal_architect,CatID="cat_medals_rankings",Description="Earn an Architect record medal",Points=5,EffectColor=(R=220,G=78,B=238,A=255))
     Achievements(63)=(Title="Fastest on the Grid",ID=medal_star,CatID="cat_medals_rankings",Description="Set or tie the fastest time on a ranked map",Points=5,EffectColor=(R=255,G=209,B=104,A=255),EffectType=TET_Shine)
 
     Achievements(64)=(Title="I Can Stop Anytime",ID=medals_5,CatID="cat_medals_rankings",Type=MedalsEarned,Count=1000,Description="Earn 1,000 record medals",Points=20,EffectColor=(R=255,G=221,B=69,A=255),EffectType=TET_Pulse)

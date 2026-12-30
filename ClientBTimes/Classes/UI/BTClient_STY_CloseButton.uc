@@ -16,7 +16,8 @@ function bool DrawCloseButton(Canvas C, eMenuState MenuState, float left, float 
             fillColor = C.MakeColor(80, 88, 94, 128);
             break;
         default:
-            return true;
+            fillColor = C.MakeColor(11, 33, 48, 255);
+            break;
     }
 
     oldStyle = C.Style;

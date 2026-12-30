@@ -5,26 +5,65 @@ var private HttpSock Sock;
 var private BTHttpsBridge HttpsBridge;
 var private int HttpsHandle;
 var private string Body, Reply;
-var private bool bBusy, bHasReply;
+var private bool bBusy, bHasReply, bIdentity;
 var private float StartedAt;
 var private byte Attempts;
 
-final function Begin(string recordBody)
+var private int BatchSize;
+delegate OnBatchAccepted();
+delegate OnPullResponse(int status);
+delegate OnChanges(string response);
+delegate OnWrite(int status, string response);
+
+final function Begin(string recordBody, optional int rows)
 {
+    BatchSize = rows;
     Body = recordBody;
-    SetTimer(1.0, true);
+    SetTimer(0.25, true);
     Send();
+}
+
+final function BeginIdentity(string identityBody)
+{
+    bIdentity = true;
+    Begin(identityBody, -2);
+}
+
+// Pass each map pattern to the local native client only. Never persist paths in
+// the record outbox or include them in the POST. Older bridges reject local URLs.
+private final function SetMapPaths()
+{
+    local array<string> paths;
+    local string encoded;
+    local int i;
+
+    HttpsBridge.BeginRequest("local:map-path", "", "");
+    Split(Level.ConsoleCommand("get Core.System Paths"), "\"", paths);
+    for (i = 0; i < paths.Length; ++i)
+    {
+        if (!(Right(paths[i], 5) ~= "*.ut2"))
+            continue;
+        encoded = class'BTOnlineService'.static.EncodeField(paths[i], 2048);
+        if (Len(encoded) <= 2048)
+            HttpsBridge.BeginRequest("local:map-path", encoded, "");
+    }
 }
 
 private final function Send()
 {
-    if (!class'BTDiscordAuth'.static.IsConfigured())
+    local string endpoint;
+
+    if (!class'BTOnlineService'.static.IsConfigured())
     {
         Destroy();
         return;
     }
 
-    if (class'BTDiscordAuth'.default.bUseNativeHttps)
+    endpoint = "/record";
+    if (bIdentity)
+        endpoint = "/identity";
+
+    if (class'BTOnlineService'.static.UseNativeHttps())
     {
         if (HttpsBridge == none)
             HttpsBridge = class'BTHttpsBridge'.static.Create();
@@ -40,8 +79,10 @@ private final function Send()
         bHasReply = false;
         StartedAt = Level.TimeSeconds;
         ++Attempts;
-        HttpsHandle = HttpsBridge.BeginRequest(class'BTDiscordAuth'.default.Host $ "/record",
-            Body, class'BTDiscordAuth'.default.ApiKey);
+        if (!bIdentity && InStr(Body, "kind=map_version&") == 0)
+            SetMapPaths();
+        HttpsHandle = HttpsBridge.BeginRequest(class'BTOnlineService'.static.GetHost() $ endpoint,
+            Body, class'BTOnlineService'.static.GetApiKey());
         if (HttpsHandle == 0)
             Retry();
         return;
@@ -69,7 +110,7 @@ private final function Send()
     Sock.OnConnectionTimeout = OnConnectError;
     Sock.OnResolveFailed = OnResolveFailed;
     Sock.OnResponseBody = OnResponseBody;
-    Sock.AddHeader("Authorization", "Bearer " $ class'BTDiscordAuth'.default.ApiKey);
+    Sock.AddHeader("Authorization", "Bearer " $ class'BTOnlineService'.static.GetApiKey());
 
     bBusy = true;
     bHasReply = false;
@@ -77,7 +118,7 @@ private final function Send()
     StartedAt = Level.TimeSeconds;
     ++Attempts;
 
-    if (!Sock.Post(class'BTDiscordAuth'.default.Host $ "/record", Body))
+    if (!Sock.Post(class'BTOnlineService'.static.GetHost() $ endpoint, Body))
         Retry();
 }
 
@@ -94,25 +135,43 @@ function bool OnResponseBody(HttpSock sender, string line)
 
 function OnComplete(HttpSock sender)
 {
+    local string result;
+
     if (!bBusy || sender != Sock)
         return;
 
+    if (bHasReply)
+        result = Reply;
+    else
+        result = class'BTActivateKey'.static.FixReturnData(sender);
+    CompleteRequest(sender.LastStatus, result);
+}
+
+private final function CompleteRequest(int status, string response)
+{
     bBusy = false;
-    if ((sender.LastStatus == 200 || sender.LastStatus == 202)
-        && (Reply == "queued" || Reply == "duplicate" || Reply == "skipped"))
+    if (BatchSize == -1)
+        OnPullResponse(status);
+    if (status == 408 || status == 429)
     {
-        Destroy();
+        Retry();
         return;
     }
-
-    if (sender.LastStatus >= 500 || sender.LastStatus == 0)
-        Retry();
-    else
+    if (BatchSize == -2 && status > 0 && status < 500)
+        OnWrite(status, response);
+    else if (BatchSize == -1 && status == 200)
+        OnChanges(response);
+    else if (BatchSize > 0 && status == 200 && response == ("synced|" $ BatchSize))
+        OnBatchAccepted();
+    else if (status >= 500 || status == 0)
     {
-        Log("Discord record notification rejected: HTTP " $ sender.LastStatus, 'DiscordRecords');
-
-        Destroy();
+        Retry();
+        return;
     }
+    else if (BatchSize > 0 || (status != 200 && status != 202)
+        || (response != "stored" && response != "queued" && response != "duplicate" && response != "skipped"))
+        Log("Record request rejected or unexpected acknowledgement. HTTP " $ status, 'BTRecords');
+    Destroy();
 }
 
 private final function Retry()
@@ -122,7 +181,7 @@ private final function Retry()
     StartedAt = Level.TimeSeconds;
     if (Attempts >= 3)
     {
-        Log("Could not queue a Discord record notification. Check the Trials relay.", 'DiscordRecords');
+        Log("Trials record request failed after three attempts.", 'DiscordRecords');
         Destroy();
     }
 }
@@ -146,28 +205,20 @@ function OnResolveFailed(HttpSock sender, string hostname)
 
 event Timer()
 {
-    local string reply, body;
+    local string responseReply, responseBody;
     local int status;
 
     if (HttpsHandle != 0 && HttpsBridge != none)
     {
-        reply = HttpsBridge.PollRequest(HttpsHandle);
-        if (reply != "pending")
+        responseReply = HttpsBridge.PollRequest(HttpsHandle);
+        if (responseReply != "pending")
         {
             HttpsHandle = 0;
             bBusy = false;
-            if (!class'BTHttpsBridge'.static.DecodeReply(reply, status, body))
-                Retry();
-            else if ((status == 200 || status == 202)
-                && (body == "queued" || body == "duplicate" || body == "skipped"))
-                Destroy();
-            else if (status >= 500)
+            if (!class'BTHttpsBridge'.static.DecodeReply(responseReply, status, responseBody))
                 Retry();
             else
-            {
-                Log("Discord record notification rejected: HTTP " $ status, 'DiscordRecords');
-                Destroy();
-            }
+                CompleteRequest(status, responseBody);
             return;
         }
     }

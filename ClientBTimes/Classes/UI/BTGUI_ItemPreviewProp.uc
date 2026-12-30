@@ -3,6 +3,12 @@ class BTGUI_ItemPreviewProp extends Actor;
 
 final function bool SetupVisual(class<Actor> source)
 {
+    // Hidden sprites are editor markers, often used by effect managers. They
+    // should never be drawn as the equipped item's visual in the preview.
+    if (source.default.DrawType == DT_Sprite && source.default.bHidden) {
+        return false;
+    }
+
     if (source.default.DrawType == DT_StaticMesh && source.default.StaticMesh != none) {
         SetStaticMesh(source.default.StaticMesh);
         SetDrawType(DT_StaticMesh);

@@ -4,18 +4,54 @@ class BTRecordsDataManager extends BTDataManagerBase;
 var private BTServer_RecordsData RDat;
 var private MutBestTimes BT;
 
+final function bool TryLoad(string suffix)
+{
+    DataFileName = default.DataFileName $ suffix;
+    RDat = Level.Game.LoadDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
+    if (RDat == none) {
+        if (!PackageExists(Level.Game, DataFileName)) {
+            return true;
+        }
+        Warn("Cannot read existing package" @ DataFileName);
+        return false;
+    }
+    if (!RDat.IsCompatible()) {
+        Warn("Incompatible package" @ DataFileName @ "version" @ RDat.DataVersion @ "signature" @ RDat.SavedSignature);
+        return false;
+    }
+    return true;
+}
+
 final function BTServer_RecordsData Init()
 {
     BT = MutBestTimes(Owner);
-    RDat = Level.Game.LoadDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
-    if( RDat == none )
-    {
-        RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', DataFileName, DataFileName );
+    if (RDat == none) {
+        RDat = Level.Game.CreateDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
     }
     if (RDat.Init(BT)) {
         MarkDirty();
     }
     return RDat;
+}
+
+event Timer()
+{
+    FlushRecords(false);
+}
+
+final function bool FlushRecords(bool drainGhosts)
+{
+    SetTimer(0, false);
+    if (drainGhosts && BT.GhostManager != none && BT.GhostManager.Saver != none)
+        BT.GhostManager.Saver.FlushSaveQueue();
+
+    // Record slots refer to player IDs. Persist new players first.
+    if (BT.SavePlayers() && BT.SaveRecords())
+        return true;
+
+    Warn("Failed to persist Trials players or records. Retrying in 30 seconds.");
+    SetTimer(30.0, false);
+    return false;
 }
 
 final function GetTopPlayerGuids(int mapIndex, out array<string> outPlayerGuids)

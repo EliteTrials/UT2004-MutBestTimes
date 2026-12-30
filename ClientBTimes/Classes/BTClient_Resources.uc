@@ -23,8 +23,13 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=TrialActionButton file="Resources/TrialActionButton.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TimerBackdropGradient file="Resources/TimerBackdropGradient.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=ButtonFade file="Resources/ButtonFade.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=BlackRoundedBackground file="Resources/BlackRoundedBackground.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=BlackRoundedBackgroundBorder file="Resources/BlackRoundedBackgroundBorder.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TabButtonFade file="Resources/TabButtonFade.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TabButtonFadeInverted file="Resources/TabButtonFadeInverted.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=BentoFeaturedGradient file="Resources/BentoFeaturedGradient.tga" mips=off LODSet=5 ALPHA=1
+#exec texture import name=BentoFeaturedGradientHover file="Resources/BentoFeaturedGradientHover.tga" mips=off LODSet=5 ALPHA=1
+#exec texture import name=VerticalTabGradient file="Resources/VerticalTabGradient.tga" mips=off LODSet=5 ALPHA=1
 #exec texture import name=HUDBackgroundGradientTintable file="Resources/HUDBackgroundGradientTintable.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierRatingIcon file="Resources/DossierRatingIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=DossierExperienceIcon file="Resources/DossierExperienceIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -43,7 +48,8 @@ class BTClient_Resources extends Engine.Resource;
 #exec texture import name=MedalBronze file="Resources/MedalBronze.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalSilver file="Resources/MedalSilver.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalGold file="Resources/MedalGold.tga" mips=off DXT=5 LODSet=5 ALPHA=1
-#exec texture import name=MedalDev file="Resources/MedalDev.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalArchitect file="Resources/MedalArchitect.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=MedalTAS file="Resources/MedalTAS.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=MedalGleamSweep file="Resources/MedalGleamSweep.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=TopRecordIcon file="Resources/TopRecordIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 #exec texture import name=AchievementCategoryTrials file="Resources/AchievementCategoryTrials.tga" mips=off DXT=5 LODSet=5 ALPHA=1
@@ -415,7 +421,7 @@ defaultproperties
     MedalIcons(4)=Texture'MedalBronze'
     MedalIcons(5)=Texture'MedalSilver'
     MedalIcons(6)=Texture'MedalGold'
-    MedalIcons(7)=Texture'MedalDev'
+    MedalIcons(7)=Texture'MedalArchitect'
 
     begin object name=oMedalGleamPanner class=TexPannerTriggered
         PanDirection=(Yaw=32768)
@@ -462,8 +468,8 @@ defaultproperties
         SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
     end object
     begin object name=oMedalGleamDev class=Shader
-        Diffuse=Texture'MedalDev'
-        Opacity=Texture'MedalDev'
+        Diffuse=Texture'MedalArchitect'
+        Opacity=Texture'MedalArchitect'
         SelfIllumination=TexPannerTriggered'oMedalGleamPanner'
         SelfIlluminationMask=TexPannerTriggered'oMedalGleamPanner'
     end object

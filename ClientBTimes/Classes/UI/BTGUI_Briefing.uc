@@ -13,7 +13,7 @@ enum EBriefingAction
     BA_VoteMap
 };
 
-var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame, ChallengeFrame;
+var private automated BTGUI_SectionPanel RecapFrame, ServerFrame, TrophyFrame, WeeklyFrame;
 var private automated BTGUI_SectionPanel CurrentTrialFrame;
 var private automated GUIScrollTextBox RecapText, ServerText;
 var private automated GUIButton LinkButton, WeeklyActionButton, WeeklyRecordsButton, TrophyActionButton, CollectionButton;
@@ -23,7 +23,7 @@ var private automated BTGUI_PersonalGhostToggle CurrentTrialRaceCheck;
 var private automated BTGUI_LevelItemsListBox TrophyList;
 var private automated GUIImage WeeklyPreview, CurrentTrialPreview;
 var private automated BTGUI_OutlineActionIcon MedalTargetActionIcon;
-var private automated GUILabel WelcomeLabel, PreviewStatus, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
+var private automated GUILabel WelcomeLabel, WeeklyTitle, WeeklyAuthor, CurrentTrialPreviewStatus;
 var private string WeeklyPersonalBestValue;
 var private automated GUIImage RecapMetrics;
 var private automated BTGUI_StatCard RankRecapCard, RatingRecapCard, MedalsRecapCard;
@@ -239,7 +239,8 @@ private function bool RequestBriefing(Canvas C)
     }
     if (WeeklyPersonalBest.bVisible) {
         FitPersonalBestCaption(C, WeeklyPersonalBest,
-            class'BTStaticUtils'.default.PersonalBestLabel @ WeeklyPersonalBestValue);
+            class'BTStaticUtils'.default.PersonalBestColor $
+            class'BTStaticUtils'.default.PersonalBestLabel $ " " $ WeeklyPersonalBestValue);
     }
     UpdateDailyTrophyCountdown(C);
     return false;
@@ -343,10 +344,12 @@ private function string FormatDailyTrophyCountdown(int remaining)
 
 private function LayoutBriefing(Canvas C)
 {
-    local float panelWidth, panelHeight, inset, insetX, insetY, gapX, gapY, headerHeight;
+    local float panelWidth, panelHeight, inset, insetX, insetY, contentInset, contentInsetX, contentInsetY;
+    local float gapX, gapY, headerHeight;
     local float frameLeft, frameTop, bottom, leftWidth, rightX, rightWidth;
     local float summaryHeight, serverHeight, bodyTop, actionHeight, labelHeight, medalTargetWidth, layoutScale;
-    local float textTop, textBottom, challengeHeight, metricHeight, metricTop, contentRowHeight, welcomeWidth;
+    local float textTop, textBottom, weeklyWidth, metricHeight, metricTop, contentRowHeight, welcomeWidth;
+    local float serverTextHeight;
     local float cardWidth, cardGap, cardLeft;
     local bool bShowWelcome, bShowServerFrame;
 
@@ -357,134 +360,136 @@ private function LayoutBriefing(Canvas C)
     }
 
     layoutScale = FClamp(panelHeight/420.0, 0.76, 1.0);
-    inset = FClamp(panelWidth*0.012, 8.0, 16.0)*layoutScale;
+    inset = 6.0;
     insetX = inset/panelWidth;
     insetY = inset/panelHeight;
-    gapX = FClamp(inset*0.75, 4.0, 12.0)/panelWidth;
-    gapY = gapX*panelWidth/panelHeight;
+    contentInset = 7.0; // 1px section border plus 6px content padding.
+    contentInsetX = contentInset/panelWidth;
+    contentInsetY = contentInset/panelHeight;
+    gapX = 6.0/panelWidth;
+    gapY = 6.0/panelHeight;
     headerHeight = RecapFrame.HeaderHeight/panelHeight;
     actionHeight = FClamp(panelHeight*0.038, 26.0, 40.0)*layoutScale/panelHeight;
     labelHeight = FClamp(panelHeight*0.035, 21.0, 32.0)*layoutScale/panelHeight;
     frameLeft = insetX;
     frameTop = insetY;
-    bottom = 1.0 - insetY;
+    bottom = 1.0 - contentInsetY;
     leftWidth = (1.0 - 2.0*insetX - gapX)*0.56;
     rightX = frameLeft + leftWidth + gapX;
     if (!bArrivalPresentation) {
         frameLeft = 0.0;
         frameTop = TrialTabFrameTop;
-        bottom = TrialTabFrameBottom;
+        bottom = 1.0 - contentInsetY;
         leftWidth = TrialTabListWidth;
         rightX = TrialTabDetailsLeft;
     }
     rightWidth = 1.0 - frameLeft - rightX;
+    if (bArrivalPresentation) {
+        frameLeft = 0.0;
+        leftWidth = (1.0 - gapX)*0.56;
+        rightX = frameLeft + leftWidth + gapX;
+        rightWidth = 1.0 - rightX;
+    }
     bShowWelcome = WelcomeText != "" || WelcomeLabel.Caption != "";
-    bShowServerFrame = bHasServerContent || bShowWelcome || MedalTargetButton.bVisible;
+    bShowServerFrame = bHasServerContent || bShowWelcome;
     WelcomeLabel.SetVisibility(bShowWelcome);
-    metricHeight = GetRecapMetricsHeight(C, (rightWidth - 2.0*insetX)*panelWidth)/panelHeight;
+    metricHeight = GetRecapMetricsHeight(C, (rightWidth - 2.0*contentInsetX)*panelWidth)/panelHeight;
     summaryHeight = FMax(FClamp(panelHeight*0.23, 150.0, 184.0)*layoutScale/panelHeight,
-        headerHeight + 2.0*insetY + metricHeight + gapY
+        headerHeight + 2.0*contentInsetY + metricHeight + gapY
         + FMax(30.0*layoutScale, RecapLineHeight + 4.0)/panelHeight);
     summaryHeight = FMin(0.65, summaryHeight);
-    serverHeight = summaryHeight;
-    if (layoutScale < 1.0) {
-        serverHeight = FClamp(panelHeight*0.30, 78.0, 126.0)/panelHeight;
+    if (MedalTargetButton.bVisible) {
+        summaryHeight = FMax(summaryHeight, headerHeight + 2.0*contentInsetY + metricHeight
+            + 2.0*gapY + FMax(30.0*layoutScale, RecapLineHeight + 4.0)/panelHeight + actionHeight);
+    }
+    if (bHasWeeklyTrial) {
+        weeklyWidth = (leftWidth - gapX)*0.58;
+        leftWidth -= weeklyWidth + gapX;
     }
     contentRowHeight = 0.0;
     if (bShowWelcome) {
         contentRowHeight = labelHeight;
     }
-    if (MedalTargetButton.bVisible) {
-        contentRowHeight = FMax(contentRowHeight, actionHeight);
+    serverTextHeight = FMax(36.0*layoutScale, 2.0*labelHeight)/panelHeight;
+    serverHeight = headerHeight + 2.0*contentInsetY + contentRowHeight;
+    if (contentRowHeight > 0.0 && bHasServerContent) {
+        serverHeight += gapY;
     }
-    if (contentRowHeight > 0.0) {
-        serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
-            + contentRowHeight + gapY + 36.0/panelHeight);
+    if (bHasServerContent) {
+        serverHeight += serverTextHeight;
     }
     if (LinkButton.bVisible) {
-        if (contentRowHeight > 0.0) {
-            serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
-                + contentRowHeight + 2.0*gapY + actionHeight + 42.0/panelHeight);
-        } else {
-            serverHeight = FMax(serverHeight, headerHeight + 2.0*insetY
-                + actionHeight + gapY + 42.0/panelHeight);
+        if (contentRowHeight > 0.0 || bHasServerContent) {
+            serverHeight += gapY;
         }
+        serverHeight += actionHeight;
     }
     summaryHeight = FMax(summaryHeight, serverHeight);
+    if (bHasWeeklyTrial) {
+        serverHeight = summaryHeight;
+    }
     bodyTop = frameTop + summaryHeight + gapY;
 
     RecapFrame.SetPosition(rightX, frameTop, rightWidth, summaryHeight);
-    textTop = frameTop + insetY + headerHeight;
-    textBottom = RecapFrame.WinTop + summaryHeight - insetY;
+    textTop = frameTop + contentInsetY + headerHeight;
+    textBottom = RecapFrame.WinTop + summaryHeight - contentInsetY;
     metricTop = textTop;
-    RecapMetrics.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX, metricHeight);
+    RecapMetrics.SetPosition(rightX + contentInsetX, metricTop, rightWidth - 2.0*contentInsetX, metricHeight);
     cardGap = 6.0/panelWidth;
-    cardLeft = rightX + insetX;
-    cardWidth = (rightWidth - 2.0*insetX - 2.0*cardGap)/3.0;
+    cardLeft = rightX + contentInsetX;
+    cardWidth = (rightWidth - 2.0*contentInsetX - 2.0*cardGap)/3.0;
     LayoutRecapCard(RankRecapCard, cardLeft, metricTop, cardWidth, metricHeight);
     LayoutRecapCard(RatingRecapCard, cardLeft + cardWidth + cardGap, metricTop, cardWidth, metricHeight);
     LayoutRecapCard(MedalsRecapCard, cardLeft + 2.0*(cardWidth + cardGap), metricTop, cardWidth, metricHeight);
     metricTop += metricHeight + gapY;
-    RecapText.SetPosition(rightX + insetX, metricTop, rightWidth - 2.0*insetX,
+    if (MedalTargetButton.bVisible) {
+        medalTargetWidth = FMin(rightWidth - 2.0*contentInsetX, 300.0/panelWidth);
+        MedalTargetButton.SetPosition(rightX + rightWidth - contentInsetX - medalTargetWidth,
+            frameTop + summaryHeight - contentInsetY - actionHeight, medalTargetWidth, actionHeight);
+        textBottom -= actionHeight + gapY;
+    }
+    RecapText.SetPosition(rightX + contentInsetX, metricTop, rightWidth - 2.0*contentInsetX,
         FMax(0.0, textBottom - metricTop));
 
     ServerFrame.SetVisibility(bShowServerFrame);
     ServerText.SetVisibility(bHasServerContent);
     if (bShowServerFrame) {
         ServerFrame.SetPosition(frameLeft, frameTop, leftWidth, serverHeight);
-        textTop = frameTop + insetY + headerHeight;
-        medalTargetWidth = 0.0;
-        if (MedalTargetButton.bVisible) {
-            medalTargetWidth = FMin(leftWidth - 2.0*insetX, 300.0/panelWidth);
-        }
-        welcomeWidth = leftWidth - 2.0*insetX - medalTargetWidth;
-        if (MedalTargetButton.bVisible && bShowWelcome) {
-            welcomeWidth -= gapX;
-        }
+        textTop = frameTop + contentInsetY + headerHeight;
+        welcomeWidth = leftWidth - 2.0*contentInsetX;
         if (bShowWelcome) {
-            WelcomeLabel.SetPosition(frameLeft + insetX, textTop, welcomeWidth, labelHeight);
-        }
-        if (MedalTargetButton.bVisible) {
-            MedalTargetButton.SetPosition(frameLeft + leftWidth - insetX - medalTargetWidth,
-                textTop, medalTargetWidth, actionHeight);
+            WelcomeLabel.SetPosition(frameLeft + contentInsetX, textTop, welcomeWidth, labelHeight);
         }
         if (contentRowHeight > 0.0) {
             textTop += contentRowHeight + gapY;
         }
-        textBottom = frameTop + serverHeight - insetY;
+        textBottom = frameTop + serverHeight - contentInsetY;
         if (LinkButton.bVisible) {
             textBottom -= actionHeight;
-            LinkButton.SetPosition(frameLeft + insetX, textBottom,
-                FMin(leftWidth - 2.0*insetX, 200.0/panelWidth), actionHeight);
+            LinkButton.SetPosition(frameLeft + contentInsetX, textBottom,
+                FMin(leftWidth - 2.0*contentInsetX, 200.0/panelWidth), actionHeight);
             textBottom -= gapY;
         }
         if (bHasServerContent) {
-            ServerText.SetPosition(frameLeft + insetX, textTop,
-                leftWidth - 2.0*insetX, FMax(0.0, textBottom - textTop));
+            ServerText.SetPosition(frameLeft + contentInsetX, textTop,
+                leftWidth - 2.0*contentInsetX, FMax(0.0, textBottom - textTop));
         }
     }
-
-    textTop = frameTop;
-    if (bShowServerFrame) {
-        textTop += serverHeight + gapY;
-    }
-    TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
-    LayoutTrophies(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
 
     if (bHasWeeklyTrial) {
-        challengeHeight = FMax((bottom - bodyTop)*0.32,
-            headerHeight + 2.0*insetY + gapY + actionHeight + 2.0*labelHeight);
-        if (WeeklyActionFeedback.bVisible) {
-            challengeHeight += 1.5*labelHeight;
-        }
-        challengeHeight = FMin((bottom - bodyTop)*0.62, challengeHeight);
-        WeeklyFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop - challengeHeight - gapY);
-        ChallengeFrame.SetPosition(rightX, bottom - challengeHeight, rightWidth, challengeHeight);
-        LayoutWeeklyTrial(insetX, insetY, gapX, gapY, labelHeight, actionHeight);
+        TrophyFrame.SetPosition(frameLeft, bodyTop, rightX - gapX - frameLeft, bottom - bodyTop);
+        WeeklyFrame.SetPosition(rightX - gapX - weeklyWidth, frameTop, weeklyWidth, summaryHeight);
+        LayoutWeeklyTrial(contentInsetX, contentInsetY, gapX, gapY, labelHeight, actionHeight);
     } else {
-        CurrentTrialFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop);
-        LayoutCurrentTrial(panelWidth, panelHeight, inset, gapX, gapY, labelHeight, actionHeight);
+        textTop = frameTop;
+        if (bShowServerFrame) {
+            textTop += serverHeight + gapY;
+        }
+        TrophyFrame.SetPosition(frameLeft, textTop, leftWidth, bottom - textTop);
     }
+    CurrentTrialFrame.SetPosition(rightX, bodyTop, rightWidth, bottom - bodyTop);
+    LayoutCurrentTrial(panelWidth, panelHeight, contentInset, gapX, gapY, labelHeight, actionHeight);
+    LayoutTrophies(panelWidth, panelHeight, contentInset, gapX, gapY, labelHeight, actionHeight);
 }
 
 private function LayoutRecapCard(BTGUI_StatCard card, float x, float y, float width, float height)
@@ -551,6 +556,13 @@ private function LayoutWeeklyTrial(
     x = WeeklyFrame.WinLeft + insetX;
     width = WeeklyFrame.WinWidth - 2.0*insetX;
     y = WeeklyFrame.WinTop + insetY + WeeklyFrame.HeaderHeight/ActualHeight();
+    actionTop = WeeklyFrame.WinTop + WeeklyFrame.WinHeight - insetY - actionHeight;
+    height = labelHeight * (1 + int(WeeklyAuthor.bVisible));
+    if (WeeklyPreview.bVisible) {
+        WeeklyPreview.SetPosition(x, y, height*1.5*ActualHeight()/ActualWidth(), height);
+        x += WeeklyPreview.WinWidth + gapX;
+        width -= WeeklyPreview.WinWidth + gapX;
+    }
     WeeklyTitle.SetPosition(x, y, width, labelHeight);
     y += labelHeight;
     if (WeeklyAuthor.bVisible) {
@@ -558,12 +570,8 @@ private function LayoutWeeklyTrial(
         y += labelHeight;
     }
     y += gapY;
-    height = FMax(0.0, WeeklyFrame.WinTop + WeeklyFrame.WinHeight - insetY - y);
-    WeeklyPreview.SetPosition(x, y, width, height);
-    PreviewStatus.SetPosition(x, y, width, height);
-
-    y = ChallengeFrame.WinTop + insetY + ChallengeFrame.HeaderHeight/ActualHeight();
-    actionTop = ChallengeFrame.WinTop + ChallengeFrame.WinHeight - insetY - actionHeight;
+    x = WeeklyFrame.WinLeft + insetX;
+    width = WeeklyFrame.WinWidth - 2.0*insetX;
     statsBottom = actionTop - gapY;
     if (WeeklyActionFeedback.bVisible) {
         statsBottom -= 1.5*labelHeight;
@@ -573,6 +581,8 @@ private function LayoutWeeklyTrial(
     WeeklyPersonalBest.SetPosition(x, y, width*0.66, rowHeight);
     WeeklyRank.SetPosition(x + width*0.66, y, width*0.34, rowHeight);
     WeeklyTarget.SetPosition(x, y + rowHeight, width, rowHeight);
+    x = WeeklyFrame.WinLeft + insetX;
+    width = WeeklyFrame.WinWidth - 2.0*insetX;
     buttonWidth = (width - gapX)*0.5;
     WeeklyActionButton.SetPosition(x, actionTop, buttonWidth, actionHeight);
     WeeklyRecordsButton.SetPosition(x + buttonWidth + gapX, actionTop, buttonWidth, actionHeight);
@@ -721,11 +731,14 @@ private function bool DrawRecapMetrics(Canvas C)
     C.Font = menuFont.GetFont(Controller.ResX);
     C.Style = 1;
     DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue,
-        RecapRankDelta, RecapRankChange, true, none, RecapRankPercent != "", "TOP", RecapRankPercent);
+        RecapRankDelta, RecapRankChange, true, none, RecapRankPercent != "", "TOP", RecapRankPercent,
+        RankRecapCard.IsInBounds());
     DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue,
-        RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon');
+        RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon', false, "", "",
+        RatingRecapCard.IsInBounds());
     DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue,
-        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon, true);
+        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon,
+        true, "", "", MedalsRecapCard.IsInBounds());
     C.Font = oldFont;
     C.DrawColor = oldColor;
     C.Style = oldStyle;
@@ -746,21 +759,22 @@ private function DrawRecapMetric(
     optional Material Icon,
     optional bool bForceWrapValue,
     optional string rightLabel,
-    optional string rightValue)
+    optional string rightValue,
+    optional bool bHovered)
 {
     local float changeWidth, labelWidth, valueTextWidth, textHeight;
     local float inset, labelY, valueY, changeY, valueWidth, contentWidth, valueRight;
     local float valueX, labelAvailable, rightPanelWidth, rightPanelX, rightTextWidth;
     local bool bWrapValue;
 
-    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, x, y, width, height, Icon);
+    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, x, y, width, height, Icon,
+        bStanding || label == "Rating", bHovered);
     inset = 10.0;
     if (rightValue != "") {
         rightPanelWidth = FMin(58.0, width*0.36);
         rightPanelX = x + width - rightPanelWidth;
-        C.DrawColor = class'BTStaticUtils'.default.StatCardIconBackgroundColor;
-        C.SetPos(rightPanelX, y + 1.0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', rightPanelWidth, height - 2.0, 0, 0, 1, 1);
+        class'BTStaticUtils'.static.DrawCardFill(C, rightPanelX, y, rightPanelWidth, height,
+            class'BTStaticUtils'.default.FeaturedCardIconBackgroundColor, true);
         valueRight = rightPanelX - 10.0;
     }
     contentWidth = FMax(0.0, valueRight - x - inset);
@@ -787,7 +801,10 @@ private function DrawRecapMetric(
             }
         }
 
-        C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+        C.DrawColor = class'BTStaticUtils'.default.LabelColor;
+        if (bStanding) {
+            C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
+        }
         C.SetPos(x + inset, labelY);
         labelAvailable = contentWidth;
         if (rightValue != "") {
@@ -803,7 +820,10 @@ private function DrawRecapMetric(
             C.DrawTextClipped(rightLabel);
         }
 
-        C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+        C.DrawColor = class'BTStaticUtils'.default.ValueColor;
+        if (label == "Rating" || (bStanding && Left(value, 1) != "#")) {
+            C.DrawColor = class'BTStaticUtils'.default.RatingLabelColor;
+        }
         if (bStanding && Left(value, 1) == "#") {
             C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
         }
@@ -846,11 +866,17 @@ private function DrawRecapMetric(
     }
 
     labelAvailable = FMax(0.0, valueX - (x + inset) - 5.0);
-    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    C.DrawColor = class'BTStaticUtils'.default.LabelColor;
+    if (bStanding) {
+        C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
+    }
     C.SetPos(x + inset, labelY);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, labelAvailable));
 
-    C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+    C.DrawColor = class'BTStaticUtils'.default.ValueColor;
+    if (label == "Rating" || (bStanding && Left(value, 1) != "#")) {
+        C.DrawColor = class'BTStaticUtils'.default.RatingLabelColor;
+    }
     if (bStanding && Left(value, 1) == "#") {
         C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
     }
@@ -957,7 +983,7 @@ private function ReceiveBriefing()
         CurrentTrialPreview.Image = FindMapScreenshot(briefing.ImproveLevel);
     }
     CurrentTrialPreviewStatus.Caption = "No screenshot available";
-    CurrentTrialPlayLabel.Caption = Caps(Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Improve", "Play")));
+    CurrentTrialPlayLabel.Caption = Eval(!briefing.bImprove, "Join", Eval(briefing.bHasImproveRecord, "Play and Improve", "Play"));
     CurrentTrialPlayLabel.Style = Controller.GetStyle("BTPrimaryButton", CurrentTrialPlayLabel.FontScale);
     CurrentTrialPlayButton.Style = Controller.GetStyle("BTPrimaryButton", CurrentTrialPlayButton.FontScale);
     PersonalBestLabel.Caption = "Personal Best";
@@ -1024,7 +1050,10 @@ private function ReceiveBriefing()
         WeeklyRecordsButton.EnableMe();
         WeeklyPersonalBestValue = Eval(briefing.WeeklyRank > 0,
             class'BTClient_Interaction'.static.FormatTimeCompact(briefing.PersonalTime), "Not set");
-        WeeklyRank.Caption = Eval(briefing.WeeklyRank > 0, "Rank #" $ briefing.WeeklyRank, "Unranked");
+        WeeklyRank.Caption = Eval(briefing.WeeklyRank > 0,
+            "Map rank " $ class'Canvas'.static.MakeColor(255, 212, 92, 255) $ "#" $
+            briefing.WeeklyRank $ WeeklyRank.TextColor,
+            "Unranked");
         WeeklyTarget.Caption = FormatWeeklyTarget(briefing);
     }
     OnBriefingLoaded(Client);
@@ -1053,7 +1082,7 @@ private function string FormatWeeklyTarget(BTClient_ClientReplication.sTrialBrie
     local string timeText;
 
     if (!briefing.bWeeklyRanked) {
-        return "Medals available once the trial is ranked";
+        return "Medals unlock when ranked";
     }
     if (briefing.WeeklyRank == 1) {
         return ColorMedalName("Gold", WeeklyTarget.TextColor) @ "time held";
@@ -1101,16 +1130,16 @@ private function SetWeeklyLayout(bool bHasWeekly)
     local bool bShowTrialAction;
 
     WeeklyFrame.SetVisibility(bHasWeekly);
-    CurrentTrialFrame.SetVisibility(!bHasWeekly);
-    TrialNameLabel.SetVisibility(!bHasWeekly);
-    PersonalBestLabel.SetVisibility(!bHasWeekly);
-    PersonalBestTimeLabel.SetVisibility(!bHasWeekly);
-    TrialRankLabel.SetVisibility(!bHasWeekly);
-    MedalProgressLabel.SetVisibility(!bHasWeekly);
-    PreviewStatus.SetVisibility(bHasWeekly && WeeklyPreview.Image == none);
-    CurrentTrialPreview.SetVisibility(!bHasWeekly);
-    CurrentTrialPreviewStatus.SetVisibility(!bHasWeekly && CurrentTrialPreview.Image == none);
-    bShowTrialAction = bArrivalPresentation && !bHasWeekly;
+    CurrentTrialFrame.SetVisibility(true);
+    TrialNameLabel.SetVisibility(true);
+    PersonalBestLabel.SetVisibility(true);
+    PersonalBestTimeLabel.SetVisibility(true);
+    TrialRankLabel.SetVisibility(true);
+    MedalProgressLabel.SetVisibility(true);
+
+    CurrentTrialPreview.SetVisibility(true);
+    CurrentTrialPreviewStatus.SetVisibility(CurrentTrialPreview.Image == none);
+    bShowTrialAction = bArrivalPresentation;
     CurrentTrialPlayButton.SetVisibility(bShowTrialAction);
     CurrentTrialPlayLabel.SetVisibility(bShowTrialAction);
     if (bShowTrialAction) {
@@ -1118,17 +1147,17 @@ private function SetWeeklyLayout(bool bHasWeekly)
     } else {
         CurrentTrialPlayButton.DisableMe();
     }
-    WeeklyPreview.SetVisibility(bHasWeekly);
+    WeeklyPreview.SetVisibility(bHasWeekly && WeeklyPreview.Image != none);
     WeeklyTitle.SetVisibility(bHasWeekly);
     WeeklyAuthor.SetVisibility(bHasWeekly && WeeklyAuthor.Caption != "");
-    ChallengeFrame.SetVisibility(bHasWeekly);
+
     WeeklyPersonalBest.SetVisibility(bHasWeekly);
     WeeklyRank.SetVisibility(bHasWeekly);
     WeeklyTarget.SetVisibility(bHasWeekly);
     WeeklyActionButton.SetVisibility(bHasWeekly);
     WeeklyRecordsButton.SetVisibility(bHasWeekly);
-    EarnedMedalStack.SetVisibility(!bHasWeekly && EarnedMedalStack.HasMedals());
-    TargetMedalStack.SetVisibility(!bHasWeekly && TargetMedalStack.HasMedals());
+    EarnedMedalStack.SetVisibility(EarnedMedalStack.HasMedals());
+    TargetMedalStack.SetVisibility(TargetMedalStack.HasMedals());
 }
 
 private function bool PlayCurrentTrial(GUIComponent sender)
@@ -1588,20 +1617,6 @@ defaultproperties
     End Object
     WeeklyFrame=oWeeklyFrame
 
-    Begin Object Class=BTGUI_SectionPanel Name=oChallengeFrame
-        WinLeft=0.568
-        WinTop=0.695
-        WinWidth=0.417
-        WinHeight=0.29
-        bBoundToParent=true
-        bScaleToParent=true
-        Caption="YOUR WEEKLY CHALLENGE"
-        bUseGradient=false
-        bDrawBody=true
-        bVisible=false
-    End Object
-    ChallengeFrame=oChallengeFrame
-
     Begin Object Class=BTGUI_SectionPanel Name=oCurrentTrialFrame
         WinLeft=0.568
         WinTop=0.205
@@ -1874,21 +1889,6 @@ defaultproperties
     End Object
     WeeklyPreview=oWeeklyPreview
 
-    Begin Object Class=GUILabel Name=oPreviewStatus
-        WinLeft=0.582
-        WinTop=0.382
-        WinWidth=0.389
-        WinHeight=0.05
-        bBoundToParent=true
-        bScaleToParent=true
-        TextColor=(R=218,G=231,B=244,A=255)
-        FontScale=FNS_Small
-        bVisible=false
-        TextAlign=TXTA_Center
-        Caption="No screenshot available"
-    End Object
-    PreviewStatus=oPreviewStatus
-
     Begin Object Class=GUILabel Name=oWeeklyTitle
         WinLeft=0.582
         WinTop=0.545
@@ -1920,6 +1920,7 @@ defaultproperties
         bScaleToParent=true
         TextColor=(R=232,G=242,B=250,A=255)
         FontScale=FNS_Small
+        TextFont="UT2SmallFont"
         bVisible=false
     End Object
     WeeklyPersonalBest=oWeeklyPersonalBest
@@ -1930,6 +1931,7 @@ defaultproperties
         TextColor=(R=163,G=190,B=210,A=255)
         TextAlign=TXTA_Right
         FontScale=FNS_Small
+        TextFont="UT2SmallFont"
         bVisible=false
     End Object
     WeeklyRank=oWeeklyRank
@@ -1939,6 +1941,7 @@ defaultproperties
         bScaleToParent=true
         TextColor=(R=250,G=213,B=131,A=255)
         FontScale=FNS_Small
+        TextFont="UT2SmallFont"
         bVisible=false
     End Object
     WeeklyTarget=oWeeklyTarget
@@ -2012,7 +2015,7 @@ defaultproperties
         bBoundToParent=true
         bScaleToParent=true
         StyleName="BTPrimaryButton"
-        FontScale=FNS_Medium
+        FontScale=FNS_Small
         TextAlign=TXTA_Center
         VertAlign=TXTA_Center
         bMultiLine=true

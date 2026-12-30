@@ -382,6 +382,15 @@ final function bool GetDeltaMoveData(out sGhostFrameDataType move)
     return true;
 }
 
+final function bool IsCompatible()
+{
+    if (DataVersion > Version || DataVersion < 0) {
+        Warn("Unsupported ghost version" @ DataVersion @ "in" @ Outer.Name);
+        return false;
+    }
+    return true;
+}
+
 final function bool UpgradeData()
 {
     local int i, health, previousHealth;

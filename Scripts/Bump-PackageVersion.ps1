@@ -30,7 +30,7 @@ try {
             [System.Globalization.CultureInfo]::InvariantCulture
         )
         if ($generationNumber -eq [UInt64]::MaxValue) {
-            throw 'Client package version generation is too large to increment.'
+            throw 'Package version generation is too large to increment.'
         }
         $generation = [string]($generationNumber + 1)
         $letter = 'a'
@@ -56,7 +56,7 @@ try {
     }
 
     [System.IO.File]::WriteAllBytes($VersionFile, $outputBytes)
-    Write-Output ("Client package version {0} -> {1}" -f $currentVersion, $nextVersion)
+    Write-Output ("Package version {0} -> {1}" -f $currentVersion, $nextVersion)
 } catch {
     [System.Console]::Error.WriteLine($_.Exception.Message)
     exit 1

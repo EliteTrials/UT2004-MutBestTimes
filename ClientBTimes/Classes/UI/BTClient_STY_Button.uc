@@ -24,12 +24,13 @@ final function float DrawButtonSurface(
     float width,
     float height,
     bool bDrawUnderline,
-    optional Texture fadeTexture)
+    optional Texture fadeTexture,
+    optional float fillStrength)
 {
     local int stateIndex, hoverStateIndex;
-    local float now, deltaTime, stateIntensity, underlineHeight;
+    local float now, deltaTime, stateIntensity, targetIntensity, underlineHeight;
     local byte oldStyle;
-    local bool bActiveState;
+    local bool bActiveState, bHovered;
     local Color oldColor, fillColor, idleLineColor, activeLineColor, underlineColor;
 
     if (fadeTexture == none) {
@@ -37,16 +38,26 @@ final function float DrawButtonSurface(
     }
 
     stateIndex = int(MenuState);
-    bActiveState = MenuState == MSAT_Watched || MenuState == MSAT_Pressed;
+    bHovered = MenuState != MSAT_Disabled
+        && Controller.MouseX >= left && Controller.MouseX <= left + width
+        && Controller.MouseY >= top && Controller.MouseY <= top + height;
+    bActiveState = MenuState == MSAT_Watched || MenuState == MSAT_Pressed || bHovered;
     now = Controller.ViewportOwner.Actor.Level.TimeSeconds;
     hoverStateIndex = FindButtonHoverState(left, top, width, height);
     deltaTime = FClamp(now - ButtonHoverStates[hoverStateIndex].UpdatedAt, 0.0, 0.1);
     ButtonHoverStates[hoverStateIndex].UpdatedAt = now;
-    if (bActiveState) {
-        ButtonHoverStates[hoverStateIndex].Intensity = FMin(1.0,
+    targetIntensity = 1.0;
+    if (fillStrength > 0.0) {
+        targetIntensity = FClamp(fillStrength, 0.0, 1.0);
+    }
+    if (bActiveState && ButtonHoverStates[hoverStateIndex].Intensity < targetIntensity) {
+        ButtonHoverStates[hoverStateIndex].Intensity = FMin(targetIntensity,
             ButtonHoverStates[hoverStateIndex].Intensity + deltaTime/0.22);
     } else {
-        ButtonHoverStates[hoverStateIndex].Intensity = FMax(0.0,
+        if (!bActiveState) {
+            targetIntensity = 0.0;
+        }
+        ButtonHoverStates[hoverStateIndex].Intensity = FMax(targetIntensity,
             ButtonHoverStates[hoverStateIndex].Intensity - deltaTime/0.18);
     }
     stateIntensity = ButtonHoverStates[hoverStateIndex].Intensity;

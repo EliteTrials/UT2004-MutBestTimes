@@ -14,11 +14,15 @@ var int CheckpointNumber;
 var bool bCheckpointPractice;
 var bool bCheckpointWillRespawn;
 var bool bSpawnedAtCheckpoint;
+var bool bCheckpointRecoveryAvailable;
+var vector CheckpointRecoveryStart;
 
 replication
 {
     reliable if (bNetInitial || bNetDirty)
         bCheckpointHasLocation, CheckpointLivesRemaining, bCheckpointWillRespawn;
+    reliable if (bNetOwner && (bNetInitial || bNetDirty))
+        bCheckpointRecoveryAvailable, CheckpointRecoveryStart;
 
     reliable if (bNetOwner || (Level.ReplicationViewer != none
         && Level.ReplicationViewer != Owner && PlayerController(Owner) != none
@@ -29,7 +33,9 @@ replication
 
 final simulated function bool IsNearCheckpointHistory(Pawn playerPawn)
 {
-    return bCheckpointHistoryEnabled && IsNearCheckpoint(playerPawn);
+    return bCheckpointHistoryEnabled && (IsNearCheckpoint(playerPawn)
+        || (bCheckpointRecoveryAvailable && playerPawn != none && playerPawn.Health > 0
+            && playerPawn.Controller == Owner && VSize(playerPawn.Location - CheckpointRecoveryStart) <= CheckpointHistoryRadius));
 }
 
 final simulated function bool IsNearCheckpoint(Pawn playerPawn)

@@ -11,7 +11,7 @@ enum ERecordMedal
     RM_Bronze,
     RM_Silver,
     RM_Gold,
-    RM_Dev
+    RM_Architect
 };
 
 var private float DisplayWeights[7];
@@ -42,6 +42,16 @@ static final function bool IsLeadingTime(BTServer_RecordsData records, int mapIn
 {
     return records.IsRankedMap(mapIndex)
         && time == records.Rec[mapIndex].PSRL[0].SRT;
+}
+
+// The caller must verify the owner, version and timing context before supplying a target.
+// Architect eligibility is a live display distinction and is never written to record flags.
+static final function byte GetArchitectDisplayMask(float time, float target, bool bHasComparableTarget, bool bIsOwner)
+{
+    if (!bHasComparableTarget || bIsOwner || time <= 0.0 || target <= 0.0 || time >= target) {
+        return 0;
+    }
+    return 0x40; // RM_Architect is the seventh display tier.
 }
 
 static final function byte GetDisplayMask(BTServer_RecordsData records, int mapIndex, int recordIndex)
@@ -227,7 +237,7 @@ private function AwardMedalKindAchievement(int playerIndex, int tierIndex)
         case 3: achievementId = 'medal_bronze'; break;
         case 4: achievementId = 'medal_silver'; break;
         case 5: achievementId = 'medal_gold'; break;
-        case 6: achievementId = 'medal_dev'; break;
+        case 6: achievementId = 'medal_architect'; break;
     }
 
     if (achievementId != '') {
@@ -293,7 +303,7 @@ final function InitializeMedals(optional bool bRecount)
         RecountMedals();
     }
     for (mapIndex = 0; mapIndex < RDat.Rec.Length; ++mapIndex) {
-        if (!RDat.IsRankedMap(mapIndex)) {
+        if (!RDat.HasMedalTargets(mapIndex)) {
             RDat.SetMedalsInitialized(mapIndex, false);
         } else if (RDat.NeedsMedalBackfill(mapIndex)) {
             BackfillMap(mapIndex);
@@ -315,13 +325,25 @@ final function RemoveFromTotal(int playerIndex, int flags)
     UpdateTotals(playerIndex, class'BTServer_RecordsData'.static.GetEarnedMedalMask(flags), -1);
 }
 
+// Import existing awards silently. They are not new local achievements.
+final function bool MergeEarned(int board, int slot, int mask)
+{
+    local int added;
+    added = (mask & 63) & ~class'BTServer_RecordsData'.static.GetEarnedMedalMask(RDat.Rec[board].PSRL[slot].Flags);
+    if (added == 0) return false;
+    RDat.AddRecordMedals(board, slot, added);
+    UpdateTotals(RDat.Rec[board].PSRL[slot].PLs - 1, added, 1);
+    BT.RDatManager.MarkDirty();
+    return true;
+}
+
 final function AwardPersonalBest(int mapIndex, int recordIndex, bool bWasRanked)
 {
-    if (!RDat.IsRankedMap(mapIndex)) {
+    if (!RDat.HasMedalTargets(mapIndex)) {
         return;
     }
 
-    if (!bWasRanked || RDat.NeedsMedalBackfill(mapIndex)) {
+    if ((!RDat.bGroupTargets && !bWasRanked) || RDat.NeedsMedalBackfill(mapIndex)) {
         BackfillMap(mapIndex, recordIndex, !bWasRanked);
         return;
     }
@@ -393,9 +415,11 @@ static final function float GetTargetTime(BTServer_RecordsData records, int mapI
 {
     local MedalBenchmark benchmark;
 
-    if (!records.IsRankedMap(mapIndex) || tier < 1 || tier > ArrayCount(default.MedalRules)) {
+    if (!records.HasMedalTargets(mapIndex) || tier < 1 || tier > ArrayCount(default.MedalRules)) {
         return 0.0;
     }
+    if (records.bGroupTargets)
+        return float(records.Rec[mapIndex].GroupTargets[tier-1]) / 1000.0;
     BuildBenchmark(records.Rec[mapIndex].PSRL, recordIndex, benchmark);
     if (benchmark.Count <= 0) {
         return 0.0;
@@ -408,7 +432,13 @@ final function byte GetMedalForTime(int mapIndex, int recordIndex, float time)
     local MedalBenchmark benchmark;
     local int tier;
 
-    if (time <= 0.0 || !RDat.IsRankedMap(mapIndex)) {
+    if (time <= 0.0 || !RDat.HasMedalTargets(mapIndex)) {
+        return 0;
+    }
+    if (RDat.bGroupTargets) {
+        for (tier = 6; tier > 0; --tier)
+            if (Round(time * 1000.0) <= RDat.Rec[mapIndex].GroupTargets[tier-1])
+                return byte(tier);
         return 0;
     }
     BuildBenchmark(RDat.Rec[mapIndex].PSRL, recordIndex, benchmark);
@@ -470,7 +500,7 @@ private function int AwardMedals(int mapIndex, int recordIndex)
 
 defaultproperties
 {
-    // Leaderboard display only, Sapphire through Dev.
+    // Leaderboard display only, Sapphire through Architect.
     DisplayWeights(0)=0.25
     DisplayWeights(1)=0.5
     DisplayWeights(2)=1.0

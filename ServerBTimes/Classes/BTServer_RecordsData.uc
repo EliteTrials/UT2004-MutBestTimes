@@ -59,6 +59,10 @@ struct sSoloRecord
 
     var deprecated int SRD[3]; // Deprecated day/month/year fields, read only during migration.
     var int RecordedAt;
+    var string GhostHistory; // Downloaded package identity. Empty for locally recorded ghosts.
+    var int ForeignServerId; // Zero for a run owned by this server.
+    var byte SyncedMedals; // Standard awards acknowledged by the group, independent of PB time.
+    var int MapVersion; // One-based index into the owning board. Zero means unknown.
 
     /** Additional given points by this record e.g. Keys or GroupTasks. TODO: Migrate to record stats. */
     var int ExtraPoints;
@@ -101,10 +105,28 @@ struct sSoloRecordStats
     var int Deaths;
 };
 
+// Read-only ranking projection. Local PSRL remains the gameplay/ghost store.
+struct GroupRun
+{
+    var int PlayerId, ServerPlayerId, Millis, Hundredths, Stamp;
+};
+
+var string RosterCursor;
+var bool bRosterReady, bRosterDirty;
+
 struct long sBTRecordInfo
 {
     /** Trial Map name. */
     var string TMN "MapName";
+    var array<string> MapDigests;
+    var int LastMapVersion;
+    // Sapphire through Gold, in exact milliseconds. Empty means no group benchmark.
+    var array<int> GroupTargets;
+    var array<GroupRun> GroupRuns, PendingGroupRuns;
+    var bool bPendingGroupRuns;
+    var string GroupRatingSample; // Sorted group PB milliseconds, or 0 below qualification.
+    // Fixed 32-character digest followed by the former name. Aliases move with this board.
+    var array<string> MapAliases;
 
     /** Trial Map Time. */
     var deprecated float TMT "Time";
@@ -159,6 +181,8 @@ struct long sBTRecordInfo
 
     /** Configured map difficulty rating. Added by voltz */
     var float MapTier;
+    var transient bool bGroupUnranked;
+    var transient int GroupTierPlusOne;
 
     /** List of players (index) whom rated this map as "like". */
     var array<int> Dislikers;
@@ -174,6 +198,27 @@ struct long sBTRecordInfo
 
 /** The list of all records made on this server. FIXME: Should be called Maps, as it currently stands ambiguous with solo records. */
 var array<sBTRecordInfo> Rec "Maps";
+var transient bool bGroupTargets, bUseGroupRankings;
+var bool bSavedGroupRankings;
+var string TargetDestination;
+var string RatingCursor;
+var bool bStoresPendingCalibrations;
+var int MedalResetBoard; // One-based next board to invalidate on a forced medal scan.
+// Calibration can arrive before a snapshot creates its first local PB.
+struct PendingCalibration
+{
+    var string BoardName, Sample;
+};
+var array<PendingCalibration> PendingCalibrations;
+
+// Keep unsent awards even if a tombstone removes the local record.
+struct DeferredAward
+{
+    var string BoardName, Guid;
+    var byte Mask;
+};
+var array<DeferredAward> DeferredAwards;
+
 var int DataVersion "SavedDataVersion";
 var string SavedSignature;
 var int SavedPointsVersion;
@@ -246,9 +291,78 @@ static final function int GetMinMapRecords()
     return MIN_MAP_RECORDS;
 }
 
+final function bool HasMedalTargets(int board)
+{
+    if (bGroupTargets)
+        return Rec[board].GroupTargets.Length == 6;
+    return IsRankedMap(board);
+}
+
+final function float EffectiveTier(int board)
+{
+    if (Rec[board].GroupTierPlusOne > 0)
+        return (Rec[board].GroupTierPlusOne - 1) / 100.0;
+    return Rec[board].MapTier;
+}
+
+final function bool IgnoreStats(int board)
+{
+    return Rec[board].bIgnoreStats || Rec[board].bGroupUnranked;
+}
+
+final function bool HasRoster()
+{
+    return bUseGroupRankings && bRosterReady;
+}
+
+final function int BoardCount(int board)
+{
+    if (HasRoster()) {
+        return Rec[board].GroupRuns.Length;
+    }
+    return Rec[board].PSRL.Length;
+}
+
+final function sSoloRecord BoardRun(int board, int slot)
+{
+    local GroupRun entry;
+    local sSoloRecord run;
+    local int source;
+
+    if (!HasRoster()) {
+        return Rec[board].PSRL[slot];
+    }
+    entry = Rec[board].GroupRuns[slot];
+    source = FindRecordSlot(board, entry.PlayerId);
+    if (source >= 0 && Round(Rec[board].PSRL[source].SRT * 1000) == entry.Millis) {
+        run.Flags = Rec[board].PSRL[source].Flags;
+    }
+    run.PLs = entry.PlayerId;
+    run.SRT = float(entry.Millis) / 1000.0;
+    run.RecordedAt = entry.Stamp;
+    run.Points = float(entry.Hundredths) / 100.0;
+    return run;
+}
+
 final function bool IsRankedMap(int mapIndex)
 {
-    return Rec[mapIndex].bMapIsActive && !Rec[mapIndex].bIgnoreStats && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
+    if (HasRoster()) {
+        return Rec[mapIndex].GroupRuns.Length > 0 && Rec[mapIndex].GroupRuns[0].Hundredths >= 0;
+    }
+    // Only the group sample determines shared eligibility. bMapIsActive
+    // describes installed files and their sublevels, including for map voting.
+    if (bUseGroupRankings) {
+        return Len(Rec[mapIndex].GroupRatingSample) > 1 && Rec[mapIndex].PSRL.Length > 0;
+    }
+    return Rec[mapIndex].bMapIsActive && !IgnoreStats(mapIndex) && Rec[mapIndex].PSRL.Length >= MIN_MAP_RECORDS;
+}
+
+final function bool IsCompatible()
+{
+    return (SavedSignature == "" || SavedSignature == SIGNATURE)
+        && DataVersion >= 0 && DataVersion <= VERSION
+        && SavedPointsVersion <= POINTS_VERSION && SavedMedalsVersion <= MEDALS_VERSION
+        && SavedAchievementsVersion <= ACHIEVEMENTS_VERSION;
 }
 
 final function bool Init(MutBestTimes mut)
@@ -493,6 +607,10 @@ final function MergeDataFrom(
                     // Log( "Adding improved record to" @ other.Rec[i].TMN, 'MutBestTimes' );
                     Rec[mapIdx].PSRL[recIdx].PLs = other.Rec[i].PSRL[j].PLs;
                     Rec[mapIdx].PSRL[recIdx].SRT = other.Rec[i].PSRL[j].SRT;
+                    Rec[mapIdx].PSRL[recIdx].MapVersion = InternVersion(mapIdx,
+                        other.VersionHash(i, other.Rec[i].PSRL[j].MapVersion));
+                    Rec[mapIdx].PSRL[recIdx].GhostHistory = other.Rec[i].PSRL[j].GhostHistory;
+                    Rec[mapIdx].PSRL[recIdx].ForeignServerId = other.Rec[i].PSRL[j].ForeignServerId;
                     Rec[mapIdx].PSRL[recIdx].RecordedAt = other.Rec[i].PSRL[j].RecordedAt;
                     Rec[mapIdx].PSRL[recIdx].ExtraPoints = other.Rec[i].PSRL[j].ExtraPoints;
                     Rec[mapIdx].PSRL[recIdx].ObjectivesCount = other.Rec[i].PSRL[j].ObjectivesCount;
@@ -538,15 +656,56 @@ final function MergeDataFrom(
     }
 }
 
+final function PreserveAwards(int board, int slot, string guid)
+{
+    local int mask, i;
+
+    mask = GetEarnedMedalMask(Rec[board].PSRL[slot].Flags) & 63;
+    if (mask == 0 || (mask == Rec[board].PSRL[slot].SyncedMedals
+        && (MedalResetBoard == 0 || MedalResetBoard > board + 1)))
+        return;
+    for (i = 0; i < DeferredAwards.Length; ++i)
+        if (DeferredAwards[i].BoardName ~= Rec[board].TMN && DeferredAwards[i].Guid ~= guid)
+            break;
+    if (i == DeferredAwards.Length)
+        DeferredAwards.Length = i + 1;
+    DeferredAwards[i].BoardName = Rec[board].TMN;
+    DeferredAwards[i].Guid = guid;
+    DeferredAwards[i].Mask = byte(DeferredAwards[i].Mask | mask);
+}
+
+final function CacheCalibration(string boardName, string sample)
+{
+    local int i;
+    for (i = 0; i < PendingCalibrations.Length; ++i)
+        if (PendingCalibrations[i].BoardName ~= boardName)
+            break;
+    if (i == PendingCalibrations.Length)
+        PendingCalibrations.Length = i + 1;
+    PendingCalibrations[i].BoardName = boardName;
+    PendingCalibrations[i].Sample = sample;
+}
+
 // TODO: Rename to CreateMapIndex
 final function int CreateRecord(string mapName, int registeredAt)
 {
-    local int i;
+    local int i, j;
 
     i = Rec.Length;
     Rec.Length = i + 1;
     Rec[i].TMN = mapName;
     Rec[i].RegisteredAt = registeredAt;
+    if (bUseGroupRankings)
+    {
+        for (j = 0; j < PendingCalibrations.Length; ++j)
+        {
+            if (!(PendingCalibrations[j].BoardName ~= mapName))
+                continue;
+            Rec[i].GroupRatingSample = PendingCalibrations[j].Sample;
+            PendingCalibrations.Remove(j, 1);
+            break;
+        }
+    }
 
     return i;
 }
@@ -568,6 +727,77 @@ final function DeleteMapRecord(int mapIndex)
             }
         }
     }
+}
+
+final function string VersionHash(int board, int version)
+{
+    if (version > 0 && version <= Rec[board].MapDigests.Length)
+        return Rec[board].MapDigests[version - 1];
+    return "";
+}
+
+final function int InternVersion(int board, string digest)
+{
+    local int i;
+    if (!class'BTDiscordAuth'.static.IsHex(digest, 32))
+        return 0;
+    for (i = 0; i < Rec[board].MapDigests.Length; ++i)
+        if (Rec[board].MapDigests[i] ~= digest)
+            return i + 1;
+    Rec[board].MapDigests[i] = digest;
+    return i + 1;
+}
+
+static final function string ModernName(string mapName)
+{
+    if (Left(mapName, 8) ~= "AS-Solo-")
+        return "STR-" $ Mid(mapName, 8);
+    if (Left(mapName, 9) ~= "AS-Group-")
+        return "GTR-" $ Mid(mapName, 9);
+    if (Left(mapName, 3) ~= "AS-")
+        return "RTR-" $ Mid(mapName, 3);
+    return "";
+}
+
+final function int AliasBoard(string mapName, string digest, out int known)
+{
+    local int i, j;
+    known = 0;
+    for (i = 0; i < Rec.Length; ++i)
+        for (j = 0; j < Rec[i].MapAliases.Length; ++j)
+            if (Mid(Rec[i].MapAliases[j], 32) ~= mapName)
+            {
+                known = 1;
+                if (Left(Rec[i].MapAliases[j], 32) ~= digest)
+                    return i;
+            }
+    return -1;
+}
+
+final function string ResolveLoadedMap(string mapName, string digest, optional out int created)
+{
+    local int board, i;
+    local int known;
+    local string candidate;
+    if (!class'BTDiscordAuth'.static.IsHex(digest, 32))
+        return mapName;
+    board = AliasBoard(mapName, digest, known);
+    if (board >= 0)
+        return Rec[board].TMN;
+    candidate = ModernName(mapName);
+    if (known != 0 || candidate == "" || FindRecord(mapName) >= 0)
+        return mapName;
+    board = FindRecord(candidate);
+    if (board < 0)
+        return mapName;
+    for (i = 0; i < Rec[board].MapDigests.Length; ++i)
+        if (Rec[board].MapDigests[i] ~= digest)
+            break;
+    if (i > 0 && i == Rec[board].MapDigests.Length)
+        return mapName;
+    created = 1;
+    Rec[board].MapAliases[Rec[board].MapAliases.Length] = digest $ mapName;
+    return Rec[board].TMN;
 }
 
 // Returns the map index for the given map name, -1 if none.
@@ -616,7 +846,7 @@ final function PopulateMapVoteStats(
 
     item.bHasStats = true;
     item.PlayCentihours = int(Rec[mapIndex].PlayHours*100.0);
-    item.Tier = Rec[mapIndex].MapTier;
+    item.Tier = EffectiveTier(mapIndex);
     item.RecordCount = Rec[mapIndex].PSRL.Length;
 
     if (!bSublevel) {

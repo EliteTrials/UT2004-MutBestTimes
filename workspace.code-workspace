@@ -34,6 +34,7 @@
     ],
     "settings": {
         "[unrealscript]": {},
-        "unrealscript.enableOldUnrealPointerSyntax": true
+        "unrealscript.enableOldUnrealPointerSyntax": true,
+        "git.ignoreLimitWarning": true
     }
 }

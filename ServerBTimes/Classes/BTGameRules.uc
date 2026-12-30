@@ -40,6 +40,8 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     local int i, max;
     local BTClient_ClientReplication client;
 
+    BT.TrackWork('Objective');
+
     if (!BT.ModeIsTrials()) {
         super.ScoreObjective(scorer, score);
         return;

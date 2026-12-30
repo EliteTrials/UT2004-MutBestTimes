@@ -116,18 +116,18 @@ defaultproperties
         HeaderHeight=26
         bUseGradient=false
         bDrawBody=true
-        WinLeft=0.04
+        WinLeft=0.01
         WinTop=0.17
-        WinWidth=0.92
-        WinHeight=0.58
+        WinWidth=0.98
+        WinHeight=0.68
         RenderWeight=0.10
     End Object
     ModeFrame=oModeFrame
 
     Begin Object Class=GUILabel Name=oMapLabel
-        WinLeft=0.07
+        WinLeft=0.021667
         WinTop=0.31
-        WinWidth=0.86
+        WinWidth=0.956666
         WinHeight=0.10
         TextColor=(R=238,G=244,B=250,A=255)
         TextFont="UT2SmallFont"
@@ -136,9 +136,9 @@ defaultproperties
     MapLabel=oMapLabel
 
     Begin Object Class=BTGUI_ComboBox Name=oModeSelect
-        WinLeft=0.07
+        WinLeft=0.021667
         WinTop=0.48
-        WinWidth=0.86
+        WinWidth=0.956666
         WinHeight=0.14
         TabOrder=0
         FontScale=FNS_Small
@@ -149,8 +149,8 @@ defaultproperties
     Begin Object Class=GUIButton Name=oVoteButton
         Caption="Vote"
         FontScale=FNS_Small
-        WinLeft=0.54
-        WinTop=0.82
+        WinLeft=0.58
+        WinTop=0.87
         WinWidth=0.20
         WinHeight=0.11
         TabOrder=1
@@ -162,8 +162,8 @@ defaultproperties
     Begin Object Class=GUIButton Name=oCancelButton
         Caption="Cancel"
         FontScale=FNS_Small
-        WinLeft=0.76
-        WinTop=0.82
+        WinLeft=0.79
+        WinTop=0.87
         WinWidth=0.20
         WinHeight=0.11
         TabOrder=2

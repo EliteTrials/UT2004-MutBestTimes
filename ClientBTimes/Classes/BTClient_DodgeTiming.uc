@@ -8,9 +8,10 @@ var const float DodgeLockout, DodgeInputRate, RecoveryFade, TimingFade, DenialHo
 struct sDodgeTiming
 {
     var Pawn SourcePawn;
-    var float ReadyAt, EventAt, Delta, StatusExpiresAt;
+    var float ReadyAt, EventAt, Delta, Interval, StatusExpiresAt;
+    var float CooldownProgress, TapAt, TapTimingAt, TapDelta;
     var byte WallDirections, EventDirection;
-    var bool bDodgeInProgress;
+    var bool bDodgeInProgress, bHasCooldownProgress, bTapHasTiming, bTapEarly, bTapTimingEarly;
 };
 
 static final function float GetStatusLifetime()
@@ -56,6 +57,7 @@ static final function UnpackTiming(
     Pawn sourcePawn,
     int packed,
     int deltaMilliseconds,
+    int intervalMilliseconds,
     out sDodgeTiming timing)
 {
     local float now, dilation;
@@ -76,6 +78,7 @@ static final function UnpackTiming(
         received.EventDirection = byte((packed >> 12) & 7);
         received.EventAt = now - float((packed >> 15) & 127)*0.01*dilation;
         received.Delta = float(deltaMilliseconds)*0.001;
+        received.Interval = float(intervalMilliseconds)*0.001;
         if (((packed >> 23) & 3) != 0) {
             received.Delta = FMin(-0.001, received.Delta);
         }

@@ -26,7 +26,9 @@ fi
 version_file=$project_dir/Classes/MutBestTimes.uc
 sh "$project_dir/../Scripts/Bump-BuildRevision.sh" "$version_file" BTServerBuildRevision
 
-rm -f "$system_dir/$package_name.u"
+mkdir -p "$ut2004_dir/BTAPI/Classes"
+cp -f "$project_dir/../BTAPI/Classes/BTService.uc" "$ut2004_dir/BTAPI/Classes/"
+rm -f "$system_dir/BTAPI.u" "$system_dir/$package_name.u"
 mkdir -p "$build_dir/System" "$build_dir/Classes"
 cp -R "$project_dir/System/." "$build_dir/System/"
 rm -f "$build_dir/Classes/"*.uc "$build_dir/Classes/"*.uci

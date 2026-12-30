@@ -74,7 +74,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
     local float sectionBottom, detailsBottom, filterWidth, resetWidth, detailsTop, actionsTop;
     local int columns, rows;
 
-    inset = FClamp(ActualWidth() * 0.012, 8, 16);
+    inset = 7.0;
     gap = FClamp(inset * 0.75, 6, 12);
     controlHeight = FClamp(C.SizeY * 0.038, 26, 40);
     footerHeight = FClamp(ActualHeight() * 0.038, 26, 40);
@@ -874,7 +874,7 @@ function bool InternalOnViewRecords(GUIComponent sender)
 private function string GetLevelStatus(BTClient_ClientReplication.sLevelMenuEntry entry, out Color tint)
 {
     if (entry.MapIndex == CurrentMapIndex) {
-        tint = #0x70D3E3FF;
+        tint = class'BTStaticUtils'.default.LabelAccentColor;
         if (bInTrial) {
             return "Playing";
         }
@@ -1183,7 +1183,7 @@ private function DrawEntrancePreview(Canvas C, float width, float Y, float avail
         imageX = int(C.OrgX + (width - imageWidth) * 0.5);
         imageY = int(C.OrgY + Y + 1);
         frameHeight = imageHeight + captionHeight + 2;
-        DrawBlock(C, 0, Y, width, frameHeight, #0x081D30FF);
+        DrawBentoCardBackground(C, width, Y, frameHeight);
 
         // Flush the GUI batch before DrawPortal changes the viewport.
         C.Clear(false, false);
@@ -1202,11 +1202,19 @@ private function DrawEntrancePreview(Canvas C, float width, float Y, float avail
         DrawLine(C, 8, Y + imageHeight + 6, width - 16, "Entrance preview", #0xDBE8F1FF);
     } else {
         frameHeight = captionHeight + 16;
-        DrawBlock(C, 0, Y, width, frameHeight, #0x0B2237FF);
+        DrawBentoCardBackground(C, width, Y, frameHeight);
         DrawLine(C, 8, Y + (frameHeight - labelHeight) * 0.5, width - 16,
             "Entrance preview unavailable", #0x9FB6C8FF);
     }
     DrawOutline(C, 0, Y, width, frameHeight, #0x2A526EFF);
+}
+
+private function DrawBentoCardBackground(Canvas C, float width, float Y, float height)
+{
+    DrawBlock(C, 0, Y, width, height, #0x0B2237FF);
+    C.DrawColor = class'HUD'.default.WhiteColor;
+    C.SetPos(1, Y + 1);
+    C.DrawTileClipped(Texture'BentoFeaturedGradient', width - 2, height - 2, 0, 0, 256, 64);
 }
 
 private function DrawTimeCard(
@@ -1222,7 +1230,7 @@ private function DrawTimeCard(
     cardHeight = labelHeight*2 + valueHeight + 24;
     contentRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, W, cardHeight);
     valueY = Y + labelHeight + 12;
-    labelColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    labelColor = class'BTStaticUtils'.default.LabelAccentColor;
     timeColor = class'BTStaticUtils'.default.RacingBestTimeColor;
     if (bPersonalBest) {
         labelColor = class'BTStaticUtils'.default.PersonalBestColor;

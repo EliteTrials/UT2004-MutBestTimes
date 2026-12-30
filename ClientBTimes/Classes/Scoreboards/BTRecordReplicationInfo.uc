@@ -4,6 +4,9 @@ var string PlayerId, MapId, PlayerName, MapName;
 
 var int RecordRank, RecordDate, Completed;
 var float RecordTime;
+var int Targets[6];
+var int ArchitectMillis, TasMillis;
+var bool bTargetsPending, bComparable;
 var float AverageDodgeTiming, BestDodgeTiming, WorstDodgeTiming;
 var int GhostId;
 var bool bIsCurrentMap;
@@ -15,7 +18,7 @@ replication
 {
     reliable if (bNetInitial)
         PlayerId, MapId, PlayerName, MapName,
-        RecordRank, RecordTime, RecordDate,
+        Targets, bComparable, RecordRank, RecordTime, RecordDate,
         Completed,
         AverageDodgeTiming, BestDodgeTiming, WorstDodgeTiming,
         GhostId,
@@ -23,6 +26,9 @@ replication
 
     reliable if (bNetInitial)
         RequesterRecordTime, bRequesterHasRecord, bRequesterRecordUsedCheckpoint;
+
+    reliable if (Role == ROLE_Authority)
+        ArchitectMillis, TasMillis, bTargetsPending;
 }
 
 defaultproperties

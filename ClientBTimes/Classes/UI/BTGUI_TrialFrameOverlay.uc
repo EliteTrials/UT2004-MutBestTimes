@@ -15,8 +15,8 @@ function bool InternalOnDraw(Canvas C)
 
     width = ActualWidth();
     height = ActualHeight();
-    cornerSize = FClamp(width*0.02, 18.0, 30.0);
-    cornerThickness = 2.0;
+    cornerSize = 24.0;
+    cornerThickness = 3.0;
     outset = cornerThickness;
     oldClipX = C.ClipX;
     oldClipY = C.ClipY;

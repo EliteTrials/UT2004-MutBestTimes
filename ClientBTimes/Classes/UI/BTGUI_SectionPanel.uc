@@ -5,8 +5,101 @@ class BTGUI_SectionPanel extends GUIImage;
 
 var() string Caption;
 var() float HeaderHeight;
-var() bool bUseGradient, bDrawBody, bDrawBorder;
+var() bool bUseGradient, bDrawBody, bDrawBorder, bFitBody;
 var() Color HeaderTint, BodyTint, GradientTint, BorderTint;
+
+struct BodySlot
+{
+    var GUIComponent Widget;
+    var float X, Y, W, H;
+};
+var private array<BodySlot> Slots;
+
+// Keep mixed-case names and identifiers supplied by the server.
+static function string Heading(string title)
+{
+    if (title != Caps(title)) {
+        return title;
+    }
+    title = Left(title, 1) $ Locs(Mid(title, 1));
+    title = Repl(title, "Hud", "HUD");
+    title = Repl(title, " hud ", " HUD ");
+    return Repl(title, "Besttimes", "BestTimes");
+}
+
+private function CaptureBody(GUIMultiComponent ownerPanel)
+{
+    local int i;
+    local GUIComponent widget;
+    local BodySlot slot;
+    local float x0, y0, maxRight, maxBottom;
+
+    x0 = 1;
+    y0 = 1;
+    for (i = 0; i < ownerPanel.Controls.Length; ++i) {
+        widget = ownerPanel.Controls[i];
+        if (widget == none || BTGUI_SectionPanel(widget) != none || widget.WinWidth <= 0 || widget.WinHeight <= 0 ||
+            widget.WinLeft < WinLeft - 0.0001 || widget.WinTop < WinTop - 0.0001 ||
+            widget.WinLeft + widget.WinWidth > WinLeft + WinWidth + 0.0001 ||
+            widget.WinTop + widget.WinHeight > WinTop + WinHeight + 0.0001)
+            continue;
+        slot.Widget = widget;
+        slot.X = widget.WinLeft;
+        slot.Y = widget.WinTop;
+        slot.W = widget.WinWidth;
+        slot.H = widget.WinHeight;
+        Slots[Slots.Length] = slot;
+        x0 = FMin(x0, slot.X);
+        y0 = FMin(y0, slot.Y);
+        maxRight = FMax(maxRight, slot.X + slot.W);
+        maxBottom = FMax(maxBottom, slot.Y + slot.H);
+    }
+    for (i = 0; i < Slots.Length; ++i) {
+        Slots[i].X = (Slots[i].X - x0)/(maxRight - x0);
+        Slots[i].Y = (Slots[i].Y - y0)/(maxBottom - y0);
+        Slots[i].W /= (maxRight - x0);
+        Slots[i].H /= (maxBottom - y0);
+    }
+}
+
+private function bool FitBody(Canvas C)
+{
+    local float x, y, w, h;
+    local int i;
+    local BodySlot slot;
+
+    if (!bFitBody || GUIMultiComponent(MenuOwner) == none)
+        return false;
+    ContentBounds(x, y, w, h);
+    if (w <= 0 || h <= 0)
+        return false;
+    if (Slots.Length == 0)
+        CaptureBody(GUIMultiComponent(MenuOwner));
+    for (i = 0; i < Slots.Length; ++i) {
+        slot = Slots[i];
+        slot.Widget.SetPosition(x + slot.X*w, y + slot.Y*h, slot.W*w, slot.H*h, true);
+    }
+    return false;
+}
+
+event Free()
+{
+    Slots.Length = 0;
+    super.Free();
+}
+
+function ContentBounds(out float x, out float y, out float w, out float h)
+{
+    local float borderInset;
+
+    if (bDrawBorder) {
+        borderInset = 1;
+    }
+    x = ActualLeft() + 6 + borderInset;
+    y = ActualTop() + HeaderHeight + 6;
+    w = FMax(0, ActualWidth() - 12 - 2*borderInset);
+    h = FMax(0, ActualHeight() - HeaderHeight - 12 - borderInset);
+}
 
 function bool InternalOnDraw(Canvas C)
 {
@@ -111,5 +204,6 @@ defaultproperties
     ImageRenderStyle=MSTY_Alpha
     ImageStyle=ISTY_Stretched
     RenderWeight=0.1
+    OnPreDraw=FitBody
     OnDraw=InternalOnDraw
 }

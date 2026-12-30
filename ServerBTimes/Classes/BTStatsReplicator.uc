@@ -37,6 +37,8 @@ private function BeginPage()
 {
     local int numItems;
 
+    // A reconciled snapshot replaces the three ranking lists together.
+    RanksList = Ranks.GetList(Client.RanksId);
     PageRevision = MRI.PlayerRankingsRevision;
     if (RequestedFirstRank == 0 || Client.ServerPageRevision != PageRevision || bPageStarted) {
         RequestedFirstRank = 0;

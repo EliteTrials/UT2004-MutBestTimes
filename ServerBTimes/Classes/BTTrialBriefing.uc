@@ -324,7 +324,7 @@ static final function SendBriefing(MutBestTimes BT, BTClient_ClientReplication c
     briefing.Recap.LostMaps = "";
     briefing.Rank = BT.GetOverallPlayerRank(playerIndex);
     briefing.RankedPlayersCount = BT.MRI.RankedPlayersCount;
-    briefing.Rating = BT.PDat.Player[playerIndex].PLPoints[0];
+    briefing.Rating = class'BTGUI_PlayerRankingsReplicationInfo'.static.DisplayRating(BT.PDat.Player[playerIndex].PLPoints[0]);
     briefing.RankedRecords = BT.PDat.Player[playerIndex].PLRankedRecords[0];
     if (BT.Ranks != none) {
         briefing.RequiredRecords = BT.Ranks.GetMinPlayerRecords();

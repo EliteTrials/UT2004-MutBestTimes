@@ -1,15 +1,14 @@
 class BTGUI_WindowHeader extends GUIHeader;
 
 var private GUIButton CloseButton;
-var() bool bDrawTitleBackground, bDrawTitleBottomBorder;
+var() bool bDrawTitleBackground;
 
 final function GUIButton CreateCloseButton(GUIMultiComponent window)
 {
     bDrawTitleBackground = true;
-    bDrawTitleBottomBorder = false;
     StyleName = "BTTrialHeader";
     Style = Controller.GetStyle(StyleName, FontScale);
-    AddTrialWindowFrame(window);
+    class'BTGUI_WindowHeader'.static.AddTrialWindowFrame(window);
     CloseButton = GUIButton(window.AddComponent("XInterface.GUIButton"));
     CloseButton.FontScale = FNS_Small;
     CloseButton.StyleName = "BTCloseButton";
@@ -24,7 +23,7 @@ final function GUIButton CreateCloseButton(GUIMultiComponent window)
     return CloseButton;
 }
 
-private function AddTrialWindowFrame(GUIMultiComponent window)
+static final function AddTrialWindowFrame(GUIMultiComponent window)
 {
     local BTGUI_SectionPanel frameBorder;
     local BTGUI_TrialFrameOverlay frameCorners;
@@ -40,7 +39,7 @@ private function AddTrialWindowFrame(GUIMultiComponent window)
     frameBorder.HeaderHeight = 0.0;
     frameBorder.bDrawBody = false;
     frameBorder.bDrawBorder = true;
-    frameBorder.BorderTint = class'Canvas'.static.MakeColor(40, 137, 185, 230);
+    frameBorder.BorderTint = class'Canvas'.static.MakeColor(32, 158, 215, 255);
     frameBorder.RenderWeight = 0.90;
 
     frameCorners = BTGUI_TrialFrameOverlay(window.AddComponent(string(class'BTGUI_TrialFrameOverlay')));
@@ -50,7 +49,7 @@ private function AddTrialWindowFrame(GUIMultiComponent window)
     frameCorners.WinHeight = 1.0;
     frameCorners.bBoundToParent = true;
     frameCorners.bScaleToParent = true;
-    frameCorners.AccentTint = class'Canvas'.static.MakeColor(40, 137, 185, 255);
+    frameCorners.AccentTint = class'Canvas'.static.MakeColor(45, 154, 198, 255);
     frameCorners.RenderWeight = 0.95;
 }
 
@@ -73,21 +72,16 @@ private function bool DrawWindowHeader(Canvas C)
     y = ActualTop();
     width = ActualWidth();
     height = ActualHeight();
-    inset = 16.0;
+    inset = 6.0;
     textWidth = FMax(0.0, width - height - 2.0*inset);
     oldStyle = C.Style;
     oldColor = C.DrawColor;
 
     C.Style = 1;
     if (bDrawTitleBackground) {
-        C.DrawColor = #0x102A3DFF;
+        C.DrawColor = #0x173856FF;
         C.SetPos(x, y);
         C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
-    }
-    if (bDrawTitleBottomBorder) {
-        C.DrawColor = #0x32627DFF;
-        C.SetPos(x, y + height - 1.0);
-        C.DrawTile(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
     }
     Style.DrawText(C, MSAT_Blurry, x + inset, y, textWidth, height, TXTA_Left, Caption, FontScale);
 
@@ -101,7 +95,6 @@ private function bool DrawWindowHeader(Canvas C)
 defaultproperties
 {
     bDrawTitleBackground=true
-    bDrawTitleBottomBorder=false
     bNeverFocus=true
     StyleName="BTTrialHeader"
     OnDraw=DrawWindowHeader

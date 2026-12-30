@@ -29,7 +29,7 @@ event Query( WebRequest request, WebResponse response )
     local int i;
     local string content;
 
-    if( request.UserName != "BTAdmin" || request.Password != class'BTHttpNotificationClient'.default.SecurityHash )
+    if( class'BTHttpNotificationClient'.default.SecurityHash == "" || request.UserName != "BTAdmin" || request.Password != class'BTHttpNotificationClient'.default.SecurityHash )
     {
         response.FailAuthentication( "BTAdmin" );
         return;
@@ -251,6 +251,11 @@ function Perform( WebResponse response, string method, string mapName )
         if( mapIndex == BT.UsedSlot )
         {
             response.SendText( "<p>Sorry" @ mapName @ " is currently being played!</p>" );
+            return;
+        }
+        if (BT.HasSharedRecords(mapIndex))
+        {
+            response.SendText("<p>This board contains shared records.</p>");
             return;
         }
         BT.DeleteRecordBySlot( mapIndex );

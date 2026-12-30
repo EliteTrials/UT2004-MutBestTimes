@@ -64,6 +64,7 @@ function LevelChanged()
 
 function bool InternalOnPreDraw(Canvas C)
 {
+    local float x, y, width, height;
     local bool bRecentTab;
 
     bRecentTab = Tabs.ActiveTab != none && Tabs.ActiveTab.MyPanel == RecentRecordsScoreboard;
@@ -76,10 +77,8 @@ function bool InternalOnPreDraw(Canvas C)
         QueryPanel.SetVisibility(!bRecentTab);
     }
     Tabs.TabHeight = FClamp(C.SizeY * 0.036, 35, 50);
-    Tabs.SetPosition(
-        TableFrame.ActualLeft() + 12, TableFrame.ActualTop() + 12,
-        TableFrame.ActualWidth() - 24, TableFrame.ActualHeight() - 24, true
-    );
+    TableFrame.ContentBounds(x, y, width, height);
+    Tabs.SetPosition(x, y, width, height, true);
 
     Connect();
     return false;
@@ -289,7 +288,7 @@ defaultproperties
         WinWidth=0.640
         WinLeft=0.000
         WinTop=0.010
-        WinHeight=0.940
+        WinHeight=0.983
         HeaderHeight=0
         bAcceptsInput=false
     End Object
@@ -299,7 +298,7 @@ defaultproperties
         WinWidth=0.640
         WinLeft=0.000
         WinTop=0.010
-        WinHeight=0.940
+        WinHeight=0.983
         RenderWeight=0.25
         TabHeight=0.045
         bDockPanels=true
@@ -328,7 +327,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_QueryPanel Name=oQueryPanel
         WinWidth=0.350
-        WinHeight=0.940
+        WinHeight=0.983
         WinTop=0.010
         WinLeft=0.650
         OnQueryPlayerRecords=ShowPlayerRecords

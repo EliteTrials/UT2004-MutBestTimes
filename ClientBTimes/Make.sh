@@ -20,6 +20,11 @@ compiled_package_name=${package_name}VX
 build_dir=$ut2004_dir/$compiled_package_name
 system_dir=$ut2004_dir/System
 
+if [ ! -f "$system_dir/BTPlayerRepresentationContract.u" ]; then
+    echo "Build BTPlayerRepresentationContract before ClientBTimes." >&2
+    exit 1
+fi
+
 if [ ! -x "$system_dir/ucc-bin" ]; then
     echo "UT2004 Linux compiler not found or not executable: $system_dir/ucc-bin" >&2
     exit 1
@@ -50,9 +55,14 @@ cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRu
 cp -f "$project_dir/Resources/SpeedActionIcons.tga" "$build_dir/Resources/SpeedActionIcons.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/TimerBackdropGradient.tga" "$build_dir/Resources/TimerBackdropGradient.tga"
+cp -f "$project_dir/Resources/BentoFeaturedGradient.tga" "$build_dir/Resources/BentoFeaturedGradient.tga"
+cp -f "$project_dir/Resources/BentoFeaturedGradientHover.tga" "$build_dir/Resources/BentoFeaturedGradientHover.tga"
 cp -f "$project_dir/Resources/ButtonFade.tga" "$build_dir/Resources/ButtonFade.tga"
+cp -f "$project_dir/Resources/BlackRoundedBackground.tga" "$build_dir/Resources/BlackRoundedBackground.tga"
+cp -f "$project_dir/Resources/BlackRoundedBackgroundBorder.tga" "$build_dir/Resources/BlackRoundedBackgroundBorder.tga"
 cp -f "$project_dir/Resources/TabButtonFade.tga" "$build_dir/Resources/TabButtonFade.tga"
 cp -f "$project_dir/Resources/TabButtonFadeInverted.tga" "$build_dir/Resources/TabButtonFadeInverted.tga"
+cp -f "$project_dir/Resources/VerticalTabGradient.tga" "$build_dir/Resources/VerticalTabGradient.tga"
 cp -f "$project_dir/Resources/TrialActionButton.tga" "$build_dir/Resources/TrialActionButton.tga"
 cp -f "$project_dir/Resources/PersonalRecordIcon.tga" "$build_dir/Resources/PersonalRecordIcon.tga"
 cp -f "$project_dir/Resources/RecordGhostIcon.tga" "$build_dir/Resources/RecordGhostIcon.tga"
@@ -83,7 +93,7 @@ done
 for texture_name in BTTimerFontBold8 BTTimerFontBold10 BTTimerFontBold12 BTTimerFontBold14 BTTimerFontBold17 BTTimerFontBold21 BTTimerFontBold24 BTTimerFontBold29 BTTimerFontBold37; do
     cp -f "$project_dir/Resources/$texture_name.bmp" "$build_dir/Resources/$texture_name.bmp"
 done
-for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalDev MedalGleamSweep TopRecordIcon; do
+for texture_name in MedalSapphire MedalIron MedalCopper MedalBronze MedalSilver MedalGold MedalArchitect MedalTAS MedalGleamSweep TopRecordIcon; do
     cp -f "$project_dir/Resources/$texture_name.tga" "$build_dir/Resources/$texture_name.tga"
 done
 for texture_name in AchievementCategoryTrials AchievementCategoryRecords AchievementCategoryMapChallenges AchievementCategoryDailyTrophies AchievementCategoryServer AchievementCategoryCollection AchievementCategoryExploration AchievementCategoryMastery AchievementCategorySeasonal AchievementCategoryTeam AchievementCategoryDefault; do

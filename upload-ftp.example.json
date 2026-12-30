@@ -1,0 +1,19 @@
+{
+  "targets": [
+    {
+      "name": "production",
+      "url": "ftps://ftp.example.com/releases/mutbesttimes",
+      "username": "replace-with-ftp-user",
+      "password": "replace-with-ftp-password",
+      "tls": "implicit",
+      "tlsVersion": "1.3"
+    },
+    {
+      "name": "staging",
+      "url": "sftp://sftp.example.com:2022/releases/mutbesttimes",
+      "username": "replace-with-ftp-user",
+      "password": "replace-with-ftp-password",
+      "hostKeyFingerprint": "replace-with-verified-server-host-key-fingerprint"
+    }
+  ]
+}

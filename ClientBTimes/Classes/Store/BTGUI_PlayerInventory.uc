@@ -29,7 +29,7 @@ var automated GUIEditBox ItemsSearchBox;
 
 var private automated GUIButton LockerButton, AllItemsButton, UnequipButton, TransferCreditsButton;
 var private automated GUILabel EmptyItemsLabel, PreviewTitle;
-var private automated GUIScrollTextBox PreviewDetails;
+var private automated BTGUI_WrappedScrollTextBox PreviewDetails;
 var private automated GUIImage PreviewIcon;
 var private array<LockerSlot> Slots;
 var private int HoveredItemId;
@@ -125,6 +125,7 @@ private function bool InternalOnPreDraw(Canvas C)
     if (bRowsDirty) {
         RebuildRows();
     }
+    LayoutInventorySections(C);
     list = ItemsListBox.List;
     hoveredItem = -1;
     if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
@@ -140,6 +141,65 @@ private function bool InternalOnPreDraw(Canvas C)
     if (bShowingLocker) {
         UpdateLockerPreview();
     }
+    return false;
+}
+
+private function bool LayoutInventorySections(Canvas C)
+{
+    local float x, y, width, height, gap, listTop, listBottom, rowTop, countHeight;
+    local float listInsetX, listInsetY, buttonHeight, buttonWidth, lockerWidth, transferWidth;
+    local float searchLeft, searchWidth, unequipHeight, iconWidth, iconHeight, previewBottom;
+
+    gap = 6.0;
+    ItemsBackground.ContentBounds(x, y, width, height);
+    buttonHeight = AllItemsButton.ActualHeight();
+    buttonWidth = AllItemsButton.ActualWidth();
+    lockerWidth = LockerButton.ActualWidth();
+    transferWidth = TransferCreditsButton.ActualWidth();
+    if (bShowingLocker) {
+        AllItemsButton.SetPosition(x, y, buttonWidth, buttonHeight, true);
+        TransferCreditsButton.SetPosition(x + width - transferWidth, y, transferWidth, buttonHeight, true);
+    } else {
+        LockerButton.SetPosition(x, y, lockerWidth, buttonHeight, true);
+        if (BrowseSlotKey != "") {
+            AllItemsButton.SetPosition(x + lockerWidth + gap, y, buttonWidth, buttonHeight, true);
+            searchLeft = x + lockerWidth + buttonWidth + 2.0*gap;
+            searchWidth = FMax(0.0, x + width - searchLeft);
+        } else {
+            searchLeft = x + lockerWidth + gap;
+            searchWidth = FMax(0.0, x + width - transferWidth - gap - searchLeft);
+            TransferCreditsButton.SetPosition(x + width - transferWidth, y, transferWidth, buttonHeight, true);
+        }
+        ItemsSearchBox.SetPosition(searchLeft, y, searchWidth, ItemsSearchBox.ActualHeight(), true);
+    }
+
+    countHeight = ItemsCountLabel.ActualHeight();
+    unequipHeight = UnequipButton.ActualHeight();
+    previewBottom = y + height;
+    UnequipButton.SetPosition(x + (width - UnequipButton.ActualWidth())*0.5,
+        previewBottom - unequipHeight, UnequipButton.ActualWidth(), unequipHeight, true);
+    rowTop = previewBottom - unequipHeight - gap - countHeight;
+    ItemsCountLabel.SetPosition(x, rowTop, width*0.55, countHeight, true);
+    CurrencyDisplay.SetPosition(x + width*0.55, rowTop, width*0.45, countHeight, true);
+    listTop = y + buttonHeight + gap;
+    listBottom = rowTop - gap;
+    listInsetX = ItemsListBox.HorzBorder * 0.5;
+    listInsetY = ItemsListBox.VertBorder * 0.5;
+    ItemsListBox.SetPosition(x - listInsetX, listTop - listInsetY,
+        width + 2.0*listInsetX, FMax(0.0, listBottom - listTop) + 2.0*listInsetY, true);
+    EmptyItemsLabel.SetPosition(x, listTop, width, FMax(0.0, listBottom - listTop), true);
+
+    PreviewCanvas.ContentBounds(x, y, width, height);
+    iconWidth = PreviewIcon.ActualWidth();
+    iconHeight = PreviewIcon.ActualHeight();
+    PawnPreview.SetPosition(x, y, width, FMin(PawnPreview.ActualHeight(), height), true);
+    PreviewIcon.SetPosition(x + (width - iconWidth)*0.5, PreviewIcon.ActualTop(), iconWidth, iconHeight, true);
+    PreviewTitle.SetPosition(x, PreviewTitle.ActualTop(), width, PreviewTitle.ActualHeight(), true);
+    PreviewDetails.SetPosition(x, PreviewDetails.ActualTop(), width, PreviewDetails.ActualHeight(), true);
+    PreferredColorDisplay.SetPosition(x, PreferredColorDisplay.ActualTop(), width,
+        PreferredColorDisplay.ActualHeight(), true);
+    b_ColorDialog.SetPosition(x, y + height - b_ColorDialog.ActualHeight(), width,
+        b_ColorDialog.ActualHeight(), true);
     return false;
 }
 
@@ -783,7 +843,7 @@ defaultproperties
 
     begin object class=BTGUI_SectionPanel name=oPreviewCanvas
         WinWidth=0.300000
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -805,7 +865,7 @@ defaultproperties
     Begin Object class=BTGUI_SectionPanel name=oItemsBackground
         Caption="LOCKER"
         WinWidth=0.690000
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.310000
         WinTop=0.01
         bBoundToParent=true
@@ -927,7 +987,7 @@ defaultproperties
     End Object
     PreviewTitle=oPreviewTitle
 
-    Begin Object Class=GUIScrollTextBox Name=oPreviewDetails
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oPreviewDetails
         StyleName="NoBackground"
         WinLeft=0.015
         WinTop=0.657
