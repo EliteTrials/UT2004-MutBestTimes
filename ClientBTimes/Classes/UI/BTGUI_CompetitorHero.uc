@@ -164,9 +164,14 @@ private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
         rowX = X + (i % 2)*(columnWidth + 8);
         rowY = Y + (i / 2)*18;
         icon = class'BTClient_Resources'.default.MedalIcons[tier + 1];
-        C.DrawColor = #0x19222CFF;
+        C.DrawColor = #0x10253AFF;
+        if (((i / 2) & 1) != 0) {
+            C.DrawColor = #0x132D43FF;
+        }
+        C.Style = 5;
         C.SetPos(rowX, rowY);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', columnWidth, 16, 0, 0, 1, 1);
+        C.DrawTileClipped(Texture'BTScoreBoardBG', columnWidth, 16, 0, 0, 256, 256);
+        C.Style = 1;
         C.DrawColor = class'HUD'.default.WhiteColor;
         C.SetPos(rowX + 4, rowY + 2);
         C.DrawTileClipped(icon, 24, 12, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
@@ -292,10 +297,10 @@ function bool InternalOnDrawStats(Canvas C)
 
     C.TextSize("BestTimes card", textWidth, textHeight);
     C.DrawColor = #0xFFD168FF;
-    C.SetPos(6, (30 - textHeight) * 0.5);
+    C.SetPos(7, (30 - textHeight) * 0.5);
     C.DrawTextClipped("BestTimes card");
     C.DrawColor = #0xF2F6FCFF;
-    C.SetPos(6, 38);
+    C.SetPos(7, 36);
     C.DrawTextClipped(playerName);
 
     if (StatsClient == none || !StatsClient.CompetitorStats.bReady) {
@@ -304,11 +309,11 @@ function bool InternalOnDrawStats(Canvas C)
             message = "Waiting for the server to send competitor statistics.";
         }
         C.DrawColor = #0xC8D9E8FF;
-        C.SetPos(6, 70);
+        C.SetPos(7, 68);
         C.DrawTextClipped(message);
     } else {
-        columnWidth = (width - 18) * 0.5;
-        leftX = 6;
+        columnWidth = (width - 20) * 0.5;
+        leftX = 7;
         rightX = leftX + columnWidth + 6;
         cardHeight = FMax(34, FMin(46, (height - 227) / 9));
 
@@ -477,7 +482,7 @@ defaultproperties
 
     Begin Object class=BTGUI_SectionPanel name=oPreviewCanvas
         WinWidth=0.300000
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -525,7 +530,7 @@ defaultproperties
 
     Begin Object class=GUIImage name=oStatsCanvas
         WinWidth=0.690000
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.310000
         WinTop=0.010000
         bBoundToParent=true
