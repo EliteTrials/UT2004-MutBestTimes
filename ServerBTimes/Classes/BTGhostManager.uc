@@ -551,7 +551,6 @@ private function BTGhostPlayback CreateGhostPlayback(
     local int playerId;
     local int ghostRank;
     local BTGhostPlayback playback;
-    local float elapsed;
 
     playerId = data.PlayerId;
     if (playerId == 0) {
@@ -560,10 +559,8 @@ private function BTGhostPlayback CreateGhostPlayback(
 
     if (!MatchesRun(data, mapIndex, playerId))
         return none;
-    Clock(elapsed);
+    BT.TrackWork('Playback');
     playback = Spawn( GhostPlaybackClass, Owner );
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost playback spawn", elapsed);
     if (playback == none) {
         return none;
     }
@@ -650,7 +647,6 @@ final function BTGhostData GetGhostData(
     local BTGhostData ghostData;
     local BTGhostPlayback playback;
     local string ghostPackageName;
-    local float elapsed;
 
     if (playerId == 0) {
         playerId = BT.FindPlayerId(playerGuid);
@@ -687,10 +683,8 @@ final function BTGhostData GetGhostData(
         }
     }
 
-    Clock(elapsed);
+    BT.TrackWork('GhostLookup');
     ghostData = LoadOrMigrateGhostData(mapName, playerGuid, playerId, mapId, history, bNew, loadedGhostRank, rejectedPackage);
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost data loading", elapsed);
     if (rejectedPackage != "" || (!bNew && !MatchesRun(ghostData, mapId - 1, playerId)))
         return none;
     knownGhostRank = loadedGhostRank;
@@ -1124,17 +1118,12 @@ final function bool SaveCompletedGhost(
     local int i;
     local string packageName;
     local BTGhostPlayback playback;
-    local float saveTime;
     local bool bSaved;
 
     // Use the package the data object actually belongs to, even if the naming option changed mid-save.
     packageName = string(ghostInfo.Data.Outer.Name);
-    Clock(saveTime);
+    BT.TrackWork('GhostSave');
     bSaved = Level.Game.SavePackage(packageName);
-    UnClock(saveTime);
-    if (saveTime >= 1.0) {
-        Warn("Slow ghost package save for" @ ghostInfo.MapName @ "took" @ saveTime @ "seconds.");
-    }
     if (!bSaved) {
         Warn("Could not write the completed ghost for" @ ghostInfo.MapName);
         return false;

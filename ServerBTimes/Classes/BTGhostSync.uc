@@ -184,6 +184,7 @@ final function QueueSaved(string recordEvent, string fileName)
         return;
     }
     item = recordEvent $ "|" $ fileName;
+    MutBestTimes(Owner).TrackWork('StageGhost');
     staging = StartRequest("stage|" $ item);
     if (staging == 0 || Bridge.PollRequest(staging) != "staged")
     {

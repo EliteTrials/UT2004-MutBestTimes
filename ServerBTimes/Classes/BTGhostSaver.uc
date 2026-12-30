@@ -78,15 +78,12 @@ final function ResumePlayerRecording(
 {
     local BTGhostRecorder recorder;
     local int i, usedFrameCount, velocityCount, accelerationCount, rotationCount;
-    local float elapsed;
 
-    Clock(elapsed);
+    BT.TrackWork('RestoreRun');
     recorder = FindPlayerRecorder(player);
     if (recorder == none) {
         recorder = Spawn(class'BTGhostRecorder', player);
         if (recorder == none) {
-            UnClock(elapsed);
-            BT.ReportSlowWork("ghost recording restoration", elapsed);
             return;
         }
         Recorders[Recorders.Length] = recorder;
@@ -119,8 +116,6 @@ final function ResumePlayerRecording(
     }
     recorder.ResumeGhostCapturing(fps);
     recorder.ResumeTimeline(timeline, usedFrameCount, elapsedTime);
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost recording restoration", elapsed);
 }
 
 final function RewindPlayerRecording(PlayerController player, int frameCount, float elapsedTime)
@@ -195,7 +190,6 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
     local BTGhostData data;
     local sGhostInfo ghostInfo;
     local int index;
-    local float elapsed;
 
     recorder = TakePlayerRecorder(player);
     if (recorder == none) {
@@ -212,10 +206,8 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
         return false;
     }
 
-    Clock(elapsed);
+    BT.TrackWork('QueueGhost');
     data = Manager.GetGhostData(ghostInfo.MapName, ghostInfo.PlayerGuid, true, playerIndex + 1, mapIndex + 1);
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost data loading", elapsed);
     if (data == none) {
         Warn("Could not create ghost data for" @ ghostInfo.MapName);
         recorder.Destroy();
@@ -248,7 +240,6 @@ final function bool QueueGhost(PlayerController player, int playerIndex, int map
 event Tick(float deltaTime)
 {
     local BTGhostSaveCompression staging;
-    local float elapsed;
     local bool bCopied;
 
     if (SaveQueue.Length == 0) {
@@ -260,7 +251,7 @@ event Tick(float deltaTime)
     }
 
     if (!SaveQueue[0].bPrepared) {
-        Clock(elapsed);
+        BT.TrackWork('Compress');
         staging = SaveQueue[0].StagedData;
         if (staging == none) {
             // Keep the package's current recording intact until the new frames are complete.
@@ -269,17 +260,13 @@ event Tick(float deltaTime)
             SaveQueue[0].StagedData = staging;
         }
         bCopied = staging.CopyBatch(SaveQueue[0].Recorder, MaxGhostFramesPerTick, MaxGhostEventsPerTick);
-        UnClock(elapsed);
-        BT.ReportSlowWork("ghost compression batch", elapsed);
         if (!bCopied) {
             return;
         }
     }
 
-    Clock(elapsed);
+    BT.TrackWork('Finalize');
     FinishNextGhost();
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost finalization", elapsed);
     FinishQueue(false);
 }
 

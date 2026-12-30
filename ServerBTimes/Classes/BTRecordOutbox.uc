@@ -72,6 +72,7 @@ final function Retarget(PlayerController sender)
 
 final function FlushQueue()
 {
+    BT.TrackWork('OutboxSave');
     SaveConfig();
     if (!bWaiting && !bPaused && HasPending())
         SetTimer(0.1, false);
@@ -204,6 +205,7 @@ event Timer()
     bWaiting = true;
     SetTimer(1.0, true);
     Request.OnWrite = Finished;
+    BT.TrackWork('RecordSend');
     Request.Begin(Pending[0], -2);
 }
 

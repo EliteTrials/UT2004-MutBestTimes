@@ -52,12 +52,6 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
 
     // Completed a regular map.
     PDatManager.ProgressAchievementByID( playerIndex, 'mode_2' );
-    // Has 10 or more regular records.
-    if( PDat.FindAchievementStatusByID( playerIndex, 'records_4' ) == -1 && CountRecordsNum( regularNum, playerIndex ) >= 10 )
-    {
-        // Regular gamer.
-        PDatManager.ProgressAchievementByID( playerIndex, 'records_4' );
-    }
 }
 
 function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
@@ -65,10 +59,6 @@ function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
     super.PlayerCompletedMapForPlayerIndex(playerIndex, playSeconds);
 
     PDatManager.ProgressAchievementByID(playerIndex, 'mode_2');
-    if (PDat.FindAchievementStatusByID(playerIndex, 'records_4') == -1
-        && CountRecordsNum(regularNum, playerIndex) >= 10) {
-        PDatManager.ProgressAchievementByID(playerIndex, 'records_4');
-    }
 }
 
 defaultproperties

@@ -562,17 +562,14 @@ private function string GetPlayerGuid(BTClient_ClientReplication client)
 
 private function bool LoadStorage(optional bool bCreate)
 {
-    local float elapsed;
     if (!SupportsCheckpointHistory()) {
         return false;
     }
 
     if (CheckpointsDataPackageName == "") {
         CheckpointsDataPackageName = "BTCheckpoints_"$BT.CurrentMapName$BT.DatabaseSuffix;
-        Clock(elapsed);
+        BT.TrackWork('CheckpointLoad');
         Storage = Level.Game.LoadDataObject(class'BTCheckpointData', "Checkpoints", CheckpointsDataPackageName);
-        UnClock(elapsed);
-        BT.ReportSlowWork("checkpoint storage loading", elapsed);
     }
 
     if (Storage == none && bCreate) {
@@ -2451,6 +2448,7 @@ private function ProcessGhostDraft(bool bDrain)
         return;
     }
 
+    BT.TrackWork('DraftSave');
     if (Level.Game.SavePackage(draftPackage)) {
         RetireGhostDraft(savedIndex);
         Storage.SavedRuns[savedIndex].DraftPackageName = draftPackage;
@@ -2468,7 +2466,6 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
     local BTGhostRecorder recorder;
     local string draftPackage;
     local int i, playerId, mapId;
-    local float elapsed;
 
     if (expectedFrames < 0) {
         DiscardPlayerRecording(player);
@@ -2508,10 +2505,8 @@ private function bool ResumeGhostDraft(PlayerController player, int savedIndex, 
     } else {
         draftPackage = Storage.SavedRuns[savedIndex].DraftPackageName;
         if (draftPackage != "") {
-            Clock(elapsed);
+            BT.TrackWork('DraftLoad');
             data = Level.Game.LoadDataObject(class'BTGhostDataDraft', GHOST_DRAFT_OBJECT, draftPackage);
-            UnClock(elapsed);
-            BT.ReportSlowWork("checkpoint ghost draft loading", elapsed);
             if (data != none) {
                 if (data.Draft.PlayerGuid == Storage.SavedRuns[savedIndex].PlayerGuid
                     && data.Draft.PlayerId == playerId
@@ -2579,6 +2574,7 @@ final function FlushSavedCheckpoints(optional bool bDrainGhostDrafts)
     if (GhostDraftQueue.Length > 0 || !bDirty || Storage == none) {
         return;
     }
+    BT.TrackWork('CheckpointSave');
     if (!Level.Game.SavePackage(CheckpointsDataPackageName)) {
         Warn("Could not save checkpoints for" @ BT.CurrentMapName);
         return;

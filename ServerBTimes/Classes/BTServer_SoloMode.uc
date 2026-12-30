@@ -859,11 +859,6 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
     {
         // Complete a Group map
         ProcessGroupFinishAchievement( playerIndex );
-        if( PDat.FindAchievementStatusByID( playerIndex, 'records_5' ) == -1 && CountRecordsNum( groupNum, playerIndex ) >= 4 )
-        {
-            // Group gamer
-            PDatManager.ProgressAchievementByID( playerIndex, 'records_5' );
-        }
         return;
     }
 
@@ -882,13 +877,6 @@ function PlayerCompletedMap( PlayerController player, int playerIndex, float pla
     if( Level.Hour >= 0 && Level.Hour <= 6 )
     {
         PDatManager.ProgressAchievementByID( playerIndex, 'mode_3_night' );
-    }
-
-    // Has 50 or more records.
-    if( PDat.FindAchievementStatusByID( playerIndex, 'records_3' ) == -1 && CountRecordsNum( soloNum, playerIndex ) >= 50 )
-    {
-        // Solo gamer
-        PDatManager.ProgressAchievementByID( playerIndex, 'records_3' );
     }
 }
 

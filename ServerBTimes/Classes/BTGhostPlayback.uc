@@ -38,7 +38,6 @@ final function InstallMarkers( optional bool replaceOld )
 {
     local BTGhostPlayback playback;
     local BTClient_GhostMarker marker;
-    local float elapsed;
 
     if( !BT.bAddGhostTimerPaths || !BT.bSoloMap )
         return;
@@ -56,10 +55,8 @@ final function InstallMarkers( optional bool replaceOld )
         }
     }
 
-    Clock(elapsed);
+    BT.TrackWork('Markers');
     AddMarkers();
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost marker installation", elapsed);
 }
 
 const MinimumRequiredGhostFrames = 10;
@@ -157,12 +154,9 @@ private function ClearMarkers()
 private function CreateGhostController()
 {
     local PlayerReplicationInfo PRI;
-    local float elapsed;
 
-    Clock(elapsed);
+    BT.TrackWork('GhostController');
     Controller = Spawn( GhostControllerClass );
-    UnClock(elapsed);
-    BT.ReportSlowWork("ghost controller spawn", elapsed);
     if (Controller == none || Controller.PlayerReplicationInfo == none) {
         return;
     }
@@ -475,7 +469,7 @@ private function PlayNextFrame()
 {
     local BTClient_Ghost p;
     local int eventCount;
-    local float elapsed, remaining, spawnElapsed;
+    local float elapsed, remaining;
 
     if (bControlsWatchView && Controller != none && Controller.Pawn != none && CustomController != none
         && (CustomController.ViewTarget != Controller.Pawn || IsDisabled())) {
@@ -522,10 +516,8 @@ private function PlayNextFrame()
 
     p = BTClient_Ghost(Controller.Pawn);
     if (p == none || !Controller.HasGhostPawn()) {
-        Clock(spawnElapsed);
+        BT.TrackWork('GhostPawn');
         p = BTClient_Ghost(Controller.CreateGhostPawn(GhostData, NextFrameIndex, SpawnOffset));
-        UnClock(spawnElapsed);
-        BT.ReportSlowWork("ghost pawn creation", spawnElapsed);
         if (p == none) {
             // Retry on a subsequent sample if the current position cannot spawn a ghost.
             if (++NextFrameIndex >= GhostData.GetMoveCount()) {
