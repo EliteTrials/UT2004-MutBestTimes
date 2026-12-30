@@ -6,6 +6,8 @@ class BTClient_ClientReplication extends BTClient_DiscordLinkReplication
     dependson(BTClient_DodgeTiming)
     dependson(BTLevelCompletionEventInfo);
 
+const MaxPendingNotices = 12;
+const MaxNoticeWait = 15.0;
 const MinimumBufferedSecondClick = 0.385;
 
 enum ETitleEffectType
@@ -498,9 +500,9 @@ var transient float CompletionMedalsUntil, CompletionMedalsStartedAt;
 var transient BTLevelCompletionEventInfo CompletionNotice;
 var private transient BTClient_ClientReplication LastSpectatedClient;
 var private transient float SpectatedClientValidUntil;
-var private transient float LastCompletionNoticeRenderTime;
+var transient bool bTraceCompletionNotices;
 var transient float CompletionRewardY;
-var private transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
+var transient array<BTLevelCompletionEventInfo> PendingCompletionNotices;
 
 replication
 {
@@ -542,18 +544,19 @@ replication
         ClientBeginTrialBriefing, ClientSetBriefingMessage, ClientSetBriefingLink, ClientSetBriefingLostMaps,
         ClientReceiveDailyTrophy, ClientReceiveBriefingAchievement, ClientEndTrialBriefing, ClientInvalidateTrialBriefing;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    // RPCs route to the owning connection. bNetOwner is temporary during property replication.
+    reliable if (Role == ROLE_Authority)
         ClientRankingUpdated, ClientBeginPersonalTitles, ClientAddPersonalTitle,
         ClientFinishPersonalTitles, ClientInvalidatePersonalTitles;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    reliable if (Role == ROLE_Authority)
         ClientSetPersonalLevelRecords;
 
     // unreliable
     reliable if( Role == ROLE_Authority )
         ClientSendText, ClientCleanText, ClientSendMessage, ClientSendConsoleMessage;
 
-    reliable if (Role == ROLE_Authority && bNetOwner)
+    reliable if (Role == ROLE_Authority)
         ClientReceiveLevelMenuEntry, ClientLevelMenuReady, ClientLevelSelectionResult,
         ClientBriefingActionResult,
         ClientBeginRecentRecords, ClientAddRecentRecord, ClientUpdateRecentRecord, ClientEndRecentRecords,
@@ -2167,6 +2170,9 @@ final simulated function ClientShowLevelCompletion(
         return;
     }
 
+    if (bTraceCompletionNotices) {
+        Log("Received finish" @ instigatorPlayerId @ completion.Outcome @ completion.FinishTime @ "medals" @ completion.NewMedals, 'BTNotice');
+    }
     player.ClientMessage(class'BTLevelCompletedMessage'.static.GetConsoleText(completion, playerName));
 
     notice = Spawn(class'BTLevelCompletionEventInfo', Owner);
@@ -2174,6 +2180,8 @@ final simulated function ClientShowLevelCompletion(
         return;
     }
     notice.LifeSpan = 0.0;
+    // Bound queue age even when the HUD or interaction stops ticking.
+    notice.ExpiresAt = Level.TimeSeconds + MaxNoticeWait;
     notice.Completion = completion;
     notice.PlayerName = playerName;
     notice.InstigatorPlayerId = instigatorPlayerId;
@@ -2185,9 +2193,9 @@ final simulated function ClientShowLevelCompletion(
         CompletionNotice.Destroy();
         CompletionNotice = none;
     }
-    if (PendingCompletionNotices.Length >= 12) {
+    if (PendingCompletionNotices.Length >= MaxPendingNotices) {
         for (discardIndex = PendingCompletionNotices.Length - 1; discardIndex >= 0; --discardIndex) {
-            if (PendingCompletionNotices[discardIndex].PlayerName != "") {
+            if (PendingCompletionNotices[discardIndex] == none || PendingCompletionNotices[discardIndex].PlayerName != "") {
                 break;
             }
         }
@@ -2196,7 +2204,9 @@ final simulated function ClientShowLevelCompletion(
             return;
         }
         discardIndex = Max(0, discardIndex);
-        PendingCompletionNotices[discardIndex].Destroy();
+        if (PendingCompletionNotices[discardIndex] != none) {
+            PendingCompletionNotices[discardIndex].Destroy();
+        }
         PendingCompletionNotices.Remove(discardIndex, 1);
     }
     if (playerName == "") {
@@ -2207,39 +2217,46 @@ final simulated function ClientShowLevelCompletion(
     }
 }
 
-final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
-    optional int spectatedPlayerId, optional float frameDelta)
+final simulated function UpdateCompletionNotices(BTClient_ClientReplication watched)
 {
     local BTLevelCompletionEventInfo notice;
-    local int i, noticeIndex;
+    local int i, noticeIndex, spectatedPlayerId;
     local bool bShowMedals;
-    local float renderGap, pausedTime;
 
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
-        // The HUD may stop drawing while the scoreboard or a menu is open.
-        // Preserve the remaining animation time when drawing resumes.
-        renderGap = Level.TimeSeconds - LastCompletionNoticeRenderTime;
-        if (renderGap > FMax(0.5, frameDelta*2.0)) {
-            pausedTime = renderGap - FMax(frameDelta, 0.01);
-            CompletionNotice.StartedAt += pausedTime;
-            CompletionNotice.ExpiresAt += pausedTime;
-            if (CompletionNotice.Completion.NewMedals != 0) {
-                CompletionMedalsStartedAt += pausedTime;
-                CompletionMedalsUntil += pausedTime;
-            }
+    if (watched != none) {
+        spectatedPlayerId = watched.PlayerId;
+    }
+    if (CompletionNotice != none && (CompletionNotice.bDeleteMe
+        || Level.TimeSeconds >= CompletionNotice.ExpiresAt || Level.TimeSeconds < CompletionNotice.StartedAt)) {
+        if (bTraceCompletionNotices) {
+            Log("Expired finish" @ CompletionNotice.InstigatorPlayerId, 'BTNotice');
         }
-        LastCompletionNoticeRenderTime = Level.TimeSeconds;
-        if (Level.TimeSeconds >= CompletionNotice.ExpiresAt) {
+        if (!CompletionNotice.bDeleteMe) {
             CompletionNotice.Destroy();
-            CompletionNotice = none;
+        }
+        CompletionNotice = none;
+        CompletionRewardY = 0;
+    }
+
+    if (CompletionNotice != none && (spectatedPlayerId <= 0 || CompletionNotice.PlayerName == ""
+        || CompletionNotice.InstigatorPlayerId == spectatedPlayerId)) {
+        return;
+    }
+
+    for (i = PendingCompletionNotices.Length - 1; i >= 0; --i) {
+        notice = PendingCompletionNotices[i];
+        if (notice == none || notice.bDeleteMe || Level.TimeSeconds >= notice.ExpiresAt) {
+            if (notice != none && !notice.bDeleteMe) {
+                notice.Destroy();
+            }
+            PendingCompletionNotices.Remove(i, 1);
+            if (bTraceCompletionNotices) {
+                Log("Discarded stale queued finish", 'BTNotice');
+            }
         }
     }
 
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe) {
-        if (spectatedPlayerId <= 0 || CompletionNotice.PlayerName == ""
-            || CompletionNotice.InstigatorPlayerId == spectatedPlayerId) {
-            return CompletionNotice;
-        }
+    if (CompletionNotice != none) {
         for (i = 0; i < PendingCompletionNotices.Length; ++i) {
             if (PendingCompletionNotices[i].InstigatorPlayerId == spectatedPlayerId) {
                 CompletionNotice.Destroy();
@@ -2248,12 +2265,12 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
             }
         }
         if (CompletionNotice != none) {
-            return CompletionNotice;
+            return;
         }
     }
 
     if (PendingCompletionNotices.Length == 0) {
-        return none;
+        return;
     }
 
     // Prefer the watched player's finish over unrelated public messages.
@@ -2268,10 +2285,7 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
     notice = PendingCompletionNotices[noticeIndex];
     bShowMedals = notice.PlayerName == ""
         || (spectatedPlayerId > 0 && notice.InstigatorPlayerId == spectatedPlayerId);
-    if (bShowMedals && notice.Completion.NewMedals != 0
-        && CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
-        return none;
-    }
+    // A finish takes priority over an unrelated standalone medal animation.
     PendingCompletionNotices.Remove(noticeIndex, 1);
     if (!bShowMedals) {
         notice.Completion.MedalMask = 0;
@@ -2280,15 +2294,15 @@ final simulated function BTLevelCompletionEventInfo GetCompletionNotice(
     }
     notice.StartedAt = Level.TimeSeconds;
     notice.ExpiresAt = notice.StartedAt + notice.GetDisplayDuration();
-    LastCompletionNoticeRenderTime = Level.TimeSeconds;
+    if (bTraceCompletionNotices) {
+        Log("Showing finish" @ notice.InstigatorPlayerId @ notice.Completion.Outcome @ "pending" @ PendingCompletionNotices.Length, 'BTNotice');
+    }
     CompletionNotice = notice;
     if (notice.Completion.NewMedals != 0) {
         ApplyRecordMedalEvent(notice.Completion.MedalMask, notice.Completion.NewMedals, notice.Completion.MedalTotal);
     } else {
         notice.PlayNotificationSound();
     }
-
-    return notice;
 }
 
 final simulated function ClientShowRecordMedals(byte medals, byte newMedals, optional int medalTotal)
@@ -2296,6 +2310,12 @@ final simulated function ClientShowRecordMedals(byte medals, byte newMedals, opt
     local sPendingRecordMedalEvent pendingEvent;
     local int eventIndex;
 
+    if (bTraceCompletionNotices) {
+        Log("Received medal award" @ newMedals @ medalTotal, 'BTNotice');
+    }
+    if (PendingRecordMedalEvents.Length >= MaxPendingNotices) {
+        PendingRecordMedalEvents.Remove(0, 1);
+    }
     eventIndex = PendingRecordMedalEvents.Length;
     PendingRecordMedalEvents.Length = eventIndex + 1;
     pendingEvent.MedalMask = medals;
@@ -2324,6 +2344,9 @@ simulated event Timer()
     local sPendingRecordMedalEvent pendingEvent;
     local float delay;
 
+    while (PendingRecordMedalEvents.Length > 0 && Level.TimeSeconds - PendingRecordMedalEvents[0].DeliverAt >= MaxNoticeWait) {
+        PendingRecordMedalEvents.Remove(0, 1);
+    }
     if (PendingRecordMedalEvents.Length == 0) {
         return;
     }
@@ -2333,12 +2356,8 @@ simulated event Timer()
         SetTimer(delay, false);
         return;
     }
-    if (CompletionNotice != none && !CompletionNotice.bDeleteMe
-        && CompletionNotice.Completion.NewMedals != 0) {
-        SetTimer(1.0, false);
-        return;
-    }
-    if (CompletionNewMedals != 0 && Level.TimeSeconds < CompletionMedalsUntil) {
+    if (CompletionNewMedals != 0 && Level.TimeSeconds >= CompletionMedalsStartedAt
+        && Level.TimeSeconds < CompletionMedalsUntil) {
         SetTimer(CompletionMedalsUntil - Level.TimeSeconds, false);
         return;
     }
@@ -2359,6 +2378,9 @@ private simulated function ApplyRecordMedalEvent(byte medals, byte newMedals, in
     local Sound medalSound;
     local PlayerController player;
 
+    if (bTraceCompletionNotices) {
+        Log("Showing medals" @ medals @ "new" @ newMedals, 'BTNotice');
+    }
     CompletionMedalMask = medals;
     CompletionNewMedals = newMedals;
     CompletionMedalTotal = medalTotal;

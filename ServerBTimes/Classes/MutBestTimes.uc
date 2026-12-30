@@ -5678,6 +5678,10 @@ final function BroadcastFinishMessage(Controller instigator, BTLevelCompletionEv
 
         client = GetRep(C);
         if (client != none) {
+            if (bDebugMode) {
+                Log("Dispatching finish" @ instigatorPlayerId @ completion.Outcome @ completion.FinishTime
+                    @ "medals" @ completion.NewMedals @ "recipient" @ client.PlayerId, 'BTNotice');
+            }
             if (C == instigator) {
                 client.ClientShowLevelCompletion(completion, "", instigatorPlayerId);
             } else {
