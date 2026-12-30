@@ -102,13 +102,11 @@ function bool InternalOnDraw(Canvas C)
         C.SetPos(x, y);
         C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
         C.DrawColor = #0x28516AFF;
-        C.SetPos(x, y + height - 1);
-        C.DrawTile(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
         if (bSorted) {
             C.DrawColor = #0x71C9E8FF;
-            C.SetPos(x, y + height - 2);
-            C.DrawTile(Texture'Engine.WhiteTexture', width, 2, 0, 0, 1, 1);
         }
+        C.SetPos(x, y + height - 2);
+        C.DrawTile(Texture'Engine.WhiteTexture', width, 2, 0, 0, 1, 1);
 
         textWidth = width - 2.0*padding;
         icon = none;

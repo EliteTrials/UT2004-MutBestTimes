@@ -15,6 +15,18 @@ struct BodySlot
 };
 var private array<BodySlot> Slots;
 
+// Keep mixed-case names and identifiers supplied by the server.
+static function string Heading(string title)
+{
+    if (title != Caps(title)) {
+        return title;
+    }
+    title = Left(title, 1) $ Locs(Mid(title, 1));
+    title = Repl(title, "Hud", "HUD");
+    title = Repl(title, " hud ", " HUD ");
+    return Repl(title, "Besttimes", "BestTimes");
+}
+
 private function CaptureBody(GUIMultiComponent ownerPanel)
 {
     local int i;

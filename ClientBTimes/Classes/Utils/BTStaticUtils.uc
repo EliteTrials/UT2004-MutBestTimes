@@ -13,7 +13,9 @@ var const Color PersonalBestColor, RacingBestTimeColor;
 var const Color RecordDeltaFasterColor, RecordDeltaSlowerColor;
 var const Color RecordMedalColors[8];
 var const Color StatCardBackgroundColor, StatCardBorderColor, StatCardIconBackgroundColor;
-var const Color StatCardLabelColor, StatCardValueColor, StatCardNoteColor;
+var const Color FeaturedCardBorderColor, FeaturedCardIconBackgroundColor;
+var const Color LabelColor, ValueColor, StatCardNoteColor;
+var const Color LabelAccentColor, RatingLabelColor, MutedIconColor;
 var localized string PersonalBestLabel, CompactPersonalBestLabel;
 
 static final function string TrophyCardTitle(string title)
@@ -55,36 +57,81 @@ static final function string FormatRatingHundredths(int value, optional bool bSh
     return sign $ wholePart $ "." $ Right("0" $ fraction, 2);
 }
 
+// Three horizontal bands keep the corners clear without a new texture.
+static final function DrawCardFill(Canvas C, float X, float Y, float W, float H, Color tint, optional bool rightOnly)
+{
+    local float inset;
+
+    if (W < 6 || H < 4) {
+        return;
+    }
+    inset = float(!rightOnly);
+    C.DrawColor = tint;
+    C.SetPos(X + 2*inset, Y);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W - 2 - 2*inset, H, 0, 0, 1, 1);
+    C.SetPos(X + inset, Y + 1);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W - 1 - inset, H - 2, 0, 0, 1, 1);
+    C.SetPos(X, Y + 2);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, H - 4, 0, 0, 1, 1);
+}
+
+static final function DrawMetricCardSurface(Canvas C, float X, float Y, float W, float H, bool bFeatured, optional bool bHovered)
+{
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (W < 8 || H < 6) {
+        return;
+    }
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.Style = 1;
+    if (bFeatured || bHovered) {
+        DrawCardFill(C, X, Y, W, H, default.FeaturedCardBorderColor);
+        C.DrawColor = class'HUD'.default.WhiteColor;
+        C.SetPos(X + 1, Y + 1);
+        if (bHovered) {
+            C.DrawTileClipped(Texture'BentoFeaturedGradientHover', W - 2, H - 2, 0, 0, 256, 64);
+        } else {
+            C.DrawTileClipped(Texture'BentoFeaturedGradient', W - 2, H - 2, 0, 0, 256, 64);
+        }
+    } else {
+        DrawCardFill(C, X, Y, W, H, default.StatCardBorderColor);
+        DrawCardFill(C, X + 1, Y + 1, W - 2, H - 2, default.StatCardBackgroundColor);
+    }
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
+}
+
 static final function float DrawMetricCardBase(
     Canvas C,
     float X,
     float Y,
     float Width,
     float Height,
-    optional Material Icon)
+    optional Material Icon,
+    optional bool bFeatured,
+    optional bool bHovered)
 {
     local float iconSize, iconWidth, contentRight;
     local byte oldStyle;
 
     oldStyle = C.Style;
     C.Style = 1;
-    C.DrawColor = default.StatCardBackgroundColor;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, Height, 0, 0, 1, 1);
-
-    C.DrawColor = default.StatCardBorderColor;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 1.0, 0, 0, 1, 1);
-
+    DrawMetricCardSurface(C, X, Y, Width, Height, bFeatured, bHovered);
     contentRight = X + Width - 12.0;
     if (Icon != none) {
         iconSize = FMin(32.0, FMin(Height - 8.0, Width*0.24));
         if (iconSize > 0.0) {
-            iconWidth = iconSize + 14.0;
+            iconWidth = FMin(58.0, Width*0.36);
             contentRight = X + Width - iconWidth - 10.0;
-            C.DrawColor = default.StatCardIconBackgroundColor;
-            C.SetPos(X + Width - iconWidth, Y + 1.0);
-            C.DrawTileClipped(Texture'Engine.WhiteTexture', iconWidth, Height - 2.0, 0, 0, 1, 1);
+            if (bFeatured) {
+                DrawCardFill(C, X + Width - iconWidth, Y + 1, iconWidth - 1, Height - 2,
+                    default.FeaturedCardIconBackgroundColor, true);
+            } else {
+                DrawCardFill(C, X + Width - iconWidth, Y + 1, iconWidth - 1, Height - 2,
+                    default.StatCardIconBackgroundColor, true);
+            }
             C.DrawColor = class'HUD'.default.WhiteColor;
             C.SetPos(X + Width - iconSize - 7.0, Y + (Height - iconSize)*0.5);
             C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
@@ -1276,12 +1323,17 @@ defaultproperties
     PersonalBestLabel="Personal Best"
     CompactPersonalBestLabel="Pers. Best"
 
-    StatCardBackgroundColor=(R=27,G=37,B=47,A=255)
-    StatCardBorderColor=(R=47,G=70,B=88,A=255)
-    StatCardIconBackgroundColor=(R=19,G=45,B=64,A=255)
-    StatCardLabelColor=(R=184,G=200,B=216,A=255)
-    StatCardValueColor=(R=195,G=230,B=251,A=255)
+    StatCardBackgroundColor=(R=15,G=17,B=19,A=255)
+    StatCardBorderColor=(R=28,G=35,B=40,A=255)
+    StatCardIconBackgroundColor=(R=27,G=36,B=44,A=255)
+    FeaturedCardBorderColor=(R=52,G=67,B=78,A=255)
+    FeaturedCardIconBackgroundColor=(R=48,G=65,B=77,A=255)
+    LabelColor=(R=184,G=200,B=216,A=255)
+    ValueColor=(R=214,G=214,B=214,A=255)
     StatCardNoteColor=(R=159,G=182,B=200,A=255)
+    LabelAccentColor=(R=249,G=224,B=187,A=255)
+    RatingLabelColor=(R=242,G=246,B=252,A=255)
+    MutedIconColor=(R=201,G=209,B=218,A=255)
 
     RecordDeltaFasterColor=(R=131,G=131,B=231,A=255)
     RecordDeltaSlowerColor=(R=231,G=131,B=131,A=255)

@@ -55,6 +55,8 @@ cp -f "$project_dir/Resources/SpeedRunnerIcon.tga" "$build_dir/Resources/SpeedRu
 cp -f "$project_dir/Resources/SpeedActionIcons.tga" "$build_dir/Resources/SpeedActionIcons.tga"
 cp -f "$project_dir/Resources/CheckpointDiscIcon.tga" "$build_dir/Resources/CheckpointDiscIcon.tga"
 cp -f "$project_dir/Resources/TimerBackdropGradient.tga" "$build_dir/Resources/TimerBackdropGradient.tga"
+cp -f "$project_dir/Resources/BentoFeaturedGradient.tga" "$build_dir/Resources/BentoFeaturedGradient.tga"
+cp -f "$project_dir/Resources/BentoFeaturedGradientHover.tga" "$build_dir/Resources/BentoFeaturedGradientHover.tga"
 cp -f "$project_dir/Resources/ButtonFade.tga" "$build_dir/Resources/ButtonFade.tga"
 cp -f "$project_dir/Resources/BlackRoundedBackground.tga" "$build_dir/Resources/BlackRoundedBackground.tga"
 cp -f "$project_dir/Resources/BlackRoundedBackgroundBorder.tga" "$build_dir/Resources/BlackRoundedBackgroundBorder.tga"

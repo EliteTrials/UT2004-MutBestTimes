@@ -134,7 +134,7 @@ private function DrawRecordSummaryCard(
         valueTop = titleY;
     }
     noteY = valueTop + lineStep;
-    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
     DrawRecordSummaryText(C, X + 8, titleY, contentRight - X - 16, title);
     valueY = valueTop + (labelHeight - valueHeight)*0.5;
     if (bRecordTime) {
@@ -416,7 +416,7 @@ defaultproperties
     TargetCanvas=oTargetCanvas
 
     SummaryTitleColor=(R=241,G=246,B=252,A=255)
-    SummaryAccentColor=(R=112,G=211,B=227,A=255)
+    SummaryAccentColor=(R=245,G=222,B=179,A=255)
     SummaryCardValueColor=(R=255,G=209,B=104,A=255)
 
     Begin Object Class=BTGUI_SectionPanel Name=oMapSectionBackground

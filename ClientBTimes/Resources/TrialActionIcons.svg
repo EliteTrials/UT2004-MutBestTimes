@@ -24,7 +24,7 @@
             <path d="M18 22 L19 23 L21 19 M18 31 L19 32 L21 28 M18 40 L19 41 L21 37" />
         </g>
     </g>
-    <g fill="none" stroke="#7DDEE9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <g fill="none" stroke="#C9D1DA" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
         <g transform="translate(0 0)">
             <path d="M44 19 A20 20 0 1 0 48 38" />
             <path d="M35 13 L47 13 L46 25" />

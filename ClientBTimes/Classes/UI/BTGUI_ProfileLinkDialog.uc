@@ -341,7 +341,7 @@ defaultproperties
     DetailLabel=oDetail
 
     Begin Object Class=GUILabel Name=oInviteLabel
-        TextColor=(R=112,G=211,B=227,A=255)
+        TextColor=(R=245,G=222,B=179,A=255)
         TextFont="UT2SmallFont"
         FontScale=FNS_Small
         WinLeft=0.07

@@ -96,7 +96,7 @@ private function InternalOnCategoryItemDraw(
     }
     C.Style = 1;
 
-    textColor = #0xEDAD00FF;
+    textColor = class'BTStaticUtils'.default.LabelAccentColor;
     if (bSelected || bHovered) {
         textColor = class'HUD'.default.WhiteColor;
     }

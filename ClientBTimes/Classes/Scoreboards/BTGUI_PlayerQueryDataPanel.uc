@@ -124,7 +124,7 @@ defaultproperties
     PlayerNameLabel=oPlayerNameLabel
 
     Begin Object Class=GUILabel Name=oPlayerCountryLabel
-        TextColor=(R=112,G=211,B=227,A=255)
+        TextColor=(R=245,G=222,B=179,A=255)
         TextAlign=TXTA_Left
         TextFont="UT2SmallFont"
         FontScale=FNS_Small

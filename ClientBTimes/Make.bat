@@ -60,6 +60,10 @@ copy /Y "Resources\CheckpointDiscIcon.tga" "..\..\%compiledPackageName%\Resource
 if errorlevel 1 exit /b 1
 copy /Y "Resources\TimerBackdropGradient.tga" "..\..\%compiledPackageName%\Resources\TimerBackdropGradient.tga" >NUL
 if errorlevel 1 exit /b 1
+copy /Y "Resources\BentoFeaturedGradient.tga" "..\..\%compiledPackageName%\Resources\BentoFeaturedGradient.tga" >NUL
+if errorlevel 1 exit /b 1
+copy /Y "Resources\BentoFeaturedGradientHover.tga" "..\..\%compiledPackageName%\Resources\BentoFeaturedGradientHover.tga" >NUL
+if errorlevel 1 exit /b 1
 copy /Y "Resources\ButtonFade.tga" "..\..\%compiledPackageName%\Resources\ButtonFade.tga" >NUL
 if errorlevel 1 exit /b 1
 copy /Y "Resources\BlackRoundedBackground.tga" "..\..\%compiledPackageName%\Resources\BlackRoundedBackground.tga" >NUL

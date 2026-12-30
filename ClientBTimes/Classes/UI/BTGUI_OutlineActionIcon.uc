@@ -134,6 +134,10 @@ function bool InternalOnDraw(Canvas C)
         );
     } else {
         actionSheet = class'BTClient_Resources'.default.TrialActionIcons;
+        C.DrawColor = class'BTStaticUtils'.default.MutedIconColor;
+        if (ActionIcon == OAI_ClearCheckpoint || ActionIcon == OAI_RestoreCheckpoint) {
+            C.DrawColor = class'BTClient_Resources'.default.CheckpointDiscColor;
+        }
         C.DrawTileClipped(actionSheet, width, height, GetSourceX(), 0, 64, 64);
     }
 

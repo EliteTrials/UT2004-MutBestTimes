@@ -49,12 +49,52 @@ private function SelectStatAction(GUIContextMenu sender, int index)
 
 private function bool DrawSelection(Canvas C)
 {
-    if (bSelectedCard || IsInBounds()) {
-        class'BTStaticUtils'.static.DrawSelectionHoverFillAtAlpha(C,
-            ActualLeft(), ActualTop(), ActualWidth(), ActualHeight(), 35 + 30*int(bSelectedCard));
+    local float W, H, oldClipX, oldClipY, oldOrgX, oldOrgY, oldX, oldY, thickness;
+    local byte oldStyle;
+    local Color oldColor;
+
+    if (!bSelectedCard && !IsInBounds()) {
+        return true;
     }
+    W = ActualWidth();
+    H = ActualHeight();
+    oldClipX = C.ClipX;
+    oldClipY = C.ClipY;
+    oldOrgX = C.OrgX;
+    oldOrgY = C.OrgY;
+    oldX = C.CurX;
+    oldY = C.CurY;
+    oldStyle = C.Style;
+    oldColor = C.DrawColor;
+    C.SetOrigin(ActualLeft(), ActualTop());
+    C.SetClip(W, H);
+    C.Style = 1;
+    C.DrawColor = #0x34434EFF;
+    thickness = 1;
+    if (bSelectedCard) {
+        C.DrawColor = #0x71C9E8FF;
+        thickness = 2;
+    }
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, thickness, 0, 0, 1, 1);
+    C.SetPos(0, H - thickness);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', W, thickness, 0, 0, 1, 1);
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, H, 0, 0, 1, 1);
+    C.SetPos(W - thickness, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', thickness, H, 0, 0, 1, 1);
+    C.ClipX = oldClipX;
+    C.ClipY = oldClipY;
+    C.OrgX = oldOrgX;
+    C.OrgY = oldOrgY;
+    C.CurX = oldX;
+    C.CurY = oldY;
+    C.Style = oldStyle;
+    C.DrawColor = oldColor;
     return true;
 }
+
+#include classes/BTColorHashUtil.uci
 
 defaultproperties
 {

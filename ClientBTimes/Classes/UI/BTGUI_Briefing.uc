@@ -721,11 +721,14 @@ private function bool DrawRecapMetrics(Canvas C)
     C.Font = menuFont.GetFont(Controller.ResX);
     C.Style = 1;
     DrawRecapMetric(C, x, y, width, height, RecapStandingLabel, RecapStandingValue,
-        RecapRankDelta, RecapRankChange, true, none, RecapRankPercent != "", "TOP", RecapRankPercent);
+        RecapRankDelta, RecapRankChange, true, none, RecapRankPercent != "", "TOP", RecapRankPercent,
+        RankRecapCard.IsInBounds());
     DrawRecapMetric(C, x + width + gap, y, width, height, "Rating", RecapRatingValue,
-        RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon');
+        RecapRatingDelta, RecapRatingDirection, false, Texture'DossierRatingIcon', false, "", "",
+        RatingRecapCard.IsInBounds());
     DrawRecapMetric(C, x + 2.0*(width + gap), y, width, height, "Medals", RecapMedalsValue,
-        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon, true);
+        RecapMedalDelta, RecapMedalChange, false, class'BTClient_Resources'.default.MedalsEarnedIcon,
+        true, "", "", MedalsRecapCard.IsInBounds());
     C.Font = oldFont;
     C.DrawColor = oldColor;
     C.Style = oldStyle;
@@ -746,21 +749,22 @@ private function DrawRecapMetric(
     optional Material Icon,
     optional bool bForceWrapValue,
     optional string rightLabel,
-    optional string rightValue)
+    optional string rightValue,
+    optional bool bHovered)
 {
     local float changeWidth, labelWidth, valueTextWidth, textHeight;
     local float inset, labelY, valueY, changeY, valueWidth, contentWidth, valueRight;
     local float valueX, labelAvailable, rightPanelWidth, rightPanelX, rightTextWidth;
     local bool bWrapValue;
 
-    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, x, y, width, height, Icon);
+    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, x, y, width, height, Icon,
+        bStanding || label == "Rating", bHovered);
     inset = 10.0;
     if (rightValue != "") {
         rightPanelWidth = FMin(58.0, width*0.36);
         rightPanelX = x + width - rightPanelWidth;
-        C.DrawColor = class'BTStaticUtils'.default.StatCardIconBackgroundColor;
-        C.SetPos(rightPanelX, y + 1.0);
-        C.DrawTileClipped(Texture'Engine.WhiteTexture', rightPanelWidth, height - 2.0, 0, 0, 1, 1);
+        class'BTStaticUtils'.static.DrawCardFill(C, rightPanelX, y, rightPanelWidth, height,
+            class'BTStaticUtils'.default.FeaturedCardIconBackgroundColor, true);
         valueRight = rightPanelX - 10.0;
     }
     contentWidth = FMax(0.0, valueRight - x - inset);
@@ -787,7 +791,10 @@ private function DrawRecapMetric(
             }
         }
 
-        C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+        C.DrawColor = class'BTStaticUtils'.default.LabelColor;
+        if (bStanding) {
+            C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
+        }
         C.SetPos(x + inset, labelY);
         labelAvailable = contentWidth;
         if (rightValue != "") {
@@ -803,7 +810,10 @@ private function DrawRecapMetric(
             C.DrawTextClipped(rightLabel);
         }
 
-        C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+        C.DrawColor = class'BTStaticUtils'.default.ValueColor;
+        if (label == "Rating" || (bStanding && Left(value, 1) != "#")) {
+            C.DrawColor = class'BTStaticUtils'.default.RatingLabelColor;
+        }
         if (bStanding && Left(value, 1) == "#") {
             C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
         }
@@ -846,11 +856,17 @@ private function DrawRecapMetric(
     }
 
     labelAvailable = FMax(0.0, valueX - (x + inset) - 5.0);
-    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    C.DrawColor = class'BTStaticUtils'.default.LabelColor;
+    if (bStanding) {
+        C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
+    }
     C.SetPos(x + inset, labelY);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, label, labelAvailable));
 
-    C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+    C.DrawColor = class'BTStaticUtils'.default.ValueColor;
+    if (label == "Rating" || (bStanding && Left(value, 1) != "#")) {
+        C.DrawColor = class'BTStaticUtils'.default.RatingLabelColor;
+    }
     if (bStanding && Left(value, 1) == "#") {
         C.DrawColor = class'Canvas'.static.MakeColor(255, 212, 92, 255);
     }

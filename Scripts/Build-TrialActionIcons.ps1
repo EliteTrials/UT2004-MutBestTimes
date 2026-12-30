@@ -16,7 +16,7 @@ $graphics.Clear([System.Drawing.Color]::Transparent)
 $graphics.ScaleTransform($scale, $scale)
 
 $shadow = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 9, 40, 59), 9)
-$line = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 125, 222, 233), 5)
+$line = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 201, 209, 218), 5)
 foreach ($pen in @($shadow, $line)) {
     $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round

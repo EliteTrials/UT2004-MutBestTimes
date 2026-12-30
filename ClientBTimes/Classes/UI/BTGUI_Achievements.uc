@@ -37,6 +37,7 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
     AchievementsListBox.List.OnRightClick = InternalOnAchievementRightClick;
     AchievementsListBox.ContextMenu.OnOpen = InternalOnAchievementContextOpen;
     AchievementsListBox.ContextMenu.OnSelect = InternalOnAchievementContextSelect;
+    CategoriesListBox.List.OnChange = InternalOnCategorySelectionChanged;
     CategoriesListBox.ResolveCategoryIcon = GetCategoryIcon;
     SearchBox.OnChange = InternalOnFilterChanged;
 
@@ -211,7 +212,6 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
     val = CategoriesListBox.List.GetValue();
 
     if (bWaitingForResponse) {
-        CategoriesListBox.SelectCategory(CurrentCategoryId);
         return true;
     }
 
@@ -241,6 +241,11 @@ function bool InternalOnCategoryClicked( GUIComponent sender )
 
     RequestCategoryAchievements(val);
     return true;
+}
+
+private function InternalOnCategorySelectionChanged(GUIComponent sender)
+{
+    InternalOnCategoryClicked(sender);
 }
 
 private function RequestCategoryAchievements(string categoryId)
@@ -282,6 +287,9 @@ function InternalOnAchievementStatesCompleted( string categoryId )
     {
         bWaitingForResponse = false;
         RebuildAchievementsList();
+        if (!(CategoriesListBox.List.GetValue() ~= CurrentCategoryId)) {
+            InternalOnCategoryClicked(CategoriesListBox);
+        }
     }
 }
 
@@ -1022,9 +1030,6 @@ function bool InternalOnDrawAccoladePoints(Canvas C)
     C.DrawColor = #0x24658CFF;
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
-    C.DrawColor = #0x32B8D8FF;
-    C.SetPos(0, 0);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, height, 0, 0, 1, 1);
     C.DrawColor = #0x24658CFF;
     C.SetPos(width - 1, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
@@ -1321,8 +1326,34 @@ function string GetChatPing(GUIComponent target, int index)
         achievement.bEarned, achievement.Progress, achievement.Count);
 }
 
+private function bool LayoutSections(Canvas C)
+{
+    local float x, y, w, h, bar, recent, footer;
+
+    CategoriesBackground.ContentBounds(x, y, w, h);
+    bar = FMax(44, h * 0.06);
+    footer = FClamp(h * 0.07, 28, 48);
+    TitlePicker.SetPosition(x, y, w, bar, true);
+    CategoriesListBox.SetPosition(x, y + bar + 6, w, FMax(0, h - bar - footer - 12), true);
+    AccoladePointsPanel.SetPosition(x, y + h - footer, w, footer, true);
+
+    AchievementsBackground.ContentBounds(x, y, w, h);
+    recent = (h - 8) * 0.48;
+    SummaryRecentPanel.SetPosition(x, y, w, recent, true);
+    SummaryProgressPanel.SetPosition(x, y + recent + 8, w, h - recent - 8, true);
+    RecentPreviousButton.SetPosition(x + w - 76, y, 32, 44, true);
+    RecentNextButton.SetPosition(x + w - 38, y, 32, 44, true);
+    SearchBox.SetPosition(x, y, w * 0.55 - 6, bar, true);
+    StatusFilter.SetPosition(x + w * 0.55, y, w * 0.29 - 6, bar, true);
+    ResetFiltersButton.SetPosition(x + w * 0.84, y, w * 0.16, bar, true);
+    SummaryPanel.SetPosition(x, y + bar + 6, w, footer, true);
+    AchievementsListBox.SetPosition(x, y + bar + footer + 12, w, FMax(0, h - bar - footer - 12), true);
+    return false;
+}
+
 defaultproperties
 {
+    OnPreDraw=LayoutSections
     OnKeyEvent=OnKeyEvent
     TileMat=Texture'BTScoreBoardBG'
 
@@ -1353,7 +1384,6 @@ defaultproperties
         WinHeight=0.700000
         WinLeft=0.010000
         WinTop=0.140000
-        OnClick=InternalOnCategoryClicked
     end object
     CategoriesListBox=oCategoriesListBox
 

@@ -30,7 +30,7 @@ final function float DrawButtonSurface(
     local int stateIndex, hoverStateIndex;
     local float now, deltaTime, stateIntensity, targetIntensity, underlineHeight;
     local byte oldStyle;
-    local bool bActiveState;
+    local bool bActiveState, bHovered;
     local Color oldColor, fillColor, idleLineColor, activeLineColor, underlineColor;
 
     if (fadeTexture == none) {
@@ -38,7 +38,10 @@ final function float DrawButtonSurface(
     }
 
     stateIndex = int(MenuState);
-    bActiveState = MenuState == MSAT_Watched || MenuState == MSAT_Pressed;
+    bHovered = MenuState != MSAT_Disabled
+        && Controller.MouseX >= left && Controller.MouseX <= left + width
+        && Controller.MouseY >= top && Controller.MouseY <= top + height;
+    bActiveState = MenuState == MSAT_Watched || MenuState == MSAT_Pressed || bHovered;
     now = Controller.ViewportOwner.Actor.Level.TimeSeconds;
     hoverStateIndex = FindButtonHoverState(left, top, width, height);
     deltaTime = FClamp(now - ButtonHoverStates[hoverStateIndex].UpdatedAt, 0.0, 0.1);

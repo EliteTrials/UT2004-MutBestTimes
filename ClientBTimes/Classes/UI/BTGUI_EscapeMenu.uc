@@ -43,30 +43,23 @@ private function bool AlignClose(Canvas C)
 
 private function bool AlignTabBarBackground(Canvas C)
 {
-    local float left, right, top, height, inset, closeWidth, closeLeft;
-    local GUITabButton firstTab, lastTab;
+    local float left, top, width, height;
+    local GUITabButton firstTab;
 
     if (EscapeWindow == none || EscapeWindow.c_Main == none || TabBarBackground == none ||
         EscapeWindow.c_Main.TabStack.Length == 0) {
         return false;
     }
     firstTab = EscapeWindow.c_Main.TabStack[0];
-    lastTab = EscapeWindow.c_Main.TabStack[EscapeWindow.c_Main.TabStack.Length - 1];
-    if (firstTab == none || lastTab == none) {
+    if (firstTab == none) {
         return false;
     }
 
-    left = firstTab.ActualLeft() - 3.0;
-    right = lastTab.ActualLeft() + lastTab.ActualWidth() + 3.0;
-    top = firstTab.ActualTop() - 3.0;
-    height = firstTab.ActualHeight() + 6.0;
-    if (CloseControl != none && CloseControl.bVisible) {
-        inset = EscapeWindow.ActualWidth()*0.006;
-        closeWidth = FMin(height, EscapeWindow.ActualWidth()*0.06 - 2.0*inset);
-        closeLeft = EscapeWindow.ActualLeft() + EscapeWindow.ActualWidth() - inset - closeWidth;
-        right = FMin(right, closeLeft);
-    }
-    TabBarBackground.SetPosition(left, top, FMax(0.0, right - left), height, true);
+    left = EscapeWindow.ActualLeft() + 6.0;
+    width = FMax(0.0, EscapeWindow.ActualWidth() - 12.0);
+    top = FMax(EscapeWindow.ActualTop() + 1.0, firstTab.ActualTop() - 10.0);
+    height = FMax(0.0, firstTab.ActualTop() + firstTab.ActualHeight() + 10.0 - top);
+    TabBarBackground.SetPosition(left, top, width, height, true);
     return true;
 }
 

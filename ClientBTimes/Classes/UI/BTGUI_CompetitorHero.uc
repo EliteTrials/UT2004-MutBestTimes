@@ -113,32 +113,37 @@ private function bool OpenProfileLink(GUIComponent sender)
     return true;
 }
 
-private function DrawSectionHeading(Canvas C, float X, float Y, float Width, string Caption)
+private function DrawSectionHeading(Canvas C, float X, float Y, string Caption)
 {
-    C.DrawColor = #0x9CCDE8FF;
+    C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
     C.SetPos(X, Y);
-    C.DrawTextClipped(Caption);
-
-    C.DrawColor = #0x24658CFF;
-    C.SetPos(X, Y + 18);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 2, 0, 0, 1, 1);
+    C.DrawTextClipped(class'BTGUI_SectionPanel'.static.Heading(Caption));
 }
 
-private function DrawStatCard(Canvas C, float X, float Y, float Width, float Height, string Caption, string Value, optional Material Icon)
+private function DrawStatCard(Canvas C, float X, float Y, float Width, float Height, string Caption, string Value, optional Material Icon, optional bool bFeatured)
 {
     local float valueRight, textWidth, textHeight, textY;
+    local BTGUI_StatCard card;
 
     PlaceCard(X, Y, Width, Height, Caption, Value);
-    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, Width, Height, Icon);
+    card = StatCards[CardCount - 1];
+    valueRight = class'BTStaticUtils'.static.DrawMetricCardBase(C, X, Y, Width, Height, Icon,
+        bFeatured, card.IsInBounds());
 
     C.TextSize(Value, textWidth, textHeight);
     textY = Y + (Height - textHeight)*0.5;
-    C.DrawColor = class'BTStaticUtils'.default.StatCardLabelColor;
+    C.DrawColor = class'BTStaticUtils'.default.LabelColor;
+    if (bFeatured) {
+        C.DrawColor = class'BTStaticUtils'.default.LabelAccentColor;
+    }
     C.SetPos(X + 10.0, textY);
     C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, Caption,
         FMax(0.0, valueRight - textWidth - X - 20.0),, true));
 
-    C.DrawColor = class'BTStaticUtils'.default.StatCardValueColor;
+    C.DrawColor = class'BTStaticUtils'.default.ValueColor;
+    if (bFeatured) {
+        C.DrawColor = class'BTStaticUtils'.default.RatingLabelColor;
+    }
     C.SetPos(valueRight - textWidth, textY);
     C.DrawTextClipped(Value);
 }
@@ -179,23 +184,14 @@ private function DrawMedalCounts(Canvas C, float X, float Y, float Width)
 
 private function DrawServerRankBadge(Canvas C, float X, float Y, float Width, float Height, int Rank, int RankedPlayersCount)
 {
-    local float textWidth, textHeight;
+    local float textWidth, textHeight, artWidth;
     local int topPercent;
     local string rankText, percentText;
 
-    C.DrawColor = #0x193C55FF;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, Height, 0, 0, 1, 1);
-
-    C.DrawColor = #0x287C9BFF;
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 1, 0, 0, 1, 1);
-    C.SetPos(X, Y + Height - 1);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', Width, 1, 0, 0, 1, 1);
-    C.SetPos(X, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 3, Height, 0, 0, 1, 1);
-    C.SetPos(X + Width - 1, Y);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, Height, 0, 0, 1, 1);
+    class'BTStaticUtils'.static.DrawMetricCardSurface(C, X, Y, Width, Height, true);
+    artWidth = FMin(80.0, Width*0.36);
+    class'BTStaticUtils'.static.DrawCardFill(C, X + Width - artWidth, Y + 1, artWidth - 1, Height - 2,
+        class'BTStaticUtils'.default.FeaturedCardIconBackgroundColor, true);
 
     C.DrawColor = #0x9EC5D6FF;
     C.SetPos(X + 11, Y + 5);
@@ -294,12 +290,12 @@ function bool InternalOnDrawStats(Canvas C)
         playerName = "Competitor";
     }
 
-    C.TextSize("BESTTIMES CARD", textWidth, textHeight);
+    C.TextSize("BestTimes card", textWidth, textHeight);
     C.DrawColor = #0xFFD168FF;
-    C.SetPos((width - textWidth) * 0.5, (30 - textHeight) * 0.5);
-    C.DrawTextClipped("BESTTIMES CARD");
+    C.SetPos(6, (30 - textHeight) * 0.5);
+    C.DrawTextClipped("BestTimes card");
     C.DrawColor = #0xF2F6FCFF;
-    C.SetPos(12, 38);
+    C.SetPos(6, 38);
     C.DrawTextClipped(playerName);
 
     if (StatsClient == none || !StatsClient.CompetitorStats.bReady) {
@@ -308,16 +304,16 @@ function bool InternalOnDrawStats(Canvas C)
             message = "Waiting for the server to send competitor statistics.";
         }
         C.DrawColor = #0xC8D9E8FF;
-        C.SetPos(12, 70);
+        C.SetPos(6, 70);
         C.DrawTextClipped(message);
     } else {
-        columnWidth = (width - 42) * 0.5;
-        leftX = 12;
-        rightX = leftX + columnWidth + 18;
+        columnWidth = (width - 18) * 0.5;
+        leftX = 6;
+        rightX = leftX + columnWidth + 6;
         cardHeight = FMax(34, FMin(46, (height - 227) / 9));
 
         y = 62;
-        DrawSectionHeading(C, leftX, y, columnWidth, "RANKED STANDING");
+        DrawSectionHeading(C, leftX, y, "RANKED STANDING");
         y += 26;
         DrawServerRankBadge(
             C,
@@ -330,7 +326,7 @@ function bool InternalOnDrawStats(Canvas C)
         );
         y += cardHeight + 5;
         DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Competitor Rating", RatingText(StatsClient.CompetitorStats.Rating),
-            Texture'DossierRatingIcon');
+            Texture'DossierRatingIcon', true);
         y += cardHeight + 5;
         DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Ranked Personal Bests", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.RankedRecords),
             Texture'PersonalRecordIcon');
@@ -350,7 +346,7 @@ function bool InternalOnDrawStats(Canvas C)
             Texture'PersonalRecordIcon');
         y += cardHeight + 12;
 
-        DrawSectionHeading(C, leftX, y, columnWidth, "TRIAL CAREER");
+        DrawSectionHeading(C, leftX, y, "TRIAL CAREER");
         y += 26;
         DrawStatCard(C, leftX, y, columnWidth, cardHeight, "Solo Completions", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.SoloFinishes),
             Texture'DossierSoloFinishIcon');
@@ -373,7 +369,7 @@ function bool InternalOnDrawStats(Canvas C)
             Texture'AchievementCategoryMapChallenges');
 
         y = 62;
-        DrawSectionHeading(C, rightX, y, columnWidth, "PROGRESSION");
+        DrawSectionHeading(C, rightX, y, "PROGRESSION");
         y += 26;
         DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Level", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Level),
             Texture'AchievementCategoryMastery');
@@ -388,7 +384,7 @@ function bool InternalOnDrawStats(Canvas C)
             Texture'DossierHoursIcon');
         y += cardHeight + 12;
 
-        DrawSectionHeading(C, rightX, y, columnWidth, "ACCOLADES");
+        DrawSectionHeading(C, rightX, y, "ACCOLADES");
         y += 26;
         DrawStatCard(C, rightX, y, columnWidth, cardHeight, "Accolades Earned", class'BTClient_Interaction'.static.Decimal(StatsClient.CompetitorStats.Accolades),
             Texture'DossierAccoladesIcon');
