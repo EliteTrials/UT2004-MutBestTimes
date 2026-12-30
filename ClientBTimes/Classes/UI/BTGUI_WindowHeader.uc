@@ -1,12 +1,11 @@
 class BTGUI_WindowHeader extends GUIHeader;
 
 var private GUIButton CloseButton;
-var() bool bDrawTitleBackground, bDrawTitleBottomBorder;
+var() bool bDrawTitleBackground;
 
 final function GUIButton CreateCloseButton(GUIMultiComponent window)
 {
     bDrawTitleBackground = true;
-    bDrawTitleBottomBorder = false;
     StyleName = "BTTrialHeader";
     Style = Controller.GetStyle(StyleName, FontScale);
     class'BTGUI_WindowHeader'.static.AddTrialWindowFrame(window);
@@ -73,21 +72,16 @@ private function bool DrawWindowHeader(Canvas C)
     y = ActualTop();
     width = ActualWidth();
     height = ActualHeight();
-    inset = 16.0;
+    inset = 6.0;
     textWidth = FMax(0.0, width - height - 2.0*inset);
     oldStyle = C.Style;
     oldColor = C.DrawColor;
 
     C.Style = 1;
     if (bDrawTitleBackground) {
-        C.DrawColor = #0x0A2540FF;
+        C.DrawColor = #0x173856FF;
         C.SetPos(x, y);
         C.DrawTile(Texture'Engine.WhiteTexture', width, height, 0, 0, 1, 1);
-    }
-    if (bDrawTitleBottomBorder) {
-        C.DrawColor = #0x32627DFF;
-        C.SetPos(x, y + height - 1.0);
-        C.DrawTile(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
     }
     Style.DrawText(C, MSAT_Blurry, x + inset, y, textWidth, height, TXTA_Left, Caption, FontScale);
 
@@ -101,7 +95,6 @@ private function bool DrawWindowHeader(Canvas C)
 defaultproperties
 {
     bDrawTitleBackground=true
-    bDrawTitleBottomBorder=false
     bNeverFocus=true
     StyleName="BTTrialHeader"
     OnDraw=DrawWindowHeader
