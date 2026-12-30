@@ -1030,6 +1030,8 @@ function bool InternalOnDrawAccoladePoints(Canvas C)
     C.DrawColor = #0x24658CFF;
     C.SetPos(0, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 1, 0, 0, 1, 1);
+    C.SetPos(0, 0);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
     C.DrawColor = #0x24658CFF;
     C.SetPos(width - 1, 0);
     C.DrawTileClipped(Texture'Engine.WhiteTexture', 1, height, 0, 0, 1, 1);
@@ -1341,8 +1343,8 @@ private function bool LayoutSections(Canvas C)
     recent = (h - 8) * 0.48;
     SummaryRecentPanel.SetPosition(x, y, w, recent, true);
     SummaryProgressPanel.SetPosition(x, y + recent + 8, w, h - recent - 8, true);
-    RecentPreviousButton.SetPosition(x + w - 76, y, 32, 44, true);
-    RecentNextButton.SetPosition(x + w - 38, y, 32, 44, true);
+    RecentPreviousButton.SetPosition(x + w - 70, y, 32, 44, true);
+    RecentNextButton.SetPosition(x + w - 32, y, 32, 44, true);
     SearchBox.SetPosition(x, y, w * 0.55 - 6, bar, true);
     StatusFilter.SetPosition(x + w * 0.55, y, w * 0.29 - 6, bar, true);
     ResetFiltersButton.SetPosition(x + w * 0.84, y, w * 0.16, bar, true);
@@ -1359,7 +1361,7 @@ defaultproperties
 
     begin object class=BTGUI_SectionPanel name=oCategoriesBackground
         WinWidth=0.290
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -1404,7 +1406,7 @@ defaultproperties
 
     begin object class=BTGUI_SectionPanel name=oAchievementsBackground
         WinWidth=0.700000
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.300000
         WinTop=0.01
         bBoundToParent=true

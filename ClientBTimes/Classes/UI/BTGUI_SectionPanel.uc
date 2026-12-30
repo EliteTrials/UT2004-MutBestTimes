@@ -90,10 +90,15 @@ event Free()
 
 function ContentBounds(out float x, out float y, out float w, out float h)
 {
-    x = ActualLeft() + 6;
-    y = ActualTop() + HeaderHeight + 8;
-    w = FMax(0, ActualWidth() - 12);
-    h = FMax(0, ActualHeight() - HeaderHeight - 16);
+    local float borderInset;
+
+    if (bDrawBorder) {
+        borderInset = 1;
+    }
+    x = ActualLeft() + 6 + borderInset;
+    y = ActualTop() + HeaderHeight + 6;
+    w = FMax(0, ActualWidth() - 12 - 2*borderInset);
+    h = FMax(0, ActualHeight() - HeaderHeight - 12 - borderInset);
 }
 
 function bool InternalOnDraw(Canvas C)

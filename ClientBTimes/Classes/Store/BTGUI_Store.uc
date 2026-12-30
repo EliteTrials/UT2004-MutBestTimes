@@ -371,6 +371,51 @@ private function int GetPreviewItemIndex()
     return list.GetItem();
 }
 
+private function bool LayoutStoreSections(Canvas C)
+{
+    local float x, y, width, height, gap, searchHeight, footerTop, listBottom;
+    local float listInsetX, listInsetY, countHeight, currencyWidth, currencyLeft;
+    local float previewBottom, buyHeight, redeemHeight, iconWidth, iconHeight;
+
+    gap = 6.0;
+    sb_CategoriesBackground.ContentBounds(x, y, width, height);
+    CategoriesListBox.SetPosition(x, y, width, height, true);
+
+    sb_ItemsBackground.ContentBounds(x, y, width, height);
+    searchHeight = ItemsSearchBox.ActualHeight();
+    countHeight = ItemsCountLabel.ActualHeight();
+    ItemsSearchBox.SetPosition(x, y, width, searchHeight, true);
+    footerTop = y + height - countHeight;
+    listBottom = FMin(y + height, footerTop - gap);
+    listInsetX = lb_ItemsListBox.HorzBorder * 0.5;
+    listInsetY = lb_ItemsListBox.VertBorder * 0.5;
+    lb_ItemsListBox.SetPosition(x - listInsetX, y + searchHeight + gap - listInsetY,
+        width + 2.0*listInsetX,
+        FMax(0.0, listBottom - y - searchHeight - gap) + 2.0*listInsetY, true);
+    EmptyItemsLabel.SetPosition(x, y + searchHeight + gap, width,
+        FMax(0.0, listBottom - y - searchHeight - gap), true);
+
+    currencyWidth = CurrencyDisplay.ActualWidth();
+    currencyLeft = x + width - currencyWidth;
+    ItemsCountLabel.SetPosition(x, footerTop, FMax(0.0, currencyLeft - gap - x), countHeight, true);
+    CurrencyDisplay.SetPosition(currencyLeft, footerTop, currencyWidth, countHeight, true);
+
+    sb_ItemBackground.ContentBounds(x, y, width, height);
+    iconWidth = i_ItemIcon.ActualWidth();
+    iconHeight = i_ItemIcon.ActualHeight();
+    PawnPreview.SetPosition(x, y, width, FMin(PawnPreview.ActualHeight(), height), true);
+    i_ItemIcon.SetPosition(x + (width - iconWidth)*0.5, i_ItemIcon.ActualTop(), iconWidth, iconHeight, true);
+    PreviewTitle.SetPosition(x, PreviewTitle.ActualTop(), width, PreviewTitle.ActualHeight(), true);
+    eb_ItemDescription.SetPosition(x, eb_ItemDescription.ActualTop(), width, eb_ItemDescription.ActualHeight(), true);
+
+    buyHeight = b_Buy.ActualHeight();
+    redeemHeight = b_RedeemKey.ActualHeight();
+    previewBottom = y + height;
+    b_RedeemKey.SetPosition(x, previewBottom - redeemHeight, width, redeemHeight, true);
+    b_Buy.SetPosition(x, previewBottom - redeemHeight - gap - buyHeight, width, buyHeight, true);
+    return false;
+}
+
 private function bool InternalOnPreviewPreDraw(Canvas C)
 {
     local GUIVertImageList list;
@@ -378,6 +423,7 @@ private function bool InternalOnPreviewPreDraw(Canvas C)
     local int hoverPosition, hoveredItem;
     local float now;
 
+    LayoutStoreSections(C);
     if (CRI == none || !bVisible) {
         return false;
     }
@@ -536,7 +582,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_SectionPanel Name=oCategoriesBackground
         Caption="CATEGORIES"
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         WinWidth=0.18
@@ -560,7 +606,7 @@ defaultproperties
     Begin Object Class=BTGUI_SectionPanel Name=oItemsBackground
         Caption="EXCHANGE ITEMS"
         WinWidth=0.505
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.19
         WinTop=0.01
         bBoundToParent=true
@@ -642,7 +688,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_SectionPanel Name=oItemBackground
         Caption="PREVIEW"
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.705
         WinTop=0.01
         WinWidth=0.295

@@ -72,6 +72,38 @@ function InitComponent( GUIController InController, GUIComponent InOwner )
 
 }
 
+private function bool LayoutTrophySections(Canvas C)
+{
+    local float x, y, width, height, listBottom, footerTop, previewHeight, detailsTop;
+    local float listInsetX, listInsetY, fieldWidth, buttonWidth, fieldGap, buttonGap, rowTop, rowHeight, countLeft;
+
+    TrophiesBackground.ContentBounds(x, y, width, height);
+    footerTop = FMin(b_Exchange.ActualTop(), FMin(eb_Amount.ActualTop(), TrophyCountLabel.ActualTop()));
+    listBottom = FMin(y + height, footerTop - 6.0);
+    listInsetX = TrophiesListBox.HorzBorder * 0.5;
+    listInsetY = TrophiesListBox.VertBorder * 0.5;
+    TrophiesListBox.SetPosition(x - listInsetX, y - listInsetY,
+        width + 2.0*listInsetX, FMax(0.0, listBottom - y) + 2.0*listInsetY, true);
+
+    fieldWidth = eb_Amount.ActualWidth();
+    buttonWidth = b_Exchange.ActualWidth();
+    fieldGap = FMax(0.0, b_Exchange.ActualLeft() - eb_Amount.ActualLeft() - fieldWidth);
+    buttonGap = FMax(0.0, TrophyCountLabel.ActualLeft() - b_Exchange.ActualLeft() - buttonWidth);
+    rowHeight = eb_Amount.ActualHeight();
+    rowTop = y + height - rowHeight;
+    eb_Amount.SetPosition(x, rowTop, fieldWidth, rowHeight, true);
+    b_Exchange.SetPosition(x + fieldWidth + fieldGap, rowTop, buttonWidth, rowHeight, true);
+    countLeft = x + fieldWidth + fieldGap + buttonWidth + buttonGap;
+    TrophyCountLabel.SetPosition(countLeft, rowTop, FMax(0.0, x + width - countLeft), rowHeight, true);
+
+    DetailsBackground.ContentBounds(x, y, width, height);
+    previewHeight = FMin(ActualHeight()*0.34, height*0.42);
+    PawnPreview.SetPosition(x, y, width, previewHeight, true);
+    detailsTop = FMin(y + height, y + previewHeight + 6.0);
+    DetailsImage.SetPosition(x, detailsTop, width, FMax(0.0, y + height - detailsTop), true);
+    return false;
+}
+
 private function LoadData()
 {
     PlayerOwner().ConsoleCommand( "Mutate BTClient_RequestTrophies" );
@@ -224,43 +256,43 @@ function bool InternalOnDrawDetails(Canvas C)
     C.DrawTileClipped(Texture'Engine.WhiteTexture', width, 2, 0, 0, 1, 1);
 
     C.DrawColor = #0xAFC2D4FF;
-    C.SetPos(12, 14);
+    C.SetPos(6, 14);
     C.DrawTextClipped("TROPHY COLLECTION");
     C.DrawColor = #0xE6B84CFF;
-    C.SetPos(12, 38);
+    C.SetPos(6, 38);
     C.DrawTextClipped(string(CRI.Trophies.Length) @ "TROPHIES EARNED");
 
     C.DrawColor = #0x35536BFF;
-    C.SetPos(12, 66);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width - 24, 1, 0, 0, 1, 1);
+    C.SetPos(6, 66);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width - 12, 1, 0, 0, 1, 1);
 
     if (CRI.Trophies.Length == 0) {
         C.DrawColor = #0xAFC2D4FF;
-        C.SetPos(12, 84);
+        C.SetPos(6, 84);
         C.DrawTextClipped("Earn a trophy by mastering a trial map.");
     } else {
         index = Clamp(SelectedTrophyIndex, 0, CRI.Trophies.Length - 1);
         title = class'BTStaticUtils'.static.FitMessageText(C, CRI.Trophies[index].Title, width - 24);
         C.DrawColor = #0xF2F6FCFF;
-        C.SetPos(12, 84);
+        C.SetPos(6, 84);
         C.DrawTextClipped(title);
         C.DrawColor = #0x7CE9BCFF;
-        C.SetPos(12, 108);
+        C.SetPos(6, 108);
         C.DrawTextClipped("MASTER TROPHY EARNED");
     }
 
     C.DrawColor = #0x35536BFF;
-    C.SetPos(12, height * 0.55);
-    C.DrawTileClipped(Texture'Engine.WhiteTexture', width - 24, 1, 0, 0, 1, 1);
+    C.SetPos(6, height * 0.55);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', width - 12, 1, 0, 0, 1, 1);
     C.DrawColor = #0xAFC2D4FF;
-    C.SetPos(12, height * 0.55 + 18);
+    C.SetPos(6, height * 0.55 + 18);
     C.DrawTextClipped("EXCHANGE RULES");
     C.DrawColor = #0xC5D2DEFF;
-    C.SetPos(12, height * 0.55 + 42);
+    C.SetPos(6, height * 0.55 + 42);
     C.DrawTextClipped("Minimum: 25 trophies");
-    C.SetPos(12, height * 0.55 + 62);
+    C.SetPos(6, height * 0.55 + 62);
     C.DrawTextClipped("Maximum: 45 trophies");
-    C.SetPos(12, height * 0.55 + 82);
+    C.SetPos(6, height * 0.55 + 82);
     C.DrawTextClipped("Exchange for Liandri Credits.");
 
     C.ClipX = oldClipX;
@@ -310,12 +342,13 @@ function string GetChatPing(GUIComponent target, int index)
 
 defaultproperties
 {
+    OnPreDraw=LayoutTrophySections
     TrophyIcon=Texture'CompetitorTrophyIcon'
 
     Begin Object class=BTGUI_SectionPanel name=oTrophiesBackground
         Caption="TROPHIES"
         WinWidth=0.70
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -350,7 +383,7 @@ defaultproperties
 
     Begin Object class=BTGUI_SectionPanel name=oDetailsBackground
         Caption="TROPHY DETAILS"
-        WinHeight=0.94
+        WinHeight=0.983
         WinLeft=0.71
         WinTop=0.01
         WinWidth=0.29

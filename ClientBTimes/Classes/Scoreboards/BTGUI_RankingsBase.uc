@@ -76,20 +76,20 @@ protected final function LayoutStatusFooter(GUIComponent rows, BTGUI_Footer foot
     }
 
     height = FClamp((bottom - ActualTop())*0.038, 26.0, 40.0);
-    inset = FClamp(ActualWidth()*0.012, 8.0, 16.0);
-    gap = inset*0.75;
-    top = bottom - height;
+    inset = 6.0;
+    gap = 6.0;
+    top = bottom - inset - height;
     if (top <= rows.ActualTop() + gap) {
         return;
     }
 
     buttonWidth = FMin(192.0, ActualWidth()*0.42);
-    footer.SetPosition(ActualLeft(), top, ActualWidth() - buttonWidth - gap, height, true);
-    RankingRulesButton.SetPosition(ActualLeft() + ActualWidth() - buttonWidth, top + 1.0, buttonWidth, height - 2.0, true);
+    footer.SetPosition(ActualLeft() + inset, top, ActualWidth() - buttonWidth - gap - 2.0*inset, height, true);
+    RankingRulesButton.SetPosition(ActualLeft() + ActualWidth() - inset - buttonWidth, top + 1.0, buttonWidth, height - 2.0, true);
     rowsHeight = top - gap - rows.ActualTop();
     rows.SetPosition(ActualLeft(), rows.ActualTop(), ActualWidth(), rowsHeight, true);
-    EmptyListLabel.SetPosition(ActualLeft() + inset*2.0, rows.ActualTop() + rowsHeight*0.40,
-        ActualWidth() - inset*4.0, rowsHeight*0.25, true);
+    EmptyListLabel.SetPosition(ActualLeft() + inset, rows.ActualTop() + rowsHeight*0.40,
+        ActualWidth() - 2.0*inset, rowsHeight*0.25, true);
 }
 
 protected final function SetEmptyListText(string message)

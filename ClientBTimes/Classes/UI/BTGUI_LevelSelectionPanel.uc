@@ -74,7 +74,7 @@ function bool InternalOnPreDrawLayout(Canvas C)
     local float sectionBottom, detailsBottom, filterWidth, resetWidth, detailsTop, actionsTop;
     local int columns, rows;
 
-    inset = FClamp(ActualWidth() * 0.012, 8, 16);
+    inset = 7.0;
     gap = FClamp(inset * 0.75, 6, 12);
     controlHeight = FClamp(C.SizeY * 0.038, 26, 40);
     footerHeight = FClamp(ActualHeight() * 0.038, 26, 40);

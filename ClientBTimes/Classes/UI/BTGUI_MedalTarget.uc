@@ -493,7 +493,7 @@ defaultproperties
         WinLeft=0.00
         WinTop=0.01
         WinWidth=1.00
-        WinHeight=0.98
+        WinHeight=0.983
         bBoundToParent=true
         bScaleToParent=true
     End Object
