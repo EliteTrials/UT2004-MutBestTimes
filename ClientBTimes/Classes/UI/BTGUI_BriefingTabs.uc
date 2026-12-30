@@ -16,7 +16,7 @@ function InitPanel()
         return;
     }
     Controller.RegisterStyle(class'BTClient_STY_LeadingTabButton', true);
-    Briefing = BTGUI_Briefing(Tabs.AddTab("  Briefing", string(class'BTGUI_Briefing'),, "Player and trial briefing"));
+    Briefing = BTGUI_Briefing(Tabs.AddTab("Briefing", string(class'BTGUI_Briefing'),, "Player and trial briefing"));
     if (Briefing != none) {
         Briefing.OnBriefingLoaded = ForwardBriefing;
         Briefing.OnCurrentTrialPlayRequested = ForwardPlay;
@@ -26,7 +26,7 @@ function InitPanel()
         StyleTab(changelog);
     }
     if (Briefing != none) {
-        StyleTab(Briefing, true);
+        StyleTab(Briefing);
         Tabs.ActivateTabByPanel(Briefing, true);
     }
 }

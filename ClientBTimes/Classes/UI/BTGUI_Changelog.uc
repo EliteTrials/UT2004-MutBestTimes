@@ -61,7 +61,7 @@ defaultproperties
         WinLeft=0.015
         WinTop=0.025
         WinWidth=0.22
-        WinHeight=0.94
+        WinHeight=0.968
     End Object
 
     Begin Object Class=BTGUI_SectionPanel Name=oChangesFrame
@@ -72,7 +72,7 @@ defaultproperties
         WinLeft=0.245
         WinTop=0.025
         WinWidth=0.74
-        WinHeight=0.94
+        WinHeight=0.968
     End Object
 
     Begin Object Class=GUIListBox Name=oDates
