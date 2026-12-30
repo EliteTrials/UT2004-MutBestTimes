@@ -27,7 +27,10 @@ var private float NextPullAt;
 var private int PageRow, BufferedPages;
 var private string ReadAhead;
 var private bool bStartSnapshot, bSnapshot;
-var private bool bCalibrating, bStartupCalibrated;
+var private bool bCalibrating, bStartupCalibrated, bRosterDone;
+var private string RosterPage;
+var private int RosterPages;
+var private array<BTServer_RecordsData.GroupRun> RosterRows;
 const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
 var private array<BTServer_PlayersData.GroupVisit> PendingActivity;
@@ -147,6 +150,9 @@ private final function SelectDestination()
 
 private final function BeginPull()
 {
+    bRosterDone = false;
+    RosterPage = "";
+    RosterRows.Length = 0;
     bCalibrating = BT.RDat.bUseGroupRankings && !bStartupCalibrated;
     bReadingSettings = bCalibrating;
     if (!bCalibrating)
@@ -178,6 +184,7 @@ final function OnlineStatus(PlayerController sender)
 {
     sender.ClientMessage("Record endpoint:" @ ConnectionState);
     sender.ClientMessage("Group rankings=" $ BT.RDat.bUseGroupRankings
+        @ "roster ready=" $ BT.RDat.HasRoster() @ "pending=" $ BT.RDat.bRosterDirty
         @ "activity synced=" $ (BT.PDat.GroupActivityRevision != ""));
     sender.ClientMessage("Trials configured=" $ class'BTOnlineService'.static.IsConfigured()
         @ "auto=" $ AutoEnabled() @ "running=" $ bRunning);
@@ -747,6 +754,9 @@ event Timer()
     local int i, budget;
     local BoardState stateNow;
     local BTClient_LevelReplication trial;
+    if (bRunning || bPublishLoaded) {
+        BT.TrackWork('RecordSync');
+    }
     if (!bRunning && !bStartupCalibrated && BT.RDat.bUseGroupRankings && AutoEnabled())
         StartScheduled();
     if (bPublishLoaded && !bCalibrating)
@@ -1299,6 +1309,9 @@ private final function ResetRatings()
     local int i;
 
     for (i = 0; i < BT.RDat.Rec.Length; ++i) {
+        BT.RDat.Rec[i].GroupRuns.Length = 0;
+        BT.RDat.Rec[i].PendingGroupRuns.Length = 0;
+        BT.RDat.Rec[i].bPendingGroupRuns = false;
         SetRatingSample(i, "");
     }
     BT.PDat.GroupActivityRevision = "";
@@ -1308,6 +1321,9 @@ private final function ResetRatings()
     BT.PDatManager.MarkDirty();
     BT.RDat.PendingCalibrations.Length = 0;
     BT.RDat.RatingCursor = "";
+    BT.RDat.RosterCursor = "";
+    BT.RDat.bRosterReady = false;
+    BT.RDat.bRosterDirty = false;
     BT.RDatManager.MarkDirty();
 }
 
@@ -1432,6 +1448,126 @@ private final function bool ReadRatings(out array<string> fields)
     return true;
 }
 
+// The durable cursor only advances after a complete board. Interrupted pages
+// can be replayed without publishing a partial leaderboard or modifying PSRL.
+private final function bool ReadRoster(out array<string> fields)
+{
+    local int i, board, start, offset, player, bucket;
+    local array<string> parts, pageParts;
+    local BTServer_RecordsData.GroupRun run;
+    local string nameText;
+
+    Split(fields[1], ":", pageParts);
+    if (pageParts.Length != 3 || !class'BTDiscordAuth'.static.IsHex(pageParts[0], 64)
+        || pageParts[0] != Left(BT.RDat.RatingCursor, 64)
+        || !class'BTDiscordAuth'.static.IsDigits(pageParts[1]) || !class'BTDiscordAuth'.static.IsDigits(pageParts[2])) {
+        return false;
+    }
+    if (fields[0] == "rosterEnd") {
+        if (fields.Length != 2 || fields[1] != BT.RDat.RosterCursor) {
+            return false;
+        }
+        bRosterDone = true;
+        if (!BT.RDat.bRosterDirty) {
+            return true;
+        }
+        if (BT.Ranks != none && BT.Ranks.IsUpdating()) {
+            bRosterDone = false;
+            return true;
+        }
+        for (i = 0; i < BT.RDat.Rec.Length; ++i) {
+            if (BT.RDat.Rec[i].bPendingGroupRuns) {
+                BT.RDat.Rec[i].GroupRuns = BT.RDat.Rec[i].PendingGroupRuns;
+                BT.RDat.Rec[i].PendingGroupRuns.Length = 0;
+                BT.RDat.Rec[i].bPendingGroupRuns = false;
+            }
+        }
+        BT.RDat.bRosterReady = true;
+        BT.RDat.bRosterDirty = false;
+        BT.RDat.RankingsDataStamp = "";
+        BT.RDatManager.MarkDirty();
+        if (BT.Ranks != none) {
+            BT.Ranks.CalcTopLists();
+        }
+        bNeedsSave = true;
+        Log("Group leaderboards reconciled.", 'BTRecordSync');
+        return true;
+    }
+    if (fields.Length < 5 || !class'BTDiscordAuth'.static.IsDigits(fields[4]) || fields[1] == RosterPage) {
+        return false;
+    }
+    nameText = DecodeField(fields[2]);
+    start = int(fields[4]);
+    offset = int(pageParts[2]);
+    if (nameText == "" || (start > 0 && (start != RosterRows.Length
+        || RosterPage != (pageParts[0] $ ":" $ pageParts[1] $ ":" $ start)))
+        || (offset != 0 && (offset <= start || offset != start + fields.Length - 5))) {
+        return false;
+    }
+    if (start == 0) {
+        RosterRows.Length = 0;
+    }
+    board = BT.RDat.FindRecord(nameText);
+    if (board < 0 && fields.Length > 5 && ModeFor(nameText) ~= fields[3]) {
+        // Reconcile missing boards without requiring a local installation.
+        board = BT.RDat.CreateRecord(nameText, int(LastSyncAt));
+        if (board < 0) {
+            return false;
+        }
+        BT.RDat.Rec[board].bMapIsActive = InstalledName(nameText) != "";
+        SettingsRevision = "";
+    }
+    if (board >= 0 && ModeFor(nameText) ~= fields[3]) {
+        for (i = 5; i < fields.Length; ++i) {
+            parts.Length = 0;
+            Split(fields[i], ":", parts);
+            if (parts.Length != 5 || !class'BTDiscordAuth'.static.IsHex(parts[0], 32)) {
+                return false;
+            }
+            bucket = class'HttpUtil'.static.HexToDec(Left(parts[0], 2));
+            player = PlayerHead[bucket] - 1;
+            while (player >= 0 && !(BT.PDat.Player[player].PLID ~= parts[0])) {
+                player = NextPlayer[player] - 1;
+            }
+            if (player < 0) {
+                Log("Group player missing on" @ nameText @ "- sync records before retrying.", 'BTRecordSync');
+                return false;
+            }
+            run.PlayerId = player + 1;
+            run.Millis = int(parts[1]);
+            run.Hundredths = int(parts[2]);
+            run.Stamp = int(parts[3]);
+            run.ServerPlayerId = int(parts[4]);
+            if (run.Millis < 1 || run.Millis > 604800000 || run.Hundredths < -1 || run.ServerPlayerId < 1
+                || string(run.Millis) != parts[1] || string(run.Hundredths) != parts[2]
+                || string(run.Stamp) != parts[3] || string(run.ServerPlayerId) != parts[4]
+                || (RosterRows.Length > 0 && run.Millis < RosterRows[RosterRows.Length - 1].Millis)) {
+                return false;
+            }
+            RosterRows[RosterRows.Length] = run;
+        }
+        if (offset == 0) {
+            BT.RDat.Rec[board].PendingGroupRuns = RosterRows;
+            BT.RDat.Rec[board].bPendingGroupRuns = true;
+        }
+    } else {
+        RosterRows.Length = start + fields.Length - 5;
+    }
+    RosterPage = fields[1];
+    if (offset == 0) {
+        BT.RDat.RosterCursor = RosterPage;
+        BT.RDat.bRosterDirty = true;
+        BT.RDatManager.MarkDirty();
+        if (++RosterPages >= PAGES_PER_SAVE) {
+            RosterPages = 0;
+            if (!BT.SaveRecords()) {
+                Pause("Could not checkpoint group leaderboards.");
+            }
+        }
+    }
+    return true;
+}
+
 // Stage a whole group snapshot before replacing any effective settings.
 private final function bool ReadSettings()
 {
@@ -1448,6 +1584,10 @@ private final function bool ReadSettings()
     }
     if (BT.RDat.bUseGroupRankings && fields.Length >= 2 && fields[0] == "ratings") {
         return ReadRatings(fields);
+    }
+    if (BT.RDat.bUseGroupRankings && !bCalibrating && fields.Length >= 2
+        && (fields[0] == "roster" || fields[0] == "rosterEnd")) {
+        return ReadRoster(fields);
     }
     if (fields.Length < 2 || Len(fields[1]) != 64)
         return false;
@@ -1563,7 +1703,7 @@ private final function Pull()
     local array<string> fields;
     local string key;
     local int limit, first, board, i;
-    local bool finishing, flushing;
+    local bool finishing, flushing, rosterReply;
 
     if (bApplyingHubs)
     {
@@ -1600,8 +1740,10 @@ private final function Pull()
     }
     if (bReadingSettings && PendingPage != "")
     {
-        if (!ReadSettings())
-            Pause("Invalid group map settings.");
+        rosterReply = Left(PendingPage, 7) == "roster|" || Left(PendingPage, 10) == "rosterEnd|";
+        if (!ReadSettings()) {
+            Pause(Eval(rosterReply, "Group leaderboard incomplete. Keeping previous standings.", "Invalid group map settings."));
+        }
         return;
     }
     if (!bReadingSettings && NextPlayer.Length < BT.PDat.Player.Length)
@@ -1773,6 +1915,16 @@ private final function Pull()
                     } else {
                         key $= "&active=" $ BT.PDat.GroupActivityRevision;
                     }
+                }
+            }
+            if (BT.RDat.bUseGroupRankings && !bCalibrating && !bRosterDone) {
+                if (RosterPage == "") {
+                    RosterPage = BT.RDat.RosterCursor;
+                }
+                if (RosterPage == "") {
+                    key $= "&roster=0";
+                } else {
+                    key $= "&roster=" $ class'BTOnlineService'.static.EncodeField(RosterPage, 90);
                 }
             }
             if (SettingsRevision != "")

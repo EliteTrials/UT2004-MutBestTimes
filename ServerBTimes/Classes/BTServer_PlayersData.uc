@@ -143,7 +143,7 @@ struct GroupVisit
     var int Stamp;
 };
 var array<GroupVisit> GroupActivity;
-var transient array<int> GroupDates;
+var transient array<int> GroupDates, GroupPlayerIds;
 var string GroupActivityRevision;
 var int GroupInactivityDays, GroupActivityPlayers;
 var string SavedSignature;
@@ -191,6 +191,10 @@ static final function bool GroupOrder(BTServer_PlayersData players, int first, i
 {
     local string a, b;
 
+    if (first < players.GroupPlayerIds.Length && second < players.GroupPlayerIds.Length
+        && players.GroupPlayerIds[first] != players.GroupPlayerIds[second]) {
+        return players.GroupPlayerIds[first] < players.GroupPlayerIds[second];
+    }
     a = Caps(players.Player[first].PLID);
     b = Caps(players.Player[second].PLID);
     if (a == b) {

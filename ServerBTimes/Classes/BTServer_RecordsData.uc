@@ -105,6 +105,15 @@ struct sSoloRecordStats
     var int Deaths;
 };
 
+// Read-only ranking projection. Local PSRL remains the gameplay/ghost store.
+struct GroupRun
+{
+    var int PlayerId, ServerPlayerId, Millis, Hundredths, Stamp;
+};
+
+var string RosterCursor;
+var bool bRosterReady, bRosterDirty;
+
 struct long sBTRecordInfo
 {
     /** Trial Map name. */
@@ -113,6 +122,8 @@ struct long sBTRecordInfo
     var int LastMapVersion;
     // Sapphire through Gold, in exact milliseconds. Empty means no group benchmark.
     var array<int> GroupTargets;
+    var array<GroupRun> GroupRuns, PendingGroupRuns;
+    var bool bPendingGroupRuns;
     var string GroupRatingSample; // Sorted group PB milliseconds, or 0 below qualification.
     // Fixed 32-character digest followed by the former name. Aliases move with this board.
     var array<string> MapAliases;
@@ -299,8 +310,45 @@ final function bool IgnoreStats(int board)
     return Rec[board].bIgnoreStats || Rec[board].bGroupUnranked;
 }
 
+final function bool HasRoster()
+{
+    return bUseGroupRankings && bRosterReady;
+}
+
+final function int BoardCount(int board)
+{
+    if (HasRoster()) {
+        return Rec[board].GroupRuns.Length;
+    }
+    return Rec[board].PSRL.Length;
+}
+
+final function sSoloRecord BoardRun(int board, int slot)
+{
+    local GroupRun entry;
+    local sSoloRecord run;
+    local int source;
+
+    if (!HasRoster()) {
+        return Rec[board].PSRL[slot];
+    }
+    entry = Rec[board].GroupRuns[slot];
+    source = FindRecordSlot(board, entry.PlayerId);
+    if (source >= 0 && Round(Rec[board].PSRL[source].SRT * 1000) == entry.Millis) {
+        run.Flags = Rec[board].PSRL[source].Flags;
+    }
+    run.PLs = entry.PlayerId;
+    run.SRT = float(entry.Millis) / 1000.0;
+    run.RecordedAt = entry.Stamp;
+    run.Points = float(entry.Hundredths) / 100.0;
+    return run;
+}
+
 final function bool IsRankedMap(int mapIndex)
 {
+    if (HasRoster()) {
+        return Rec[mapIndex].GroupRuns.Length > 0 && Rec[mapIndex].GroupRuns[0].Hundredths >= 0;
+    }
     // Only the group sample determines shared eligibility. bMapIsActive
     // describes installed files and their sublevels, including for map voting.
     if (bUseGroupRankings) {

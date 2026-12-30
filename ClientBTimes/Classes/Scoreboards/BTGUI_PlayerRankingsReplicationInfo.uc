@@ -47,6 +47,13 @@ delegate OnPlayerRankUpdated( int index, BTGUI_PlayerRankingsReplicationInfo sou
 delegate OnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll );
 delegate OnPlayerRanksCleared(BTGUI_PlayerRankingsReplicationInfo source);
 
+// A score averages integer hundredths over at most ten slots. Resolve half
+// cents before converting to display text, leaving the ordering score intact.
+static final function float DisplayRating(float score)
+{
+    return float(int((Round(score * 1000.0) + 5) / 10.0)) / 100.0;
+}
+
 simulated function QueryNextPlayerRanks(int rowCount)
 {
     bPagePending = true;

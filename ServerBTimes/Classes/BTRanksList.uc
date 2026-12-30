@@ -34,7 +34,21 @@ private function int FindPosition(int playerIndex)
     return first;
 }
 
+// The list index is unique, but SQL RANK gives equal scores a shared place.
 final function int GetRank(int playerIndex)
+{
+    local int position;
+
+    position = GetPosition(playerIndex);
+    if (GroupPlayers != none && GroupPlayers.GroupPlayerIds.Length > 0) {
+        while (position > 1 && PlayerScores[Items[position - 2]] == PlayerScores[playerIndex]) {
+            --position;
+        }
+    }
+    return position;
+}
+
+final function int GetPosition(int playerIndex)
 {
     local int position;
 

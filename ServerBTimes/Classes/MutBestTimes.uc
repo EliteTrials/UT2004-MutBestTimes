@@ -1386,7 +1386,7 @@ final function InternalOnRequestCompetitorStats(BTClient_ClientReplication CRI)
 
     stats.OverallRank = GetOverallPlayerRank(playerIndex);
     stats.RankedPlayersCount = MRI.RankedPlayersCount;
-    stats.Rating = PDat.Player[playerIndex].PLPoints[0];
+    stats.Rating = class'BTGUI_PlayerRankingsReplicationInfo'.static.DisplayRating(PDat.Player[playerIndex].PLPoints[0]);
     stats.RankedRecords = PDat.Player[playerIndex].PLRankedRecords[0];
     stats.NumberOneRecords = PDat.Player[playerIndex].PLTopRecords[0];
     stats.PersonalRecords = PDat.Player[playerIndex].Records.Length;
@@ -1887,7 +1887,7 @@ final function BTPlayerProfileReplicationInfo BuildPlayerProfileData( BTPlayerPr
     profileData.CountryCode = PDat.Player[playerIndex].IpCountry;
     profileData.RegisterDate = PDat.Player[playerIndex].RegisteredAt;
     profileData.LastPlayedDate = PDat.Player[playerIndex].LastPlayedAt;
-    profileData.RankedELORating = PDat.Player[playerIndex].PLPoints[0];
+    profileData.RankedELORating = class'BTGUI_PlayerRankingsReplicationInfo'.static.DisplayRating(PDat.Player[playerIndex].PLPoints[0]);
     profileData.RankedELORatingChange = profileData.RankedELORating - PDat.Player[playerIndex].LastknownPoints;
     profileData.NumStars = PDat.Player[playerIndex].PLTopRecords[0];
     profileData.NumRankedRecords = PDat.Player[playerIndex].RankedRecords.Length;
@@ -2441,9 +2441,9 @@ final function QueryPlayerRecords( int playerIndex, out array<string> records )
             @ recordIndex+1
             @ "-"
             @ Class'BTClient_Interaction'.default.TimePrimaryColor
-            $ (Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
-                /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.Rec[mapIndex].PSRL[0].SRT))*10.0)
-            @ TimeToStr(RDat.Rec[mapIndex].PSRL[recordIndex].SRT)
+            $ (Ranks.GetPointsForTime(mapIndex, RDat.BoardRun(mapIndex, recordIndex).SRT)
+                /FMax(1.0, Ranks.GetPointsForTime(mapIndex, RDat.BoardRun(mapIndex, 0).SRT))*10.0)
+            @ TimeToStr(RDat.BoardRun(mapIndex, recordIndex).SRT)
             @ cWhite$"-"
             @ Eval( RDat.IgnoreStats(mapIndex), cRed$RDat.Rec[mapIndex].TMN, RDat.Rec[mapIndex].TMN );
     }

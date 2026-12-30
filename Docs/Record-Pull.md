@@ -1,6 +1,6 @@
 # Restoring player profiles and Supreme maps
 
-Deploy the Trials backend and run `php bin/cake.php migrations migrate -p Trials` followed by `php bin/cake.php rebuild_ratings` before replacing ServerBTimes.u. No client package update is required. Use the existing server-specific credentials and enable record submission.
+Deploy the Trials backend and run `php bin/cake.php migrations migrate -p Trials` followed by `php bin/cake.php rebuild_ratings` before installing the matching server and client packages. Migration 20270119000000 adds the group leaderboard data. The rebuild populates it for existing maps. Use the existing server-specific credentials and enable record submission.
 
 * For a fresh server, let the scheduled pull finish or run `mutate BTRecordSync pull`.
 * For a server partway through a legacy replay, a restored save, or missing player profiles, run `mutate BTRecordSync snapshot` once as an administrator. Stop a running pull first. The command starts a new snapshot even if one is already saved on the backend.
@@ -26,11 +26,15 @@ Use the same setting on every server in the group. It defaults to enabled for se
 bUseGroupRankings=True
 ```
 
-Run `mutate BTRecordSync pull` or wait for the scheduled pull. The first pull downloads calibration samples and the active player list. Changes take effect as the server finishes refreshing players in batches. Keep pulls enabled. Standings can differ while records or activity changes are pending.
+Run `mutate BTRecordSync pull` or wait for the scheduled pull. The first pull downloads calibration samples and the active player list, pulls records, then reconciles group leaderboards. Check `mutate BTOnlineStatus` for `roster ready=True` and `pending=False`. Wait for `Group leaderboards reconciled.` and `Pull complete.` before comparing with the website. Subsequent pulls transfer only changed boards.
+
+Each course uses one eligible best per player GUID. The game stores the group's milliseconds, exact rating hundredths and date separately from local runs and ghost files. An extra local run or faster unpublished time stays available locally. Only the group selection counts toward standings after reconciliation. Normal PB submission, deletion and ghost sync still run independently.
+
+The last complete standings stay active during a transfer. A retry resumes at a saved board boundary. If the game reports a missing group player or course after a normal retry, use `mutate BTRecordSync snapshot` to repair the record feed. Before the first completed reconciliation, the server can show provisional rankings.
 
 * Overall, yearly and monthly rankings count qualifying group boards even when the map is absent locally. Historical boards remain eligible without an installation report. Voting still requires an installed map.
 * The backend uses the latest live login across the group, falling back to imported activity. `TRIALS_INACTIVE_DAYS` defaults to 30. Set it to 0 to include everyone. The server saves group activity separately from local login dates.
-* Equal scores use player GUID order so local player IDs cannot break ties differently.
+* Equal scores share a place. The backend player ID orders tied rows consistently. The game resolves player identity by GUID.
 * Set `bUseGroupRankings=False` to use local eligibility, rating samples and activity. Medal target sync and `bSyncMapSettings` remain independent.
 
 ## Profiles and hubs

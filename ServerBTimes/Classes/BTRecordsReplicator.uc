@@ -195,6 +195,9 @@ private function string GetMapRatingStatus(int recordCount)
 
 private function float GetMapRecordPoints(int mapIndex, int recordIndex)
 {
+    if (RecordsSource.HasRoster()) {
+        return float(RecordsSource.Rec[mapIndex].GroupRuns[recordIndex].Hundredths) / 100.0;
+    }
     if (Ranks != none) {
         return Ranks.GetPointsForTime(mapIndex, RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRT);
     }
@@ -217,7 +220,7 @@ state SendMapRecords extends SendRecords
         Client.RecordsSourceId = SourceIndex + 1;
         Client.RecordsSource = "Map";
 
-        numItems = RecordsSource.Rec[SourceIndex].PSRL.Length;
+        numItems = RecordsSource.BoardCount(SourceIndex);
         Client.ClientSetRecordQueryInfo(numItems, "No times yet. Finish this map to set its first record.",
             GetMapRatingStatus(numItems));
         SetPageSize(numItems);
@@ -232,20 +235,22 @@ state SendMapRecords extends SendRecords
     {
         local int playerIndex;
         local BTGUI_RecordRankingsReplicationInfo.sRecordRank recordRank;
+        local BTServer_RecordsData.sSoloRecord run;
 
-        playerIndex = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].PLs - 1;
+        run = RecordsSource.BoardRun(SourceIndex, rankIndex);
+        playerIndex = run.PLs - 1;
 
         recordRank.PlayerId     = playerIndex + 1;
         recordRank.CountryCode  = PlayersSource.Player[playerIndex].IpCountry;
         recordRank.Name         = PlayersSource.Player[playerIndex].PLName;
 
-        if( HighestAcquiredPoints == 0 ) recordRank.Points = -MaxInt;
+        if (!RecordsSource.IsRankedMap(SourceIndex) || (!RecordsSource.HasRoster() && HighestAcquiredPoints == 0)) recordRank.Points = -MaxInt;
         else recordRank.Points = GetMapRecordPoints(SourceIndex, rankIndex);
 
-        recordRank.Time         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].SRT;
-        recordRank.Date         = RecordsSource.Rec[SourceIndex].PSRL[rankIndex].RecordedAt;
-        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags);
-        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[SourceIndex].PSRL[rankIndex].Flags));
+        recordRank.Time         = run.SRT;
+        recordRank.Date         = run.RecordedAt;
+        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(run.Flags);
+        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(run.Flags));
         if( Client.CRI != none && recordRank.PlayerId == Client.CRI.PlayerId )
         {
             recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
@@ -284,23 +289,31 @@ state SendPlayerRecords extends SendRecords
     protected function SendRecordRank( int index )
     {
         local int playerIndex, mapIndex, recordIndex;
+        local BTServer_RecordsData.sSoloRecord run;
         local BTGUI_RecordRankingsReplicationInfo.sRecordRank recordRank;
 
         if (Ranks == none || !Ranks.ResolveRankedRecord(SourceIndex, index, mapIndex, recordIndex)
             || !RecordsSource.IsRankedMap(mapIndex)) {
             return;
         }
+        run = RecordsSource.BoardRun(mapIndex, recordIndex);
         playerIndex = SourceIndex;
 
         // HACK: Use PlayerId as RankId
         recordRank.PlayerId     = playerIndex + 1;
         recordRank.RankId       = recordIndex + 1;
+        if (RecordsSource.HasRoster()) {
+            while (recordRank.RankId > 1 && RecordsSource.Rec[mapIndex].GroupRuns[recordRank.RankId - 2].Millis
+                == RecordsSource.Rec[mapIndex].GroupRuns[recordIndex].Millis) {
+                --recordRank.RankId;
+            }
+        }
         recordRank.Name         = RecordsSource.Rec[mapIndex].TMN;
         recordRank.Points       = GetMapRecordPoints(mapIndex, recordIndex);
-        recordRank.Time         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].SRT;
-        recordRank.Date         = RecordsSource.Rec[mapIndex].PSRL[recordIndex].RecordedAt;
-        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags);
-        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(RecordsSource.Rec[mapIndex].PSRL[recordIndex].Flags));
+        recordRank.Time         = run.SRT;
+        recordRank.Date         = run.RecordedAt;
+        recordRank.Flags        = class'BTServer_RecordsData'.static.GetPublicRecordFlags(run.Flags);
+        recordRank.MedalMask = byte(class'BTServer_RecordsData'.static.GetEarnedMedalMask(run.Flags));
         if( RecordsSource.FindRecordSlot( mapIndex, Client.CRI.PlayerId ) != -1 )
         {
             recordRank.Flags = recordRank.Flags | RFLAG_HAS_PERSONAL_TIME;
