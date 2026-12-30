@@ -93,10 +93,6 @@ static final function int GamePathLength(string host)
 {
     if (Right(host, Len("/besttimes/api/v1/game")) == "/besttimes/api/v1/game")
         return Len("/besttimes/api/v1/game");
-    if (Right(host, Len("/trials/api/v1/game")) == "/trials/api/v1/game")
-        return Len("/trials/api/v1/game");
-    if (Right(host, Len("/trials/discord/game")) == "/trials/discord/game")
-        return Len("/trials/discord/game");
     if (Right(host, Len("/besttimes/discord/game")) == "/besttimes/discord/game")
         return Len("/besttimes/discord/game");
     return 0;

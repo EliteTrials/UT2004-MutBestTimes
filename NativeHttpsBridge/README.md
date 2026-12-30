@@ -185,7 +185,7 @@ extra points and name color changes. Run `mutate BTRecordSync rescan` once per o
 to enrich existing matching PBs without Discord posts. Historical runs no longer on the server
 cannot be reconstructed. Rescanned details reflect the saved data at rescan time.
 
-The website groups maps by name and mode. GET /trials/api/v1/groups returns public group
+The website groups maps by name and mode. GET /besttimes/api/v1/groups returns public group
 and server IDs. Use group=<id> with maps, recent and leaderboard. For leaderboard include
 map=<map_id> from the group's maps list. Optional server=<id> narrows results to one origin.
 The group leaderboard uses SQL window functions and ranks equal times equally.
