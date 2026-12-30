@@ -23,17 +23,17 @@ protected function PingSelection(GUIListBase list)
 
 protected function bool OnPingListClick(GUIComponent sender)
 {
-    local GUIVertImageList grid;
+    local GUIVertList list;
 
-    grid = GUIVertImageList(sender);
-    if (grid != none && !grid.InternalOnClick(sender)) {
+    list = GUIVertList(sender);
+    if (list == none || !list.InternalOnClick(sender)) {
         return false;
     }
     if (Controller.ShiftPressed && sender.IsInClientBounds()) {
         PingSelection(GUIListBase(sender));
         return true;
     }
-    return grid != none;
+    return true;
 }
 
 function string GetChatPing(GUIComponent target, int index)
