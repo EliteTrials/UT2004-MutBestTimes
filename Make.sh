@@ -15,6 +15,11 @@ for package in Core Engine TrialGroup; do
         exit 1
     fi
 done
+if [ ! -f "$ut2004_dir/System/BTPlayerRepresentationContract.u" ]; then
+    echo "Required package missing: $ut2004_dir/System/BTPlayerRepresentationContract.u" >&2
+    echo "Build the Contract package separately with BTPlayerRepresentationContract/Make.sh first." >&2
+    exit 1
+fi
 
 if ! cmp -s "$project_dir/Scripts/Textures/TextureBTimes.utx" \
     "$ut2004_dir/Textures/TextureBTimes.utx"; then
@@ -34,10 +39,6 @@ if [ ! -e "$config_target" ]; then
     echo "Installed default server config."
 fi
 
-echo "Installation validated. Building BTPlayerRepresentationContract..."
-sh "$project_dir/BTPlayerRepresentationContract/Make.sh"
-echo "Building BTPlayerRepresentationVX..."
-sh "$project_dir/BTPlayerRepresentationVX/Make.sh"
 echo "Building ClientBTimes..."
 sh "$project_dir/ClientBTimes/Make.sh"
 echo "Building ServerBTimes..."
@@ -47,12 +48,4 @@ if [ ! -f "$ut2004_dir/System/ServerBTimes.u" ]; then
     echo "Server build did not produce $ut2004_dir/System/ServerBTimes.u" >&2
     exit 1
 fi
-representation_version=$(awk 'NR == 1 { sub(/\r$/, ""); print; exit }' "$project_dir/BTPlayerRepresentationVX/PackageVersion.txt")
-for package in BTPlayerRepresentationContract "BTPlayerRepresentation$representation_version"; do
-    if [ ! -f "$ut2004_dir/System/$package.u" ]; then
-        echo "Rendering package build missing: $ut2004_dir/System/$package.u" >&2
-        exit 1
-    fi
-done
-
 echo "Client and server builds completed."

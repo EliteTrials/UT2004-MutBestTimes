@@ -42,4 +42,10 @@ Country flag assets remain consumer-owned. BestTimes keeps drawing its flag from
 
 ## Build and verification
 
-Run `BTPlayerRepresentationContract\Make.bat` before `BTPlayerRepresentationVX\Make.bat`, or run the repository root `Make.bat`, which builds Contract, VX, ClientBTimes and ServerBTimes in dependency order. The current implementation has compiled with Windows UCC. Live provider discovery, Canvas clipping and map travel should still be exercised in game before declaring the shared contract frozen.
+Build the two packages independently from the MutBestTimes build:
+
+- Run `BTPlayerRepresentationContract\Make.bat` to build the permanent Contract package.
+- Run `BTPlayerRepresentationVX\Make.bat` to build the versioned provider after Contract.
+- Run `BTPlayerRepresentationVX\publish.bat` (or `sh BTPlayerRepresentationVX/publish.sh`) to build both packages and prepare the separate release under `out/BTPresentation/System/`.
+
+The repository root `Make` and `publish` scripts do not build, version or bundle these packages. ClientBTimes still requires the Contract package to be present in the UT2004 `System` directory when compiling and running; the versioned provider is optional and is loaded through the Contract setting. The current implementation has compiled with Windows UCC. Live provider discovery, Canvas clipping and map travel should still be exercised in game before declaring the shared contract frozen.

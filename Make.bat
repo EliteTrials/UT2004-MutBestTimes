@@ -13,6 +13,11 @@ for %%P in (Core Engine TrialGroup) do (
         exit /b 1
     )
 )
+if not exist "%bt_ut2004_dir%\System\BTPlayerRepresentationContract.u" (
+    echo Required package missing: "%bt_ut2004_dir%\System\BTPlayerRepresentationContract.u" >&2
+    echo Build the Contract package separately with BTPlayerRepresentationContract\Make.bat. >&2
+    exit /b 1
+)
 
 fc /b "%bt_project_dir%Scripts\Textures\TextureBTimes.utx" "%bt_ut2004_dir%\Textures\TextureBTimes.utx" >nul 2>&1
 if errorlevel 1 (
@@ -34,18 +39,6 @@ if not exist "%bt_ut2004_dir%\System\MutBestTimes.ini" (
     echo Installed default server config.
 )
 
-echo Installation validated. Building BTPlayerRepresentationContract...
-pushd "%bt_project_dir%BTPlayerRepresentationContract" || exit /b 1
-call Make.bat
-if errorlevel 1 goto build_failed
-popd
-
-echo Building BTPlayerRepresentationVX...
-pushd "%bt_project_dir%BTPlayerRepresentationVX" || exit /b 1
-call Make.bat
-if errorlevel 1 goto build_failed
-popd
-
 echo Building ClientBTimes...
 pushd "%bt_project_dir%ClientBTimes" || exit /b 1
 call Make.bat
@@ -61,14 +54,6 @@ popd
 if not exist "%bt_ut2004_dir%\System\ServerBTimes.u" (
     echo Server build did not produce "%bt_ut2004_dir%\System\ServerBTimes.u" >&2
     exit /b 1
-)
-set "bt_representation_version="
-for /f "usebackq delims=" %%V in ("%bt_project_dir%BTPlayerRepresentationVX\PackageVersion.txt") do if not defined bt_representation_version set "bt_representation_version=%%V"
-for %%F in (BTPlayerRepresentationContract.u BTPlayerRepresentation%bt_representation_version%.u) do (
-    if not exist "%bt_ut2004_dir%\System\%%~F" (
-        echo Required rendering package missing: "%bt_ut2004_dir%\System\%%~F" >&2
-        exit /b 1
-    )
 )
 echo Client and server builds completed.
 exit /b 0

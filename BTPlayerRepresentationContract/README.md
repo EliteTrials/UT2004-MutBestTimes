@@ -18,4 +18,6 @@ For HUD or scoreboard loops, resolve the provider once and pass it to each call.
 
 Run `Make.bat` from this folder on Windows. The script stages source under the UT2004 install and compiles with its `System\ucc.exe`.
 
+This package is published alongside the optional versioned provider by `BTPlayerRepresentationVX\publish.bat`. It is also a compile-time and runtime dependency of ClientBTimes, so build or install it before building or running the main MutBestTimes packages.
+
 The contract currently compiles and a separate consumer package that imports only this package also compiles with the native UCC toolchain. Provider spawning and Canvas rendering still need in-game verification before treating a distributed binary as frozen.
