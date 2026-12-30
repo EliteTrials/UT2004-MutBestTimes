@@ -37,7 +37,9 @@ private function SetVisible(GUIComponent component, bool bVisible)
 
 private function SetPrimary(string caption, bool bEnabled, bool bVisible)
 {
-    PrimaryButton.Caption = caption;
+    if (PrimaryButton.Caption != caption) {
+        PrimaryButton.Caption = caption;
+    }
     SetVisible(PrimaryButton, bVisible);
     if (bEnabled && PrimaryButton.MenuState == MSAT_Disabled) {
         PrimaryButton.EnableMe();
@@ -64,6 +66,67 @@ private function SetErrorDetail(string message)
     }
     InstructionOne = Left(message, splitAt);
     InstructionTwo = Mid(message, splitAt + 1);
+}
+
+private function SetPositionIfChanged(GUIComponent component, float x, float y, float width, float height)
+{
+    if (Abs(component.ActualLeft() - x) > 0.5 || Abs(component.ActualTop() - y) > 0.5
+        || Abs(component.ActualWidth() - width) > 0.5 || Abs(component.ActualHeight() - height) > 0.5) {
+        component.SetPosition(x, y, width, height, true);
+    }
+}
+
+private function LayoutDialogSections(Canvas C)
+{
+    local float x, y, width, height, inviteLabelWidth, inviteButtonLeft, inviteButtonWidth;
+    local float buttonTop, buttonHeight, primaryWidth, cancelWidth, closeWidth;
+
+    WindowBackground.ContentBounds(x, y, width, height);
+    SetPositionIfChanged(PlayerFrame, x, PlayerFrame.ActualTop(), width, PlayerFrame.ActualHeight());
+    SetPositionIfChanged(LinkFrame, x, LinkFrame.ActualTop(), width, LinkFrame.ActualHeight());
+
+    PlayerFrame.ContentBounds(x, y, width, height);
+    if (Abs(PlayerInstructions.ActualLeft() - x) > 0.5 || Abs(PlayerInstructions.ActualWidth() - width) > 0.5) {
+        PlayerInstructions.SetPosition(x, PlayerInstructions.ActualTop(), width, PlayerInstructions.ActualHeight(), true);
+    }
+    if (Abs(PlayerButton.ActualLeft() - (x + width - PlayerButton.ActualWidth())) > 0.5) {
+        PlayerButton.SetPosition(x + width - PlayerButton.ActualWidth(), PlayerButton.ActualTop(),
+            PlayerButton.ActualWidth(), PlayerButton.ActualHeight(), true);
+    }
+
+    LinkFrame.ContentBounds(x, y, width, height);
+    if (Abs(StatusLabel.ActualLeft() - x) > 0.5 || Abs(StatusLabel.ActualWidth() - width) > 0.5) {
+        StatusLabel.SetPosition(x, StatusLabel.ActualTop(), width, StatusLabel.ActualHeight(), true);
+    }
+    if (Abs(InstructionArea.ActualLeft() - x) > 0.5 || Abs(InstructionArea.ActualWidth() - width) > 0.5) {
+        InstructionArea.SetPosition(x, InstructionArea.ActualTop(), width, InstructionArea.ActualHeight(), true);
+    }
+    if (Abs(CommandField.ActualLeft() - x) > 0.5 || Abs(CommandField.ActualWidth() - width) > 0.5) {
+        CommandField.SetPosition(x, CommandField.ActualTop(), width, CommandField.ActualHeight(), true);
+    }
+    if (Abs(DetailLabel.ActualLeft() - x) > 0.5 || Abs(DetailLabel.ActualWidth() - width) > 0.5) {
+        DetailLabel.SetPosition(x, DetailLabel.ActualTop(), width, DetailLabel.ActualHeight(), true);
+    }
+    inviteLabelWidth = width * 0.61 / 0.86;
+    inviteButtonLeft = x + width * (0.69 - 0.07) / 0.86;
+    inviteButtonWidth = width * 0.27 / 0.86;
+    if (Abs(InviteLabel.ActualLeft() - x) > 0.5 || Abs(InviteLabel.ActualWidth() - inviteLabelWidth) > 0.5) {
+        InviteLabel.SetPosition(x, InviteLabel.ActualTop(), inviteLabelWidth, InviteLabel.ActualHeight(), true);
+    }
+    if (Abs(InviteButton.ActualLeft() - inviteButtonLeft) > 0.5
+        || Abs(InviteButton.ActualWidth() - inviteButtonWidth) > 0.5) {
+        InviteButton.SetPosition(inviteButtonLeft, InviteButton.ActualTop(), inviteButtonWidth, InviteButton.ActualHeight(), true);
+    }
+
+    WindowBackground.ContentBounds(x, y, width, height);
+    buttonHeight = PrimaryButton.ActualHeight();
+    buttonTop = y + height - buttonHeight;
+    primaryWidth = PrimaryButton.ActualWidth();
+    cancelWidth = CancelButton.ActualWidth();
+    closeWidth = CloseButton.ActualWidth();
+    SetPositionIfChanged(PrimaryButton, x, buttonTop, primaryWidth, buttonHeight);
+    SetPositionIfChanged(CancelButton, x + primaryWidth + 6.0, buttonTop, cancelWidth, buttonHeight);
+    SetPositionIfChanged(CloseButton, x + width - closeWidth, buttonTop, closeWidth, buttonHeight);
 }
 
 private function bool UpdateDialog(Canvas C)
@@ -161,6 +224,7 @@ private function bool UpdateDialog(Canvas C)
         DisplayedInstructions = instructions;
         InstructionArea.SetContent(instructions);
     }
+    LayoutDialogSections(C);
     return true;
 }
 
@@ -276,6 +340,9 @@ defaultproperties
         WinTop=0.24
         WinWidth=0.44
         WinHeight=0.07
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.40
         TabOrder=0
         OnClick=HandleButton
     End Object
@@ -359,6 +426,9 @@ defaultproperties
         WinTop=0.755
         WinWidth=0.27
         WinHeight=0.085
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.40
         TabOrder=0
         OnClick=HandleButton
     End Object
@@ -372,6 +442,9 @@ defaultproperties
         WinTop=0.85
         WinWidth=0.42
         WinHeight=0.11
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.40
         TabOrder=1
         OnClick=HandleButton
     End Object
@@ -385,6 +458,9 @@ defaultproperties
         WinTop=0.85
         WinWidth=0.23
         WinHeight=0.11
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.40
         TabOrder=2
         OnClick=HandleButton
     End Object
@@ -398,6 +474,9 @@ defaultproperties
         WinTop=0.85
         WinWidth=0.23
         WinHeight=0.11
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.40
         TabOrder=3
         OnClick=HandleButton
     End Object
