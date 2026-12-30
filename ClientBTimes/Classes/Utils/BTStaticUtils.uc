@@ -113,7 +113,7 @@ static final function float DrawMetricCardBase(
     optional bool bFeatured,
     optional bool bHovered)
 {
-    local float iconSize, iconWidth, contentRight;
+    local float iconSize, iconWidth, drawWidth, drawHeight, contentRight;
     local byte oldStyle;
 
     oldStyle = C.Style;
@@ -133,8 +133,17 @@ static final function float DrawMetricCardBase(
                     default.StatCardIconBackgroundColor, true);
             }
             C.DrawColor = class'HUD'.default.WhiteColor;
-            C.SetPos(X + Width - iconSize - 7.0, Y + (Height - iconSize)*0.5);
-            C.DrawTileClipped(Icon, iconSize, iconSize, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
+            drawWidth = iconSize;
+            drawHeight = iconSize;
+            if (Icon == Texture'TopRecordIcon') {
+                drawHeight = FMin(drawHeight, iconWidth*75.0/116.0);
+                drawWidth = drawHeight*116.0/75.0;
+                C.SetPos(X + Width - drawWidth - 7.0, Y + (Height - drawHeight)*0.5);
+                C.DrawTileClipped(Icon, drawWidth, drawHeight, 6, 27, 116, 75);
+            } else {
+                C.SetPos(X + Width - drawWidth - 7.0, Y + (Height - drawHeight)*0.5);
+                C.DrawTileClipped(Icon, drawWidth, drawHeight, 0, 0, Icon.MaterialUSize(), Icon.MaterialVSize());
+            }
         }
     }
 
@@ -1020,9 +1029,13 @@ static final function DrawRecordMedals(
             if (medal != none && medal.MaterialVSize() > 0) {
                 iconUL = medal.MaterialUSize();
                 iconVL = medal.MaterialVSize();
-                if (bOverlap && i == 8) {
+                if (i == 8) {
+                    iconUL = 116;
+                    iconVL = 75;
+                } else {
+                    // Record medal textures include transparent side padding.
                     iconUL = 112;
-                    iconVL = 71;
+                    iconVL = 61;
                 }
                 iconAspect = iconUL/iconVL;
                 if (bOverlap) {
@@ -1078,12 +1091,18 @@ static final function DrawRecordMedals(
                 iconV = 0;
                 iconVL = medal.MaterialVSize();
                 iconUL = medal.MaterialUSize();
-                if (bOverlap && i == 8) {
+                if (i == 8) {
                     // Trim the star texture's transparent padding.
+                    iconU = 6;
+                    iconV = 27;
+                    iconUL = 116;
+                    iconVL = 75;
+                } else {
+                    // Trim the transparent side padding shared by record medals.
                     iconU = 8;
-                    iconV = 28;
+                    iconV = 1;
                     iconUL = 112;
-                    iconVL = 71;
+                    iconVL = 61;
                 }
                 iconWidth = iconHeight*iconUL/iconVL;
                 C.DrawColor.A = tint.A;
@@ -1152,7 +1171,8 @@ static final function int DrawAnimatedRecordMedalStack(
                     // TopRecordIcon has transparent vertical padding around its emblem.
                     iconAspect = 116.0/75.0;
                 } else {
-                    iconAspect = float(medal.MaterialUSize())/medal.MaterialVSize();
+                    // Record medal textures include transparent side padding.
+                    iconAspect = 112.0/61.0;
                 }
                 if ((newMask & (1 << (i - 1))) != 0) {
                     if (elapsed >= newOrdinal*revealInterval) {
@@ -1228,10 +1248,10 @@ static final function int DrawAnimatedRecordMedalStack(
             medalUL = 116;
             medalVL = 75;
         } else {
-            medalU = 0;
-            medalV = 0;
-            medalUL = medal.MaterialUSize();
-            medalVL = medal.MaterialVSize();
+            medalU = 8;
+            medalV = 1;
+            medalUL = 112;
+            medalVL = 61;
         }
         iconAspect = medalUL/medalVL;
         iconWidth = iconHeight*iconAspect;

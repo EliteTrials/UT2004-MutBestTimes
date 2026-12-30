@@ -71,6 +71,7 @@ function bool InternalOnDraw(Canvas C)
     local color oldColor;
     local eFontScale headingScale;
     local bool bSorted;
+    local bool bTopRecordIcon;
     local Material icon;
     local string heading;
 
@@ -123,13 +124,23 @@ function bool InternalOnDraw(Canvas C)
             }
         } else if (icon != none && icon.MaterialVSize() > 0) {
             iconHeight = FMin(20.0, height - 4.0);
-            iconWidth = iconHeight*icon.MaterialUSize()/icon.MaterialVSize();
+            bTopRecordIcon = icon == Texture'TopRecordIcon';
+            if (bTopRecordIcon) {
+                iconWidth = iconHeight*116.0/75.0;
+            } else {
+                iconWidth = iconHeight*icon.MaterialUSize()/icon.MaterialVSize();
+            }
             if (textWidth > iconWidth + 14.0 && iconHeight > 0.0) {
                 textWidth -= iconWidth + 4.0;
                 C.Style = 5;
                 C.DrawColor = class'HUD'.default.WhiteColor;
-                C.SetPos(x + padding + textWidth + 4.0, y + (height - iconHeight)*0.5);
-                C.DrawTile(icon, iconWidth, iconHeight, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
+                if (bTopRecordIcon) {
+                    C.SetPos(x + padding + textWidth + 4.0, y + (height - iconHeight)*0.5);
+                    C.DrawTile(icon, iconWidth, iconHeight, 6, 27, 116, 75);
+                } else {
+                    C.SetPos(x + padding + textWidth + 4.0, y + (height - iconHeight)*0.5);
+                    C.DrawTile(icon, iconWidth, iconHeight, 0, 0, icon.MaterialUSize(), icon.MaterialVSize());
+                }
             }
         }
         if (i < MyList.ColumnHeadings.Length && textWidth > 0.0) {
