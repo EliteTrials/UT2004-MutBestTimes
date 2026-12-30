@@ -29,9 +29,7 @@ var private string ReadAhead;
 var private bool bStartSnapshot, bSnapshot;
 var private bool bCalibrating, bStartupCalibrated, bRosterDone;
 var private string RosterPage;
-var private int RosterPages;
 var private array<BTServer_RecordsData.GroupRun> RosterRows;
-const PAGES_PER_SAVE = 64;
 var private bool bNeedsSave;
 var private array<BTServer_PlayersData.GroupVisit> PendingActivity;
 var private string ActivityRevision;
@@ -225,6 +223,16 @@ private final function string Target()
 
 private final function Pause(string reason)
 {
+    if (reason == "Pull complete." && bNeedsSave)
+    {
+        if (!BT.SavePlayers() || !BT.SaveRecords())
+            reason = "Could not save pulled records.";
+        else
+        {
+            bNeedsSave = false;
+            RefreshVoting();
+        }
+    }
     ActivityOffset = 0;
     ActivityRevision = "";
     PendingActivity.Length = 0;
@@ -1395,6 +1403,10 @@ private final function bool ReadGroupActivity(out array<string> fields)
     if (BT.Ranks != none) {
         BT.Ranks.GroupActivityChanged();
     }
+    if (bPulling) {
+        bNeedsSave = true;
+        return true;
+    }
     if (!BT.SavePlayers()) {
         BT.PDat.GroupActivityRevision = "";
         Pause("Could not save group activity.");
@@ -1558,12 +1570,6 @@ private final function bool ReadRoster(out array<string> fields)
         BT.RDat.RosterCursor = RosterPage;
         BT.RDat.bRosterDirty = true;
         BT.RDatManager.MarkDirty();
-        if (++RosterPages >= PAGES_PER_SAVE) {
-            RosterPages = 0;
-            if (!BT.SaveRecords()) {
-                Pause("Could not checkpoint group leaderboards.");
-            }
-        }
     }
     return true;
 }
@@ -1591,14 +1597,6 @@ private final function bool ReadSettings()
     }
     if (fields.Length < 2 || Len(fields[1]) != 64)
         return false;
-    if (bNeedsSave) {
-        if (!BT.SaveRecords()) {
-            Pause("Could not save group ratings.");
-            return true;
-        }
-        bNeedsSave = false;
-        RefreshVoting();
-    }
     if (bCalibrating && (fields[0] == "settings" || fields[0] == "ready" || fields[0] == "unchanged"))
     {
         // Fetch the complete settings/hub revision after the pull creates any missing boards.
@@ -1668,20 +1666,28 @@ private final function bool ReadSettings()
 private final function ApplySettings(int board)
 {
     local float previousTier;
-    local bool wasRanked;
+    local bool wasRanked, changed;
     local BTServer_VotingHandler voting;
 
     previousTier = BT.RDat.EffectiveTier(board);
     wasRanked = BT.RDat.IsRankedMap(board);
     if (board < PendingTiers.Length)
     {
+        changed = BT.RDat.Rec[board].GroupTierPlusOne != PendingTiers[board]
+            || BT.RDat.Rec[board].bGroupUnranked != (PendingUnranked[board] != 0);
         BT.RDat.Rec[board].GroupTierPlusOne = PendingTiers[board];
         BT.RDat.Rec[board].bGroupUnranked = PendingUnranked[board] != 0;
     }
     else
     {
+        changed = BT.RDat.Rec[board].GroupTierPlusOne != 0 || BT.RDat.Rec[board].bGroupUnranked;
         BT.RDat.Rec[board].GroupTierPlusOne = 0;
         BT.RDat.Rec[board].bGroupUnranked = false;
+    }
+    if (changed)
+    {
+        BT.RDatManager.MarkDirty();
+        bNeedsSave = true;
     }
     if (previousTier != BT.RDat.EffectiveTier(board))
     {
@@ -1712,16 +1718,6 @@ private final function Pull()
             ApplyHub();
             return;
         }
-        if (bNeedsSave)
-        {
-            if (!BT.SaveRecords())
-            {
-                Pause("Could not save pulled hub links.");
-                return;
-            }
-            bNeedsSave = false;
-            RefreshVoting();
-        }
         if (class'BTOnlineService'.default.bSyncMapSettings)
         {
             for (i = 0; i < PendingOverrides.Length; ++i)
@@ -1733,6 +1729,16 @@ private final function Pull()
             }
             for (board = 0; board < BT.RDat.Rec.Length; ++board)
                 ApplySettings(board);
+        }
+        if (bNeedsSave)
+        {
+            if (!BT.SavePlayers() || !BT.SaveRecords())
+            {
+                Pause("Could not save pulled group data.");
+                return;
+            }
+            bNeedsSave = false;
+            RefreshVoting();
         }
         SettingsRevision = PendingRevision;
         Pause("Pull complete.");
@@ -1837,10 +1843,11 @@ private final function Pull()
         }
         if (PageRow < fields.Length - first)
             return;
-        // A read-ahead cursor is volatile. Only acknowledge a window after both
-        // packages are durable. Legacy feeds still require one ack per page.
-        if (fields[0] == "batch" && bNeedsSave && ++BufferedPages < PAGES_PER_SAVE)
+        // Keep reading ahead while the backend offers pages. Persist only when
+        // the offer is exhausted, before acknowledging its cursor.
+        if (fields[0] == "batch" && bNeedsSave)
         {
+            ++BufferedPages;
             ReadAhead = fields[1];
             Ack = "0";
         }
