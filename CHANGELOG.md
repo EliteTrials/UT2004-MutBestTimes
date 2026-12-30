@@ -5,6 +5,15 @@ Player highlights and fixes since the **v7c** release.
 The in-game Changelog shows these entries by date. To update it, edit this file and run
 `python Scripts/Build-Changelog.py`. Commit the generated `.uci` alongside this file.
 
+## 2026-12-30
+
+- Group leaderboard ties now show the same shared rank in player and map records.
+- Improved finish and medal notices so close-together results are less likely to hide one another.
+- Refined stat card colors and hover feedback across the briefing and competitor menus.
+- Fixed mouse selection in the Medal Challenges category list.
+- Expanded the escape menu tab background across the window with more even spacing.
+- Improved record-count achievement checks on servers with large map collections.
+
 ## 2026-12-29
 
 - Refreshed the escape menu frame and main tabs, with clearer backgrounds and an unobstructed close button.
