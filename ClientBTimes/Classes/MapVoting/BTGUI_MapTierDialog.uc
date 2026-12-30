@@ -149,18 +149,18 @@ defaultproperties
         HeaderHeight=26
         bUseGradient=false
         bDrawBody=true
-        WinLeft=0.04
+        WinLeft=0.01
         WinTop=0.17
-        WinWidth=0.92
-        WinHeight=0.59
+        WinWidth=0.98
+        WinHeight=0.68
         RenderWeight=0.10
     End Object
     TierFrame=oTierFrame
 
     Begin Object Class=GUILabel Name=oMapLabel
-        WinLeft=0.07
+        WinLeft=0.021667
         WinTop=0.30
-        WinWidth=0.86
+        WinWidth=0.956666
         WinHeight=0.12
         TextColor=(R=238,G=244,B=250,A=255)
         TextFont="UT2SmallFont"
@@ -170,7 +170,7 @@ defaultproperties
 
     Begin Object Class=GUILabel Name=oTierLabel
         Caption="Tier"
-        WinLeft=0.07
+        WinLeft=0.021667
         WinTop=0.45
         WinWidth=0.14
         WinHeight=0.12
@@ -181,7 +181,7 @@ defaultproperties
     TierLabel=oTierLabel
 
     Begin Object Class=GUIEditBox Name=oTierField
-        WinLeft=0.17
+        WinLeft=0.171667
         WinTop=0.45
         WinWidth=0.22
         WinHeight=0.12
@@ -195,9 +195,9 @@ defaultproperties
     TierField=oTierField
 
     Begin Object Class=GUILabel Name=oStatusLabel
-        WinLeft=0.07
+        WinLeft=0.021667
         WinTop=0.60
-        WinWidth=0.86
+        WinWidth=0.956666
         WinHeight=0.10
         Caption="Use 0 to mark the map as Unrated."
         TextColor=(R=183,G=199,B=213,A=255)
@@ -209,8 +209,8 @@ defaultproperties
     Begin Object Class=GUIButton Name=oSaveButton
         Caption="Apply"
         FontScale=FNS_Small
-        WinLeft=0.54
-        WinTop=0.82
+        WinLeft=0.58
+        WinTop=0.87
         WinWidth=0.20
         WinHeight=0.11
         TabOrder=1
@@ -222,8 +222,8 @@ defaultproperties
     Begin Object Class=GUIButton Name=oCancelButton
         Caption="Cancel"
         FontScale=FNS_Small
-        WinLeft=0.76
-        WinTop=0.82
+        WinLeft=0.79
+        WinTop=0.87
         WinWidth=0.20
         WinHeight=0.11
         TabOrder=2

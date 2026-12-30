@@ -376,7 +376,7 @@ defaultproperties
         SelectedStyleName="BTListSelection"
 
         WinWidth=0.48
-        WinHeight=0.99
+        WinHeight=0.993
         WinLeft=0.52
         WinTop=0.0
         bVisibleWhenEmpty=true
