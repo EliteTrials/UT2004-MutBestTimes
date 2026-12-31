@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Team</title>
+  <ellipse cx="32.0" cy="18.0" rx="9.0" ry="9.0" fill="#fff0b4" stroke="#172a3b" stroke-width="3"/>
+  <ellipse cx="13.5" cy="28.0" rx="8.5" ry="9.0" fill="#52d7dc" stroke="#172a3b" stroke-width="3"/>
+  <ellipse cx="50.5" cy="28.0" rx="8.5" ry="9.0" fill="#52d7dc" stroke="#172a3b" stroke-width="3"/>
+  <polygon points="15,31 27,26 37,26 49,31 55,53 9,53" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="5,36 15,34 22,40 20,53 3,53" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="59,36 49,34 42,40 44,53 61,53" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="26,34 32,41 38,34" fill="none" stroke="#172a3b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

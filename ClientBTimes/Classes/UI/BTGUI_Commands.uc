@@ -13,6 +13,7 @@ var automated GUIButton
     b_ToggleRanking,
     b_RevoteMap;
 
+var automated BTGUI_OutlineActionIcon SetCheckpointIcon, ClearCheckpointIcon;
 var automated GUIEditBox eb_ShowMapInfo, eb_ShowPlayerInfo;
 var automated GUIScrollTextBox eb_Desc;
 
@@ -157,24 +158,24 @@ defaultproperties
     b_ShowBadRecords=oShowBadRecords
 
     Begin Object class=GUIButton name=oSetClientSpawn
-        Caption="Set Client Spawn"
+        Caption="Set Checkpoint"
         WinTop=0.19
         WinLeft=0.0
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Sets you a new client spawn point at your present position"
+        Hint="Sets a new checkpoint at your current position"
     End Object
     b_SetClientSpawn=oSetClientSpawn
 
     Begin Object class=GUIButton name=oDeleteClientSpawn
-        Caption="Delete Client Spawn"
+        Caption="Clear Checkpoint"
         WinTop=0.19
         WinLeft=0.26
         WinWidth=0.25
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Deletes your client spawn point"
+        Hint="Clears your active checkpoint"
     End Object
     b_DeleteClientSpawn=oDeleteClientSpawn
 
@@ -246,4 +247,16 @@ defaultproperties
         bNeverFocus=true
     End Object
     eb_Desc=oDescription
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oSetCheckpointIcon
+        ActionIcon=OAI_SetCheckpoint
+        TargetButton=oSetClientSpawn
+    End Object
+    SetCheckpointIcon=oSetCheckpointIcon
+
+    Begin Object Class=BTGUI_OutlineActionIcon Name=oClearCheckpointIcon
+        ActionIcon=OAI_ClearCheckpoint
+        TargetButton=oDeleteClientSpawn
+    End Object
+    ClearCheckpointIcon=oClearCheckpointIcon
 }

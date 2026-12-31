@@ -1,34 +1,20 @@
 //==============================================================================
-// BTClient_MutatorReplicationInfo.uc (C) 2005-2009 Eliot and .:..:. All Rights Reserved
-/* Tasks:
-            Receive all kind of record details data from MutBestTimes
-            Initialize Client
-            Psuedo-Timer
-*/
-//  Coded by Eliot and .:..:
-//  Updated @ XX/04/2009.
+// Copyright (C) 2005-2026 Eliot and .:..:. All Rights Reserved.
 //==============================================================================
 class BTClient_MutatorReplicationInfo extends ReplicationInfo;
 
 var string
-    PlayersBestTimes,
-    EndMsg,
-    PointsReward,
-    Credits,
-    RankingPage;
-
-var float
-    MapBestTime,
-    ObjectiveTotalTime,
-    MatchStartTime;
+    EndMsg;
 
 var bool
     bSoloMap,
     bKeyMap,
     bHasInitialized,                                                            // Client Only
-    bCompetitiveMode;
+    bCompetitiveMode,
+    bCheckpointPlacementEnabled;
 
 /* Server and Client */
+var float MatchStartTime;
 var enum ERecordState
 {
     RS_Active,
@@ -36,14 +22,6 @@ var enum ERecordState
     RS_Failure,
     RS_QuickStart,
 } RecordState;
-
-/* Local, ClientReplication */
-var BTClient_ClientReplication CR;                                              // Client Only
-
-// Server side stats
-var int RecordsCount;
-var int MaxRecords;
-var int PlayersCount, RankedPlayersCount;
 
 var float TeamTime[2];
 
@@ -54,36 +32,61 @@ var struct sTeam{
     var int Voters;
 } Teams[3];
 
+var int MapRatingMinRecords, PlayerRatingMinRecords;
+
+/* Local, ClientReplication */
+var BTClient_ClientReplication CR;                                              // Client Only
+
 var BTClient_LevelReplication BaseLevel, MapLevel;
+
+// Server side stats
+var int RecordsCount;
+var int MaxRecords;
+var int PlayersCount, RankedPlayersCount;
+var int PlayerRankingsRevision;
 
 replication
 {
-    reliable if( Role == ROLE_Authority )
-        MatchStartTime, ObjectiveTotalTime,
+    reliable if( bNetDirty )
+        MatchStartTime,
         RecordState, EndMsg,
-        bCompetitiveMode, Teams;
-
-    reliable if( bNetDirty && EndMsg != "" )
-        PlayersBestTimes, MapBestTime,
-        PointsReward;
+        bCompetitiveMode,
+        PlayerRankingsRevision;
 
     // Only replicated once
     reliable if( bNetInitial )
-        Credits, RankingPage,
-        bSoloMap, bKeyMap,
-        RecordsCount, MaxRecords,
-        PlayersCount, RankedPlayersCount,
+        bSoloMap, bKeyMap, bCheckpointPlacementEnabled,
+        MapRatingMinRecords, PlayerRatingMinRecords,
         BaseLevel, MapLevel;
 
     reliable if( bNetDirty && bCompetitiveMode )
-        TeamTime;
+        TeamTime, Teams;
 }
 
 /** Queries the server for the all time, quarterly or daily player ranks. */
-delegate OnRequestPlayerRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, byte ranksId );
+delegate OnRequestPlayerRanks(PlayerController requester, BTClient_ClientReplication CRI, int firstRank, byte ranksId, int rowCount);
 delegate OnRequestRecordRanks( PlayerController requester, BTClient_ClientReplication CRI, int pageIndex, string mapName );
-delegate OnServerQuery( PlayerController requester, BTClient_ClientReplication CRI, string query );
+delegate OnServerQuery(PlayerController requester, BTClient_ClientReplication CRI, string query, optional int requestId);
 delegate bool OnPlayerChangeLevel( Controller other, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel );
+
+delegate OnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId);
+
+delegate OnGetLocalMapStats(out BTClient_VRI.MapVoteItem mapEntry);
+delegate OnGetLocalMapSublevels(BTClient_VRI.MapVoteItem hubEntry, out array<BTClient_VRI.MapVoteItem> sublevels);
+delegate string OnPlayLocalRecentMap(string mapName)
+{
+    return "Local map selection is unavailable.";
+}
+
+delegate string OnSelectTrialLevel(
+    BTClient_ClientReplication CRI,
+    int mapIndex,
+    bool bResumeCheckpoint,
+    optional bool bRacePersonalBest,
+    optional bool bReset)
+{
+    return "There are no selectable trials on this map.";
+}
 
 final function AddLevelReplication( BTClient_LevelReplication levelRep )
 {
@@ -122,26 +125,19 @@ simulated function InitializeClient()
 {
     local PlayerController PC;
     local BTClient_Interaction Inter;
-    local LinkedReplicationInfo LRI;
 
     PC = Level.GetLocalPlayerController();
     if( PC != none && PC.Player != none && PC.PlayerReplicationInfo != none )
     {
-        Inter = BTClient_Interaction(PC.Player.InteractionMaster.AddInteraction( string(Class'BTClient_Interaction'), PC.Player ));
-        Inter.ObjectsInitialized( self );
-
         if( CR == none )
         {
-            for( LRI = PC.PlayerReplicationInfo.CustomReplicationInfo; LRI != none; LRI = LRI.NextReplicationInfo )
-            {
-                if( BTClient_ClientReplication(LRI) != none )
-                {
-                    CR = BTClient_ClientReplication(LRI);
-                    CR.MRI = self;
-                    break;
-                }
-            }
+            CR = Class'BTClient_ClientReplication'.static.GetCRI(PC.PlayerReplicationInfo);
+            CR.MRI = self;
         }
+
+        Inter = BTClient_Interaction(PC.Player.InteractionMaster.AddInteraction( string(Class'BTClient_Interaction'), PC.Player ));
+        Inter.ClientInitialized( self );
+
         bHasInitialized = true;
         SetTimer( 0, false );
     }
@@ -164,5 +160,5 @@ final simulated function Color GetFadingColor( Color FadingColor )
 defaultproperties
 {
     RecordState=RS_Active
-    NetUpdateFrequency=2
+    NetUpdateFrequency=1.0
 }

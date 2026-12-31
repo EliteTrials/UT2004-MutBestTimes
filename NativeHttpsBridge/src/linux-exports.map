@@ -1,0 +1,7 @@
+{
+    global:
+        intUBTNativeHttpsRequestexecBeginRequest;
+        intUBTNativeHttpsRequestexecPollRequest;
+        intUBTNativeHttpsRequestexecCancelRequest;
+    local: *;
+};

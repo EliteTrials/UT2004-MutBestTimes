@@ -1,37 +1,72 @@
 class BTClient_MapVoteMultiColumnListBox extends MapVoteMultiColumnListBox;
 
+const EditTierOption = 2;
+
+var private int TierVoteIndex;
+var private string TierMapName;
+
 function InitComponent(GUIController MyController, GUIComponent MyOwner)
 {
     DefaultListClass = string(class'BTClient_MapVoteMultiColumnList');
     super.Initcomponent(MyController, MyOwner);
+    ContextMenu.OnOpen = OpenMapContextMenu;
+    ContextMenu.OnSelect = InternalOnClick;
+    if (List != none && List.MyScrollBar == none) {
+        // The stock map list skips this setup for its initial list.
+        super(GUIListBoxBase).InitBaseList(List);
+    }
 }
 
-// Ugly copy to replace hardoced class.
-function LoadList(VotingReplicationInfo LoadVRI)
+private function bool OpenMapContextMenu(GUIContextMenu sender)
 {
-    local int i,g;
+    local BTClient_MapVotingPage page;
+    local BTClient_MapVoteMultiColumnList mapList;
+    local BTClient_VRI.MapVoteItem item;
 
-    ListArray.Length = LoadVRI.GameConfig.Length;
-    for( i=0; i<LoadVRI.GameConfig.Length; i++)
-    {
-        ListArray[i] = new class'BTClient_MapVoteMultiColumnList';
-        ListArray[i].LoadList(LoadVRI,i);
-        if( LoadVRI.GameConfig[i].GameClass ~= PlayerOwner().GameReplicationInfo.GameClass )
-            g = i;
+    sender.ContextItems.Length = EditTierOption;
+    TierVoteIndex = -1;
+    TierMapName = "";
+    page = BTClient_MapVotingPage(MenuOwner);
+    mapList = BTClient_MapVoteMultiColumnList(List);
+    if (page != none && mapList != none && !mapList.IsSelectedSublevel()
+        && page.GetEditableMapTierItem(mapList.GetSelectedMapIndex(), item)) {
+        TierVoteIndex = item.VoteIndex;
+        TierMapName = item.MapName;
+        sender.AddItem("Edit Tier");
     }
-    ChangeGameType(g);
+    return true;
+}
+
+function InternalOnClick(GUIContextMenu sender, int index)
+{
+    local BTClient_MapVotingPage page;
+
+    page = BTClient_MapVotingPage(MenuOwner);
+    if (index == EditTierOption && page != none) {
+        if (sender != none && TierVoteIndex >= 0 && !NotifyContextSelect(sender, index)) {
+            page.OpenMapTierEditor(TierVoteIndex, TierMapName);
+        }
+        return;
+    }
+    if (index == 1 && page != none) {
+        if (sender != none && !NotifyContextSelect(sender, index)) {
+            page.ViewSelectedMapRecords(self);
+        }
+        return;
+    }
+
+    super.InternalOnClick(sender, index);
 }
 
 defaultproperties
 {
     DefaultListClass=""
 
-    // Note: Removed view screenshot and map description
-    Begin Object Class=GUIContextMenu Name=oRCMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oRCMenu
         ContextItems(0)="Vote for this Map"
-        OnSelect=InternalOnClick
+        ContextItems(1)="View Records"
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=oRCMenu
     StyleName="NoBackground"

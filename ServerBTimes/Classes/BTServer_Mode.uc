@@ -78,13 +78,22 @@ function PlayerMadeRecord( PlayerController player, int rankSlot, int rankUps )
 {
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
     local name outTargetAchievementId;
 
-    if( AchievementsManager.TestMapTrigger( outTargetAchievementId, Level.Title, playSeconds ) )
+    if( AchievementsManager.TestMapTrigger(outTargetAchievementId, playSeconds) )
     {
-        PDatManager.ProgressAchievementByID( playerSlot, outTargetAchievementId );
+        PDatManager.ProgressAchievementByID( playerIndex, outTargetAchievementId );
+    }
+}
+
+function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
+{
+    local name outTargetAchievementId;
+
+    if (AchievementsManager.TestMapTrigger(outTargetAchievementId, playSeconds)) {
+        PDatManager.ProgressAchievementByID(playerIndex, outTargetAchievementId);
     }
 }
 
@@ -244,7 +253,7 @@ private function InternalOnMapLike( PlayerController player )
     local BTClient_ClientReplication CRI;
 
     CRI = GetRep( player );
-    if( RDat.PlayerLikeMap( UsedSlot, CRI.myPlayerSlot ) )
+    if( RDat.PlayerLikeMap( UsedSlot, CRI.PlayerIndex ) )
     {
         SendSucceedMessage( player, "You have liked this map! New map rating:" @ RDat.GetMapRating( UsedSlot ) );
     }
@@ -255,7 +264,7 @@ private function InternalOnMapDislike( PlayerController player )
     local BTClient_ClientReplication CRI;
 
     CRI = GetRep( player );
-    if( RDat.PlayerDislikeMap( UsedSlot, CRI.myPlayerSlot ) )
+    if( RDat.PlayerDislikeMap( UsedSlot, CRI.PlayerIndex ) )
     {
         SendSucceedMessage( player, "You have disliked this map! New map rating:" @ RDat.GetMapRating( UsedSlot ) );
     }
@@ -308,7 +317,7 @@ function PlayerActivateMedalItem( PlayerController player )
         return;
     }
 
-    if (PDat.HasEquippedItemOfType(Outer, Rep.myPlayerSlot, "Medal", outItemIndex))
+    if (PDat.HasEquippedItemOfType(Outer, Rep.PlayerIndex, "Medal", outItemIndex))
     {
         Rep.LastFlexTime = Level.TimeSeconds;
         Store.ActivateItem(player.Pawn, outItemIndex);
@@ -324,8 +333,4 @@ defaultproperties
     ConfigClass=class'BTServer_ModeConfig'
 
     ExperienceBonus=0
-
-    // ChatMacros(0)=(Name="ts",Command="prot",Prot="TeamSpeak",Value="212.187.247.41:9103")
-    // ChatMacros(1)=(Name="xfirestatus",Command="prot",Value="xfire:status?text=%Input%")
-    ChatMacros(0)=(Name="donate",Command="prot",Prot="http",Value="www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name=%Input%&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted")
 }

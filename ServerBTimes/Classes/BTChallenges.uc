@@ -32,23 +32,57 @@ final static function BTChallenges Load()
     return new(none) default.Class;
 }
 
-final function GenerateTodayChallenges( LevelInfo Level, BTServer_RecordsData RDat )
+final function GenerateTodayChallenges(LevelInfo Level, BTServer_RecordsData RDat, string currentMap)
 {
-    local int i;
+    local array<string> candidates, previousMaps;
+    local string firstMap, mapFile, nextMap, mapName;
+    local BTServer_VotingHandler voting;
+    local int index, extension, today;
 
-    if( Level.Day == ChallengesGeneratedTime )
-    {
+    today = Level.Year*10000 + Level.Month*100 + Level.Day;
+    if (today == ChallengesGeneratedTime && (TodayChallenges.Length > 0 || MaxDailyChallenges == 0)) {
         return;
     }
 
-    TodayChallenges.Length = 0;
-    for( i = 0; i < MaxDailyChallenges; ++ i )
-    {
-        TodayChallenges.Insert( 0, 1 );
-        TodayChallenges[0] = RDat.Rec[Rand( RDat.Rec.Length - 1 )].TMN;
+    firstMap = Level.GetMapName("", "", 0);
+    mapFile = firstMap;
+    while (mapFile != "") {
+        mapName = mapFile;
+        extension = InStr(Caps(mapFile), ".UT2");
+        if (extension != -1) {
+            mapName = Left(mapFile, extension);
+        }
+        index = RDat.FindRecord(mapName);
+        if (index >= 0) {
+            candidates[candidates.Length] = RDat.Rec[index].TMN;
+        }
+
+        nextMap = Level.GetMapName("", mapFile, 1);
+        if (nextMap ~= firstMap || nextMap ~= mapFile) {
+            break;
+        }
+        mapFile = nextMap;
     }
-    ChallengesGeneratedTime = Level.Day;
+
+    if (candidates.Length == 0 && RDat.FindRecord(currentMap) >= 0) {
+        candidates[0] = currentMap;
+    }
+
+    voting = BTServer_VotingHandler(Level.Game.VotingHandler);
+    if (voting != none) {
+        previousMaps = TodayChallenges;
+    }
+    TodayChallenges.Length = 0;
+    while (TodayChallenges.Length < MaxDailyChallenges && candidates.Length > 0) {
+        index = Rand(candidates.Length);
+        TodayChallenges[TodayChallenges.Length] = candidates[index];
+        candidates.Remove(index, 1);
+    }
+    ChallengesGeneratedTime = today;
     SaveConfig();
+    if (voting != none) {
+        voting.NotifyDailyMapVoteItemsChanged(previousMaps, TodayChallenges);
+    }
 }
 
 final function bool IsTodaysChallenge( string mapName )
@@ -57,7 +91,7 @@ final function bool IsTodaysChallenge( string mapName )
 
     for( i = 0; i < TodayChallenges.Length; ++ i )
     {
-        if( TodayChallenges[i] == mapName )
+        if( TodayChallenges[i] ~= mapName )
             return true;
     }
     return false;
@@ -79,6 +113,6 @@ defaultproperties
 {
     ChallengesGeneratedTime=-1
 
-    DailyChallenge=(Title="%MAPNAME%",Description="Complete the map %MAPNAME% to receive a trophy!",ID="MAP_%MAPNAME%",Points=3)
+    DailyChallenge=(Title="%MAPNAME%",Description="Complete %MAPNAME% to earn a trophy!",ID="MAP_%MAPNAME%",Points=3)
     MaxDailyChallenges=10
 }

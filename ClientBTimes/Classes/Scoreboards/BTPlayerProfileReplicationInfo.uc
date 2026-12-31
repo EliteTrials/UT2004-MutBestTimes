@@ -1,7 +1,7 @@
 class BTPlayerProfileReplicationInfo extends BTQueryDataReplicationInfo;
 
 // Account variables
-var string PlayerId;
+var string PlayerId, PlayerName;
 var string CountryCode;
 var int RegisterDate, LastPlayedDate;
 
@@ -16,7 +16,7 @@ var float PlayTime;
 replication
 {
 	reliable if( bNetInitial )
-		PlayerId,
+        PlayerId, PlayerName,
 		CountryCode,
 		RegisterDate, LastPlayedDate,
 		RankedELORating, RankedELORatingChange,

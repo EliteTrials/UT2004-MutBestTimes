@@ -1,44 +1,56 @@
 //=============================================================================
-// Copyright 2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2018-2026 Eliot Van Uytfanghe. All Rights Reserved.
 // A pawn to be used for rendering on a GUI.
 //=============================================================================
 class BTGUI_Pawn extends xPawn;
 
-#exec obj load file="SkaarjAnims.ukx"
+var private int PreviewBoneScales;
 
-function SetupPreview(Pawn other)
+function SetupPreview(Pawn other, PlayerController player)
 {
-    if (other != none) {
+    local xUtil.PlayerRecord record;
+    local string characterName;
+
+    // A dead pawn may already have switched to its skeleton mesh.
+    if (other != none && other.Mesh != none
+        && (xPawn(other) == none || (xPawn(other).bAlreadySetup
+            && !xPawn(other).bSkeletized && other.Mesh != xPawn(other).SkeletonMesh))) {
         LinkMesh(other.Mesh);
         Skins = other.Skins;
+    } else {
+        Skins.Length = 0;
+        if (player.PlayerReplicationInfo != none) {
+            characterName = player.PlayerReplicationInfo.CharacterName;
+        }
+        if (characterName != "") {
+            record = class'xUtil'.static.FindPlayerRecord(characterName);
+        }
+        if (record.Species == none && xPlayer(player) != none) {
+            record = xPlayer(player).PawnSetupRecord;
+        }
+        if (record.Species != none && record.MeshName != "") {
+            record.Species.static.Setup(self, record);
+        }
     }
-    SetRotation(Owner.Rotation);
-    LoopAnim('RunF', 1.0/Level.TimeDilation);
+    LoopAnim('Idle_Rest', 1.0);
 }
 
-function ClearPreview()
+final function ClearPreview()
 {
     local int i;
 
-    for (i = 0; i < Attached.Length; ++ i) {
-        if (Attached[i] == none) continue;
-        Attached[i].Destroy();
+    if (OverlayMaterial != none) {
+        SetOverlayMaterial(none, 0.0, true);
     }
+    for (i = 0; i < PreviewBoneScales; ++i) {
+        SetBoneScale(i);
+    }
+    PreviewBoneScales = 0;
 }
 
-event Tick(float Delta)
+final function AddPreviewBoneScale(float scale, name bone)
 {
-	local rotator NewRot;
-
-	NewRot = Rotation;
-	NewRot.Yaw += Delta * 20000/Level.TimeDilation;
-	SetRotation(NewRot);
-}
-
-event Destroyed()
-{
-    super.Destroyed();
-    ClearPreview();
+    SetBoneScale(PreviewBoneScales++, scale, bone);
 }
 
 defaultproperties
@@ -46,6 +58,8 @@ defaultproperties
 	bAlwaysTick=true
 
     bCanBeDamaged=false
+    bGameRelevant=true
+    bDontPossess=true
     bCollideActors=false
     bCollideWorld=false
     bBlockActors=false
@@ -58,10 +72,11 @@ defaultproperties
     AmbientGlow=200
     DrawScale=1.0
 
-    Mesh=SkeletalMesh'SkaarjAnims.Skaarj_Skel'
+    Mesh=None
 
-    Physics=PHYS_Rotating
-    RotationRate=(Yaw=2048,Roll=0,Pitch=0)
+    Physics=PHYS_None
+    bPhysicsAnimUpdate=false
+    RotationRate=(Yaw=0,Roll=0,Pitch=0)
     bServerMoveSetPawnRot=false
     bUseDynamicLights=false
     MaxLights=0

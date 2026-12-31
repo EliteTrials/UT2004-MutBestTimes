@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Trials</title>
+  <polyline points="4,20 18,20" fill="none" stroke="#52d7dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="2,30 15,30" fill="none" stroke="#52d7dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="5,40 18,40" fill="none" stroke="#52d7dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="25,9 39,9 43,21 51,27 61,31 61,42 55,48 28,47 18,41 21,33 27,26" fill="#e7bd62" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="25,9 39,9 42,19 32,21 27,28 21,25" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="37,25 41,30 45,26" fill="none" stroke="#172a3b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40,38 56,38" fill="none" stroke="#172a3b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="28,47 28,54 45,54" fill="none" stroke="#172a3b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

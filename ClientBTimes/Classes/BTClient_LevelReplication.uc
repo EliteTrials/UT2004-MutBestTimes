@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTClient_LevelReplication extends ReplicationInfo;
 
 var BTClient_LevelReplication NextLevel;
@@ -19,22 +20,59 @@ var BTClient_LevelReplication LockedLevel; // set by level with levelid as Locke
 var bool bRestrictAccess;
 
 // Record state
+
+struct sLevelPlayerRecord
+{
+    // 0 = N/A
+    var int Rank;
+    var string PlayerName;
+    var string CountryCode;
+    var float RecordTime;
+    var byte MedalMask;
+    var bool bHasGhost;
+
+    // This player record was set using a checkpoint.
+    var bool bCheckpointTime;
+};
+
+struct sPodium
+{
+    var sLevelPlayerRecord First, Second, Third;
+};
+
+struct sPersonalLevelRecords
+{
+    var sPodium Podium;
+    var int MapIndex;
+    var sLevelPlayerRecord Better;
+    var sLevelPlayerRecord PersonalBest;
+    var sLevelPlayerRecord Worse;
+};
+
+// Space for 3 top records shown at all times, if any.
+var const int TopRecordPlaces, TopRecordTieSlots;
+var sPodium Podium;
+
+// Retained for the level menu, countdown and round results.
 var string TopRanks;
 var float TopTime;
-var int NumRecords;
-var float PrimaryGhostNumMoves;
 
-// Serverside only
-var int MapIndex; // Index to RecordsData.Rec array.
+var int NumRecords;
+var int MapIndex; // Index into RecordsData.Rec.
+
+var transient int ActivePlayerCount;
+var transient float ActiveStartTime;
 
 replication
 {
 	reliable if( bNetInitial )
-		NextLevel, MyTeleporter, MyObjective;
+		NextLevel,
+        MyTeleporter, MyObjective, MyPlayerStart,
+        MapIndex;
 
 	reliable if( bNetDirty )
 		TopRanks, TopTime, NumRecords,
-		PrimaryGhostNumMoves;
+        Podium;
 }
 
 event PostBeginPlay()
@@ -143,25 +181,41 @@ function InitializeLevel( BTClient_MutatorReplicationInfo MRI )
 // Server only
 final function bool IsValidPlayerStart( Controller player, PlayerStart start )
 {
-	return start == MyPlayerStart;
-	// Inc "Map-"
-	// return LevelName ~= string(start.Tag);
+    return start == MyPlayerStart && HasPlayerStart();
+}
+
+final function bool HasPlayerStart()
+{
+    // The assigned trial start can be disabled for ordinary spawns.
+    return MyPlayerStart != none && !MyPlayerStart.bDeleteMe;
 }
 
 final function ResetObjective()
 {
+    if (MyObjective == none) {
+        return;
+    }
+
     MyObjective.Reset();
     MyObjective.DefenderTeamIndex = 1;
 }
 
 final simulated function ShowObjective()
 {
-	MyObjective.bUsePriorityOnHUD = true;
+    if (MyObjective == none) {
+        return;
+    }
+
+    MyObjective.bUsePriorityOnHUD = true;
 }
 
 final simulated function HideObjective()
 {
-	MyObjective.bUsePriorityOnHUD = false;
+    if (MyObjective == none) {
+        return;
+    }
+
+    MyObjective.bUsePriorityOnHUD = false;
 }
 
 final simulated function GameObjective GetObjective()
@@ -204,8 +258,9 @@ final simulated function string GetLevelName()
 		return LevelName;
 	}
 
-	if( Level.Title == "untitled" || Level.Title == "" )
-		return MyObjective.Objective_Info_Attacker;
+    if ((Level.Title == "untitled" || Level.Title == "") && MyObjective != none) {
+        return MyObjective.Objective_Info_Attacker;
+    }
 	return Level.Title;
 }
 
@@ -235,19 +290,21 @@ final simulated function bool Represents( GameObjective obj )
 	return MyObjective == obj;
 }
 
-final function PlayerEnterLevel( BTClient_ClientReplication CRI )
+final function bool PlayerEnterLevel(BTClient_ClientReplication CRI)
 {
-	IsActive = true;
-	CRI.SetActiveLevel( self );
+    IsActive = true;
+    return CRI.SetActiveLevel(self);
 }
 
-final function PlayerLeaveLevel( BTClient_ClientReplication CRI )
+final function bool PlayerLeaveLevel(BTClient_ClientReplication CRI)
 {
-	CRI.SetActiveLevel( none );
+    return CRI.SetActiveLevel(none);
 }
 
 defaultproperties
 {
+    TopRecordPlaces=3
+    TopRecordTieSlots=6
 	NetUpdateFrequency=1
 	bReplicateMovement=false
 }

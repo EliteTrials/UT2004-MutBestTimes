@@ -1,17 +1,9 @@
 //==============================================================================
-// BTUI_AchievementState.uc (C) 2005-2011 Eliot and .:..:. All Rights Reserved
-/* Tasks:
-            ---
-*/
-//  Coded by Eliot
+// Copyright (C) 2009-2026 Eliot van Uytfanghe. All Rights Reserved.
 //==============================================================================
 class BTUI_AchievementState extends CriticalEventPlus;
 
-#exec obj load file="2K4Menus.utx"
-
-var() Material AchievementBackground;
-var() Texture AchievementDefaultIcon;
-var() byte BGStyle;
+var() const Texture AchievementDefaultIcon;
 
 static function string GetString(
     optional int Switch,
@@ -20,14 +12,14 @@ static function string GetString(
     optional Object OptionalObject
 )
 {
-    return BTClient_ClientReplication(OptionalObject).LastAchievementEvent.Title;
-}
+    local BTAchievementEventInfo eventInfo;
 
-static function float GetLongest( float XL1, float XL2 )
-{
-    if( XL1 > XL2 )
-        return XL1;
-    else return XL2;
+    eventInfo = BTAchievementEventInfo(OptionalObject);
+    if (eventInfo == none) {
+        return "";
+    }
+
+    return eventInfo.AchievementEvent.Title;
 }
 
 static function RenderComplexMessage(
@@ -41,131 +33,266 @@ static function RenderComplexMessage(
     optional Object OptionalObject
 )
 {
-    local float XL1, XL2, YL1, YL2;
-    local float XWidth;
-    local float XP, YP, icoWidth;
-    local float startXP, startYP;
-    local string S;
-    local float backgroundYL;
-    local Color lastColor;
+    local float cardX, cardY, cardWidth, cardHeight, iconPanelWidth;
+    local float iconX, iconY, iconSize, textX, textWidth;
+    local float textHeight, pointWidth, progressRatio, progressY, statusY, ratingLabelWidth;
+    local float oldCurX, oldCurY;
+    local byte oldStyle;
+    local bool oldCenter;
+    local Color oldDrawColor, borderColor, headerColor, effectColor, deltaColor;
+    local int rankChange;
+    local Font oldFont;
+    local float scale;
+    local string headerText, pointText, titleText, statusText;
+    local Material achievementIcon;
     local BTClient_ClientReplication.sAchievementState achievement;
+    local BTAchievementEventInfo eventInfo;
 
-    achievement = BTClient_ClientReplication(OptionalObject).LastAchievementEvent;
-
-    lastColor = C.DrawColor;
-
-    if( achievement.Count == 0 )
-    {
-        S = "ACHIEVEMENT UNLOCKED!";
+    eventInfo = BTAchievementEventInfo(OptionalObject);
+    if (eventInfo == none) {
+        XL = 0;
+        YL = 0;
+        return;
     }
-    else S = "ACHIEVEMENT PROGRESSED!";
+    achievement = eventInfo.AchievementEvent;
+    if (eventInfo.bRankingNotice && eventInfo.PreviousRank > 0 && eventInfo.CurrentRank > 0) {
+        rankChange = eventInfo.CurrentRank - eventInfo.PreviousRank;
+    }
+    if (eventInfo.bRankingNotice && eventInfo.ShownAt < 0.0 && (rankChange != 0 || eventInfo.RatingChange != 0)) {
+        eventInfo.ShownAt = eventInfo.Level.TimeSeconds;
+    }
 
-    C.StrLen( S, XL1, YL1 );
-    C.StrLen( MessageString, XL2, YL2 );
-    XWidth = GetLongest( XL1, XL2 ) + 8;
+    oldCurX = C.CurX;
+    oldCurY = C.CurY;
+    oldStyle = C.Style;
+    oldDrawColor = C.DrawColor;
+    oldFont = C.Font;
+    scale = class'BTClient_Resources'.static.GetNotificationHUDScale(C);
+    oldCenter = C.bCenter;
 
-    backgroundYL = (YL1 * 2) + 8 + 80;
-    icoWidth = backgroundYL;
-    XWidth += icoWidth + 8;
-    C.CurX = C.ClipX * 0.5 - XWidth * 0.5f;
-    XP = C.CurX;
-    YP = C.CurY;// - backgroundYL * 0.5;
+    C.Font = class'BTClient_Resources'.static.GetScaledHUDTextFont(C, Font'UT2003Fonts.jFontSmallText800x600', scale);
+    C.bCenter = false;
 
-    startXP = XP;
-    startYp = YP;
+    if (achievement.bEarned || achievement.Count == 0) {
+        headerText = "ACCOLADE UNLOCKED";
+        borderColor = C.MakeColor(44, 143, 114);
+        headerColor = C.MakeColor(124, 233, 188);
+    } else {
+        headerText = "ACCOLADE PROGRESS";
+        borderColor = C.MakeColor(53, 83, 107);
+        headerColor = C.MakeColor(44, 203, 144);
+    }
 
-    /*C.DrawColor = class'HUD'.Default.GrayColor;
-    C.DrawColor.A = lastColor.A;
-    class'BTClient_SoloFinish'.static.DrawHorizontal( C, YP - 2, XWidth );
-    class'BTClient_SoloFinish'.static.DrawHorizontal( C, YP + backgroundYL, XWidth );
-    C.CurY -= 2;
-    Class'BTClient_SoloFinish'.static.DrawVertical( C, XP, backgroundYL + 4 );
-    class'BTClient_SoloFinish'.static.DrawVertical( C, XP + XWidth, backgroundYL + 4 );*/
+    if (eventInfo.bRankingNotice) {
+        if (achievement.Count > 0) {
+            headerText = "QUALIFICATION PROGRESS";
+        } else if (eventInfo.PreviousRank == 0) {
+            headerText = "RANK QUALIFIED";
+        } else if (eventInfo.CurrentRank == eventInfo.PreviousRank) {
+            headerText = "RATING UPDATED";
+        } else {
+            headerText = "RANK UPDATED";
+        }
+    }
 
-     //=== ACHIEVEMENT BACKGROUND
+    // Keep a consistent card footprint for earned and progress notifications.
+    cardHeight = 132*scale;
+    cardWidth = FMin(560*scale, C.ClipX*0.72);
+    cardWidth = FMin(cardWidth, C.ClipX - 24*scale);
+    cardX = (C.ClipX - cardWidth)*0.5;
+    cardY = C.CurY;
+    iconPanelWidth = FMin(104*scale, cardWidth*0.24);
+    iconSize = FMin(72*scale, FMin(cardHeight - 28*scale, iconPanelWidth - 18*scale));
+    iconX = cardX + (iconPanelWidth - iconSize)*0.5;
+    iconY = cardY + (cardHeight - iconSize)*0.5;
+    textX = cardX + iconPanelWidth + 14*scale;
+    textWidth = cardX + cardWidth - textX - 14*scale;
+    titleText = MessageString;
+    if (titleText == "") {
+        titleText = achievement.Title;
+    }
+    titleText = class'BTStaticUtils'.static.FitMessageText(C, titleText, textWidth);
+
+    if (achievement.bEarned && achievement.Points > 0) {
+        pointText = "+" $ string(achievement.Points) @ "pts";
+        C.TextSize(pointText, pointWidth, textHeight);
+        pointText = class'BTStaticUtils'.static.FitMessageText(C, pointText, FMin(textWidth, cardWidth*0.3));
+        C.TextSize(pointText, pointWidth, textHeight);
+    }
+
+    effectColor = achievement.EffectColor;
+    if (effectColor.A == 0) {
+        effectColor = borderColor;
+    }
+
     C.Style = ERenderStyle.STY_Alpha;
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    //C.DrawColor.A = lastColor.A;
-    C.SetPos( XP, YP );
-    C.DrawTilePartialStretched( default.AchievementBackground, XWidth, backgroundYL );
+    C.DrawColor = C.MakeColor(9, 30, 49);
+    C.SetPos(cardX, cardY);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth, cardHeight, 0, 0, 1, 1);
 
-    XP += 4;
-
-    //=== ACHIEVEMENT ICON
-    C.SetPos( XP + icoWidth * 0.25f, startYP + backgroundYL * 0.5f - icoWidth * 0.25f );
-    lastColor = C.DrawColor;
-    if( achievement.Count == 0 )
-    {
-        C.DrawColor = class'HUD'.default.GreenColor;
+    if (achievement.bEarned) {
+        C.Style = 5;
+        C.DrawColor = effectColor;
+        C.SetPos(cardX + 2*scale, cardY + 2*scale);
+        C.DrawTileClipped(Shader'Achievement_Effect', cardWidth - 4*scale, cardHeight - 4*scale, 0, 0, 110, 128);
     }
-    C.DrawColor.A = lastColor.A;
-    C.Style = 1;
-    C.DrawTile( default.AchievementDefaultIcon, icoWidth * 0.5f, icoWidth * 0.5f, 0,0,128,128 );
-    XP += icoWidth;   // Ico width
-    C.DrawColor = lastColor;
 
-    XP += 4;
-    YP += 4;
+    // Match the achievement cards: keep the animated art in the icon column
+    // and give the text a dark, readable surface.
+    C.Style = ERenderStyle.STY_Alpha;
+    C.DrawColor = C.MakeColor(7, 23, 37);
+    C.DrawColor.A = 220;
+    C.SetPos(cardX + iconPanelWidth, cardY + 2*scale);
+    C.DrawTileClipped(Texture'Engine.WhiteTexture', cardWidth - iconPanelWidth - 2*scale, cardHeight - 4*scale, 0, 0, 1, 1);
 
-    //=== VERTICAL LINE
-    //C.SetPos( XP, YP );
-    //C.Style = 3;
-    //C.DrawTileStretched( default.AchievementBackground, 1, backgroundYL - 8 );
+    achievementIcon = none;
+    if (eventInfo.bRankingNotice) {
+        achievementIcon = Texture'DossierRatingIcon';
+    } else if (achievement.Icon != "") {
+        achievementIcon = Material(DynamicLoadObject(achievement.Icon, class'Material', true));
+    }
+    if (achievementIcon == none) {
+        achievementIcon = default.AchievementDefaultIcon;
+    }
 
-    XP += 4;
-
-    //=== TEXT
-    YP += 40;
-
-    C.DrawColor = C.MakeColor( 158, 195, 79 );
-    C.DrawColor.A = lastColor.A;
-
-    //=== MESSAGE
-    C.Style = 1;
-    XP += 4;    // Offset from ico
-    C.SetPos( startXP + XWidth * 0.5f - XL1 * 0.5f, startYP + YL1 * 0.25f );
-    C.DrawText( S, true );
-
-    //=== ACHIEVEMENT TITLE
-    C.StrLen( S, XWidth, YL1 );
-    //YP += YL1;
-    C.SetPos( XP, YP );
-    C.DrawText( MessageString, true );
-
-    //==== ACHIEVEMENT PROGRESS
-    if( achievement.Count > 0 )
-    {
-        YP += YL2;
-        C.SetPos( XP, YP );
-        C.DrawColor = class'HUD'.default.BlackColor;
-        C.Style = 1;
-        C.DrawTile( texture'BTScoreBoardBG', (XWidth - IcoWidth * 0.5f), YL2, 0, 0, 256, 256 );
-
-        C.SetPos( XP, YP );
-        C.DrawColor = class'HUD'.default.GreenColor;
-        C.DrawTile
-        (
-            Texture'BTScoreBoardBG',
-            (XWidth - IcoWidth * 0.5f) * (float(Min( achievement.Progress, achievement.Count )) / float(achievement.Count)),
-            YL2, 0, 0, 256, 256
-        );
-
-        C.StrLen( achievement.Progress $ "/" $ achievement.Count, XL, YL );
-        C.SetPos( XP + (((XWidth - IcoWidth * 0.5f) * 0.5) - (XL * 0.5)), YP );
+    if (achievementIcon != none) {
+        C.Style = ERenderStyle.STY_Alpha;
         C.DrawColor = class'HUD'.default.WhiteColor;
-        C.Style = 3;
-        C.DrawTextClipped( achievement.Progress $ "/" $ achievement.Count );
-        C.Style = 1;
+        C.SetPos(iconX, iconY);
+        C.DrawTileClipped(achievementIcon, iconSize, iconSize, 0, 0, achievementIcon.MaterialUSize(), achievementIcon.MaterialVSize());
     }
 
-    XL = XWidth;
-    YL = backgroundYL;
+    C.Style = ERenderStyle.STY_Alpha;
+    C.DrawColor = headerColor;
+    C.SetPos(textX, cardY + 15*scale);
+    if (pointText != "") {
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, headerText, textWidth - pointWidth - 12*scale));
+        C.DrawColor = C.MakeColor(255, 212, 92);
+        C.SetPos(cardX + cardWidth - pointWidth - 14*scale, cardY + 15*scale);
+        C.DrawTextClipped(pointText);
+    } else {
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, headerText, textWidth));
+    }
+
+    C.DrawColor = C.MakeColor(244, 247, 250);
+    C.SetPos(textX, cardY + 43*scale);
+    C.DrawTextClipped(titleText);
+
+    if (eventInfo.bRankingNotice && eventInfo.CurrentRank > 0) {
+        C.DrawColor = C.MakeColor(193, 208, 222);
+        C.TextSize("Rating ", ratingLabelWidth, textHeight);
+        C.SetPos(textX, cardY + 68*scale);
+        C.DrawTextClipped("Rating");
+        if (eventInfo.RatingChange != 0) {
+            deltaColor = class'BTStaticUtils'.default.PersonalBestColor;
+            if (eventInfo.RatingChange < 0) {
+                deltaColor = class'BTClient_Interaction'.default.TimeNegativeColor;
+            }
+            class'BTLevelCompletedMessage'.static.DrawProgressRating(
+                C,
+                textX + ratingLabelWidth,
+                cardY + 68*scale + textHeight*0.5,
+                eventInfo.Rating,
+                eventInfo.RatingChange,
+                eventInfo.Level.TimeSeconds - eventInfo.ShownAt,
+                0.85,
+                255,
+                scale,
+                deltaColor);
+        } else {
+            C.SetPos(textX + ratingLabelWidth, cardY + 68*scale);
+            C.DrawTextClipped(class'BTStaticUtils'.static.FormatRatingHundredths(eventInfo.Rating));
+        }
+    }
+
+    if (eventInfo.bRankingNotice && achievement.Count == 0) {
+        if (eventInfo.CurrentRank == 0) {
+            statusText = "Unranked";
+        } else if (eventInfo.PreviousRank == 0) {
+            statusText = "#" $ class'BTClient_Interaction'.static.Decimal(eventInfo.CurrentRank);
+        } else {
+            statusText = "#" $ class'BTClient_Interaction'.static.Decimal(eventInfo.CurrentRank);
+        }
+    } else if (achievement.bEarned) {
+        statusText = "Completed";
+    } else if (achievement.Count > 0) {
+        statusText = string(Clamp(achievement.Progress, 0, achievement.Count)) $ " / " $ string(achievement.Count);
+    } else {
+        statusText = "In progress";
+    }
+
+    statusY = cardY + 95*scale;
+    C.DrawColor = C.MakeColor(193, 208, 222);
+    if (achievement.bEarned) {
+        C.DrawColor = C.MakeColor(124, 233, 188);
+    }
+    if (rankChange != 0) {
+        if (rankChange > 0) {
+            deltaColor = class'BTClient_Interaction'.default.TimeNegativeColor;
+        }
+        C.TextSize("#0", pointWidth, textHeight);
+        class'BTLevelCompletedMessage'.static.DrawProgressCount(
+            C, textX, statusY + textHeight*0.5, eventInfo.CurrentRank, rankChange,
+            eventInfo.Level.TimeSeconds - eventInfo.ShownAt, 0.85, 255, scale, "#", false, deltaColor);
+    } else {
+        C.SetPos(textX, statusY);
+        C.DrawTextClipped(class'BTStaticUtils'.static.FitMessageText(C, statusText, textWidth));
+    }
+
+    if (achievement.bEarned || achievement.Count > 0) {
+        if (achievement.bEarned) {
+            progressRatio = 1;
+        } else {
+            progressRatio = float(Clamp(achievement.Progress, 0, achievement.Count))/float(achievement.Count);
+        }
+        progressY = cardY + 117*scale;
+        C.DrawColor = C.MakeColor(30, 59, 80);
+        C.SetPos(textX, progressY);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth, 4*scale, 0, 0, 1, 1);
+
+        C.DrawColor = C.MakeColor(44, 203, 144);
+        C.SetPos(textX, progressY);
+        C.DrawTileClipped(Texture'Engine.WhiteTexture', textWidth*progressRatio, 4*scale, 0, 0, 1, 1);
+    }
+
+    DrawRewardBorder(C, cardX, cardY, cardWidth, cardHeight, scale, borderColor, eventInfo.Level.TimeSeconds);
+
+    XL = cardWidth;
+    YL = cardHeight;
+    C.CurX = oldCurX;
+    C.CurY = oldCurY;
+    C.Style = oldStyle;
+    C.DrawColor = oldDrawColor;
+    C.Font = oldFont;
+    C.bCenter = oldCenter;
+}
+
+// Sample one continuous shader surface around the four edges.
+static final function DrawRewardBorder(Canvas C, float x, float y, float w, float h, float scale, Color tint, float time)
+{
+    local float edge, u, v;
+    local Material glow;
+
+    edge = FMax(2.0, 3.0*scale);
+    u = edge*110.0/w;
+    v = edge*128.0/h;
+    glow = Shader'Achievement_Effect';
+    C.Style = ERenderStyle.STY_Alpha;
+    C.DrawColor = tint;
+    C.DrawColor.A = byte(155.0 + 65.0*Sin(time*5.0));
+
+    C.SetPos(x, y);
+    C.DrawTileClipped(glow, w, edge, 0, 0, 110, v);
+    C.SetPos(x, y + h - edge);
+    C.DrawTileClipped(glow, w, edge, 0, 128 - v, 110, v);
+    C.SetPos(x, y + edge);
+    C.DrawTileClipped(glow, edge, h - 2*edge, 0, v, u, 128 - 2*v);
+    C.SetPos(x + w - edge, y + edge);
+    C.DrawTileClipped(glow, edge, h - 2*edge, 110 - u, v, u, 128 - 2*v);
 }
 
 defaultproperties
 {
-    BGStyle=3
-
     Lifetime=8
     bComplexString=true
     bIsSpecial=true
@@ -176,6 +303,5 @@ defaultproperties
     StackMode=SM_None
     PosY=0.6
 
-    AchievementBackground=Material'2K4Menus.NewControls.Display95'
     AchievementDefaultIcon=Texture'AS_FX_TX.Icons.ScoreBoard_Objective_Final'
 }

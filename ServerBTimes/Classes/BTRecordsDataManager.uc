@@ -1,31 +1,60 @@
-class BTRecordsDataManager extends Info;
-
-var const noexport string RecordsDataFileName;
+// Copyright 2014-2026 Eliot Van Uytfanghe. All Rights Reserved.
+class BTRecordsDataManager extends BTDataManagerBase;
 
 var private BTServer_RecordsData RDat;
 var private MutBestTimes BT;
 
+final function bool TryLoad(string suffix)
+{
+    DataFileName = default.DataFileName $ suffix;
+    RDat = Level.Game.LoadDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
+    if (RDat == none) {
+        if (!PackageExists(Level.Game, DataFileName)) {
+            return true;
+        }
+        Warn("Cannot read existing package" @ DataFileName);
+        return false;
+    }
+    if (!RDat.IsCompatible()) {
+        Warn("Incompatible package" @ DataFileName @ "version" @ RDat.DataVersion @ "signature" @ RDat.SavedSignature);
+        return false;
+    }
+    return true;
+}
+
 final function BTServer_RecordsData Init()
 {
     BT = MutBestTimes(Owner);
-    RDat = Level.Game.LoadDataObject( class'BTServer_RecordsData', RecordsDataFileName, RecordsDataFileName );
-    if( RDat == none )
-    {
-        RDat = Level.Game.CreateDataObject( class'BTServer_RecordsData', RecordsDataFileName, RecordsDataFileName );
+    if (RDat == none) {
+        RDat = Level.Game.CreateDataObject(class'BTServer_RecordsData', DataFileName, DataFileName);
     }
-    RDat.Init( BT );
+    if (RDat.Init(BT)) {
+        MarkDirty();
+    }
     return RDat;
 }
 
-final function Save()
+event Timer()
 {
-    if( RDat != None )
-    {
-        Level.Game.SavePackage( RecordsDataFileName );
-    }
+    FlushRecords(false);
 }
 
-final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
+final function bool FlushRecords(bool drainGhosts)
+{
+    SetTimer(0, false);
+    if (drainGhosts && BT.GhostManager != none && BT.GhostManager.Saver != none)
+        BT.GhostManager.Saver.FlushSaveQueue();
+
+    // Record slots refer to player IDs. Persist new players first.
+    if (BT.SavePlayers() && BT.SaveRecords())
+        return true;
+
+    Warn("Failed to persist Trials players or records. Retrying in 30 seconds.");
+    SetTimer(30.0, false);
+    return false;
+}
+
+final function GetTopPlayerGuids(int mapIndex, out array<string> outPlayerGuids)
 {
     local int i;
 
@@ -33,12 +62,12 @@ final function GetTopPlayerGhostIds( int mapIndex, out array<string> outIds )
     {
         if ((RDat.Rec[mapIndex].PSRL[i].Flags & 0x08/* RFLAG_GHOST */) != 0)
         {
-            outIds[outIds.Length] = BT.PDat.Player[RDat.Rec[mapIndex].PSRL[i].PLs-1].PLID;
+            outPlayerGuids[outPlayerGuids.Length] = BT.PDat.Player[RDat.Rec[mapIndex].PSRL[i].PLs-1].PLID;
         }
     }
 }
 
 defaultproperties
 {
-    RecordsDataFileName="BestTimes_RecordsData"
+    DataFileName="BestTimes_RecordsData"
 }

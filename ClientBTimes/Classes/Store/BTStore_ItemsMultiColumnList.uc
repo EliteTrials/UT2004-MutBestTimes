@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2011-2019 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2011-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTStore_ItemsMultiColumnList extends GUIMultiColumnList;
 
@@ -10,8 +10,8 @@ var editconst noexport BTClient_ClientReplication CRI;
 
 event Free()
 {
-    super.Free();
     CRI = none;
+    super.Free();
 }
 
 function float InternalGetItemHeight( Canvas C )
@@ -70,7 +70,7 @@ function DrawItem( Canvas Canvas, int i, float X, float Y, float W, float H, boo
     {
         case 0:
             Canvas.DrawColor = #0x22222282;
-            priceText = "$" $ class'BTClient_Interaction'.static.Decimal(CRI.Items[SortData[i].SortItem].Cost);
+            priceText = class'BTClient_Interaction'.static.Decimal(CRI.Items[SortData[i].SortItem].Cost) @ "LC";
             break;
 
         case 1:
@@ -101,10 +101,13 @@ function DrawItem( Canvas Canvas, int i, float X, float Y, float W, float H, boo
 
     if( bSelected )
     {
-        Canvas.DrawColor = #0x33333394;
+        Canvas.DrawColor = SelectedStyle.ImgColors[1];
     }
 
     Canvas.DrawTile( Texture'BTScoreBoardBG', W, H, 0, 0, 256, 256 );
+    if (bSelected) {
+        class'BTStaticUtils'.static.DrawSelectionAccent(Canvas, X, Y, H);
+    }
 
     MenuState = MSAT_Blurry;
     DrawStyle = Style;
@@ -123,6 +126,8 @@ function bool InternalOnRightClick( GUIComponent sender )
 {
     return OnClick( sender );
 }
+
+#include classes/BTColorHashUtil.uci
 
 defaultproperties
 {
@@ -149,5 +154,3 @@ defaultproperties
     OnDrawItem=DrawItem
     GetItemHeight=InternalGetItemHeight
 }
-
-#include classes/BTColorHashUtil.uci

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Dossier</title>
+  <rect x="9" y="11" width="46" height="42" rx="4" fill="none" stroke="#e7f1f5" stroke-width="4"/>
+  <ellipse cx="22.5" cy="25.5" rx="6.5" ry="6.5" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1"/>
+  <polygon points="14,45 15,39 20,34 25,33 30,36 32,42 32,45" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1" stroke-linejoin="round"/>
+  <polyline points="37,21 48,21" fill="none" stroke="#e7f1f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="37,30 48,30" fill="none" stroke="#e7f1f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="37,39 48,39" fill="none" stroke="#e7f1f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

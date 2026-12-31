@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_TrialMode extends BTServer_Mode;
 
@@ -16,16 +16,74 @@ protected function InitializeMode()
     UsedSlot = RDat.FindRecord( CurrentMapName );
     if( UsedSlot == -1 )
     {
-        UsedSlot = RDat.CreateRecord( CurrentMapName, RDat.MakeCompactDate( Level ) );
+        UsedSlot = RDat.CreateRecord( CurrentMapName, GetCurrentTimestamp());
     }
 
     FullLog( "Found map index:"$UsedSlot$" for "$CurrentMapName );
-    RDat.Rec[UsedSlot].LastPlayedDate = RDat.MakeCompactDate( Level );
+    if (CurrentMapMD5 != "" && !(RDat.VersionHash(UsedSlot, RDat.Rec[UsedSlot].LastMapVersion) ~= CurrentMapMD5))
+    {
+        RDat.Rec[UsedSlot].LastMapVersion = RDat.InternVersion(UsedSlot, CurrentMapMD5);
+        RDatManager.MarkDirty();
+    }
+    RDat.Rec[UsedSlot].bMapIsActive = true;
+    RDat.Rec[UsedSlot].LastPlayedAt = GetCurrentTimestamp();
+    MRI.OnRequestLevelMenu = InternalOnRequestLevelMenu;
+}
+
+protected function bool CanEnterTrialLevel(BTClient_LevelReplication levelRep)
+{
+    return false;
+}
+
+private function InternalOnRequestLevelMenu(BTClient_ClientReplication CRI, int requestId)
+{
+    local BTClient_LevelReplication levelRep;
+    local BTClient_ClientReplication.sLevelMenuEntry entry, previous;
+    local int mapIndex, recordIndex, rowIndex;
+
+    for (levelRep = MRI.BaseLevel; levelRep != none; levelRep = levelRep.NextLevel) {
+        mapIndex = levelRep.MapIndex;
+        if (mapIndex < 0 || mapIndex >= RDat.Rec.Length) {
+            continue;
+        }
+
+        entry.MapIndex = mapIndex;
+        entry.RecordName = RDat.Rec[mapIndex].TMN;
+        entry.Title = Level.Game.StripColor(levelRep.GetLevelName());
+        if (entry.Title == "" || entry.Title ~= "untitled") {
+            entry.Title = entry.RecordName;
+        }
+        entry.bCanEnter = CanEnterTrialLevel(levelRep);
+        entry.bCanResumeCheckpoint = CheckPointHandler != none && CheckPointHandler.HasSavedCheckpoint(CRI, levelRep);
+        entry.bLocked = IsTrialLevelLocked(levelRep, CRI.PlayerId, entry.Prerequisite);
+        recordIndex = RDat.FindRecordSlot(mapIndex, CRI.PlayerId);
+        entry.bHasPersonalGhost = class'BTTrialBriefing'.static.HasPersonalGhost(Outer, mapIndex, recordIndex);
+        entry.PersonalRank = recordIndex + 1;
+        entry.PersonalTime = 0;
+        if (recordIndex >= 0) {
+            entry.PersonalTime = RDat.Rec[mapIndex].PSRL[recordIndex].SRT;
+        }
+
+        // Level actors already replicate the public record count, time, and holders.
+        if (rowIndex < CRI.SentLevelMenuEntries.Length) {
+            previous = CRI.SentLevelMenuEntries[rowIndex];
+        }
+        if (rowIndex >= CRI.SentLevelMenuEntries.Length || previous.MapIndex != entry.MapIndex
+            || previous.RecordName != entry.RecordName || previous.Title != entry.Title
+            || previous.bCanEnter != entry.bCanEnter || previous.bLocked != entry.bLocked
+            || previous.bCanResumeCheckpoint != entry.bCanResumeCheckpoint || previous.bHasPersonalGhost != entry.bHasPersonalGhost
+            || previous.Prerequisite != entry.Prerequisite || previous.PersonalRank != entry.PersonalRank
+            || previous.PersonalTime != entry.PersonalTime) {
+            CRI.SentLevelMenuEntries[rowIndex] = entry;
+            CRI.ClientReceiveLevelMenuEntry(requestId, entry);
+        }
+        ++rowIndex;
+    }
 }
 
 function ModeMatchStarting()
 {
-    local array<string> inGhostIds;
+    local array<string> playerGuids;
 
     super.ModeMatchStarting();
 
@@ -34,8 +92,8 @@ function ModeMatchStarting()
         FullLog( "Loading Ghost Playback data" );
         GhostManager = Spawn( class'BTGhostManager', Outer );
         if (MRI.MapLevel != none) {
-            RDatManager.GetTopPlayerGhostIds( MRI.MapLevel.MapIndex, inGhostIds );
-            GhostManager.SpawnGhosts( MRI.MapLevel, inGhostIds );
+            RDatManager.GetTopPlayerGuids(MRI.MapLevel.MapIndex, playerGuids);
+            GhostManager.SpawnGhosts(MRI.MapLevel, playerGuids);
         }
     }
 }
@@ -96,33 +154,22 @@ function bool ModeValidatePlayerStart( Controller player, PlayerStart start )
 
 function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication CRI )
 {
-    local int i;
-
     super.ModeModifyPlayer( other, c, CRI );
-    other.SetCollision( true, false, false );
 
-    //other.GiveWeapon( string(class'BTClient_SpawnWeapon') );
-    i = GetClientSpawnIndex( c );
-    if( i != -1 )
-    {
-        PimpClientSpawn( i, other );
-        CRI.ClientSpawnPawn = other;
-    }
-    else
-    {
-        // Keys are lost after a dead!, except not if your're using a CheckPoint!
-        if( bKeyMap && ASPlayerReplicationInfo(other.PlayerReplicationInfo) != none && !other.LastStartSpot.IsA( CheckPointNavigationClass.Name ) )
-        {
-            ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = 0;
-            ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = 0;
+    other.SetCollision(CheckPointHandler == none || !CheckPointHandler.IsCheckpointPractice(c), false, false);
+    if (CheckPointHandler != none) {
+        if (CheckPointHandler.ApplyCheckpointSpawn(other, CRI) || CheckPointHandler.IsRestoringCheckpoint(c)) {
+            return;
         }
+        CheckPointHandler.ClearStaleStart(c, other.LastStartSpot);
+        CheckPointHandler.RefreshCheckpointAvailability(CRI, other);
     }
-}
 
-function PostRestartRound()
-{
-    super.PostRestartRound();
-    ClearClientStarts();
+    if (bKeyMap && ASPlayerReplicationInfo(other.PlayerReplicationInfo) != none
+        && BTServer_CheckPointNavigation(other.LastStartSpot) == none) {
+        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledObjectivesCount = 0;
+        ASPlayerReplicationInfo(other.PlayerReplicationInfo).DisabledFinalObjective = 0;
+    }
 }
 
 function PlayerMadeRecord( PlayerController player, int rankSlot, int rankUps )
@@ -141,13 +188,6 @@ function PlayerCompletedObjective( PlayerController player, BTClient_ClientRepli
         PerformItemDrop( player, score/10 );
         LRI.LastDropChanceTime = Level.TimeSeconds;
     }
-}
-
-function ProcessPlayerRecord( PlayerController player, BTClient_ClientReplication CRI, BTClient_LevelReplication myLevel, float playTime )
-{
-    super.ProcessPlayerRecord( player, CRI, myLevel, playTime );
-
-    NotifyNewRecord( CRI.myPlayerSlot, myLevel.MapIndex, playTime );
 }
 
 function PerformItemDrop( PlayerController player, float bonus )
@@ -173,12 +213,12 @@ function PerformItemDrop( PlayerController player, float bonus )
     if( chance >= FRand()*100 )
     {
         itemName = Store.Items[itemIndex].Name;
-        if( PDat.HasItem( LRI.myPlayerSlot, Store.Items[itemIndex].ID ) )
+        if( PDat.HasItem( LRI.PlayerIndex, Store.Items[itemIndex].ID ) )
         {
             resalcePrice = Store.GetResalePrice( itemIndex );
-            PDat.GiveCurrencyPoints( Outer, LRI.myPlayerSlot, resalcePrice );
-            SendSucceedMessage( player, "You found" @ resalcePrice$"$" );
-            s = "%PLAYER% found" @ resalcePrice$"$";
+            PDat.GiveCurrencyPoints( Outer, LRI.PlayerIndex, resalcePrice );
+            SendSucceedMessage( player, "You found" @ resalcePrice @ "LC" );
+            s = "%PLAYER% found" @ resalcePrice @ "LC";
         }
         else
         {
@@ -200,40 +240,27 @@ function float GetItemDropChance( BTClient_ClientReplication LRI, int itemIndex,
     {
         dropChance += 0.05;
     }
-    if( PDat.HasItem( LRI.myPlayerSlot, "drop_bonus_1" ) )
+    if( PDat.HasItem( LRI.PlayerIndex, "drop_bonus_1" ) )
     {
         dropChance += 0.05;
     }
     return dropChance;
 }
 
-function bool ChatCommandExecuted( PlayerController sender, string command, string value )
+function bool ChatCommandExecuted(PlayerController sender, string command, string value)
 {
-    local bool bmissed;
-
-    switch( command )
-    {
+    switch (command) {
         case "cp":
-            Mutate( "clientspawn", sender );
-            break;
-
         case "setcp":
-            Mutate( "setclientspawn", sender );
-            break;
-
         case "nocp":
-            Mutate( "deleteclientspawn", sender );
-            break;
-
-        default:
-            bmissed = true;
+        case "resetcp":
+            if (CheckPointHandler != none) {
+                return CheckPointHandler.HandleChatCommand(sender, command, value);
+            }
             break;
     }
 
-    if( !bmissed )
-        return true;
-
-    return super.ChatCommandExecuted( sender, command, value );
+    return super.ChatCommandExecuted(sender, command, value);
 }
 
 defaultproperties

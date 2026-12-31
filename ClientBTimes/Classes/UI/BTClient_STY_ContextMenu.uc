@@ -2,28 +2,35 @@ class BTClient_STY_ContextMenu extends STY2ContextMenu;
 
 defaultproperties
 {
-	KeyName="BTContextMenu"
+    KeyName="BTContextMenu"
 
-	BorderOffsets(0)=5
-	BorderOffsets(1)=5
-	BorderOffsets(2)=5
-	BorderOffsets(3)=5
+    BorderOffsets(0)=16
+    BorderOffsets(1)=8
+    BorderOffsets(2)=16
+    BorderOffsets(3)=8
 
-	Images(0)=Texture'BTScoreBoardBG'
-	Images(1)=Texture'BTScoreBoardBG'
-	Images(2)=Texture'BTScoreBoardBG'
-	Images(3)=Texture'BTScoreBoardBG'
-	Images(4)=Texture'BTScoreBoardBG'
+    // The native menu measures these rows. The labels use UT2SmallFont.
+    FontNames(5)="UT2MenuFont"
+    FontNames(6)="UT2MenuFont"
+    FontNames(7)="UT2MenuFont"
+    FontNames(8)="UT2MenuFont"
+    FontNames(9)="UT2MenuFont"
 
-	ImgColors(0)=(B=34,G=34,R=34,A=230)
-    ImgColors(1)=(B=51,G=51,R=51,A=242)
-    ImgColors(2)=(B=51,G=51,R=51,A=236)
-    ImgColors(3)=(B=51,G=51,R=51,A=236)
-    ImgColors(4)=(B=0,G=10,R=10,A=248)
+    Images(0)=Texture'Engine.WhiteTexture'
+    Images(1)=Texture'Engine.WhiteTexture'
+    Images(2)=Texture'Engine.WhiteTexture'
+    Images(3)=Texture'Engine.WhiteTexture'
+    Images(4)=Texture'Engine.WhiteTexture'
 
-	FontColors(0)=(R=255,G=255,B=255,A=255)
-	FontColors(1)=(R=255,G=255,B=255,A=255)
-	FontColors(2)=(R=255,G=255,B=255,A=255)
-	FontColors(3)=(R=255,G=255,B=255,A=255)
-	FontColors(4)=(R=100,G=100,B=100,A=200)
+    ImgColors(0)=(R=8,G=25,B=42,A=255)
+    ImgColors(1)=(R=8,G=25,B=42,A=255)
+    ImgColors(2)=(R=8,G=25,B=42,A=255)
+    ImgColors(3)=(R=8,G=25,B=42,A=255)
+    ImgColors(4)=(R=8,G=25,B=42,A=255)
+
+    FontColors(0)=(R=219,G=230,B=243,A=255)
+    FontColors(1)=(R=255,G=255,B=255,A=255)
+    FontColors(2)=(R=255,G=255,B=255,A=255)
+    FontColors(3)=(R=255,G=255,B=255,A=255)
+    FontColors(4)=(R=128,G=149,B=171,A=255)
 }

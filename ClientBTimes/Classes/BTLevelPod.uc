@@ -1,17 +1,23 @@
+//=============================================================================
+// Copyright 1018-2026 Eliot Van Uytfanghe. All Rights Reserved.
+//=============================================================================
 class BTLevelPod extends Actor;
 
-function UsedBy(Pawn other) {
-    Log("Used by" @ other);
+function UsedBy(Pawn other)
+{
+    local BTClient_ClientReplication client;
+
     if (other == none || PlayerController(other.Controller) == none) {
         return;
     }
 
-    PlayerController(other.Controller).ClientOpenMenu(string(class'BTGUI_LevelMenu'), false);
-}
+    client = class'BTClient_ClientReplication'.static.GetRep(PlayerController(other.Controller));
+    if (client != none && client.IsAtCheckpointResumeSpawn(other)) {
+        client.ClientOpenCheckpointMenu();
+        return;
+    }
 
-simulated function RenderOverlays(Canvas c)
-{
-    // TODO: Render a USE ME overlay
+    PlayerController(other.Controller).ClientOpenMenu(string(class'BTGUI_LevelMenu'), false);
 }
 
 defaultproperties

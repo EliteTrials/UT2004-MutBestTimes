@@ -1,6 +1,10 @@
+//==============================================================================
+// Copyright (C) 2005-2026 Eliot van Uytfanghe. All Rights Reserved.
+//==============================================================================
 class BTHttpIpToCountry extends Info
 	config(MutBestTimes);
 
+var() const config bool bEnabled;
 var() const config string Host;
 var() config string AccessToken;
 
@@ -8,6 +12,9 @@ var int PlayerIndex;
 var string PlayerIp;
 
 var protected HttpSock Sock;
+
+// Don't need to call CheckReplacement.
+event PreBeginPlay();
 
 delegate OnCountryCodeReceived( BTHttpIpToCountry sender, string countryCode );
 
@@ -39,7 +46,7 @@ function InternalOnComplete( HttpSock sender )
 	{
 		Log( "Result:" @ result );
 	}
-	if( result == "Please provide a valid IP address" || result == "undefined" )
+	if( sender.LastStatus == 400 || result == "Please provide a valid IP address" || result == "undefined" )
 	{
 		InternalOnError( sender, result );
 		return;
@@ -65,5 +72,8 @@ event Destroyed()
 
 defaultproperties
 {
+    // ! Change these in your MutBestTimes.ini
+    bEnabled=false
 	Host="http://ipinfo.io/%IP%/country?token=%ACCESSTOKEN%"
+    AccessToken="YOUR_ACCESS_TOKEN"
 }

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" role="img" aria-labelledby="title desc">
+  <title id="title">Supreme Trials top view</title>
+  <desc id="desc">An untagged hub contains three level pods. Each pod leads to a separate course whose PlayerStart and finish share a tag.</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#233e52" stroke-width="1"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#55dfd2"/></marker>
+  </defs>
+  <rect width="800" height="470" rx="8" fill="#0c1b29"/>
+  <rect width="800" height="470" rx="8" fill="url(#grid)"/>
+  <g fill="#183449" stroke="#76a5bf" stroke-width="3" stroke-linejoin="round">
+    <rect x="30" y="24" width="220" height="384" rx="5"/>
+    <rect x="345" y="24" width="425" height="116" rx="5"/>
+    <rect x="345" y="158" width="425" height="116" rx="5"/>
+    <rect x="345" y="292" width="425" height="116" rx="5"/>
+  </g>
+  <g fill="none" stroke="#c29aff" stroke-width="3" stroke-dasharray="3 6">
+    <path d="M242 86H365"/><path d="M242 220H365"/><path d="M242 354H365"/>
+  </g>
+  <g fill="none" stroke="#55dfd2" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#arrow)">
+    <path d="M390 91H488L516 73H604L632 91H723"/>
+    <path d="M390 225H476L510 207H612L644 225H723"/>
+    <path d="M390 359H490L520 341H605L635 359H723"/>
+  </g>
+  <g fill="#55dfd2" stroke="#0c1b29" stroke-width="2">
+    <circle cx="87" cy="190" r="10"/><circle cx="109" cy="211" r="10"/>
+    <circle cx="390" cy="91" r="9"/><circle cx="390" cy="225" r="9"/><circle cx="390" cy="359" r="9"/>
+  </g>
+  <g fill="#654b89" stroke="#c29aff" stroke-width="2">
+    <rect x="204" y="72" width="38" height="28" rx="4"/><rect x="204" y="206" width="38" height="28" rx="4"/><rect x="204" y="340" width="38" height="28" rx="4"/>
+  </g>
+  <g fill="#f5c45c" stroke="#0c1b29" stroke-width="2">
+    <path d="M723 77L737 91L723 105L709 91Z"/><path d="M723 211L737 225L723 239L709 225Z"/><path d="M723 345L737 359L723 373L709 359Z"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="16" fill="#e6f2fa">
+    <text x="48" y="49" font-weight="bold">Hub</text>
+    <text x="48" y="259">PlayerStarts</text><text x="48" y="280" fill="#a8c6da" font-size="14">Untagged</text>
+    <g text-anchor="end"><text x="195" y="92">Pod 1</text><text x="195" y="226">Pod 2</text><text x="195" y="360">Pod 3</text></g>
+    <g text-anchor="middle">
+      <text x="557" y="47" fill="#f5c45c">Tag: level-First</text>
+      <text x="557" y="181" fill="#f5c45c">Tag: level-Second</text>
+      <text x="557" y="315" fill="#f5c45c">Tag: map-ClassicRun</text>
+      <text x="405" y="126">Start</text><text x="720" y="126">Finish</text>
+      <text x="405" y="260">Start</text><text x="720" y="260">Finish</text>
+      <text x="405" y="394">Start</text><text x="720" y="394">Finish</text>
+    </g>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="14">
+    <text x="24" y="444" fill="#a8c6da">TOP VIEW</text>
+    <path d="M116 439H151" stroke="#c29aff" stroke-width="3" stroke-dasharray="3 6"/>
+    <text x="160" y="444" fill="#c29aff">Pod travel</text>
+    <path d="M260 439H295" stroke="#55dfd2" stroke-width="3" stroke-dasharray="8 5"/>
+    <text x="304" y="444" fill="#55dfd2">Course route</text>
+    <path d="M428 430L437 439L428 448L419 439Z" fill="#f5c45c"/>
+    <text x="446" y="444" fill="#f5c45c">Finish objective</text>
+  </g>
+</svg>

@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2019 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe and Marco Hulden. All Rights Reserved.
 //=============================================================================
 class BTStore extends Object within MutBestTimes
     config(BTStore);
@@ -18,6 +18,8 @@ struct sItem
     var() string ID;
     var() string Type;
     var() string ItemClass;
+    /** Optional GUI-only render class and overlay for items implemented by gameplay scripts. */
+    var() string PreviewClass, PreviewOverlay;
     var() int Cost;
     var() string Desc;
     var() string IMG;
@@ -48,6 +50,9 @@ struct sItem
 
         /** The item is exclusive. */
         Private,
+
+        /** The item is no longer in use and remains just for archiving purposes */
+        Vaulted,
 
         /** The item can only be found as a drop. */
         Drop,
@@ -118,7 +123,7 @@ final function int FindPlayerTeam( BTClient_ClientReplication CRI )
 
     for( i = 0; i < Teams.Length; ++ i )
     {
-        if( PDat.IsUsingItemById( CRI.myPlayerSlot, Teams[i].ItemID ) )
+        if( PDat.IsUsingItemById( CRI.PlayerIndex, Teams[i].ItemID ) )
         {
             return i;
         }
@@ -132,7 +137,7 @@ final function bool AddPointsForTeam( MutBestTimes BT, BTClient_ClientReplicatio
     MRI.Teams[teamIndex].Points = Teams[teamIndex].Points;
     SaveConfig();
 
-    PDat.Player[CRI.myPlayerSlot].TeamPointsContribution += points;
+    PDat.Player[CRI.PlayerIndex].TeamPointsContribution += points;
     if( Teams[teamIndex].Points >= TeamPointsGoal )
     {
         TeamWon( BT, teamIndex );
@@ -183,25 +188,25 @@ final function TeamWon( MutBestTimes BT, int teamIndex )
         if( CRI == none )
             continue;
 
-        if( !PDat.Player[CRI.myPlayerSlot].bPendingTeamReward )
+        if( !PDat.Player[CRI.PlayerIndex].bPendingTeamReward )
             continue;
 
         CRI.EventTeamIndex = -1;
         RewardTeamPlayer( BT, CRI );
-        PDat.Player[CRI.myPlayerSlot].bPendingTeamReward = false;
-        PDat.Player[CRI.myPlayerSlot].TeamPointsContribution = 0;
+        PDat.Player[CRI.PlayerIndex].bPendingTeamReward = false;
+        PDat.Player[CRI.PlayerIndex].TeamPointsContribution = 0.0;
     }
 }
 
 final function RewardTeamPlayer( MutBestTimes BT, BTClient_ClientReplication CRI )
 {
-    local int playerSlot;
+    local int playerIndex;
     local float rewardScaling;
 
-    playerSlot = CRI.myPlayerSlot;
-    rewardScaling = PDat.Player[playerSlot].TeamPointsContribution / 10F;
-    PDat.GiveCurrencyPoints( BT, playerSlot, 100*rewardScaling, true );
-    PDat.AddExperience( BT, playerSlot, 200*rewardScaling );
+    playerIndex = CRI.PlayerIndex;
+    rewardScaling = PDat.Player[playerIndex].TeamPointsContribution / 10F;
+    PDat.GiveCurrencyPoints( BT, playerIndex, 100.0*rewardScaling, true );
+    PDat.AddExperience( BT, playerIndex, 200.0*rewardScaling );
     BTServer_TrialMode(CurMode).PerformItemDrop( PlayerController(CRI.Owner), FMin( 15.00*rewardScaling, 99.00 ) );
 }
 
@@ -236,7 +241,7 @@ final function bool HasATeamItem( BTClient_ClientReplication CRI )
 
     for( i = 0; i < Teams.Length; ++ i )
     {
-        if( PDat.HasItem( CRI.myPlayerSlot, Teams[i].ItemID ) )
+        if( PDat.HasItem( CRI.PlayerIndex, Teams[i].ItemID ) )
         {
             return true;
         }
@@ -333,8 +338,8 @@ final static function BTStore Load( MutBestTimes newOuter )
 
 final function Cache()
 {
-    local int i, j;
-    local string outCategoryName;
+    local int i, j, missingItemClassCount;
+    local string outCategoryName, missingItemClassExamples;
 
     for( i = 0; i < Items.Length; ++ i )
     {
@@ -343,9 +348,15 @@ final function Cache()
             Items[i].CachedIMG = Material(DynamicLoadObject( Items[i].IMG, class'Material', true ));
         }
 
-        Items[i].CachedClass = class<Actor>(DynamicLoadObject( Items[i].ItemClass, class'Class', true ));
-        if (Items[i].CachedClass == none) {
-            Warn( "Failed to load ItemClass" @ Items[i].ItemClass @ "for" @ Items[i].ID );
+        Items[i].CachedClass = none;
+        if (Items[i].ItemClass != "") {
+            Items[i].CachedClass = class<Actor>(DynamicLoadObject(Items[i].ItemClass, class'Class', true));
+            if (Items[i].CachedClass == none) {
+                ++missingItemClassCount;
+                if (missingItemClassCount <= 5) {
+                    missingItemClassExamples $= " " $ Items[i].ID $ "=" $ Items[i].ItemClass;
+                }
+            }
         }
         // Cache the cateogry in which each item resists.
         // (This operation is quite expensive, takes about 100ms per request(300+ items).
@@ -358,7 +369,7 @@ final function Cache()
             }
         }
 
-        if( Items[i].bAdminGiven )
+        if( Items[i].bAdminGiven && Items[i].Access != Vaulted )
         {
             Items[i].Access = Admin;
         }
@@ -367,6 +378,9 @@ final function Cache()
         {
             Items[i].DropChance = 1.0;
         }
+    }
+    if (missingItemClassCount > 0) {
+        Warn("Failed to load" @ missingItemClassCount @ "store item classes; examples:" $ missingItemClassExamples);
     }
     AddToPackageMap( "TextureBTimes" );
 }
@@ -383,6 +397,37 @@ final function int FindCategory( string categoryName )
         }
     }
     return -1;
+}
+
+final function Material GetCategoryIcon(string categoryName)
+{
+    local int i;
+    local string matchedCategory;
+
+    for (i = 0; i < Items.Length; ++i) {
+        if (Items[i].CachedIMG == none || Items[i].Access == Vaulted) {
+            continue;
+        }
+
+        if (categoryName ~= "Admin") {
+            if (Items[i].Access < Admin || Items[i].Access == Premium) {
+                continue;
+            }
+        } else if (categoryName ~= "Premium") {
+            if (Items[i].Access != Premium) {
+                continue;
+            }
+        } else {
+            matchedCategory = categoryName;
+            if (!ItemIsInCategory(Items[i].Type, matchedCategory)) {
+                continue;
+            }
+        }
+
+        return Items[i].CachedIMG;
+    }
+
+    return none;
 }
 
 final function bool ItemIsInCategory( string itemType, out string categoryName )
@@ -488,22 +533,45 @@ final function float GetResalePrice( int itemIndex )
     return Items[itemIndex].Cost*0.25;
 }
 
+final function GetPlayerItemMetadata(
+    int itemIndex,
+    out BTClient_ClientReplication.sPlayerItemClient item)
+{
+    local int i;
+    local string key, value;
+
+    item.Name = Items[itemIndex].Name;
+    item.ItemClass = Items[itemIndex].ItemClass;
+    if (Items[itemIndex].PreviewClass != "") {
+        item.ItemClass = Items[itemIndex].PreviewClass;
+    }
+    item.ItemType = Items[itemIndex].Type;
+    item.Desc = Items[itemIndex].Desc;
+    item.Access = Items[itemIndex].Access;
+    item.Rarity = Items[itemIndex].Rarity;
+    item.IconTexture = Items[itemIndex].CachedIMG;
+    item.PreviewOverlay = Items[itemIndex].PreviewOverlay;
+    if (item.PreviewOverlay == "") {
+        for (i = 0; i < Items[itemIndex].Vars.Length; ++i) {
+            if (Divide(Items[itemIndex].Vars[i], ":", key, value) && key ~= "OverlayMat") {
+                item.PreviewOverlay = value;
+            }
+        }
+    }
+}
+
 /** Called when an item is activated/deactivated either through the store or via a programmatic function. */
-final function ItemToggled( int playerSlot, string itemID, bool status )
+final function ItemToggled( int playerIndex, string itemID, bool status )
 {
     local PlayerController PC;
     local BTClient_ClientReplication CRI;
     local int outTeamIndex;
 
-    PC = FindPCByPlayerSlot( playerSlot, CRI );
+    PC = FindControllerByPlayerIndex( playerIndex, CRI );
     if( PC != none )
     {
         switch( itemID )
         {
-            case "perk_dodge_assistance":
-                CRI.bAllowDodgePerk = status;
-                break;
-
             case "perk_press_assistance":
                 CRI.bAutoPress = status;
                 break;
@@ -521,7 +589,7 @@ final function ItemToggled( int playerSlot, string itemID, bool status )
                 }
 
                 // Give existing supporters their banner reward!
-                if( status && PDat.HasItem( playerSlot, Teams[outTeamIndex].ItemID ) && !PDat.HasItem( playerSlot, Teams[outTeamIndex].BannerItemID ) )
+                if( status && PDat.HasItem( playerIndex, Teams[outTeamIndex].ItemID ) && !PDat.HasItem( playerIndex, Teams[outTeamIndex].BannerItemID ) )
                 {
                     PDatManager.GiveItem( CRI, Teams[outTeamIndex].BannerItemID );
                 }
@@ -533,18 +601,13 @@ final function ItemToggled( int playerSlot, string itemID, bool status )
 }
 
 /** Called when an item is removed from a player either through selling or removal by an admin. */
-final function ItemRemoved( int playerSlot, string itemID )
+final function ItemRemoved( int playerIndex, string itemID )
 {
     switch( itemID )
     {
-        case "perk_dodge_assistance":
-            // Stimulate as if the item got toggled off.
-            ItemToggled( playerSlot, itemID, false ); // FIXME: Dangerous code.
-            break;
-
         case "perk_press_assistance":
             // Stimulate as if the item got toggled off.
-            ItemToggled( playerSlot, itemID, false ); // FIXME: Dangerous code.
+            ItemToggled( playerIndex, itemID, false ); // FIXME: Dangerous code.
             break;
     }
 }
@@ -583,10 +646,6 @@ final function ItemActivated( Actor other, BTClient_ClientReplication CRI, strin
             }
             break;
 
-        case "perk_dodge_assistance":
-            CRI.bAllowDodgePerk = true;
-            break;
-
         case "perk_press_assistance":
             CRI.bAutoPress = true;
             break;
@@ -621,23 +680,23 @@ private final function ApplyOwnedItems( Actor other, BTServer_PlayersData data, 
     local int i, j, itemSlot, curType;
     local bool bIsKnown;
     local array<string> addedTypes;
-    local int playerSlot;
+    local int playerIndex;
 
     // data.BT.FullLog( "ApplyOwnedItems(" @ other @ CRI @ target @ ")" );
-    playerSlot = CRI.myPlayerSlot;
-    if( playerSlot == -1 ) // Replication not yet ready!
+    playerIndex = CRI.PlayerIndex;
+    if( playerIndex == -1 ) // Replication not yet ready!
         return;
 
-    j = data.Player[playerSlot].Inventory.BoughtItems.Length;
+    j = data.Player[playerIndex].Inventory.BoughtItems.Length;
     for( i = 0; i < j; ++ i )
     {
-        if( !data.Player[playerSlot].Inventory.BoughtItems[i].bEnabled )
+        if( !data.Player[playerIndex].Inventory.BoughtItems[i].bEnabled )
         {
             continue;
         }
 
-        itemSlot = FindItemByID( data.Player[playerSlot].Inventory.BoughtItems[i].ID );
-        if( itemSlot == -1 || Items[itemSlot].ApplyOn != target )
+        itemSlot = FindItemByID( data.Player[playerIndex].Inventory.BoughtItems[i].ID );
+        if( itemSlot == -1 || Items[itemSlot].Access == Vaulted || Items[itemSlot].ApplyOn != target )
         {
             continue;
         }
@@ -646,7 +705,7 @@ private final function ApplyOwnedItems( Actor other, BTServer_PlayersData data, 
         {
             for( curType = 0; curType < addedTypes.Length; ++ curType )
             {
-                if( addedTypes[curType] == Items[itemSlot].Type )
+                if( addedTypes[curType] ~= Items[itemSlot].Type )
                 {
                     bIsKnown = true;
                     break;
@@ -672,6 +731,10 @@ public final function bool ActivateItem( Actor other, int index )
 {
     local class<Actor> itemClass;
     local Actor itemObject;
+
+    if (Items[index].Access == Vaulted) {
+        return false;
+    }
 
     // Items with no defined class should always return true e.g. Experience booster items.
     if( Items[index].ItemClass == "" )
@@ -726,10 +789,15 @@ private final function ApplyVariablesOn( Actor other, array<string> variables )
 
 final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplication CRI, int index, out string msg )
 {
-    local int playerSlot;
+    local int playerIndex;
 
-    playerSlot = CRI.myPlayerSlot;
-    if( PDat.HasItem( playerSlot, Items[index].Id ) )
+    if (Items[index].Access == Vaulted) {
+        msg = Items[index].Name @ "has been vaulted and can no longer be bought.";
+        return false;
+    }
+
+    playerIndex = CRI.PlayerIndex;
+    if( PDat.HasItem( playerIndex, Items[index].Id ) )
     {
         msg = "You do already own" @ Items[index].Name;
         return false;
@@ -747,9 +815,9 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
     switch( Items[index].Access )
     {
         case Buy:
-            if( !PDat.HasCurrencyPoints( playerSlot, Items[index].Cost ) )
+            if( !PDat.HasCurrencyPoints( playerIndex, Items[index].Cost ) )
             {
-                msg = "You do not have enough currency points to buy" @ Items[index].Name;
+                msg = "You do not have enough Liandri Credits to buy" @ Items[index].Name;
                 return false;
             }
             break;
@@ -763,7 +831,7 @@ final function bool CanBuyItem( PlayerController buyer, BTClient_ClientReplicati
             break;
 
         case Premium:
-            if( !PDat.Player[playerSlot].bHasPremium )
+            if( !PDat.Player[playerIndex].bHasPremium )
             {
                 msg = "Sorry" @ Items[index].Name @ "is only for admins and premium players!";
                 return false;
@@ -818,7 +886,7 @@ defaultproperties
     // Upgrades - Bonuses
     Items(2)=(Name="+100% EXP Bonus",ID="exp_bonus_1",Type="UP_EXPBonus",Rarity=Uncommon,Cost=1000,Desc="Get +100% EXP bonus for the next 4 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.EXPBOOST_IMAGE",DropChance=0.3,ApplyOn=T_Player)
     Items(3)=(Name="+200% EXP Bonus",ID="exp_bonus_2",Type="UP_EXPBonus",Rarity=Uncommon,Cost=3000,Desc="Get +200% EXP bonus for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.EXPBOOST_IMAGE2",ApplyOn=T_Player)
-    Items(4)=(Name="+200% Currency Bonus",ID="cur_bonus_1",Type="UP_CURBonus",Rarity=Uncommon,Access=Premium,Desc="Get +200% Currency bonus for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.CURBOOST_IMAGE",ApplyOn=T_Player)
+    Items(4)=(Name="Liandri Credit Booster",ID="cur_bonus_1",Type="UP_CURBonus",Rarity=Uncommon,Access=Premium,Desc="Double your Liandri Credit earnings for the next 24 play hours!",bPassive=true,IMG="TextureBTimes.StoreIcons.CURBOOST_IMAGE",ApplyOn=T_Player)
     Items(5)=(Name="+5% Dropchance Bonus",ID="drop_bonus_1",Type="UP_DROPBonus",Rarity=Rare,Access=Drop,Desc="Get +5% Dropchance bonus for the next 24 play hours!",bPassive=true,Dropchance=1.0,Cost=50,ApplyOn=T_Player)
 
     // Player Skins
@@ -827,18 +895,18 @@ defaultproperties
     Items(8)=(Name="Grade D Skin",Id="skin_grade_d",Type="Skin",Rarity=Fine,ItemClass="Engine.Pawn",Cost=2000,Access=Drop,Desc="Official Wire Skin D",IMG="TextureBTimes.GradeD",Vars=("OverlayMat:TextureBTimes.GradeD"))
 
     // Player Perks
-    Items(9)=(Name="Dodge Assistance",ID="perk_dodge_assistance",Type="Perk_Dodge",Access=Free,Desc="Assists the player with timing dodges",IMG="TextureBTimes.PerkIcons.matrix",ApplyOn=T_Player)
+    Items(9)=(Name="Dodge Assistance",ID="perk_dodge_assistance",Type="Perk_Dodge",Access=Vaulted,Desc="Assists the player with timing dodges",IMG="TextureBTimes.PerkIcons.matrix",ApplyOn=T_Player)
     Items(10)=(Name="Press Assistance",ID="perk_press_assistance",Type="Perk_Press",Access=Free,Desc="Auto presses for the player upon touch of any objective",IMG="TextureBTimes.PerkIcons.trollface",ApplyOn=T_Player)
 
     // Vehicle Skins
     Items(11)=(Name="Golden Vehicle",Id="vskin_gold",Type="VehicleSkin",Rarity=Rare,ItemClass="Engine.Vehicle",Access=Premium,Desc="Drive around with a golden vehicle!",IMG="XGameShaders.PlayerShaders.PlayerShieldSh",Vars=("OverlayMat:XGameShaders.PlayerShaders.PlayerShieldSh"),ApplyOn=T_Vehicle)
 
     // Map medals
-    Items(12)=(Name="Captain Leg",ID="mod_rfoot",Type="Mod",Access=Drop,Rarity=Exotic,ItemClass="ClientBTimesV7c.BTItem_ChoppedLeg",Desc="Chop your right leg!")
+    Items(12)=(Name="Captain Leg",ID="mod_rfoot",Type="Mod",Access=Drop,Rarity=Exotic,ItemClass="ClientBTimes@CLIENT_PACKAGE_VERSION@.BTItem_ChoppedLeg",Desc="Chop your right leg!")
     // Items(13)=(Name="Mutant",ID="mod_mutant",Type="Mod",Access=Drop,Rarity=Exotic,ItemClass="BTItem_Mutant",Desc="Reveal your true self!")
 
     // test items
-    // Items(13)=(Name="Geometric Absolution",ID="md_gemab",Type="Medal",ItemClass="ClientBTimesV7c.BTItem_TestMedal",Rarity=Rare,Access=Private,Desc="A medal to showcase your completion of Geometric Absolute",IMG="AS_FX_TX.Icons.ScoreBoard_Objective_Final",ApplyOn=T_Manual)
+    // Items(13)=(Name="Geometric Absolution",ID="md_gemab",Type="Medal",ItemClass="ClientBTimes@CLIENT_PACKAGE_VERSION@.BTItem_TestMedal",Rarity=Rare,Access=Private,Desc="A medal to showcase your completion of Geometric Absolute",IMG="AS_FX_TX.Icons.ScoreBoard_Objective_Final",ApplyOn=T_Manual)
     // Items(14)=(Name="Vote for team Netliot",Id="team_netliot",Type="Team",Cost=100,bPassive=true,Desc="Buy this item to support team Netliot",IMG="BT_PremiumSkins.BT_TeamBanners.TeamNetnetBanner",ApplyOn=T_Player)
     // Items(15)=(Name="Vote for team BigBad",Id="team_bigbad",Type="Team",Cost=100,bPassive=true,Desc="Buy this item to support team BigBad",IMG="BT_PremiumSkins.BT_TeamBanners.TeamBigBadShader",ApplyOn=T_Player)
 }

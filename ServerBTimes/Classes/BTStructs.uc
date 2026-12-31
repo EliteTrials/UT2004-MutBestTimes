@@ -2,8 +2,9 @@ class BTStructs extends Object;
 
 struct sPlayerReference
 {
-    var PlayerController player;
-    var int playerSlot;
+    var PlayerController Player;
+    var int PlayerIndex, PlayerId;
+    var int Objectives, FinalObjectives, CheckpointUses, Score;
 };
 
 struct sConfigProperty

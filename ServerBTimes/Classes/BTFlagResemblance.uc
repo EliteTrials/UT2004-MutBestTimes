@@ -23,10 +23,10 @@ event Touch( Actor other )
     local BTClient_ClientReplication CRI;
 
     pawn = Pawn(other);
-    if( pawn == none )
+    if( pawn == none || BT == none )
         return;
 
-    PRI = pawn .PlayerReplicationInfo;
+    PRI = pawn.PlayerReplicationInfo;
     if( PRI == none )
         return;
 
@@ -38,7 +38,7 @@ event Touch( Actor other )
     if( CRI == none )
         return;
 
-    if( BT.IsClientSpawnPlayer( pawn ) )
+    if (BT.CheckPointHandler != none && BT.CheckPointHandler.IsRestrictedCheckpointPawn(pawn))
     {
         PC.ClientMessage( ClientSpawnWarningMessage );
         return;
@@ -103,5 +103,5 @@ defaultproperties
     bHidden=true
     bCollideActors=true
 
-    ClientSpawnWarningMessage="You cannot cap flags. Please turn off ClientSpawn and suicide!"
+    ClientSpawnWarningMessage="You cannot capture flags while using a checkpoint. Clear it and respawn!"
 }

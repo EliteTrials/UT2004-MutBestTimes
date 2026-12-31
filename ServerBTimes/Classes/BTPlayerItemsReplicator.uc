@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTPlayerItemsReplicator extends Info;
 
 var protected BTClient_ClientReplication CR;
@@ -9,6 +10,8 @@ var int NumItems;
 
 final function Initialize( BTClient_ClientReplication client, string selector )
 {
+    local int i, total;
+
     if( client == none )
     {
         Destroy();
@@ -18,7 +21,13 @@ final function Initialize( BTClient_ClientReplication client, string selector )
     BT = MutBestTimes(Owner);
     CR = client;
 
-    NumItems = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems.Length;
+    NumItems = BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems.Length;
+    for (i = 0; i < NumItems; ++i) {
+        if (BT.Store.FindItemByID(BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[i].ID) >= 0) {
+            ++total;
+        }
+    }
+    CR.ClientBeginPlayerItems(total);
     if( NumItems == 0 )
     {
         CR.ClientSendItemsCompleted();
@@ -26,16 +35,15 @@ final function Initialize( BTClient_ClientReplication client, string selector )
         return;
     }
 
-    MaxItemsPerTick = Max( Min( BT.MaxItemsToReplicatePerTick, NumItems ), NumItems*float(Level.NetMode == NM_Standalone) );
+    MaxItemsPerTick = Max(Clamp(BT.MaxItemsToReplicatePerTick, 1, NumItems), NumItems*float(Level.NetMode == NM_Standalone));
 }
 
-final private function SendRepData( int index )
+final private function SendPlayerItem( int index )
 {
     local BTClient_ClientReplication.sPlayerItemClient item;
     local int itemIndex;
 
-    item.Id = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].ID;
-    item.bEnabled = BT.PDat.Player[CR.myPlayerSlot].Inventory.BoughtItems[index].bEnabled;
+    item.Id = BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[index].ID;
 
     itemIndex = BT.Store.FindItemByID( item.Id );
     if (itemIndex == -1) // Can happen if a player has an item that is longer available in the store.
@@ -43,10 +51,9 @@ final private function SendRepData( int index )
         return;
     }
 
-    item.Name = BT.Store.Items[itemIndex].Name;
-    item.IconTexture = BT.Store.Items[itemIndex].CachedIMG;
-    item.Rarity = BT.Store.Items[itemIndex].Rarity;
-    item.ItemClass = BT.Store.Items[itemIndex].ItemClass;
+    item.bEnabled = BT.Store.Items[itemIndex].Access != Vaulted
+        && BT.PDat.Player[CR.PlayerIndex].Inventory.BoughtItems[index].bEnabled;
+    BT.Store.GetPlayerItemMetadata(itemIndex, item);
     CR.ClientSendPlayerItem(item);
 }
 
@@ -62,7 +69,7 @@ event Tick( float deltaTime )
 
     for( i = 0; i < MaxItemsPerTick; ++ i )
     {
-        SendRepData( CurrentItemIndex ++ );
+        SendPlayerItem( CurrentItemIndex ++ );
         if( CurrentItemIndex == NumItems )
         {
             CR.ClientSendItemsCompleted();

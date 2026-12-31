@@ -10,20 +10,24 @@ struct sPlayerRank
     var float Points;
 	var float PointsChange;
 
-    var int AP;
-    var int Hijacks; // Masked: Records/Stars
+    var int Stars, MedalCount;
+    var byte MedalMask;
 };
 
 var() array<sPlayerRank> PlayerRanks;
 
-var editconst int CurrentPageIndex;
 var() const byte RanksId;
+var transient bool bPagePending, bAllRanksReceived;
+var transient int TotalRankedPlayers, TotalPlayers;
+var transient int SnapshotRevision, ServerPageRevision;
+var transient bool bStreamingRanks;
 
 replication
 {
 	reliable if( Role == ROLE_Authority )
 		ClientCleanPlayerRanks,
 		ClientDonePlayerRanks,
+        ClientSetPlayerRankTotal,
 		ClientAddPlayerRank,
 		ClientUpdatePlayerRank;
 }
@@ -41,25 +45,40 @@ simulated event PostNetBeginPlay()
 delegate OnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo source );
 delegate OnPlayerRankUpdated( int index, BTGUI_PlayerRankingsReplicationInfo source );
 delegate OnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll );
+delegate OnPlayerRanksCleared(BTGUI_PlayerRankingsReplicationInfo source);
 
-simulated function QueryPlayerRanks( int pageIndex )
+// A score averages integer hundredths over at most ten slots. Resolve half
+// cents before converting to display text, leaving the ordering score intact.
+static final function float DisplayRating(float score)
 {
-	CRI.ServerRequestPlayerRanks( pageIndex, RanksId );
+    return float(int((Round(score * 1000.0) + 5) / 10.0)) / 100.0;
 }
 
-simulated function QueryNextPlayerRanks()
+simulated function QueryNextPlayerRanks(int rowCount)
 {
-	QueryPlayerRanks( ++ CurrentPageIndex );
+    bPagePending = true;
+    CRI.ServerRequestPlayerRanks(PlayerRanks.Length, RanksId, rowCount);
 }
 
 simulated function ClientCleanPlayerRanks()
 {
     PlayerRanks.Length = 0;
+    bAllRanksReceived = false;
+    OnPlayerRanksCleared(self);
+}
+
+simulated function ClientSetPlayerRankTotal(int rankedTotal, int playerTotal, int revision)
+{
+    TotalRankedPlayers = rankedTotal;
+    TotalPlayers = playerTotal;
+    SnapshotRevision = revision;
 }
 
 simulated function ClientDonePlayerRanks( optional bool bAll )
 {
-	OnPlayerRanksDone( self, bAll );
+    bPagePending = false;
+    bAllRanksReceived = bAll;
+    OnPlayerRanksDone(self, bAll);
 }
 
 simulated function ClientAddPlayerRank( sPlayerRank playerRank )
@@ -76,6 +95,6 @@ simulated function ClientUpdatePlayerRank( sPlayerRank playerRank, byte index )
 
 defaultproperties
 {
-	CurrentPageIndex=-1
 	RanksId=0
+    TotalRankedPlayers=-1
 }

@@ -15,6 +15,8 @@ class BTServer_ASMode extends BTServer_TrialMode
 function ModePostBeginPlay()
 {
     local BTServer_ForceTeamRespawn B;
+    local Trigger_ASForcePlayerRespawn playerTrigger;
+    local BTServer_ForcePlayerRespawn replacement;
     local Triggers Tr;
 
     super.ModePostBeginPlay();
@@ -22,7 +24,7 @@ function ModePostBeginPlay()
     // We only need one round. Every round is a game end, unless increased by BTimes itself.
     AssaultGame.RoundLimit = 1;
 
-    // We need to watch out for the end of Practice Round.
+    // We need to watch out for the end of a Practice Round.
     Spawn( class'BTPracticeRoundDetector', Outer );
 
     // We need to replace all the team respawn triggers, to ensure that our ghosts will be ignored.
@@ -33,9 +35,26 @@ function ModePostBeginPlay()
             if( Tr.bNoDelete || Tr.bStatic )
                 continue;
 
-            B = Spawn( Class'BTServer_ForceTeamRespawn' );
-            B.Tag = Tr.Tag;
-            Tr.Destroy();
+            B = Spawn( Class'BTServer_ForceTeamRespawn', Outer );
+            if (B != none) {
+                B.Tag = Tr.Tag;
+                Tr.Destroy();
+            }
+            continue;
+        }
+
+        if (!bSoloMap && Tr.Class == class'Trigger_ASForcePlayerRespawn' && !Tr.bNoDelete && !Tr.bStatic) {
+            playerTrigger = Trigger_ASForcePlayerRespawn(Tr);
+            replacement = Spawn(class'BTServer_ForcePlayerRespawn', Outer);
+            if (replacement != none) {
+                replacement.Tag = playerTrigger.Tag;
+                replacement.AssaultTeam = playerTrigger.AssaultTeam;
+                replacement.Constraint = playerTrigger.Constraint;
+                replacement.ConstraintPawnClass = playerTrigger.ConstraintPawnClass;
+                replacement.PSM_OverrideTag = playerTrigger.PSM_OverrideTag;
+                replacement.bTryToRepossess = playerTrigger.bTryToRepossess;
+                playerTrigger.Destroy();
+            }
             continue;
         }
 
@@ -52,19 +71,11 @@ function ModePostBeginPlay()
 function ModeReset()
 {
     super.ModeReset();
-    if( AssaultGame.CurrentRound > 1 )
-    {
-        // Reset scores etc.
-        AssaultGame.PracticeRoundEnded();
-        ASGameReplicationInfo(AssaultGame.GameReplicationInfo).RoundTimeLimit = 0;  // Adjust it again cause assault probably adjusted it.
-        MatchStarting();
 
-        if( IsCompetitiveModeActive() )
-        {
-            MRI.TeamTime[0] = 0.0f;
-            MRI.TeamTime[1] = 0.0f;
-        }
-    }
+    // Reset scores etc.
+    AssaultGame.PracticeRoundEnded();
+    ASGameReplicationInfo(AssaultGame.GameReplicationInfo).RoundTimeLimit = 0;  // Adjust it again cause assault probably adjusted it.
+    MatchStarting();
 }
 
 function PreRestartRound()
@@ -103,24 +114,65 @@ function PostRestartRound()
     KillAllPawns( true );
 }
 
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
+function ModeMatchStarting()
+{
+    super.ModeMatchStarting();
+
+    if( !AssaultGame.IsPracticeRound() )
+    {
+        // Enhanced time, limited to RTR maps.
+        if( MRI.MapLevel != none && bEnhancedTime && Level.NetMode != NM_StandAlone )
+        {
+            if( MRI.MapLevel.TopTime == 0.00 )
+            {
+                SetRoundTimeLimit( 0 );
+            }
+            else if( MRI.MapLevel.TopTime < 60.00 )
+            {
+                SetRoundTimeLimit( 600*TimeScaling );
+            }
+            else SetRoundTimeLimit( FMin(int(Round(MRI.MapLevel.TopTime)*10)*TimeScaling, 3600.0) );
+        }
+    }
+    // FORCE MaxRounds override i.e. Assault makes the minimum rounds 2 which is only editable on runtime.
+    else if( !bMaxRoundSet )
+    {
+        // Trials only have 1 round!
+        -- ASGameReplicationInfo(AssaultGame.GameReplicationInfo).MaxRounds;
+        -- ASGameInfo(Level.Game).MaxRounds;
+        bMaxRoundSet = True;
+    }
+}
+
+// in seconds
+protected function SetRoundTimeLimit( float timeLimit )
+{
+    local ASGameReplicationInfo gameRep;
+
+    gameRep = ASGameReplicationInfo(AssaultGame.GameReplicationInfo);
+    gameRep.RoundTimeLimit = timeLimit;
+    gameRep.NetUpdateTime = Level.TimeSeconds - 1;
+}
+
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
     local BTChallenges.sChallenge chall;
 
-    super.PlayerCompletedMap( player, playerSlot, playSeconds );
+    super.PlayerCompletedMap( player, playerIndex, playSeconds );
     if( InStr( Locs(Level.Author), "haydon" ) != -1 || InStr( Locs(Level.Author), "eliot" ) != -1 )
     {
-        PDatManager.ProgressAchievementByType( playerSlot, 'FinishQuality', 1 );
+        PDatManager.ProgressAchievementByType( playerIndex, 'FinishQuality', 1 );
     }
 
     // Complete any map 200 times
-    PDatManager.ProgressAchievementByType( playerSlot, 'Finish', 1 );
+    PDatManager.ProgressAchievementByType( playerIndex, 'Finish', 1 );
+    ChallengesManager.GenerateTodayChallenges(Level, RDat, CurrentMapName);
     if( ChallengesManager.IsTodaysChallenge( CurrentMapName ) )
     {
         chall = ChallengesManager.DailyChallenge;
         chall.Title = Repl( chall.Title, "%MAPNAME%", CurrentMapName );
         chall.ID = Repl( chall.ID, "%MAPNAME%", CurrentMapName );
-        PlayerEarnedTrophy( playerSlot, chall );
+        PlayerEarnedTrophy( playerIndex, chall );
     }
 }
 

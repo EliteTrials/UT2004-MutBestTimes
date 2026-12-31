@@ -1,5 +1,5 @@
 //=============================================================================
-// Copyright 2005-2010 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTServer_RegularMode extends BTServer_ASMode;
 
@@ -29,12 +29,7 @@ protected function InitializeMode()
 
     mapIndex = UsedSlot;
     myLevel.MapIndex = mapIndex;
-    if( RDat.Rec[mapIndex].PSRL.Length > 0 )
-    {
-        myLevel.NumRecords = RDat.Rec[mapIndex].PSRL.Length;
-        myLevel.TopTime = GetFixedTime( RDat.Rec[mapIndex].PSRL[0].SRT ); // assumes PSRL is always sorted by lowest time.
-        myLevel.TopRanks = GetRecordTopHolders( mapIndex );
-    }
+    RefreshLevelTopRecords(myLevel);
     MRI.MapLevel = MRI.BaseLevel;
     for( myLevel = MRI.BaseLevel; myLevel != none; myLevel = myLevel.NextLevel )
     {
@@ -51,24 +46,19 @@ function ModeModifyPlayer( Pawn other, Controller c, BTClient_ClientReplication 
     }
 }
 
-function PlayerCompletedObjective( PlayerController player, BTClient_ClientReplication LRI, float score )
+function PlayerCompletedMap( PlayerController player, int playerIndex, float playSeconds )
 {
-    super.PlayerCompletedObjective( player, LRI, score );
-    ClearClientStarts();
-}
-
-function PlayerCompletedMap( PlayerController player, int playerSlot, float playSeconds )
-{
-    super.PlayerCompletedMap( player, playerSlot, playSeconds );
+    super.PlayerCompletedMap( player, playerIndex, playSeconds );
 
     // Completed a regular map.
-    PDatManager.ProgressAchievementByID( playerSlot, 'mode_2' );
-    // Has 10 or more regular records.
-    if( PDat.FindAchievementStatusByID( playerSlot, 'records_4' ) == -1 && CountRecordsNum( regularNum, playerSlot ) >= 10 )
-    {
-        // Regular gamer.
-        PDatManager.ProgressAchievementByID( playerSlot, 'records_4' );
-    }
+    PDatManager.ProgressAchievementByID( playerIndex, 'mode_2' );
+}
+
+function PlayerCompletedMapForPlayerIndex(int playerIndex, float playSeconds)
+{
+    super.PlayerCompletedMapForPlayerIndex(playerIndex, playSeconds);
+
+    PDatManager.ProgressAchievementByID(playerIndex, 'mode_2');
 }
 
 defaultproperties

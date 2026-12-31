@@ -1,10 +1,13 @@
+// Copyright 2010-2026 Eliot Van Uytfanghe. All Rights Reserved.
+// A proxy for objectives when BestTimes Competitive mode is activated.
+// Hijacks objectives so we can allow for defenders to complete objectives.
 class BTObjectiveHandler extends Actor;
 
 var GameObjective Target;
 
 function Initialize( GameObjective obj )
 {
-    local Actor fagTrigger;
+    local Actor objTrigger;
 
     if( obj == none )
     {
@@ -15,22 +18,24 @@ function Initialize( GameObjective obj )
 
     Target = obj;
     Target.SetCollision( false, false, false );
+    Target.bBlockZeroExtentTraces = false;
 
     SetCollisionSize( Target.CollisionRadius, Target.CollisionHeight );
 
-    // FAG MAPPER ALERT!
     if( TriggeredObjective(obj) != none )
     {
-        // Hopefully fagtrigger isnt a ScriptedTrigger.
-        fagTrigger = TriggeredObjective(obj).FindTrigger();
-        if( fagTrigger == none )
+        // Hopefully isnt a ScriptedTrigger.
+        objTrigger = TriggeredObjective(obj).FindTrigger();
+        if( objTrigger == none )
         {
-            // fagMapper doesnt know how to use TriggeredObjectives -__-
-            return; // game will be broken but who cares!
+            // Mapper doesnt know how to use TriggeredObjectives -__-
+            Warn("Couldn't hijack TriggeredObjective, missing linked trigger for objective.");
+            // Cnanot finish map...
+            return;
         }
 
         // Hijack the Event =D!
-        fagTrigger.Event = 'OBJECTIVEHACK';
+        objTrigger.Event = 'OBJECTIVEHACK';
         Tag = 'OBJECTIVEHACK';
 
         Log( "Initialized BTObjectiveHandler to handle TriggeredObjectives!", Name );
@@ -56,7 +61,9 @@ event Touch( Actor actor )
     local int oldTeamIndex;
 
     other = Pawn(actor);
-    if( other == none )
+    if( other == none
+        || BTClient_Ghost(other) != none
+        || BTClient_GhostProp(other.Owner) != none )
         return;
 
     team = other.GetTeam();

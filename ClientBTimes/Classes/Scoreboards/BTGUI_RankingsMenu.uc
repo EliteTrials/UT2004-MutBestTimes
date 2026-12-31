@@ -1,129 +1,72 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_RankingsMenu extends BTGUI_ScoreboardBase;
 
-var automated GUITabControl Tabs;
-var automated BTGUI_QueryPanel QueryPanel;
-var private BTGUI_PlayerRankingsScoreboard PlayersScoreboard;
-var private BTGUI_RecordRankingsScoreboard RecordsScoreboard;
+var automated BTClient_RankingsPanel RankingsPanel;
+var private automated BTGUI_SectionPanel WindowBackground;
 
 event bool NotifyLevelChange()
 {
     bPersistent = false;
-    // Don't clear on Free() (bug: called on closing)
-    PlayersScoreboard = none;
-    RecordsScoreboard = none;
     return super.NotifyLevelChange();
 }
 
-event InitComponent(GUIController MyController, GUIComponent MyOwner)
+function ShowMapRecords(string mapName)
 {
-	super.InitComponent(MyController,MyOwner);
-
-    // To prevent ShowPanel being called before we can assign our scoreboards.
-    Tabs.AddTab(
-        "Top Players",
-        string(class'BTGUI_PlayerRankingsScoreboard'),
-        PlayersScoreboard,
-        "View the highest ranked players",
-        false
-    );
-    Tabs.AddTab(
-        "Top Records",
-        string(class'BTGUI_RecordRankingsScoreboard'),
-        RecordsScoreboard,
-        "View the fastest map records",
-        true
-    );
+    RankingsPanel.ShowMapRecords(mapName);
 }
 
-function ReplicationReady( BTGUI_ScoreboardReplicationInfo repSource )
-{
-    // Log("ReplicationReady", Name);
-    PlayersScoreboard.RepReady( repSource );
-    RecordsScoreboard.RepReady( repSource );
-}
-
-function PassQueryReceived( BTQueryDataReplicationInfo queryRI )
-{
-    QueryPanel.OnQueryReceived( queryRi );
-}
-
-function InternalOnQueryPlayerRecord( coerce string mapId, coerce string playerId )
-{
-    local string query;
-
-    if( mapId == "" || playerId == "" )
-    {
-        Warn("Received request with invalid data!");
-        return;
-    }
-
-    query = "player:" $ playerId @ "map:" $ mapId;
-    QueryPanel.SetQuery( query );
-}
-
-function InternalOnQueryPlayer( coerce string playerId )
-{
-    local string query;
-
-    if( playerId == "" )
-    {
-        Warn("Received request with invalid data!");
-        return;
-    }
-
-    query = "player:" $ playerId;
-    QueryPanel.SetQuery( query );
-}
-
-final static function BTGUI_RankingsMenu GetMenu( PlayerController localPC )
+final static function BTGUI_RankingsMenu GetMenu(PlayerController localPC)
 {
     local GUIController myController;
 
+    if (localPC == none || localPC.Player == none) {
+        return none;
+    }
     myController = GUIController(localPC.Player.GUIController);
-    return BTGUI_RankingsMenu(myController.FindPersistentMenuByClass( default.Class ));
+    if (myController == none) {
+        return none;
+    }
+
+    return BTGUI_RankingsMenu(myController.FindPersistentMenuByClass(default.Class));
 }
 
 defaultproperties
 {
-	WindowName="BTimes Leaderboards"
+	WindowName="BestTimes Leaderboards"
 	bPersistent=true
 	bAllowedAsLast=true
 
-	WinLeft=0.1
-	WinTop=0.1085
-	WinWidth=0.8
-	WinHeight=0.817
+	WinLeft=0.05
+	WinTop=0.1
+	WinWidth=0.9
+	WinHeight=0.8
     FadeTime=1.0
     MinPageHeight=0.4
     MinPageWidth=0.8
 
-    Begin Object class=GUITabControl name=oRankPages
-        WinWidth=0.64
-        WinLeft=0.005
-        WinTop=0.065
-        WinHeight=0.925
-        TabHeight=0.045
-        bDockPanels=true
-        // BackgroundStyleName="BTHUD"
+    Begin Object Class=BTGUI_SectionPanel Name=oWindowBackground
+        HeaderHeight=0
+        WinLeft=0.0
+        WinTop=0.0
+        WinWidth=1.0
+        WinHeight=1.0
+        bBoundToParent=true
+        bScaleToParent=true
+        bUseGradient=true
+        bDrawBorder=false
+        BodyTint=(R=16,G=42,B=61,A=124)
+        GradientTint=(R=16,G=42,B=61,A=124)
+        RenderWeight=0.05
     End Object
-    Tabs=oRankPages
+    WindowBackground=oWindowBackground
 
-    Begin Object class=BTGUI_PlayerRankingsScoreboard name=oPlayersPanel
-        OnQueryPlayer=InternalOnQueryPlayer
+    Begin Object Class=BTClient_RankingsPanel Name=oRankingsPanel
+        WinLeft=0.01
+        WinTop=0.05
+        WinWidth=0.98
+        WinHeight=0.94
+        bBoundToParent=true
+        bScaleToParent=true
     End Object
-    PlayersScoreboard=oPlayersPanel
-
-    Begin Object class=BTGUI_RecordRankingsScoreboard name=oRecordsPanel
-        OnQueryPlayer=InternalOnQueryPlayer
-        OnQueryPlayerRecord=InternalOnQueryPlayerRecord
-    End Object
-    RecordsScoreboard=oRecordsPanel
-
-    Begin Object class=BTGUI_QueryPanel name=oQueryPanel
-        WinWidth=0.345
-        WinHeight=0.925
-        WinTop=0.065
-        WinLeft=0.65
-    End Object
-    QueryPanel=oQueryPanel
+    RankingsPanel=oRankingsPanel
 }

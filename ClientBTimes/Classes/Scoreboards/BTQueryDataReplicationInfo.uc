@@ -1,9 +1,15 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTQueryDataReplicationInfo extends ReplicationInfo;
 
 var() const class<BTGUI_QueryDataPanel> DataPanelClass;
+var int RequestId;
+var string ErrorText;
 
 replication
 {
+    reliable if (bNetInitial && Role == ROLE_Authority)
+        RequestId, ErrorText;
+
 	reliable if( Role < ROLE_Authority )
 		Abandon;
 }
@@ -11,7 +17,8 @@ replication
 simulated event PostNetBeginPlay()
 {
 	super.PostNetBeginPlay();
-	if( Level.NetMode != NM_DedicatedServer )
+    if (Level.NetMode != NM_DedicatedServer
+        && (Role < ROLE_Authority || Owner == Level.GetLocalPlayerController()))
 	{
 		// Need a minor delay so that we can initialize after specific variables have been set(offline only).
 		SetTimer( 0.05, false );
@@ -25,17 +32,16 @@ simulated event Timer()
 
 simulated function RepReady()
 {
-	local BTGUI_RankingsMenu menu;
+    local PlayerController localPC;
 
-	menu = class'BTGUI_RankingsMenu'.static.GetMenu( Level.GetLocalPlayerController() );
-	if( menu == none)
-	{
-		Warn("Received query replication data, but no menu was found");
-		return;
-	}
+    localPC = Level.GetLocalPlayerController();
+    if (localPC == none || (Role == ROLE_Authority && Owner != localPC)) {
+        return;
+    }
 
-	// Log("RepReady" @ self, Name);
-	menu.PassQueryReceived( self );
+    if (!class'BTClient_RankingsPanel'.static.DeliverQueryResult(localPC, self)) {
+        Abandon();
+    }
 }
 
 // When the client is certain that this actor is no longer needed, it may request the server to destroy it!
@@ -52,4 +58,5 @@ defaultproperties
 	// bNetTemporary=true
 	bReplicateMovement=false
 	NetPriority=0.5
+    LifeSpan=15.0
 }

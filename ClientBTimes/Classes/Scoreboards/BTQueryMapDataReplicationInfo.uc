@@ -1,6 +1,6 @@
 class BTQueryMapDataReplicationInfo extends BTQueryDataReplicationInfo;
 
-var string MapId;
+var string MapId, MapName;
 var float AverageRecordTime, PlayHours;
 var int CompletedCount, HijackedCount, FailedCount;
 var bool bIsRanked, bMapIsActive;
@@ -9,12 +9,12 @@ var float Rating;
 
 replication
 {
-	reliable if( bNetInitial )
-		MapId, AverageRecordTime, PlayHours,
+    reliable if (bNetInitial)
+        MapId, MapName, AverageRecordTime, PlayHours,
         CompletedCount, HijackedCount, FailedCount,
-		bIsRanked, bMapIsActive,
-		RegisterDate, LastPlayedDate,
-		Rating;
+        bIsRanked, bMapIsActive,
+        RegisterDate, LastPlayedDate,
+        Rating;
 }
 
 defaultproperties

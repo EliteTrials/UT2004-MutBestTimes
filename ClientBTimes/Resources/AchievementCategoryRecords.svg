@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Records</title>
+  <polyline points="17,53 11,46 8,37 9,27 14,18 22,12" fill="none" stroke="#e7bd62" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="47,53 53,46 56,37 55,27 50,18 42,12" fill="none" stroke="#e7bd62" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="14,43 5,39 12,36 18,38" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="11,31 3,27 11,25 16,28" fill="#e7bd62" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="17,20 11,13 19,15 23,19" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="50,43 59,39 52,36 46,38" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="53,31 61,27 53,25 48,28" fill="#e7bd62" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="47,20 53,13 45,15 41,19" fill="#fff0b4" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="24,39 40,39 37,56 32,51 27,56" fill="#52d7dc" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="32.0" cy="23.0" rx="14.0" ry="16.0" fill="#e7bd62" stroke="#172a3b" stroke-width="4"/>
+  <ellipse cx="32.0" cy="22.5" rx="9.0" ry="10.5" fill="#fff0b4" stroke="#172a3b" stroke-width="2"/>
+  <polygon points="32,14 35,22 43,23 37,28 39,35 32,31 25,35 27,28 21,23 29,22" fill="#e7bd62" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+</svg>

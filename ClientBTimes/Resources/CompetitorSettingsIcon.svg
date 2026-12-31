@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Settings</title>
+  <polyline points="10,17 54,17" fill="none" stroke="#e7f1f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="10,32 54,32" fill="none" stroke="#e7f1f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="10,47 54,47" fill="none" stroke="#e7f1f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="25.5" cy="17.0" rx="5.5" ry="7.0" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1"/>
+  <ellipse cx="42.5" cy="32.0" rx="5.5" ry="7.0" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1"/>
+  <ellipse cx="20.5" cy="47.0" rx="5.5" ry="7.0" fill="#e7f1f5" stroke="#e7f1f5" stroke-width="1"/>
+</svg>

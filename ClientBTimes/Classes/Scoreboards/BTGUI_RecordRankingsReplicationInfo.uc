@@ -11,13 +11,18 @@ struct sRecordRank
 
     var int RankId; // Rank starting at 1, 0 if not set
     var float Time;
+    var int Other1;
     var int Date;
     var int Flags;
+    var byte MedalMask;
 };
 
 var() array<sRecordRank> RecordRanks;
 
 var private editconst int CurrentPageIndex;
+var transient bool bPagePending, bAllRanksReceived;
+var transient int TotalRecords;
+var transient string EmptyReason, RatingStatus;
 
 // Client only.
 var editconst string RecordsSource;
@@ -34,6 +39,7 @@ replication
 		RecordsSource, RecordsQuery, RecordsSourceId,
 		ClientClearRecordRanks, ClientRemoveRecordRank,
 		ClientDoneRecordRanks,
+        ClientSetRecordQueryInfo,
 		ClientAddRecordRank,
 		ClientUpdateRecordRank;
 }
@@ -63,11 +69,19 @@ simulated function QueryRecordRanks( int pageIndex, optional string querySource 
 
 simulated function QueryNextRecordRanks( optional bool bReset )
 {
-	if( bReset )
-	{
-		CurrentPageIndex = -1;
-	}
-	QueryRecordRanks( ++ CurrentPageIndex );
+    if (bPagePending || (bAllRanksReceived && !bReset)) {
+        return;
+    }
+    if (bReset) {
+        CurrentPageIndex = -1;
+        bAllRanksReceived = false;
+        TotalRecords = -1;
+        EmptyReason = "";
+        RatingStatus = "";
+    }
+
+    bPagePending = true;
+    QueryRecordRanks(++CurrentPageIndex);
 }
 
 simulated function ClientAddRecordRank( sRecordRank RecordRank )
@@ -88,31 +102,48 @@ simulated function ClientUpdateRecordRank( sRecordRank RecordRank, int index )
     OnRecordRankUpdated( index, self );
 }
 
-simulated function ClientRemoveRecordRank( int index )
+simulated function ClientRemoveRecordRank(int index)
 {
-	// We didn't receive this record yet, no need to perform any updates.
-	if( index >= RecordRanks.Length )
-	{
-		return;
-	}
+    if (index < 0) {
+        return;
+    }
 
-	OnRecordRankUpdated( index, self, true );
-	RecordRanks.Remove( index, 1 );
+    if (index < RecordRanks.Length) {
+        RecordRanks.Remove(index, 1);
+    }
+    if (TotalRecords > 0) {
+        --TotalRecords;
+    }
+    OnRecordRankUpdated(index, self, true);
+}
+
+simulated function ClientSetRecordQueryInfo(int total, string emptyText, string ratingText)
+{
+    TotalRecords = total;
+    EmptyReason = emptyText;
+    RatingStatus = ratingText;
 }
 
 simulated function ClientDoneRecordRanks( optional bool bAll )
 {
-	OnRecordRanksDone( self, bAll );
+    bPagePending = false;
+    bAllRanksReceived = bAll;
+    OnRecordRanksDone(self, bAll);
 }
 
 simulated function ClientClearRecordRanks()
 {
     RecordRanks.Length = 0;
-    OnRecordRanksCleared( self );
+    bAllRanksReceived = false;
+    if (!bPagePending) {
+        CurrentPageIndex = -1;
+    }
+    OnRecordRanksCleared(self);
 }
 
 defaultproperties
 {
 	RecordsSource="Map"
 	CurrentPageIndex=-1
+    TotalRecords=-1
 }

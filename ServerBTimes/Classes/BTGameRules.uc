@@ -1,10 +1,10 @@
 //=============================================================================
-// Copyright 2005-2014 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2005-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTGameRules extends GameRules;
 
-var array<Controller> LastHitsBy, Injureds;
-var MutBestTimes BT;
+var private array<Controller> LastHitsBy, Injureds;
+var private MutBestTimes BT;
 
 event PostBeginPlay()
 {
@@ -12,23 +12,63 @@ event PostBeginPlay()
     BT = MutBestTimes(Owner);
 }
 
+function bool OverridePickupQuery(Pawn Other, Pickup item, out byte bAllowPickup)
+{
+    if (!BT.HasMapAchievementTracker()) {
+        return super.OverridePickupQuery(Other, item, bAllowPickup);
+    }
+
+    if (super.OverridePickupQuery(Other, item, bAllowPickup)) {
+        BT.OnMapPickupQuery(Other, item, bAllowPickup == 1);
+        return true;
+    }
+
+    // Match GameInfo.PickupQuery's default check, then record only pickups it allows.
+    bAllowPickup = 1;
+    if (Other != none && Other.Inventory != none && Other.Inventory.HandlePickupQuery(item)) {
+        bAllowPickup = 0;
+    }
+    BT.OnMapPickupQuery(Other, item, bAllowPickup == 1);
+    return true;
+}
+
 function ScoreObjective( PlayerReplicationInfo scorer, int score )
 {
-    local PlayerController PC, LastHitBy;
+    local PlayerController LastHitBy;
+    local Controller scorerController;
     local Pawn P;
     local int i, max;
+    local BTClient_ClientReplication client;
 
-    super.ScoreObjective(scorer, score);
-    if( BT.ModeIsTrials() && scorer != none )
-    {
-        PC = PlayerController(scorer.Owner);
-        if( PC == none )
+    BT.TrackWork('Objective');
+
+    if (!BT.ModeIsTrials()) {
+        super.ScoreObjective(scorer, score);
+        return;
+    }
+
+    if (scorer != none) {
+        client = class'BTClient_ClientReplication'.static.GetCRI(scorer);
+        if (client != none && client.bBriefingSpawnPending) {
             return;
+        }
+        scorerController = Controller(scorer.Owner);
+        if (scorerController != none && BT.CheckPointHandler != none
+            && (BT.CheckPointHandler.IsRestrictedCheckpointPawn(scorerController.Pawn)
+                || (scorerController.Pawn == none && BT.CheckPointHandler.IsCheckpointPractice(scorerController)))) {
+            return;
+        }
+    }
 
+    if (scorerController != none && BT.CheckPointHandler != none) {
+        BT.CheckPointHandler.CreditCheckpointObjective(scorer, client);
+    }
+    super.ScoreObjective(scorer, score);
+    if( scorer != none )
+    {
         score = Min( score, 10 );
-        if( !BT.bSoloMap )
-        {
-            P = PC.Pawn;
+        if (!BT.bSoloMap && scorerController != none) {
+            P = scorerController.Pawn;
             if( P != none )
             {
                 for( i = Injureds.Length - 1; i >= 0; -- i )
@@ -43,7 +83,7 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
                         //Log( "LastHitBy Found!", Name );
 
                         LastHitBy = PlayerController(LastHitsBy[i]);
-                        if( LastHitBy != none )
+                        if (LastHitBy != none && (BT.CheckPointHandler == none || !BT.CheckPointHandler.IsCheckpointPractice(LastHitBy)))
                         {
                             LastHitBy.PlayerReplicationInfo.score += score*2.00;
                             ASPlayerReplicationInfo(LastHitBy.PlayerReplicationInfo).DisabledObjectivesCount ++;
@@ -56,6 +96,7 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
                 LastHitsBy.Length = 0;
             }
         }
+
         // Double the score reward but cap to 10 incase the Level Designer did input a ridiculous number!
         scorer.score += score;
         BT.ObjectiveCompleted( scorer, score);
@@ -63,7 +104,7 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
         // If this objective did not end the game,
         // - then we should check whether all objectives have been completed,
         // - to see if we need to end the game ourselves.
-        if( !Level.Game.bGameEnded )
+        if( !BT.bSoloMap && !Level.Game.bGameEnded )
         {
             for( i = 0; i < BT.Objectives.Length; ++ i )
             {
@@ -82,29 +123,28 @@ function ScoreObjective( PlayerReplicationInfo scorer, int score )
     }
 }
 
-private final function bool FindRoundEnd()
+function bool CheckEndGame(PlayerReplicationInfo winner, string reason)
 {
-    local Trigger_ASRoundEnd TRoundEnd;
-
-    foreach AllActors( Class'Trigger_ASRoundEnd', TRoundEnd )
-        return true;
-
-    return false;
+    if (!super.CheckEndGame(winner, reason)) {
+        return false;
+    }
+    if (BT.CheckPointHandler != none && BT.CheckPointHandler.UsesCheckpointLives()) {
+        BT.CheckPointHandler.Reset();
+    }
+    return true;
 }
 
 function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> damageType, vector HitLocation )
 {
-    //local Pawn Clone;
     local Controller C;
+    local bool bSuicide, bPrevented;
 
-    // FIXME: if bDisableForceSpawn is true then features like !Wager will break.
-    if( !BT.ModeIsTrials()
-        || BT.bDisableForceRespawn
-        || Level.Game.bGameEnded
-        || Killed.IsA('BTClient_Ghost') )
+    if (!BT.ModeIsTrials() || Level.Game.bGameEnded || Killed == none || Killed.IsA('BTClient_Ghost'))
         return super.PreventDeath(Killed,Killer,damageType,HitLocation);
 
-    if( !Killed.IsA('Monster')
+    bSuicide = class<Suicided>(damageType) != none;
+    // FIXME: if force respawn is disabled, features like !Wager may break.
+    if( !BT.bDisableForceRespawn && !Killed.IsA('Monster')
         && (
             (Killed != none && Killed.Controller == Killer)
             ||
@@ -120,7 +160,7 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             if( PlayerController(Killed.Controller).Player == none )
                 return False;
 
-            if( (!BT.IsCompetitiveModeActive() && class<Suicided>(damageType) == none) )
+            if (!BT.IsCompetitiveTeamModeActive() && !bSuicide)
                 return super.PreventDeath(Killed,Killer,damageType,HitLocation);
 
             C = Killed.Controller;
@@ -133,7 +173,9 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             if( Killed.LastStartSpot != none
                 && (Level.TimeSeconds - 2.0 > Killed.LastStartTime || class<Suicided>(damageType) == none) )
             {
-                if( Killed.LastStartSpot.Class != Class'BTServer_ClientStartPoint' )   // Died without a 'ClientSpawn'
+                if (BT.CheckPointHandler == none
+                    || (BT.CheckPointHandler.UsesCheckpointLives() && !BT.CheckPointHandler.IsCheckpointPractice(C))
+                    || !BT.CheckPointHandler.IsClientSpawnPlayer(Killed))
                 {
                     ++ TeamPlayerReplicationInfo(Killed.PlayerReplicationInfo).Suicides;
                     Killed.PlayerReplicationInfo.Deaths += 1;
@@ -156,6 +198,12 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
                     Level.Game.BroadcastDeathMessage( none, Killed.Controller, damageType );
                 }
             }
+            if (BT.CheckPointHandler != none) {
+                BT.CheckPointHandler.ClearDepletedCheckpoint(C);
+                if (bSuicide) {
+                    BT.CheckPointHandler.ClearMapCheckpointOnSuicide(C);
+                }
+            }
             BT.CurMode.ModePlayerKilled( C );
             // Quick Respawn with no gibbing.
             RespawnPlayer( Killed );
@@ -164,7 +212,15 @@ function bool PreventDeath( Pawn Killed, Controller Killer, class<DamageType> da
             return True;
         }
     }
-    return super.PreventDeath(Killed,Killer,damageType,HitLocation);
+    bPrevented = super.PreventDeath(Killed, Killer, damageType, HitLocation);
+    if (!bPrevented && BT.CheckPointHandler != none) {
+        BT.CheckPointHandler.ClearDepletedCheckpoint(Killed.Controller);
+        if (bSuicide) {
+            BT.CheckPointHandler.ClearMapCheckpointOnSuicide(Killed.Controller);
+        }
+    }
+
+    return bPrevented;
 }
 
 final function RespawnPlayer( Pawn other )
@@ -182,12 +238,20 @@ final function RespawnPlayer( Pawn other )
 
 function ScoreKill(Controller Killer, Controller Killed)
 {
-    local int playerSlot;
+    local int playerIndex;
     local int expReward;
     local Controller C;
+    local BTClient_ClientReplication CRI;
+
+    if (BT.bSoloMap && PlayerController(Killed) != none) {
+        CRI = class'BTClient_ClientReplication'.static.GetCRI(Killed.PlayerReplicationInfo);
+        if (CRI != none) {
+            CRI.StopRunTimer();
+        }
+    }
 
     // Monster killed by a HUMAN
-    if( MonsterController(Killed) != none && PlayerController(Killer) != none )
+    if( Killed.IsA('MonsterController') && PlayerController(Killer) != none )
     {
         expReward = Monster(Killed.Pawn).ScoringValue;
         if( Monster(Killed.Pawn).bBoss )
@@ -199,20 +263,20 @@ function ScoreKill(Controller Killer, Controller Killed)
                 if( PlayerController(C) != none && C.PlayerReplicationInfo != none &&
                     !C.PlayerReplicationInfo.bIsSpectator )
                 {
-                    playerSlot = BT.FastFindPlayerSlot( PlayerController(C) )-1;
-                    if( playerSlot != -1 )
+                    playerIndex = BT.FastFindPlayerIndex( PlayerController(C) );
+                    if( playerIndex != -1 )
                     {
-                        BT.PDat.AddExperience( BT, playerSlot, expReward );
+                        BT.PDat.AddExperience( BT, playerIndex, expReward );
                     }
                 }
             }
         }
         else
         {
-            playerSlot = BT.FastFindPlayerSlot( PlayerController(Killer) )-1;
-            if( playerSlot != -1 )
+            playerIndex = BT.FastFindPlayerIndex( PlayerController(Killer) );
+            if( playerIndex != -1 )
             {
-                BT.PDat.AddExperience( BT, playerSlot, expReward );
+                BT.PDat.AddExperience( BT, playerIndex, expReward );
             }
         }
     }
@@ -222,11 +286,22 @@ function ScoreKill(Controller Killer, Controller Killed)
 
 function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn instigatedBy, vector HitLocation, out vector Momentum, class<DamageType> DamageType )
 {
-    local int i, j;
     local BTClient_ClientReplication CRI;
 
+    // Environmental damage can arrive without a pawn instigator (for example, a falling volume).
+    if (injured == none || instigatedBy == none) {
+        return Super.NetDamage(OriginalDamage, Damage, injured, instigatedBy, HitLocation, Momentum, DamageType);
+    }
+
+    if (instigatedBy != injured
+        && BT.CheckPointHandler != none
+        && BT.CheckPointHandler.IsRestrictedCheckpointPawn(instigatedBy)) {
+        Momentum = vect(0,0,0);
+        return 0;
+    }
+
     // Skip monsters...
-    if( Monster(injured) != none || Monster(instigatedBy) != none )
+    if (injured.IsA('Monster') || instigatedBy.IsA('Monster'))
         return Super.NetDamage(OriginalDamage,Damage,injured,instigatedBy,HitLocation,Momentum,DamageType);
 
     if( BT.ModeIsTrials() )
@@ -235,7 +310,7 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
         {
             if( BT.bEnableInstigatorEmpathy && Instigatedby.GetTeam() != injured.GetTeam() )
             {
-                if( !BT.IsCompetitiveModeActive() )
+                if( !BT.IsCompetitiveTeamModeActive() )
                 {
                     instigatedBy.TakeDamage( Damage, instigatedBy, HitLocation, vect(0,0,0), damageType );
                 }
@@ -261,28 +336,9 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
             if( BT.bSoloMap && !BT.bGroupMap )
                 return Super.NetDamage(OriginalDamage,Damage,injured,instigatedBy,HitLocation,Momentum,DamageType);
 
-            if( DamageType == Class'DamTypeShockBeam' || DamageType == Class'DamTypeONSGrenade')
+            if( DamageType == Class'XWeapons.DamTypeShockBeam' || DamageType == Class'Onslaught.DamTypeONSGrenade')
             {
-                // Scan all hits and remove all clones.
-                j = Injureds.Length;
-                for( i = 0; i < j; ++ i )
-                {
-                    if( Injureds[i] == injured.Controller )
-                    {
-                        Injureds.Remove( i, 1 );
-                        LastHitsBy.Remove( i, 1 );
-                        -- j;
-                        -- i;
-                    }
-                }
-
-                j = LastHitsBy.Length;
-                LastHitsBy.Length = j + 1;
-                LastHitsBy[j] = instigatedBy.Controller;
-
-                j = Injureds.Length;
-                Injureds.Length = j + 1;
-                Injureds[j] = injured.Controller;
+                TrackContributions(injured, instigatedBy);
             }
         }
     }
@@ -293,46 +349,25 @@ function NavigationPoint FindPlayerStart( Controller Player, optional byte InTea
 {
     local PlayerStart S;
     local NavigationPoint CS;
-    local BTServer_TeamPlayerStart X;
-    local array<BTServer_TeamPlayerStart> AVS;
-    local int i;
 
-    if( BT.ModeIsTrials() && Player != none && Player.PlayerReplicationInfo != none && Player.PlayerReplicationInfo.Team != none )
+    if (Player != none && Player.PlayerReplicationInfo != none && BT.ModeIsTrials())
     {
-        if( ASGameInfo(Level.Game) != none )
-        {
-            foreach DynamicActors( class'BTServer_TeamPlayerStart', X )
-            {
-                if( X.MyTeam == Player.PlayerReplicationInfo.Team.TeamIndex )
-                {
-                    AVS.Length = i+1;
-                    AVS[i++] = X;
-                }
-            }
-            if( i > 0 )
-                return AVS[Rand(i)];
-        }
-
-        BT.FindClientSpawn( Player, CS );
-        if( CS != none )
-            return CS;
-
-        // Always check after client so that client still functions even when user has a checkpoint!
-        if( BT.CheckPointHandler != none )
-        {
-            CS = BT.CheckPointHandler.FindCheckPointStart( Player );
-            if( CS != none )
+        if (BT.CheckPointHandler != none) {
+            CS = BT.CheckPointHandler.FindCheckpointStart(Player);
+            if (CS != none) {
                 return CS;
+            }
         }
 
-        if( BT.bNoRandomSpawnLocation || BT.bSoloMap ) // Always force fixed spawns on Solo maps!
+        if (BT.bNoRandomSpawnLocation || BT.bSoloMap) // A selected start does not require a team assignment.
         {
+            // Don't use the navigation list here, as the player start may not have been built.
             foreach AllActors( class'PlayerStart', s )
             {
                 if( !IsValidPlayerStart( s ) )
                     continue;
 
-                if( BT.ValidatePlayerStart( Player, s ) )
+                if( BT.CurMode.ModeValidatePlayerStart( Player, s ) )
                 {
                     Player.Event = '';
                     return s;
@@ -343,8 +378,44 @@ function NavigationPoint FindPlayerStart( Controller Player, optional byte InTea
     return super.FindPlayerStart( Player, InTeam, incomingName );
 }
 
-final function bool IsValidPlayerStart( PlayerStart s )
+private function bool IsValidPlayerStart( PlayerStart s )
 {
     // Despite configured with bEnabled=false, something is enabling them at run-time, so ensure that no player can spawn on any these two!
-    return !s.IsA( 'BTServer_ClientStartPoint' ) && !s.IsA( 'BTServer_CheckPointNavigation' );
+    return BTServer_CheckPointNavigation(s) == none;
+}
+
+private final function bool FindRoundEnd()
+{
+    local Trigger_ASRoundEnd TRoundEnd;
+
+    foreach AllActors( Class'Trigger_ASRoundEnd', TRoundEnd )
+        return true;
+
+    return false;
+}
+
+private function TrackContributions(Pawn injured, Pawn instigatedBy)
+{
+    local int i, j;
+
+    // Scan all hits and remove all clones.
+    j = Injureds.Length;
+    for( i = 0; i < j; ++ i )
+    {
+        if( Injureds[i] == injured.Controller )
+        {
+            Injureds.Remove( i, 1 );
+            LastHitsBy.Remove( i, 1 );
+            -- j;
+            -- i;
+        }
+    }
+
+    j = LastHitsBy.Length;
+    LastHitsBy.Length = j + 1;
+    LastHitsBy[j] = instigatedBy.Controller;
+
+    j = Injureds.Length;
+    Injureds.Length = j + 1;
+    Injureds[j] = injured.Controller;
 }

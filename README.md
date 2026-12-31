@@ -2,7 +2,13 @@
 
 Transforms the infamous Assault game mode of **Unreal Tournament 2004** into a highly competitive speed running mode.
 
+Integrating another server mod? See [BTAPI](BTAPI/README.md) for store ownership and credit payments.
+
+[Server group medal sync](Docs/Medal-Sync.md) covers deployment and reconciliation.
+
 ## Features
+
+Designing a map? See the [Trials map guide](Docs/Trials-Map-Guide.md) for STR, RTR, GTR and optional LevelConfigManager setup.
 
 ### Leaderboards
 
@@ -66,6 +72,8 @@ Achieving levels will earn the player in-game currency depicted with '$', this c
 
 A solo map is allowed to have more than one objective, when this is the case, the ***Supreme*** is activated, and each objective will be treated as a separate level.
 
+See the [Solo maps with multiple levels guide](Docs/Solo-Supreme-Maps.md) for editor setup.
+
 * Players can pick any level at any time for as long as the player has unlocked that level, a level can be unlocked by completing the previous level first.
 * Each level has its own top fastest time and set of 'ghosts', additionally a series of 'solo' maps can be converted to supreme and remain backwards compatible, meaning BestTimes will keep the records and ghosts cross-leveled.
 
@@ -94,28 +102,74 @@ Powered by [TrialGroup](https://github.com/EliotVU/UT2004-TrialGroup)
 The following packages are necessary to run MutBestTimes:
 
 1. [TrialGroup.u](https://github.com/EliotVU/UT2004-TrialGroup)
+2. `BTPlayerRepresentationContract.u`, distributed in the separate BTPresentation package.
 
 ## Usage
 
-1. Install by copying the `ClientBTimesV#.u`, `ServerBTimes.u` and `ServerBTimes.ucl` files to your `/UT2004Root/System/` directory.
-2. Launch UT2004 -> Instant Action, and look for `MutBestTimes` in the mutators page.
-3. For server admins, you enable the mutator by appending `?Mutator=ServerBTimes.MutBestTimes` to the commandline.
+1. Install `BTPlayerRepresentationContract.u`, `ClientBTimesV#.u`, `ServerBTimes.u` and `ServerBTimes.ucl` in `/UT2004Root/System/`.
+2. To enable the optional versioned player presentation provider, also install `BTPlayerRepresentationV<suffix>.u` and set `ProviderClassName` as described in [BTPlayerRepresentationVX](BTPlayerRepresentationVX/README.md).
+3. Launch UT2004 -> Instant Action, and look for `MutBestTimes` in the mutators page.
+4. For server admins, enable the mutator by appending `?Mutator=ServerBTimes.MutBestTimes` to the command line.
+
+### Server hitch diagnostics
+
+Dedicated and listen servers log `BTPerf` when a frame gap reaches 150 ms. To change the threshold, set `ServerHitchThresholdMs` under `[ServerBTimes.MutBestTimes]` in `MutBestTimes.ini`. Set it to `0` to disable monitoring on the next map.
+
+`work` lists operations observed during the gap. A submission includes the finish count and the last player's ID, map index and run time. Tags indicate which work coincided with the delay. They do not measure individual calls. `unmarked` means no instrumented operation ran during that interval.
 
 ## Build
 
 1. Clone the repository to your `/UT2004Root/`, make sure that the directory name is `MutBestTimes` e.g. it shoud look like `/UT2004Root/MutBestTimes/ClientBTimes/`
 2. Run `/MutBestTimes/Scripts/Install-dev.bat` at least once.
-3. Run `/MutBestTimes/Make.bat` to validate the installation and build the client and server in sequence. Repeat whenever you make any changes.
-4. Launch `/MutBestTimes/Scripts/Play.bat` to launch a quick-test.
+3. Build the required Contract package with `BTPlayerRepresentationContract\Make.bat`. To build the optional provider locally, run `BTPlayerRepresentationVX\Make.bat` after Contract.
+4. Run `/MutBestTimes/Make.bat` to build the client and server. It requires `BTPlayerRepresentationContract.u` in the UT2004 `System` folder and does not build the optional provider.
+5. Launch `/MutBestTimes/Scripts/Play.bat` to launch a quick-test.
 
-On Linux, use the native UT2004 compiler at `/UT2004Root/System/ucc-bin`. Run `Install-dev` at least once, then use the combined build script.
+On Linux, use the native UT2004 compiler at `/UT2004Root/System/ucc-bin`. Run `Install-dev` at least once, build Contract, then use the combined MutBestTimes build script.
 
 ```sh
 sh /UT2004Root/MutBestTimes/Scripts/Install-dev.sh
+sh /UT2004Root/MutBestTimes/BTPlayerRepresentationContract/Make.sh
 sh /UT2004Root/MutBestTimes/Make.sh
 ```
+
+To prepare the MutBestTimes distribution, run `publish.bat` on Windows or `sh publish.sh` on Linux from the repository directory. These scripts build the client and server only and advance only the client package version. Build BTPresentation separately with `BTPlayerRepresentationVX\publish.bat` or `sh BTPlayerRepresentationVX/publish.sh`; its version advances independently.
+
+The main `out/` directory uses the UT2004 installation layout: `System/` contains the versioned client package, `ServerBTimes.u`, `ServerBTimes.ucl`, `BTAchievements.ini`, and `ServerBTimes.int` if generated; `Textures/` contains the store texture; `Web/` contains the web-admin files. The separate `out/BTPresentation/` directory contains the Contract and versioned provider packages. Client textures and LibHTTP4 are embedded during compilation. TrialGroup remains a separate prerequisite. Generated distribution files are ignored by Git.
+
+## Map versions and renames
+
+The server reads the full file MD5 from `../Maps/<name>.ut2` once at map load using Engine.Security. Each leaderboard keeps a list of hashes. Runs store a one-based index into that list. Zero means unknown, including older records and files the engine could not read. A new version keeps the same leaderboard.
+
+While playing a different map, an admin can run:
+
+```text
+mutate RenameMap AS-Solo-MyMap STR-MyMap
+```
+
+This changes the leaderboard name. Rename the physical file separately. The command uses the last loaded version or, for a legacy board, reads the old file before it is moved. It skips active maps, occupied destinations, mode changes and unknown hashes. `mutate BT_UpdateMapPrefixes` applies the same checks in bulk.
+
+When a legacy name has no board or saved redirect, the server checks AS-Solo- against STR-, AS-Group- against GTR-, and other AS- names against RTR-. A matching known version or a legacy target with no version history establishes the redirect. Later requests need the exact saved hash. Reusing the filename for a different file leaves the original redirect intact.
+
+For online renames, migrate the Trials plugin first and configure record submission with a server-specific key. The server queues changes through the record outbox. Local and online version IDs are independent. Sync exchanges the MD5 for each known version.
+
+### Group rankings
+
+With record sync configured, `bUseGroupRankings=True` counts rated courses across the server group, including maps missing locally. Voting stays local. See [setup and rollout](Docs/Record-Pull.md#group-ratings).
+
+### Publishing the installed versions
+
+After applying the Trials migrations, configure `BTOnlineService` with `bSubmitRecords=True`, a stable `RecordServerKey` and its server-specific API key. Each map load publishes the physical name and file MD5. To inventory existing files as an admin, run `mutate BTRecordSync versions`. Check progress with `mutate BTRecordSync` or stop with `mutate BTRecordSync stop`.
+
+Pending writes remain bound to their original host and server key. After changing hosts, restore the original configuration to deliver them there, or explicitly run `mutate BTRecordSync retarget` as an admin to send them to the currently configured host with the same server key. Use retarget only when those writes belong on that host. `mutate BTRecordSync retry` retries delivery without changing the destination.
+
+The version scan also queues saved Solo sublevels for matching installed package hashes, without loading maps or submitting times. Check the queued and skipped counts and the server log. If older saves have no recorded hash, use `mutate BTRecordSync versionslegacy` only if those installed files still match the saved layouts. This associates unversioned lists with the current files. Both commands skip known hash mismatches. Load changed hubs once to discover their new objectives.
+
+The scan hashes one installed map at a time and waits for pending online writes. It checkpoints every ten files for map travel. It covers STR-, GTR-, RTR-, AS-Solo-, AS-Group- and generic AS- maps with a known local board or RTR equivalent. Run again after changing files. The backend keeps the last observed version per physical name. Removing a file does not erase its last observation. This operation never assigns versions to old times or sends Discord notifications.
 
 ## Credits
 
 * [Marco](https://github.com/Marco888) a.k.a **.:..:** for developing the original `bTimesMute` circa 2005; single-top-time per RTR map, a message showdown leaderboard of players with the most accumulated points (5 points for top record), and the ghost prototype.
 * [elmuerte](https://github.com/elmuerte) for the [LibHTTP4.u](https://github.com/elmuerte/UE2-LibHTTP) package.
+* Štefan 'Ktj' Kunstelj for developing the Player ELO rating algorithm (BTRanks.uc which implements this algorithm)
+* Haydon Jamieson for providing the Ghost's edge highlight materials.

@@ -19,9 +19,17 @@ Static Function ClientReceive
         optional Object OptionalObject
     )
 {
+    local BTClient_ClientReplication client;
+
     Super.ClientReceive(P,Switch,RelatedPRI_1,RelatedPRI_2,OptionalObject);
-    if( Switch > 0 && Switch <= 5 && P != None )
+    if (Switch > 0 && Switch <= 5 && P != none) {
         P.QueueAnnouncement( Default.CountDownSound[Switch-1], 1, AP_InstantOrQueueSwitch, 1 );
+        client = class'BTClient_ClientReplication'.static.GetCRI(P.PlayerReplicationInfo);
+        if (client != none) {
+            client.QuickStartCountdown = Switch;
+            client.QuickStartTickAt = P.Level.TimeSeconds;
+        }
+    }
 }
 
 DefaultProperties

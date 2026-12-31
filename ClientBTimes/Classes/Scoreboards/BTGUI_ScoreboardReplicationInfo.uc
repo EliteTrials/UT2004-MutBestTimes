@@ -4,15 +4,18 @@ var BTClient_ClientReplication CRI;
 
 simulated event PostBeginPlay()
 {
-	super.PostBeginPlay();
-	if( Level.NetMode != NM_DedicatedServer )
-	{
-		CRI = class'BTClient_ClientReplication'.static.GetRep( Level.GetLocalPlayerController() );
-	}
-	else
-	{
-		CRI = class'BTClient_ClientReplication'.static.GetRep( PlayerController(Owner) );
-	}
+    local PlayerController player;
+
+    super.PostBeginPlay();
+    if (Level.NetMode == NM_Client) {
+        player = Level.GetLocalPlayerController();
+    } else {
+        player = PlayerController(Owner);
+    }
+
+    if (player != none && player.PlayerReplicationInfo != none) {
+        CRI = class'BTClient_ClientReplication'.static.GetRep(player);
+    }
 }
 
 simulated event PostNetBeginPlay()
@@ -38,14 +41,9 @@ simulated event Timer()
 
 simulated function RepReady()
 {
-	local BTGUI_RankingsMenu menu;
-
-	menu = class'BTGUI_RankingsMenu'.static.GetMenu( Level.GetLocalPlayerController() );
-	if( menu == none)
-		return;
-
-	// Log("RepReady" @ self, Name);
-	menu.ReplicationReady( self );
+    if (CRI != none && CRI.RankingsView != none) {
+        CRI.RankingsView.ReplicationReady(self);
+    }
 }
 
 defaultproperties

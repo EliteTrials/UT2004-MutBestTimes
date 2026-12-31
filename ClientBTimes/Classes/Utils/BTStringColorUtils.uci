@@ -7,7 +7,8 @@ static final preoperator string $( int A )
 /** Returns color A as a color tag. */
 static final preoperator string $( Color A )
 {
-    return (Chr( 0x1B ) $ (Chr( Max( A.R, 1 )  ) $ Chr( Max( A.G, 1 ) ) $ Chr( Max( A.B, 1 ) )));
+    return Class'GameInfo'.static.MakeColorCode(A);
+    //return (Chr( 0x1B ) $ (Chr( Max( A.R, 1 )  ) $ Chr( Max( A.G, 1 ) ) $ Chr( Max( A.B, 1 ) )));
 }
 
 /** Adds B as a color tag to the end of A. */

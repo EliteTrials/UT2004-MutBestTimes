@@ -5,7 +5,6 @@ class BTList extends Object
 var array<int> Items;
 
 function Sort( MutBestTimes BT );
-function bool SortElement( int index, int prevIndex );
 
 defaultproperties
 {

@@ -1,0 +1,4 @@
+/out/
+/Assets/
+/upload-ftp.json
+*.pyc

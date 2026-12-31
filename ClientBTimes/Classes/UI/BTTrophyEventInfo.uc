@@ -1,0 +1,30 @@
+//==============================================================================
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
+//==============================================================================
+class BTTrophyEventInfo extends Info;
+
+var BTClient_ClientReplication.sTrophyClient TrophyEvent;
+
+final simulated function PlayNotificationSound()
+{
+    local PlayerController playerController;
+
+    playerController = PlayerController(Owner);
+    if (playerController == none) {
+        return;
+    }
+
+    if (playerController.ViewTarget != none) {
+        playerController.ViewTarget.PlayOwnedSound(
+            Class'BTClient_Resources'.default.TrophySound,
+            SLOT_Talk,
+            255,
+            true
+        );
+    }
+}
+
+defaultproperties
+{
+    LifeSpan=8.0
+}

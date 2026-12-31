@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" role="img" aria-labelledby="title desc">
+  <title id="title">Regular Trials top view</title>
+  <desc id="desc">Players spawn in the first room and complete three objectives in sequence, ending at the exit.</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#233e52" stroke-width="1"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#55dfd2"/></marker>
+  </defs>
+  <rect width="800" height="300" rx="8" fill="#0c1b29"/>
+  <rect width="800" height="300" rx="8" fill="url(#grid)"/>
+  <path d="M32 75H244V124H292V55H506V124H554V75H768V225H554V176H506V245H292V176H244V225H32Z" fill="#183449" stroke="#76a5bf" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M75 150H704" fill="none" stroke="#55dfd2" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#arrow)"/>
+  <circle cx="75" cy="150" r="10" fill="#55dfd2" stroke="#0c1b29" stroke-width="2"/>
+  <g fill="#f5c45c" stroke="#0c1b29" stroke-width="2"><path d="M195 136L209 150L195 164L181 150Z"/><path d="M400 136L414 150L400 164L386 150Z"/><path d="M704 136L718 150L704 164L690 150Z"/></g>
+  <g font-family="Arial, sans-serif" font-size="16" fill="#e6f2fa" text-anchor="middle">
+    <text x="75" y="105">Start</text><text x="195" y="197">Objective 1</text><text x="400" y="216">Objective 2</text><text x="675" y="197">Objective 3 · Finish</text>
+  </g>
+  <text x="24" y="278" font-family="Arial, sans-serif" font-size="14" fill="#a8c6da">TOP VIEW · Connect the objectives in order</text>
+</svg>

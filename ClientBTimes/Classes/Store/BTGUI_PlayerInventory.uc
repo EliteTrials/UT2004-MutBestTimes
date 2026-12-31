@@ -1,310 +1,823 @@
 //=============================================================================
-// Copyright 2011-2018 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2011-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
 class BTGUI_PlayerInventory extends BTGUI_StatsTab
-    dependson(BTClient_ClientReplication);
+    dependson(BTClient_ClientReplication)
+    dependson(BTGUI_ItemCard);
 
 #exec texture import name=itemBackground file="Resources/itemBg.tga" mips=off DXT=1 LODSet=5
 #exec texture import name=itemBar file="Resources/itemBar.tga" mips=off DXT=1 LODSet=5
 #exec texture import name=itemUnChecked file="Resources/itemUnChecked.tga" mips=off DXT=1 LODSet=5
 #exec texture import name=itemChecked file="Resources/itemChecked.tga" mips=off DXT=1 LODSet=5
+#exec texture import name=InventoryCheckedIcon file="Resources/InventoryCheckedIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
+#exec texture import name=InventoryInactiveIcon file="Resources/InventoryInactiveIcon.tga" mips=off DXT=5 LODSet=5 ALPHA=1
 
-var() const Texture TileMat;
-var() const Texture FooterTexture;
-var() const Texture CheckedTexture, UnCheckedTexture;
+struct LockerSlot
+{
+    var string Key, Caption;
+    var int EquippedItem, OwnedCount;
+};
 
-var automated GUITreeListBox            CategoriesListBox;
-var automated GUISectionBackground      ItemsBackground, CategoriesBackground;
-var automated BTGUI_PlayerItemsListBox  ItemsListBox;
-var GUIContextMenu                      ItemsContextMenu;
+var automated BTGUI_SectionPanel ItemsBackground, PreviewCanvas;
+var automated BTGUI_PlayerItemsListBox ItemsListBox;
+var automated BTGUI_PawnPreviewComponent PawnPreview;
+var automated BTGUI_PreferredColorButton b_ColorDialog;
+var automated BTGUI_PreferredColorDisplay PreferredColorDisplay;
+var automated BTGUI_CurrencyDisplay CurrencyDisplay;
+var automated GUILabel ItemsCountLabel;
+var automated GUIEditBox ItemsSearchBox;
 
-var automated AltSectionBackground          PreviewBackground;
-var automated BTGUI_PawnPreviewComponent    PawnPreview;
+var private automated GUIButton LockerButton, AllItemsButton, UnequipButton, TransferCreditsButton;
+var private automated GUILabel EmptyItemsLabel, PreviewTitle;
+var private automated BTGUI_WrappedScrollTextBox PreviewDetails;
+var private automated GUIImage PreviewIcon;
+var private array<LockerSlot> Slots;
+var private int HoveredItemId;
+var private float InventoryHoverStartedAt;
+var private bool bShowingLocker, bRowsDirty, bRebuildingRows, bPreviewingLoadout, bOpeningItemMenu;
+var private string BrowseSlotKey, SelectedSlotKey, PreviewItemId;
 
 var() const Color RarityColor[7];
 var() const name RarityTitle[7];
 
-var automated GUIButton b_ActivateKey, b_ColorDialog;
-var automated GUIEditBox eb_Key;
-
-function InitComponent( GUIController InController, GUIComponent InOwner )
+function InitComponent(GUIController inController, GUIComponent inOwner)
 {
-    super.InitComponent( InController, InOwner );
+    super.InitComponent(inController, inOwner);
     ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
-    ItemsListBox.List.OnRightClick = InternalOnListRightClick;
-    ItemsListBox.List.OnDblClick = InternalOnListDblClick;
+    ItemsListBox.List.OnClick = InternalOnListClick;
+    ItemsListBox.OnRightClick = InternalOnItemRightClick;
+    ItemsListBox.List.OnRightClick = InternalOnItemRightClick;
+    ItemsListBox.List.OnKeyEvent = InternalOnListKeyEvent;
     ItemsListBox.List.OnChange = InternalOnListChange;
-    ItemsListBox.List.bAllowEmptyItems = true;
+    ItemsListBox.List.OnTrack = InternalOnListTrack;
+    ItemsListBox.List.bHotTrack = true;
+    ItemsListBox.List.bDrawSelectionBorder = false;
+    ItemsListBox.ContextMenu.OnOpen = InternalOnOpenItemMenu;
     ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
+    ItemsSearchBox.OnChange = InternalOnFilterChanged;
+    HoveredItemId = -1;
+    class'BTStaticUtils'.static.ApplyCompactScrollBars(ItemsListBox, inController);
+    PreviewDetails.MyScrollText.bNoTeletype = true;
 }
 
-function ShowPanel( bool bShow )
+function ShowPanel(bool bShow)
 {
-    super.ShowPanel( bShow );
+    super.ShowPanel(bShow);
 
     if (bShow) {
         PawnPreview.InitPawn3D();
-        if (CRI != none && CRI.PlayerItems.Length == 0)
-        {
-            CRI.OnPlayerItemReceived = InternalOnPlayerItemReceived;
-            CRI.ServerRequestPlayerItems();
+        OpenPage(true);
+        if (CRI != none) {
+            CurrencyDisplay.CRI = CRI;
+            CRI.ServerRequestPlayerCurrency();
 
-            CRI.OnPlayerItemRemoved = InternalOnPlayerItemRemoved;
-            CRI.OnPlayerItemUpdated = InternalOnPlayerItemUpdated;
+            CRI.OnPlayerItemReceived = OnItemChanged;
+            CRI.OnPlayerItemRemoved = OnItemChanged;
+            CRI.OnPlayerItemUpdated = OnItemChanged;
+            CRI.OnPlayerItemsTransferChanged = OnTransferChanged;
+
+            if (!CRI.bItemsTransferComplete && !CRI.bPlayerItemsRequestStarted) {
+                CRI.bPlayerItemsRequestStarted = true;
+                CRI.ServerRequestPlayerItems();
+            }
         }
+    } else {
+        ReleaseInventoryPanel();
     }
-    else {
+}
+
+event Free()
+{
+    ReleaseInventoryPanel();
+    super.Free();
+}
+
+private function ReleaseInventoryPanel()
+{
+    if (CRI != none) {
+        CRI.OnPlayerItemReceived = none;
+        CRI.OnPlayerItemRemoved = none;
+        CRI.OnPlayerItemUpdated = none;
+        CRI.OnPlayerItemsTransferChanged = none;
+    }
+    PreviewItemId = "";
+    if (PawnPreview != none) {
         PawnPreview.DestroyPawn3D();
     }
 }
 
-function InternalOnPlayerItemReceived( int index )
+private function OnItemChanged(int index)
 {
-    // itemChecked is just a placeholder otherwise the list won't accept our item.
-    ItemsListBox.List.Add( Texture'itemChecked', index, 0 );
+    // Removal is announced before the replication class shifts its array.
+    bRowsDirty = true;
 }
 
-// Assuming the list represents that exact order of CRI.PlayerItems
-function InternalOnPlayerItemRemoved( int index )
+private function OnTransferChanged()
+{
+    bRowsDirty = true;
+}
+
+private function bool InternalOnPreDraw(Canvas C)
+{
+    local GUIVertImageList list;
+    local int hoverPosition, hoveredItem;
+
+    if (bRowsDirty) {
+        RebuildRows();
+    }
+    LayoutInventorySections(C);
+    list = ItemsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
+        }
+    }
+    if (hoveredItem != HoveredItemId) {
+        HoveredItemId = hoveredItem;
+        InventoryHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    if (bShowingLocker) {
+        UpdateLockerPreview();
+    }
+    return false;
+}
+
+private function bool LayoutInventorySections(Canvas C)
+{
+    local float x, y, width, height, gap, listTop, listBottom, rowTop, countHeight;
+    local float listInsetX, listInsetY, buttonHeight, buttonWidth, lockerWidth, transferWidth;
+    local float searchLeft, searchWidth, unequipHeight, iconWidth, iconHeight, previewBottom;
+
+    gap = 6.0;
+    ItemsBackground.ContentBounds(x, y, width, height);
+    buttonHeight = AllItemsButton.ActualHeight();
+    buttonWidth = AllItemsButton.ActualWidth();
+    lockerWidth = LockerButton.ActualWidth();
+    transferWidth = TransferCreditsButton.ActualWidth();
+    if (bShowingLocker) {
+        AllItemsButton.SetPosition(x, y, buttonWidth, buttonHeight, true);
+        TransferCreditsButton.SetPosition(x + width - transferWidth, y, transferWidth, buttonHeight, true);
+    } else {
+        LockerButton.SetPosition(x, y, lockerWidth, buttonHeight, true);
+        if (BrowseSlotKey != "") {
+            AllItemsButton.SetPosition(x + lockerWidth + gap, y, buttonWidth, buttonHeight, true);
+            searchLeft = x + lockerWidth + buttonWidth + 2.0*gap;
+            searchWidth = FMax(0.0, x + width - searchLeft);
+        } else {
+            searchLeft = x + lockerWidth + gap;
+            searchWidth = FMax(0.0, x + width - transferWidth - gap - searchLeft);
+            TransferCreditsButton.SetPosition(x + width - transferWidth, y, transferWidth, buttonHeight, true);
+        }
+        ItemsSearchBox.SetPosition(searchLeft, y, searchWidth, ItemsSearchBox.ActualHeight(), true);
+    }
+
+    countHeight = ItemsCountLabel.ActualHeight();
+    unequipHeight = UnequipButton.ActualHeight();
+    previewBottom = y + height;
+    UnequipButton.SetPosition(x + (width - UnequipButton.ActualWidth())*0.5,
+        previewBottom - unequipHeight, UnequipButton.ActualWidth(), unequipHeight, true);
+    rowTop = previewBottom - unequipHeight - gap - countHeight;
+    ItemsCountLabel.SetPosition(x, rowTop, width*0.55, countHeight, true);
+    CurrencyDisplay.SetPosition(x + width*0.55, rowTop, width*0.45, countHeight, true);
+    listTop = y + buttonHeight + gap;
+    listBottom = rowTop - gap;
+    listInsetX = ItemsListBox.HorzBorder * 0.5;
+    listInsetY = ItemsListBox.VertBorder * 0.5;
+    ItemsListBox.SetPosition(x - listInsetX, listTop - listInsetY,
+        width + 2.0*listInsetX, FMax(0.0, listBottom - listTop) + 2.0*listInsetY, true);
+    EmptyItemsLabel.SetPosition(x, listTop, width, FMax(0.0, listBottom - listTop), true);
+
+    PreviewCanvas.ContentBounds(x, y, width, height);
+    iconWidth = PreviewIcon.ActualWidth();
+    iconHeight = PreviewIcon.ActualHeight();
+    PawnPreview.SetPosition(x, y, width, FMin(PawnPreview.ActualHeight(), height), true);
+    PreviewIcon.SetPosition(x + (width - iconWidth)*0.5, PreviewIcon.ActualTop(), iconWidth, iconHeight, true);
+    PreviewTitle.SetPosition(x, PreviewTitle.ActualTop(), width, PreviewTitle.ActualHeight(), true);
+    PreviewDetails.SetPosition(x, PreviewDetails.ActualTop(), width, PreviewDetails.ActualHeight(), true);
+    PreferredColorDisplay.SetPosition(x, PreferredColorDisplay.ActualTop(), width,
+        PreferredColorDisplay.ActualHeight(), true);
+    b_ColorDialog.SetPosition(x, y + height - b_ColorDialog.ActualHeight(), width,
+        b_ColorDialog.ActualHeight(), true);
+    return false;
+}
+
+private function string GetSlotKey(BTClient_ClientReplication.sPlayerItemClient item)
+{
+    if (item.ItemType == "") {
+        return "item:" $ item.Id;
+    }
+    return "type:" $ item.ItemType;
+}
+
+private function string GetSlotCaption(BTClient_ClientReplication.sPlayerItemClient item)
+{
+    switch (Locs(item.ItemType)) {
+        case "":
+            return item.Name;
+        case "feettrailer":
+            return "Foot Trails";
+        case "trailer":
+            return "Trails";
+        case "skin":
+            return "Skins";
+        case "mod":
+            return "Character Mods";
+        case "up_mnaf":
+            return "MNAF Access";
+        case "up_expbonus":
+            return "Experience Boosts";
+        case "up_curbonus":
+            return "Credit Boosts";
+        case "up_dropbonus":
+            return "Drop Chance Boosts";
+        case "perk_dodge":
+            return "Dodge Perks";
+        case "perk_press":
+            return "Objective Perks";
+    }
+    return item.ItemType;
+}
+
+private function int FindSlot(string key)
 {
     local int i;
 
-    ItemsListBox.List.Remove( index );
-    for( i = index; i < ItemsListBox.List.Elements.Length; ++ i )
-    {
-        -- ItemsListBox.List.Elements[i].Item;
+    for (i = 0; i < Slots.Length; ++i) {
+        if (Slots[i].Key ~= key) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+private function BuildSlots()
+{
+    local int i, slotIndex;
+    local string key;
+
+    Slots.Length = 0;
+    for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+        if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[i].Access)) {
+            continue;
+        }
+        key = GetSlotKey(CRI.PlayerItems[i]);
+        slotIndex = FindSlot(key);
+        if (slotIndex < 0) {
+            slotIndex = Slots.Length;
+            Slots.Length = slotIndex + 1;
+            Slots[slotIndex].Key = key;
+            Slots[slotIndex].Caption = GetSlotCaption(CRI.PlayerItems[i]);
+            Slots[slotIndex].EquippedItem = -1;
+        }
+        ++Slots[slotIndex].OwnedCount;
+        if (CRI.PlayerItems[i].bEnabled && Slots[slotIndex].EquippedItem == -1) {
+            Slots[slotIndex].EquippedItem = i;
+        }
     }
 }
 
-function InternalOnPlayerItemUpdated( int index )
+private function OpenPage(bool bLocker, optional string slotKey)
 {
+    bShowingLocker = bLocker;
+    BrowseSlotKey = slotKey;
+    ItemsListBox.List.bHotTrack = bLocker || slotKey != "";
+    bRebuildingRows = true;
+    ItemsListBox.List.SetIndex(-1);
+    ItemsListBox.List.SetTopItem(0);
+    ItemsSearchBox.SetText("");
+    bRebuildingRows = false;
+    LockerButton.SetVisibility(!bLocker);
+    AllItemsButton.SetVisibility(bLocker || slotKey != "");
+    AllItemsButton.WinLeft = 0.325;
+    if (!bLocker) {
+        AllItemsButton.WinLeft = 0.485;
+    }
+    ItemsSearchBox.SetVisibility(!bLocker);
+    TransferCreditsButton.SetVisibility(bLocker || slotKey == "");
+    if (slotKey == "") {
+        ItemsSearchBox.WinLeft = 0.485;
+        ItemsSearchBox.WinWidth = 0.28;
+    } else {
+        ItemsSearchBox.WinLeft = 0.605;
+        ItemsSearchBox.WinWidth = 0.38;
+    }
+    UnequipButton.SetVisibility(true);
+    PreviewItemId = "";
+    RebuildRows();
 }
 
-function InternalOnDrawItem( Canvas C, int Item, float X, float Y, float W, float H, bool bSelected, bool bPending )
+private function RebuildRows()
 {
-    local BTClient_ClientReplication.sPlayerItemClient playerItem;
-    local float XL, YL;
     local GUIVertImageList list;
-    local float iconSize;
-    local float oldClipX, oldClipY;
-    local float footerHeight;
-    local Texture stateTex;
+    local int i, row, selectedRow, oldTop, total, equippedSlots, slotIndex;
+    local string search;
+
+    if (bRebuildingRows) {
+        return;
+    }
+    bRowsDirty = false;
+    bPreviewingLoadout = false;
+    bRebuildingRows = true;
+    list = ItemsListBox.List;
+    oldTop = list.Top;
+    selectedRow = -1;
+    list.Clear();
+    if (CRI != none) {
+        BuildSlots();
+        if (bShowingLocker) {
+            ItemsBackground.Caption = "LOCKER";
+            for (i = 0; i < Slots.Length; ++i) {
+                list.Add(Texture'itemChecked', i);
+                if (Slots[i].Key ~= SelectedSlotKey) {
+                    selectedRow = i;
+                }
+                if (Slots[i].EquippedItem >= 0) {
+                    ++equippedSlots;
+                }
+            }
+            ItemsCountLabel.Caption = equippedSlots @ "/" @ Slots.Length @ "SLOTS EQUIPPED";
+        } else {
+            slotIndex = FindSlot(BrowseSlotKey);
+            ItemsBackground.Caption = "ALL ITEMS";
+            if (slotIndex >= 0) {
+                ItemsBackground.Caption = Caps(Slots[slotIndex].Caption);
+            }
+            search = Caps(ItemsSearchBox.GetText());
+            for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+                if (BrowseSlotKey != "" && (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[i].Access)
+                    || !(GetSlotKey(CRI.PlayerItems[i]) ~= BrowseSlotKey))) {
+                    continue;
+                }
+                ++total;
+                if (search == "" || InStr(Caps(CRI.PlayerItems[i].Name), search) >= 0) {
+                    row = list.Elements.Length;
+                    list.Add(Texture'itemChecked', i);
+                    if (CRI.PlayerItems[i].Id ~= PreviewItemId) {
+                        selectedRow = row;
+                    }
+                }
+            }
+            ItemsCountLabel.Caption = list.Elements.Length @ "/" @ total @ "ITEMS";
+        }
+    }
+
+    EmptyItemsLabel.SetVisibility(list.Elements.Length == 0);
+    if (CRI == none) {
+        EmptyItemsLabel.Caption = "Inventory unavailable.";
+    } else if (!CRI.bItemsTransferComplete) {
+        ItemsCountLabel.Caption = "LOADING INVENTORY";
+        if (CRI.PlayerItemsTotal > 0) {
+            ItemsCountLabel.Caption = "LOADING" @ CRI.PlayerItems.Length @ "/" @ CRI.PlayerItemsTotal @ "ITEMS";
+        }
+        EmptyItemsLabel.Caption = "Loading your inventory...";
+    } else if (search != "") {
+        EmptyItemsLabel.Caption = "No items match your search.";
+    } else {
+        EmptyItemsLabel.Caption = "No owned items.";
+    }
+
+    if (list.Elements.Length > 0) {
+        list.SetTopItem(oldTop);
+        list.SetIndex(Max(0, selectedRow));
+    }
+    bRebuildingRows = false;
+    InternalOnListChange(list);
+}
+
+private function int GetSelectedItem()
+{
+    return ResolveItem(ItemsListBox.List.GetItem());
+}
+
+private function int ResolveItem(int row)
+{
+    if (CRI == none || row < 0) {
+        return -1;
+    }
+    if (bShowingLocker) {
+        if (row >= Slots.Length) {
+            return -1;
+        }
+        row = Slots[row].EquippedItem;
+    }
+    if (row < 0 || row >= CRI.PlayerItems.Length) {
+        return -1;
+    }
+    return row;
+}
+
+private function int GetUnequipItem()
+{
+    local int index, slotIndex;
+
+    if (!bShowingLocker && BrowseSlotKey != "") {
+        slotIndex = FindSlot(BrowseSlotKey);
+        if (slotIndex >= 0) {
+            return Slots[slotIndex].EquippedItem;
+        }
+        return -1;
+    }
+    index = GetSelectedItem();
+    if (index >= 0 && CRI.PlayerItems[index].bEnabled && !class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[index].Access)) {
+        return index;
+    }
+    return -1;
+}
+
+private function bool HasEquippedItems()
+{
+    local int i;
+
+    if (CRI == none) {
+        return false;
+    }
+    for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+        if (CRI.PlayerItems[i].bEnabled) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private function UpdateUnequipButton()
+{
+    local int itemIndex;
+
+    if (bShowingLocker) {
+        UnequipButton.Caption = "Unequip All";
+        if (HasEquippedItems()) {
+            UnequipButton.EnableMe();
+        } else {
+            UnequipButton.DisableMe();
+        }
+        return;
+    }
+
+    if (BrowseSlotKey == "") {
+        itemIndex = GetSelectedItem();
+        if (itemIndex >= 0 && !class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access)) {
+            UnequipButton.Caption = Eval(CRI.PlayerItems[itemIndex].bEnabled, "Unequip", "Equip");
+            UnequipButton.EnableMe();
+        } else {
+            UnequipButton.Caption = "Equip";
+            UnequipButton.DisableMe();
+        }
+        return;
+    }
+
+    UnequipButton.Caption = "Unequip";
+    if (GetUnequipItem() >= 0) {
+        UnequipButton.EnableMe();
+    } else {
+        UnequipButton.DisableMe();
+    }
+}
+
+private function InternalOnListChange(GUIComponent sender)
+{
+    if (bRebuildingRows || bRowsDirty) {
+        return;
+    }
+    UpdateUnequipButton();
+    if (bShowingLocker) {
+        return;
+    }
+
+    ShowItemPreview(GetSelectedItem());
+}
+
+private function ShowItemPreview(int index)
+{
+    local string id, description;
+    local bool bHasModel;
+
+    bPreviewingLoadout = false;
+    if (index < 0) {
+        PreviewItemId = "";
+        PawnPreview.ClearPlayerItem();
+        PawnPreview.SetVisibility(true);
+        PreviewIcon.SetVisibility(false);
+        PreviewTitle.Caption = "";
+        PreviewDetails.SetContent("");
+        return;
+    }
+
+    id = CRI.PlayerItems[index].Id;
+    if (id == PreviewItemId) {
+        return;
+    }
+    PreviewItemId = id;
+    bHasModel = PawnPreview.ApplyPlayerItem(CRI.PlayerItems[index]);
+    PreviewIcon.Image = CRI.PlayerItems[index].IconTexture;
+    PreviewIcon.SetVisibility(!bHasModel && PreviewIcon.Image != none);
+    PawnPreview.SetVisibility(!PreviewIcon.bVisible);
+    PreviewTitle.Caption = CRI.PlayerItems[index].Name;
+    description = CRI.PlayerItems[index].Desc;
+    if (!bHasModel && description == "") {
+        description = "No 3D preview available.";
+    }
+    PreviewDetails.SetContent(description);
+}
+
+private function UpdateLockerPreview()
+{
+    local GUIVertImageList list;
+    local int row, slotIndex, itemIndex, i;
+    local string equipped;
 
     list = ItemsListBox.List;
-    X += int((float(Item - list.Top)%float(list.NoVisibleCols)))*(w+list.HorzBorder);
-    Y += int(((float(Item - list.Top)/float(list.NoVisibleCols)%float(list.NoVisibleRows))))*(h+list.VertBorder);
-    w -= list.HorzBorder*list.NoVisibleCols;
-    h -= list.VertBorder*list.VertBorder;
-    playerItem = CRI.PlayerItems[Item];
-
-    C.OrgX = 0;
-    C.OrgY = 0;
-
-    oldClipX = C.ClipX;
-    oldClipY = C.ClipY;
-    C.ClipX = X + W;
-    C.ClipY = Y + H;
-
-    C.Font = Font'UT2003Fonts.jFontSmallText800x600';
-    C.Style = 1;
-
-    C.StrLen( "T", XL, YL );
-    footerHeight = YL*2 + 8*2;
-
-    // RENDER: Background
-    C.DrawColor = #0xEEEEEE88;
-    C.OrgX = int(X);
-    C.OrgY = int(Y);
-    C.SetPos( 0, 0 );
-    C.DrawTileClipped( TileMat, int(w), int(h) - footerHeight, 0, 0, TileMat.MaterialUSize(), TileMat.MaterialVSize() );
-
-    // RENDER: Icon
-    if( playerItem.IconTexture != none )
-    {
-        C.DrawColor = class'HUD'.default.WhiteColor;
-        iconSize = h - 16 - footerHeight;
-        C.OrgX = X;
-        C.OrgY = Y;
-        C.SetPos( w*0.5 - iconSize*0.5 + 2, 12 );
-        C.DrawTileClipped( playerItem.IconTexture, iconSize - 8, iconSize - 8, 0.0, 0.0, playerItem.IconTexture.MaterialUSize(), playerItem.IconTexture.MaterialVSize() );
-        C.OrgX = X;
-        C.OrgY = Y;
-        C.ClipX = W;
+    if (CRI != none && Controller.ActivePage == PageOwner && list.ItemsPerPage > 0 && list.IsInClientBounds()) {
+        row = list.CalculateIndex(true);
+        if (row >= 0 && row < list.Elements.Length) {
+            slotIndex = list.Elements[row].Item;
+            if (slotIndex >= 0 && slotIndex < Slots.Length) {
+                itemIndex = Slots[slotIndex].EquippedItem;
+                if (itemIndex >= 0 && itemIndex < CRI.PlayerItems.Length) {
+                    ShowItemPreview(itemIndex);
+                    return;
+                }
+            }
+        }
     }
 
-    if( playerItem.bEnabled )
-    {
-        stateTex = CheckedTexture;
+    if (bPreviewingLoadout) {
+        return;
     }
-    else
-    {
-        stateTex = UnCheckedTexture;
+    bPreviewingLoadout = true;
+    PreviewItemId = "";
+    PreviewIcon.SetVisibility(false);
+    PawnPreview.SetVisibility(true);
+    PreviewTitle.Caption = "Equipped Loadout";
+    if (CRI != none) {
+        PawnPreview.ApplyLoadout(CRI.PlayerItems);
+        for (i = 0; i < CRI.PlayerItems.Length; ++i) {
+            if (CRI.PlayerItems[i].bEnabled && !class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[i].Access)) {
+                if (equipped != "") {
+                    equipped $= "|";
+                }
+                equipped $= CRI.PlayerItems[i].Name;
+            }
+        }
+    } else {
+        PawnPreview.ClearPlayerItem();
     }
-
-    C.SetPos( w - 16 - 8, 8 );
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.Style = 5;
-    C.DrawTileClipped( stateTex, 16, 16, 0, 0, stateTex.MaterialUSize(), stateTex.MaterialVSize() );
-    C.Style = 1;
-
-    // RENDER: Name
-    // Footer
-    C.TextSize( playerItem.Name, XL, YL );
-    C.OrgX = int(X);
-    C.OrgY = int(Y) + h - footerHeight;
-    C.ClipX = w;
-    C.SetPos( 0, 0 );
-    C.DrawColor = RarityColor[playerItem.Rarity];
-    C.DrawTileClipped( FooterTexture, w, footerHeight, 0, 0, 256, 64 );
-
-    C.OrgX = X + 4;
-    C.OrgY = Y + h - footerHeight;
-    C.ClipX = W - 8;
-    C.SetPos( 0, 8 );
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.DrawTextClipped( playerItem.Name );
-    C.CurX = w*0.5;
-    C.CurY = YL + 8;
-    C.SetPos( 0, YL + 12 );
-    C.DrawColor = RarityColor[playerItem.Rarity];
-    C.DrawTextClipped( RarityTitle[playerItem.Rarity] );
-
-    C.OrgX = X-2;
-    C.OrgY = Y-2;
-    C.ClipX = W;
-    C.ClipY = H;
-    C.SetPos( 0, 0 );
-    if( bSelected || bPending )
-    {
-        C.DrawColor = #0x8E8EFEFF;
+    if (equipped == "") {
+        equipped = "No items equipped.";
+        if (CRI != none && !CRI.bItemsTransferComplete) {
+            equipped = "Loading equipped items...";
+        }
     }
-    else
-    {
-        C.DrawColor = #0x222222FF;
-    }
-    C.DrawBox( C, w, h );
-    C.ClipX = oldClipX;
-    C.ClipY = oldClipY;
-
-    C.OrgX = 0;
-    C.OrgY = 0;
-}
-
-function InternalOnListChange( GUIComponent sender )
-{
-    local int i;
-
-    i = ItemsListBox.List.GetItem();
-    if( i != -1 )
-    {
-        PawnPreview.ApplyPlayerItem( CRI.PlayerItems[i] );
-    }
-}
-
-function bool InternalOnListRightClick( GUIComponent sender )
-{
-    return false;
-}
-
-function bool InternalOnListDblClick( GUIComponent sender )
-{
-    return ToggleSelectedItem();
-}
-
-function InternalOnSelect( GUIContextMenu sender, int clickIndex )
-{
-    switch( clickIndex )
-    {
-        case 0:
-            ToggleSelectedItem();
-            break;
-
-        case 1:
-            EditSelectedItem();
-            break;
-
-        case 2:
-            SellSelectedItem();
-            break;
-
-        case 3:
-            DestroySelectedItem();
-            break;
-    }
+    PreviewDetails.SetContent(equipped);
 }
 
 
-final function bool ToggleSelectedItem()
+private function InternalOnListTrack(GUIComponent sender, int previousIndex)
 {
-    local int i;
+    InternalOnListChange(sender);
+}
 
-    i = ItemsListBox.List.GetItem();
-    if( i != -1 )
-    {
-        CRI.ServerToggleItem( CRI.PlayerItems[i].ID );
+private function InternalOnFilterChanged(GUIComponent sender)
+{
+    if (!bShowingLocker && !bRebuildingRows) {
+        RebuildRows();
+    }
+}
+
+private function bool InternalOnItemRightClick(GUIComponent sender)
+{
+    // UE2 dispatches the normal click callback before opening a context menu.
+    bOpeningItemMenu = true;
+    return sender.ContextMenu != none;
+}
+
+private function bool InternalOnListClick(GUIComponent sender)
+{
+    if (!ItemsListBox.List.InternalOnClick(sender)) {
+        return false;
+    }
+    if (Controller.ShiftPressed && !bOpeningItemMenu) {
+        PingSelection(ItemsListBox.List);
         return true;
     }
-    return false;
+    return bOpeningItemMenu || ActivateRow();
 }
 
-final function bool EditSelectedItem()
+private function bool InternalOnListKeyEvent(out byte key, out byte state, float delta)
 {
-    local int i;
-
-    i = ItemsListBox.List.GetItem();
-    if( i != -1 )
-    {
-        PlayerOwner().ConsoleCommand( "Store Edit" @ CRI.PlayerItems[i].ID );
-        return true;
+    if (key == 13 && state == 1) {
+        return ActivateRow();
     }
-    return false;
+    return ItemsListBox.List.InternalOnKeyEvent(key, state, delta);
 }
 
-final function bool SellSelectedItem()
+private function bool ActivateRow()
 {
-    local int i;
+    local int slotIndex;
 
-    i = ItemsListBox.List.GetItem();
-    if( i != -1 )
-    {
-        CRI.ServerSellItem( CRI.PlayerItems[i].ID );
-        return true;
+    if (bRowsDirty) {
+        return false;
     }
-    return false;
-}
-
-final function bool DestroySelectedItem()
-{
-    local int i;
-
-    i = ItemsListBox.List.GetItem();
-    if( i != -1 )
-    {
-        CRI.ServerDestroyItem( CRI.PlayerItems[i].ID );
-        return true;
-    }
-    return false;
-}
-
-function bool InternalOnClick( GUIComponent sender )
-{
-    if( sender == b_ActivateKey )
-    {
-        if( eb_Key.GetText() == "" )
-        {
-            PlayerOwner().ClientMessage( "Please input a valid key." );
+    if (bShowingLocker) {
+        slotIndex = ItemsListBox.List.GetItem();
+        if (slotIndex < 0 || slotIndex >= Slots.Length) {
             return false;
         }
+        SelectedSlotKey = Slots[slotIndex].Key;
+        OpenPage(false, SelectedSlotKey);
+        return true;
+    }
+    if (BrowseSlotKey == "") {
+        return true;
+    }
+    return ChangeEquipment(GetSelectedItem(), true);
+}
 
-        PlayerOwner().ConsoleCommand( "ActivateKey" @ eb_Key.GetText() );
+private function bool ChangeEquipment(int index, bool bEquip, optional bool bStayOnPage)
+{
+    if (bRowsDirty || CRI == none || index < 0 || index >= CRI.PlayerItems.Length) {
+        return false;
+    }
+
+    if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[index].Access)) {
+        ShowItemPreview(index);
         return true;
     }
-    else if( Sender == b_ColorDialog )
-    {
-        PlayerOwner().ConsoleCommand( "PreferedColorDialog" );
+
+    SelectedSlotKey = GetSlotKey(CRI.PlayerItems[index]);
+    CRI.ServerSetItemEquipped(CRI.PlayerItems[index].Id, bEquip);
+    if (!bStayOnPage) {
+        OpenPage(true);
+    }
+    return true;
+}
+
+private function bool InternalOnOpenItemMenu(GUIContextMenu sender)
+{
+    local int index;
+
+    bOpeningItemMenu = false;
+
+    if (bRowsDirty) {
+        return false;
+    }
+    if (bShowingLocker) {
+        sender.ContextItems.Length = 1;
+        sender.ContextItems[0] = "Ping in Chat";
+        return GetSelectedItem() >= 0;
+    }
+    index = GetSelectedItem();
+    if (index < 0) {
+        return false;
+    }
+    if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[index].Access)) {
+        sender.ContextItems.Length = 1;
+        sender.ContextItems[0] = "Destroy Item";
+        sender.AddItem("Ping in Chat");
         return true;
     }
-    return false;
+    sender.ContextItems.Length = 0;
+    sender.AddItem(Eval(CRI.PlayerItems[index].bEnabled, "Unequip Item", "Equip Item"));
+    if (class'BTClient_Interaction'.static.CanEditItem(CRI.PlayerItems[index].Id, PlayerOwner())) {
+        sender.AddItem("Edit Item");
+    }
+    sender.AddItem("Sell Item to Vendor");
+    sender.AddItem("Destroy Item");
+    sender.AddItem("Ping in Chat");
+    return true;
+}
+
+private function InternalOnSelect(GUIContextMenu sender, int clickIndex)
+{
+    local int index;
+
+    index = GetSelectedItem();
+    if (!bRowsDirty && clickIndex >= 0 && clickIndex < sender.ContextItems.Length && sender.ContextItems[clickIndex] == "Ping in Chat") {
+        PingSelection(ItemsListBox.List);
+        return;
+    }
+    if (bShowingLocker || bRowsDirty || index < 0) {
+        return;
+    }
+    if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[index].Access)) {
+        if (clickIndex == 0) {
+            CRI.ServerDestroyItem(CRI.PlayerItems[index].Id);
+        }
+        return;
+    }
+    switch (sender.ContextItems[clickIndex]) {
+        case "Equip Item":
+        case "Unequip Item":
+            ChangeEquipment(index, !CRI.PlayerItems[index].bEnabled);
+            break;
+        case "Edit Item":
+            PlayerOwner().ConsoleCommand("Store Edit" @ CRI.PlayerItems[index].Id);
+            break;
+        case "Sell Item to Vendor":
+            CRI.ServerSellItem(CRI.PlayerItems[index].Id);
+            break;
+        case "Destroy Item":
+            CRI.ServerDestroyItem(CRI.PlayerItems[index].Id);
+            break;
+    }
+}
+
+function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float H, bool bSelected, bool bPending)
+{
+    local BTGUI_ItemCard.ItemCardContent card;
+    local GUIVertImageList list;
+    local int row, itemIndex, rarity;
+    local bool bHovered;
+    local float hoverAge;
+
+    list = ItemsListBox.List;
+    if (bRowsDirty || CRI == none || item < 0 || item >= list.Elements.Length) {
+        return;
+    }
+    row = list.Elements[item].Item;
+    bHovered = (row == HoveredItemId);
+    hoverAge = PlayerOwner().Level.TimeSeconds - InventoryHoverStartedAt;
+    if (bShowingLocker) {
+        if (row < 0 || row >= Slots.Length) {
+            return;
+        }
+        card.Title = Slots[row].Caption;
+        itemIndex = Slots[row].EquippedItem;
+        card.Subtitle = "Empty";
+        card.Status = Slots[row].OwnedCount @ "owned";
+    } else {
+        itemIndex = row;
+    }
+    if (itemIndex >= 0 && itemIndex < CRI.PlayerItems.Length) {
+        card.Icon = CRI.PlayerItems[itemIndex].IconTexture;
+        card.bMarked = CRI.PlayerItems[itemIndex].bEnabled && !class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access);
+        if (bShowingLocker) {
+            card.Subtitle = CRI.PlayerItems[itemIndex].Name;
+        } else {
+            card.Title = CRI.PlayerItems[itemIndex].Name;
+            rarity = Clamp(CRI.PlayerItems[itemIndex].Rarity, 0, ArrayCount(RarityTitle) - 1);
+            card.Subtitle = string(RarityTitle[rarity]);
+            card.SubtitleTint = RarityColor[rarity];
+            if (class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access)) {
+                card.Status = "Vaulted";
+            }
+        }
+    }
+    if (card.bMarked) {
+        card.Status = "Equipped";
+        card.StatusTint = #0x82E9BCFF;
+    }
+
+    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H,
+        bSelected || (bPending && (bShowingLocker || BrowseSlotKey != "")), card, bHovered, hoverAge);
+}
+
+function bool InternalOnClick(GUIComponent sender)
+{
+    local int itemIndex;
+
+    if (sender == LockerButton) {
+        OpenPage(true);
+    } else if (sender == AllItemsButton) {
+        OpenPage(false);
+    } else if (sender == UnequipButton) {
+        if (bShowingLocker) {
+            if (CRI == none || !HasEquippedItems()) {
+                return false;
+            }
+            CRI.ServerUnequipAllPlayerItems();
+        } else if (BrowseSlotKey == "") {
+            itemIndex = GetSelectedItem();
+            if (itemIndex < 0 || class'BTClient_ClientReplication'.static.IsVaultedItem(CRI.PlayerItems[itemIndex].Access)) {
+                return false;
+            }
+            return ChangeEquipment(itemIndex, !CRI.PlayerItems[itemIndex].bEnabled, true);
+        } else {
+            return ChangeEquipment(GetUnequipItem(), false);
+        }
+    } else if (sender == b_ColorDialog) {
+        PlayerOwner().ConsoleCommand("PreferedColorDialog");
+    } else if (sender == TransferCreditsButton) {
+        return Controller.OpenMenu(string(class'BTGUI_CreditTransferDialog'));
+    } else {
+        return false;
+    }
+    return true;
+}
+
+#include classes/BTColorHashUtil.uci
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target != ItemsListBox.List) {
+        return "";
+    }
+    index = ResolveItem(index);
+    if (index >= 0) {
+        return "[Locker]" @ CRI.PlayerItems[index].Name;
+    }
+    return "";
 }
 
 defaultproperties
@@ -325,26 +838,23 @@ defaultproperties
     RarityTitle[5]=Ascended
     RarityTitle[6]=Legendary
 
+    OnPreDraw=InternalOnPreDraw
     OnKeyEvent=OnKeyEvent
-    TileMat=itemBackground
-    FooterTexture=itemBar
-    CheckedTexture=ItemChecked
-    UnCheckedTexture=ItemUnChecked
 
-    begin object class=AltSectionBackground name=oPreviewBackground
+    begin object class=BTGUI_SectionPanel name=oPreviewCanvas
         WinWidth=0.300000
-        WinHeight=0.88
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
         bScaleToParent=true
-        Caption="Preview"
+        Caption="PREVIEW"
     end object
-    PreviewBackground=oPreviewBackground
+    PreviewCanvas=oPreviewCanvas
 
     begin object class=BTGUI_PawnPreviewComponent name=oPawnPreview
         WinWidth=0.300000
-        WinHeight=0.88
+        WinHeight=0.59
         WinLeft=0.0
         WinTop=0.01
         bBoundToParent=true
@@ -352,30 +862,30 @@ defaultproperties
     end object
     PawnPreview=oPawnPreview
 
-    // begin object class=GUISectionBackground name=oItemsBackground
-    //     WinWidth=0.690000
-    //     WinHeight=0.88
-    //     WinLeft=0.310000
-    //     WinTop=0.01
-    //     bBoundToParent=true
-    //     bScaleToParent=true
-    //     Caption="Your Items"
-    //     HeaderBase=Texture'XInterface.S_UTClassic'
-    //     HeaderBar=Shader'Achievement_Effect'
-    // end object
-    // ItemsBackground=oItemsBackground
+    Begin Object class=BTGUI_SectionPanel name=oItemsBackground
+        Caption="LOCKER"
+        WinWidth=0.690000
+        WinHeight=0.983
+        WinLeft=0.310000
+        WinTop=0.01
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    ItemsBackground=oItemsBackground
 
     begin object class=BTGUI_PlayerItemsListBox name=oItemsListBox
-        WinHeight=0.870000
-        WinLeft=0.31000
-        WinTop=0.010000
-        WinWidth=0.690000
+        WinHeight=0.695000
+        WinLeft=0.325000
+        WinTop=0.125000
+        WinWidth=0.660000
         bBoundToParent=true
         bScaleToParent=true
 
+        StyleName="NoBackground"
         CellStyle=Cell_FixedCount
-        NoVisibleCols=4
-        NoVisibleRows=4
+        NoVisibleCols=3
+        NoVisibleRows=3
         TabOrder=0
 
         VertBorder=2
@@ -383,39 +893,168 @@ defaultproperties
     end object
     ItemsListBox=oItemsListBox
 
-    begin object class=GUIButton name=oActivateKey
-        Caption="Activate Key"
-        WinTop=0.9
-        WinLeft=0.0
-        WinWidth=0.25
+    Begin Object Class=GUIButton Name=oLockerButton
+        Caption="Back to Locker"
+        StyleName="BTButton"
+        WinLeft=0.325
+        WinTop=0.065
+        WinWidth=0.150
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+    End Object
+    LockerButton=oLockerButton
+
+    Begin Object Class=GUIButton Name=oAllItemsButton
+        Caption="All Items"
+        StyleName="BTButton"
+        WinLeft=0.325
+        WinTop=0.065
+        WinWidth=0.110
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+    End Object
+    AllItemsButton=oAllItemsButton
+
+    Begin Object Class=GUIButton Name=oUnequipButton
+        Caption="Unequip All"
+        StyleName="BTSecondaryButton"
+        WinLeft=0.555
+        WinTop=0.910
+        WinWidth=0.200
+        WinHeight=0.043
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+    End Object
+    UnequipButton=oUnequipButton
+
+    Begin Object Class=GUIButton Name=oTransferCredits
+        Caption="Transfer Credits"
+        StyleName="BTSecondaryButton"
+        WinLeft=0.780
+        WinTop=0.065
+        WinWidth=0.205
+        WinHeight=0.045
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+        Hint="Send Liandri Credits to another player."
+    End Object
+    TransferCreditsButton=oTransferCredits
+
+    Begin Object Class=GUILabel Name=oEmptyItemsLabel
+        TextColor=(R=174,G=198,B=218,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Center
+        WinLeft=0.325
+        WinTop=0.450
+        WinWidth=0.660
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        bAcceptsInput=false
+    End Object
+    EmptyItemsLabel=oEmptyItemsLabel
+
+    Begin Object Class=GUIImage Name=oPreviewIcon
+        WinLeft=0.092
+        WinTop=0.170
+        WinWidth=0.116
+        WinHeight=0.26
+        bBoundToParent=true
+        bScaleToParent=true
+        ImageStyle=ISTY_Scaled
+        ImageRenderStyle=MSTY_Alpha
+        bAcceptsInput=false
+    End Object
+    PreviewIcon=oPreviewIcon
+
+    Begin Object Class=GUILabel Name=oPreviewTitle
+        TextColor=(R=237,G=245,B=252,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Left
+        WinLeft=0.015
+        WinTop=0.610
+        WinWidth=0.270
+        WinHeight=0.040
+        bBoundToParent=true
+        bScaleToParent=true
+        bAcceptsInput=false
+    End Object
+    PreviewTitle=oPreviewTitle
+
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oPreviewDetails
+        StyleName="NoBackground"
+        WinLeft=0.015
+        WinTop=0.657
+        WinWidth=0.270
+        WinHeight=0.110
+        bBoundToParent=true
+        bScaleToParent=true
+        bNoTeletype=true
+    End Object
+    PreviewDetails=oPreviewDetails
+
+    Begin Object Class=GUILabel Name=oItemsCountLabel
+        Caption="0 / 0 SLOTS EQUIPPED"
+        TextColor=(R=218,G=231,B=244,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Left
+        WinWidth=0.360000
+        WinHeight=0.045000
+        WinLeft=0.325000
+        WinTop=0.85
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsCountLabel=oItemsCountLabel
+
+    Begin Object Class=BTGUI_SearchEditBox Name=oItemsSearchBox
+        StyleName="BTEditBox"
+        BorderOffsets(0)=8
+        BorderOffsets(1)=3
+        BorderOffsets(2)=6
+        BorderOffsets(3)=3
+        Hint="Search these items by name"
+        WinWidth=0.660
+        WinHeight=0.045000
+        WinLeft=0.325
+        WinTop=0.065000
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsSearchBox=oItemsSearchBox
+
+    Begin Object class=BTGUI_CurrencyDisplay name=oCurrencyDisplay
+        WinWidth=0.20
+        WinHeight=0.045
+        WinLeft=0.780
+        WinTop=0.85
+        bAlignRight=true
+    End Object
+    CurrencyDisplay=oCurrencyDisplay
+
+    Begin Object Class=BTGUI_PreferredColorDisplay Name=oPreferredColorDisplay
+        WinLeft=0.015
+        WinTop=0.790
+        WinWidth=0.27
+        WinHeight=0.085
+    End Object
+    PreferredColorDisplay=oPreferredColorDisplay
+
+    begin object Class=BTGUI_PreferredColorButton Name=oColorDialog
+        Caption="Change Color"
+        WinLeft=0.015
+        WinTop=0.885
+        WinWidth=0.27
         WinHeight=0.05
         OnClick=InternalOnClick
-        Hint="Activate a BestTimes key"
-    end object
-    b_ActivateKey=oActivateKey
-
-    begin object class=GUIEditBox name=oKey
-        bScaleToParent=True
-        bBoundToParent=True
-        WinTop=0.9
-        WinLeft=0.26
-        WinWidth=0.74
-        WinHeight=0.05
-        Hint="A BestTimes key"
-    end object
-    eb_Key=oKey
-
-    begin object Class=GUIButton Name=oColorDialog
-        Caption="Preferred Color"
-        WinLeft=0.01
-        WinTop=0.79
-        WinWidth=0.28
-        WinHeight=0.05
-        OnClick=InternalOnClick
-        Hint="Edit your preferred color"
-        StyleName="LadderButtonHi"
+        Hint="Choose a new preferred color. The swatch shows your current color."
+        StyleName="SquareButton"
     end object
     b_ColorDialog=oColorDialog
 }
-
-#include classes/BTColorHashUtil.uci

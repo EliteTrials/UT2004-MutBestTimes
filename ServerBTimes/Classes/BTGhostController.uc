@@ -4,6 +4,8 @@
 class BTGhostController extends PlayerController;
 
 var private Pawn GhostPawn;
+var private PlayerReplicationInfo GhostReplicationPRI;
+var BTClient_GhostReplication GhostReplication;
 
 event PostBeginPlay()
 {
@@ -22,39 +24,70 @@ function InitPlayerReplicationInfo()
     PlayerReplicationInfo.bBot = true;
     PlayerReplicationInfo.bWelcomed = true; // We don't have to notify players that this ghost entered the game.
     PlayerReplicationInfo.bReadyToPlay = true;
+    if (GhostReplication == none) {
+        GhostReplication = Spawn(class'BTClient_GhostReplication', self);
+    }
+    if (GhostReplication != none && GhostReplicationPRI != PlayerReplicationInfo) {
+        GhostReplicationPRI = PlayerReplicationInfo;
+        GhostReplication.NextReplicationInfo = PlayerReplicationInfo.CustomReplicationInfo;
+        PlayerReplicationInfo.CustomReplicationInfo = GhostReplication;
+    }
 }
 
-function Pawn CreateGhostPawn( BTGhostData data, optional int frameIndex )
+function Pawn CreateGhostPawn(BTGhostData data, int frameIndex, vector spawnOffset)
 {
     local Vector initialLocation;
     local Rotator initialRotation;
+    local Pawn spawnedPawn;
 
-    // Log( "Creating pawn for ghost" @ self );
-    if( Pawn != none )
-    {
-        Warn( "Tried to create a new pawn for ghost, but this Controller already posseses a pawn!" );
-        return Pawn;
+    if (GhostPawn != none && !GhostPawn.bDeleteMe) {
+        if (Pawn != none && Pawn != GhostPawn && !Pawn.bDeleteMe) {
+            Pawn.Destroy();
+        }
+        Pawn = GhostPawn;
+        if (GhostPawn.Controller != self) {
+            Possess(GhostPawn);
+        }
+        return GhostPawn;
     }
-    data.GetFrame( frameIndex, initialLocation, initialRotation );
-    Pawn = Spawn( default.PawnClass,,, initialLocation, initialRotation );
-    if( Pawn == none )
-    {
+
+    if (Pawn != none) {
+        if (!Pawn.bDeleteMe) {
+            Pawn.Destroy();
+        }
+        Pawn = none;
+    }
+
+    data.GetFrame(frameIndex, initialLocation, initialRotation, spawnOffset);
+    spawnedPawn = Spawn(default.PawnClass,,, initialLocation, initialRotation);
+    if (spawnedPawn == none) {
         Warn( "Couldn't spawn ghost at this location." );
         return none;
     }
 
-    // So we know whether the ghost's pawn was created with CreateGhostPawn or an external source.
-    GhostPawn = Pawn;
-    Possess( Pawn );
-    return Pawn;
+    // Keep ownership separate from the controller's mutable Pawn reference.
+    GhostPawn = spawnedPawn;
+    Pawn = spawnedPawn;
+    Possess(spawnedPawn);
+    return spawnedPawn;
+}
+
+final function bool HasGhostPawn()
+{
+    return GhostPawn != none && !GhostPawn.bDeleteMe && Pawn == GhostPawn;
 }
 
 function Possess( Pawn p )
 {
+    if (p == none) {
+        return;
+    }
+
     // Ensure that any remotely created pawn gets the axe. e.g. GameInfo.RestartPlayer
-    if( GhostPawn != none && GhostPawn != p && p == Pawn )
-    {
-        p.Destroy();
+    if (GhostPawn != none && GhostPawn != p && p == Pawn) {
+        if (!p.bDeleteMe) {
+            p.Destroy();
+        }
         Pawn = GhostPawn;
         return;
     }
@@ -62,9 +95,7 @@ function Possess( Pawn p )
     // FIXME: Should be handled inside the Pawn class.
     xPawn(p).Setup( class'xUtil'.static.FindPlayerRecord( PlayerReplicationInfo.CharacterName ) );
 
-    if( p != none )
-        p.SetCollision( false, false, false );
-
+    p.SetCollision(false, false, false);
     super.Possess( p );
 }
 
@@ -99,9 +130,14 @@ function PawnDied(Pawn P)
 
 event Destroyed()
 {
-    if( Pawn != none )
-    {
+    if (Pawn != none && !Pawn.bDeleteMe) {
         Pawn.Destroy();
+    }
+    if (GhostPawn != none && GhostPawn != Pawn && !GhostPawn.bDeleteMe) {
+        GhostPawn.Destroy();
+    }
+    if (GhostReplication != none) {
+        GhostReplication.Destroy();
     }
     super(Controller).Destroyed();
 }

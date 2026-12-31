@@ -1,132 +1,295 @@
 //=============================================================================
-// Copyright 2011-2019 Eliot Van Uytfanghe. All Rights Reserved.
+// Copyright 2011-2026 Eliot Van Uytfanghe. All Rights Reserved.
 //=============================================================================
-class BTGUI_Store extends MidGamePanel;
+class BTGUI_Store extends BTGUI_TabBase
+    dependson(BTGUI_ItemCard);
 
-var automated GUIImage Stats;
-var automated BTStore_ItemsMultiColumnListBox lb_ItemsListBox;
-var automated GUIButton b_Buy, b_Donate;
+var automated BTGUI_CurrencyDisplay CurrencyDisplay;
+var automated GUIVertImageListBox lb_ItemsListBox;
+var automated GUIButton b_Buy, b_RedeemKey;
 var automated GUIImage i_ItemIcon;
-var automated GUISectionBackground sb_ItemBackground;
-var automated GUIScrollTextBox eb_ItemDescription;
-var automated moComboBox cb_Filter;
+var automated BTGUI_SectionPanel sb_ItemsBackground, sb_ItemBackground, sb_CategoriesBackground;
+var automated BTGUI_WrappedScrollTextBox eb_ItemDescription;
+var automated BTGUI_CategoryTreeListBox CategoriesListBox;
+var automated GUILabel ItemsCountLabel;
+var automated GUIEditBox ItemsSearchBox;
 
 var() protected editinline BTClient_ClientReplication CRI;
-var protected bool bWaitingForResponse;
 
-var private int lastSelectedItemIndex;
-var private transient int ItemsNum;
+var private automated BTGUI_PawnPreviewComponent PawnPreview;
+var private automated GUILabel EmptyItemsLabel, PreviewTitle;
+var private int PreviewItemIndex, HoveredStoreItemIndex;
+var private float PreviewRequestAt, StoreHoverStartedAt;
 
 event Free()
 {
-    CRI = none;
+    ReleaseStorePanel();
     super.Free();
+}
+
+private function ReleaseStorePanel()
+{
+    if (CRI != none) {
+        CRI.OnStoreItemReceived = none;
+        CRI.OnStoreItemsCompleted = none;
+        CRI.OnStoreCategoriesCompleted = none;
+        CRI.OnStoreItemsStarted = none;
+    }
+    if (PawnPreview != none) {
+        PawnPreview.DestroyPawn3D();
+    }
+    PreviewItemIndex = -1;
+    CRI = none;
 }
 
 function PostInitPanel()
 {
-    local BTClient_Config config;
+    ApplyButtonStyle(b_Buy);
+    ApplyButtonStyle(b_RedeemKey);
 
-    config = class'BTClient_Config'.static.FindSavedData();
-    cb_Filter.INIDefault = Eval( config.StoreFilter != "", config.StoreFilter, "Other" );
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
+        lb_ItemsListBox.MyScrollBar,
+        Controller
+    );
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
+        CategoriesListBox.MyScrollBar,
+        Controller
+    );
+    class'BTStaticUtils'.static.ApplyCompactScrollBar(
+        eb_ItemDescription.MyScrollBar,
+        Controller
+    );
 }
 
-function ShowPanel( bool bShow )
+private function ApplyButtonStyle(GUIButton button)
 {
-    super.ShowPanel( bShow );
+    button.Style = Controller.GetStyle(button.StyleName, button.FontScale);
+}
 
-    if( PlayerOwner().PlayerReplicationInfo != none && CRI == none )
-    {
-        CRI = class'BTClient_ClientReplication'.static.getCRI( PlayerOwner().PlayerReplicationInfo );
+function ShowPanel(bool bShow)
+{
+    super.ShowPanel(bShow);
+
+    if (!bShow) {
+        ReleaseStorePanel();
+        return;
+    }
+    if (CRI == none) {
+        CRI = class'BTClient_ClientReplication'.static.GetRep(PlayerOwner());
+        if (CRI == none) {
+            return;
+        }
     }
 
-    if( bShow && CRI != none )
-    {
-        BTStore_ItemsMultiColumnList(lb_ItemsListBox.List).CRI = CRI;
-        LoadData();
-    }
+    PawnPreview.InitPawn3D();
+    CurrencyDisplay.CRI = CRI;
+    CRI.ServerRequestPlayerCurrency();
+
+    CRI.OnStoreItemReceived = InternalOnStoreItemReceived;
+    CRI.OnStoreItemsCompleted = LoadComplete;
+    CRI.OnStoreCategoriesCompleted = BuildCategoriesList;
+    CRI.OnStoreItemsStarted = UpdateItemsCount;
+    BuildCategoriesList();
+    LoadData();
 }
 
 protected function LoadData()
 {
     local string storeFilter;
 
-    // No need to request the items for this category, because we've got it cached!
     storeFilter = class'BTClient_Config'.static.FindSavedData().StoreFilter;
-    if( LoadCachedCategory( storeFilter ) )
+    if (storeFilter == "") {
+        storeFilter = "Other";
+    }
+
+    if (!CRI.bStoreItemsPending && !(CRI.StoreItemsCategory ~= storeFilter)) {
+        lb_ItemsListBox.List.Clear();
+        PreviewItemIndex = -1;
+    }
+
+    CRI.SelectStoreCategory(storeFilter);
+    RefreshItemsList();
+}
+
+function InternalOnStoreItemReceived( int index )
+{
+    if( CRI == none || index < 0 || index >= CRI.Items.Length )
     {
-        ItemsNum = CRI.Items.Length;
-        BTStore_ItemsMultiColumnList(lb_ItemsListBox.List).UpdateList();
         return;
     }
 
-    if( !bWaitingForResponse && PlayerOwner().Level.TimeSeconds > 5 )
-    {
-        ItemsNum = CRI.Items.Length;
-        CRI.Items.Length = 0;
+    if (MatchesItemSearch(index)) {
+        lb_ItemsListBox.List.Add(Texture'itemChecked', index, 0);
+    }
+    UpdateItemsCount();
+}
 
-        bWaitingForResponse = true;
-        PlayerOwner().ConsoleCommand( "Mutate BTClient_RequestStoreItems" @ Eval( cb_Filter.GetText() != "", cb_Filter.GetText(), storeFilter ) );
+private function BuildCategoriesList()
+{
+    local int i, selectedCategoryIndex;
 
-        DisableComponent( cb_Filter );
-        SetTimer( 0.2, true );
+    if (!CRI.bReceivedCategories || CategoriesListBox.List.Elements.Length > 0) {
+        return;
+    }
+
+    for (i = CRI.Categories.Length - 1; i >= 0; --i) {
+        CategoriesListBox.List.AddItem("   "$CRI.Categories[i].Name, CRI.Categories[i].Name,, true);
+    }
+    selectedCategoryIndex = CategoriesListBox.List.FindIndexByValue(CRI.StoreItemsCategory, true);
+    if (selectedCategoryIndex >= 0) {
+        CategoriesListBox.List.SetIndex(selectedCategoryIndex);
     }
 }
 
 protected function LoadComplete()
 {
-    local int i;
+    local GUIVertImageList list;
 
-    // Try again?
-    if( CRI.Categories.Length == 0 )
-    {
-        CRI.bReceivedCategories = false;
+    list = lb_ItemsListBox.List;
+    if (list.ItemCount == 0) {
+        ShowEmptyItemDetails();
+    } else if (list.GetItem() < 0) {
+        list.SetIndex(0);
     }
-
-    if( !CRI.bReceivedCategories && CRI.Categories.Length > 0 )
-    {
-        for( i = CRI.Categories.Length-1; i >= 0; -- i )
-        {
-            cb_Filter.AddItem( CRI.Categories[i].Name );
-        }
-        cb_Filter.MyComboBox.List.OnChange = FilterChanged;
-        i = cb_Filter.FindIndex( class'BTClient_Config'.static.FindSavedData().StoreFilter );
-        if( i != -1 )
-        {
-            cb_Filter.SetIndex( i );
-        }
-        else
-        {
-            cb_Filter.SetIndex( 0 );
-        }
-        CRI.bReceivedCategories = true;
-    }
-    BTStore_ItemsMultiColumnList(lb_ItemsListBox.List).UpdateList();
-
-    EnableComponent( cb_Filter );
+    UpdateItemsCount();
 }
 
-event Timer()
+protected function RefreshItemsList()
 {
-    if( CRI.bItemsTransferComplete )
-    {
-        CRI.bItemsTransferComplete = false;
-        LoadComplete();
-        SetTimer( 0.0, false );
-        bWaitingForResponse = false;
+    local int i, selectedItem;
+    local GUIVertImageList list;
+
+    list = lb_ItemsListBox.List;
+    selectedItem = list.GetItem();
+    list.Clear();
+    for (i = 0; i < CRI.Items.Length; ++i) {
+        if (MatchesItemSearch(i)) {
+            list.Add(Texture'itemChecked', i, 0);
+        }
     }
+
+    if (list.ItemCount > 0) {
+        list.SetIndex(Max(0, list.FindItem(selectedItem)));
+        PreviewItemIndex = -1;
+    } else {
+        ShowEmptyItemDetails();
+    }
+    UpdateItemsCount();
+}
+
+private function ShowEmptyItemDetails()
+{
+    PreviewItemIndex = -1;
+    PawnPreview.ClearPlayerItem();
+    PawnPreview.SetVisibility(true);
+    i_ItemIcon.SetVisibility(false);
+    PreviewTitle.Caption = "";
+    eb_ItemDescription.SetContent("");
+}
+
+private function bool MatchesItemSearch(int itemIndex)
+{
+    local string searchText;
+
+    if (CRI == none || itemIndex < 0 || itemIndex >= CRI.Items.Length) {
+        return false;
+    }
+    if (ItemsSearchBox == none) {
+        return true;
+    }
+
+    searchText = Caps(ItemsSearchBox.GetText());
+    return searchText == "" || InStr(Caps(CRI.Items[itemIndex].Name), searchText) != -1;
+}
+
+private function UpdateItemsCount()
+{
+    local int visibleCount;
+
+    visibleCount = lb_ItemsListBox.List.ItemCount;
+    EmptyItemsLabel.SetVisibility(visibleCount == 0);
+    if (CRI.bStoreItemsPending) {
+        EmptyItemsLabel.Caption = "Loading exchange items...";
+        if (CRI.StoreItemsTotal > 0) {
+            ItemsCountLabel.Caption = "LOADING" @ CRI.Items.Length @ "/" @ CRI.StoreItemsTotal @ "ITEMS";
+        } else {
+            ItemsCountLabel.Caption = "LOADING ITEMS...";
+        }
+    } else {
+        ItemsCountLabel.Caption = visibleCount @ "/" @ CRI.StoreItemsTotal @ "ITEMS";
+        if (ItemsSearchBox.GetText() != "") {
+            EmptyItemsLabel.Caption = "No items match your search.";
+        } else {
+            EmptyItemsLabel.Caption = "No items in this category.";
+        }
+    }
+}
+
+function InternalOnFilterChanged(GUIComponent sender)
+{
+    if (CRI != none) {
+        RefreshItemsList();
+    }
+}
+
+function bool InternalOnCategoryClicked( GUIComponent sender )
+{
+    local BTClient_Config options;
+    local string categoryName;
+
+    if (CRI == none) {
+        return true;
+    }
+    if (CRI.bStoreItemsPending) {
+        CategoriesListBox.SelectCategory(CRI.StoreItemsCategory);
+        return true;
+    }
+    options = class'BTClient_Config'.static.FindSavedData();
+    categoryName = CategoriesListBox.List.GetValue();
+    if (categoryName == "" || categoryName ~= CRI.StoreItemsCategory)
+    {
+        return true;
+    }
+
+    options.StoreFilter = categoryName;
+    options.SaveConfig();
+    LoadData();
+    return true;
 }
 
 function InitComponent( GUIController MyController, GUIComponent MyOwner )
 {
     super.InitComponent( MyController, MyOwner );
+    HoveredStoreItemIndex = -1;
+    ItemsSearchBox.OnChange = InternalOnFilterChanged;
     lb_ItemsListBox.ContextMenu.OnSelect = InternalOnSelect;
+    lb_ItemsListBox.List.OnClick = OnPingListClick;
+    lb_ItemsListBox.List.OnDrawItem = InternalOnDrawItem;
+    lb_ItemsListBox.List.OnRightClick = InternalOnListRightClick;
+    lb_ItemsListBox.List.bAllowEmptyItems = true;
+    lb_ItemsListBox.List.bDrawSelectionBorder = false;
     lb_ItemsListBox.List.OnDblClick = InternalOnDblClick;
+    CategoriesListBox.ResolveCategoryIcon = GetCategoryIcon;
+}
+
+private function Material GetCategoryIcon(string categoryName)
+{
+    local int i;
+
+    if (CRI != none) {
+        for (i = 0; i < CRI.Categories.Length; ++i) {
+            if (CRI.Categories[i].Name ~= categoryName && CRI.Categories[i].IconTexture != none) {
+                return CRI.Categories[i].IconTexture;
+            }
+        }
+    }
+
+    return Texture'AchievementCategoryDefault';
 }
 
 function bool InternalOnDblClick( GUIComponent sender )
 {
-    return BuySelectedItem();
+    return Controller.ShiftPressed || BuySelectedItem();
 }
 
 function InternalOnSelect( GUIContextMenu sender, int clickIndex )
@@ -136,28 +299,29 @@ function InternalOnSelect( GUIContextMenu sender, int clickIndex )
         case 0:
             BuySelectedItem();
             break;
+        case 1:
+            PingSelection(lb_ItemsListBox.List);
+            break;
     }
+}
+
+function bool InternalOnListRightClick( GUIComponent sender )
+{
+    return false;
 }
 
 private function bool BuySelectedItem()
 {
     local int i;
 
-    i = lb_ItemsListBox.List.CurrentListId();
-    if( i != -1 )
+    i = lb_ItemsListBox.List.GetItem();
+    if( CRI != none && i >= 0 && i < CRI.Items.Length )
     {
         if( !PlayerOwner().PlayerReplicationInfo.bAdmin )
         {
             // 2 = Admin, 4 = Private
             if( CRI.Items[i].Access == 2 || CRI.Items[i].Access == 4 )
-            {
-                if( PlayerOwner().Level.NetMode == NM_Client )
-                {
-                    Log( "Attempt to donate for an item in progress!" );
-                    BuyItemOnline( Repl( CRI.Items[i].Name, " ", "_" ), CRI.Items[i].ID );
-                    return false;
-                }
-            }
+                return false;
             else if( CRI.Items[i].Cost > CRI.BTPoints )
                 return false;
         }
@@ -170,241 +334,445 @@ private function bool BuySelectedItem()
 
 function bool InternalOnClick( GUIComponent Sender )
 {
+    local BTGUI_ActivateKeyDialog keyDialog;
+
     if( Sender == b_Buy )
     {
-        return BuySelectedItem();
+        return Controller.ShiftPressed || BuySelectedItem();
     }
-    else if( Sender == b_Donate )
+    else if( Sender == b_RedeemKey )
     {
-        BuyItemOnline( "ItemDonation", "ItemRequest" );
-        return true;
-    }
-}
-
-private function BuyItemOnline( string itemName, string itemID )
-{
-    if( !PlatformIs64Bit() )
-    {
-        PlayerOwner().ConsoleCommand( "Minimize" );
-        PlayerOwner().ConsoleCommand( "open http://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name="$itemName$"&item_number="$itemID$"&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted" );
-    }
-    else
-    {
-        PlayerOwner().ConsoleCommand( "open http://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=9KT3RZU8569N6&lc=BE&item_name="$itemName$"&item_number="$itemID$"&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donate_LG%2egif%3aNonHosted" );
-        PlayerOwner().ClientMessage( "Please use CTRL+V in your browser URL bar to donate!" );
-    }
-}
-
-function bool InternalOnDraw( Canvas C )
-{
-    local int i;
-
-    i = lb_ItemsListBox.List.CurrentListId();
-    if( i == -1 )
-        return true;
-
-    if( i > CRI.Items.Length-1 )
-        return true;
-
-    // Update the list length dynamically
-    if( CRI.Items.Length != ItemsNum )
-    {
-        ItemsNum = CRI.Items.Length;
-        BTStore_ItemsMultiColumnList(lb_ItemsListBox.List).UpdateList();
+        Controller.OpenMenu(string(class'BTGUI_ActivateKeyDialog'));
+        keyDialog = BTGUI_ActivateKeyDialog(Controller.TopPage());
+        if( keyDialog != none )
+        {
+            keyDialog.SetCompactPosition();
+        }
         return true;
     }
 
-    if( i != lastSelectedItemIndex || lastSelectedItemIndex == -1 )
-    {
-        if( !CRI.Items[i].bHasMeta && !bWaitingForResponse )
-        {
-            //Log( "Requesting item meta data for:" @ CRI.Items[i].ID );
-            PlayerOwner().ConsoleCommand( "Mutate BTClient_RequestStoreItemMeta" @ CRI.Items[i].ID );
-        }
-        lastSelectedItemIndex = i;
-
-        if( CRI.Items[i].bHasMeta )
-        {
-            UpdateItemDescription( i );
-        }
-    }
-
-    C.SetPos( i_ItemIcon.ActualLeft(), i_ItemIcon.ActualTop()-16 );
-    C.DrawColor = class'HUD'.default.WhiteColor;
-    C.Font = C.SmallFont;
-    C.Style = 3;
-    C.DrawText( CRI.Items[i].ID );
-
-    if( CRI.Items[i].IconTexture != none )
-    {
-        C.SetPos( i_ItemIcon.ActualLeft(), i_ItemIcon.ActualTop() );
-        C.Style = 5;
-        C.DrawTileJustified( CRI.Items[i].IconTexture, 1, i_ItemIcon.ActualWidth(), i_ItemIcon.ActualHeight() );
-    }
-
-    if( CRI.Items[i].bSync )
-    {
-        CRI.Items[i].bSync = false;
-        UpdateItemDescription( i );
-    }
-    return true;
+    return false;
 }
 
-protected function UpdateItemDescription( int itemIndex )
+private function int GetPreviewItemIndex()
 {
-    eb_ItemDescription.MyScrollText.SetContent( CRI.Items[itemIndex].Desc );
-    eb_ItemDescription.MyScrollBar.AlignThumb();
-    eb_ItemDescription.MyScrollBar.UpdateGripPosition( 0 );
-}
+    local GUIVertImageList list;
+    local int row;
 
-function FilterChanged( GUIComponent sender )
-{
-    local BTClient_Config options;
-
-    options = class'BTClient_Config'.static.FindSavedData();
-    cb_Filter.MyComboBox.ItemChanged( sender );
-    CacheCategory( options.StoreFilter );
-    options.StoreFilter = cb_Filter.GetText();
-    options.SaveConfig();
-    LoadData();
-}
-
-private function CacheCategory( string categoryName )
-{
-    local int i;
-
-    for( i = 0; i < CRI.Categories.Length; ++ i )
-    {
-        if( CRI.Categories[i].Name ~= categoryName )
-        {
-            CRI.Categories[i].CachedItems = CRI.Items;
-            break;
+    list = lb_ItemsListBox.List;
+    if (Controller.ActivePage == PageOwner && list.ItemWidth > 0.0 && list.ItemHeight > 0.0
+        && list.IsInClientBounds()) {
+        row = list.CalculateIndex(true);
+        if (row >= 0 && row < list.Elements.Length) {
+            return list.Elements[row].Item;
         }
     }
+
+    return list.GetItem();
 }
 
-private function bool LoadCachedCategory( string categoryName )
+private function bool LayoutStoreSections(Canvas C)
 {
-    local int i;
+    local float x, y, width, height, gap, searchHeight, footerTop, listBottom;
+    local float listInsetX, listInsetY, countHeight, currencyWidth, currencyLeft;
+    local float previewBottom, buyHeight, redeemHeight, iconWidth, iconHeight;
 
-    for( i = 0; i < CRI.Categories.Length; ++ i )
-    {
-        if( CRI.Categories[i].Name ~= categoryName )
-        {
-            if( CRI.Categories[i].CachedItems.Length == 0 )
-                return false;
+    gap = 6.0;
+    sb_CategoriesBackground.ContentBounds(x, y, width, height);
+    CategoriesListBox.SetPosition(x, y, width, height, true);
 
-            CRI.Items = CRI.Categories[i].CachedItems;
-            return true;
+    sb_ItemsBackground.ContentBounds(x, y, width, height);
+    searchHeight = ItemsSearchBox.ActualHeight();
+    countHeight = ItemsCountLabel.ActualHeight();
+    ItemsSearchBox.SetPosition(x, y, width, searchHeight, true);
+    footerTop = y + height - countHeight;
+    listBottom = FMin(y + height, footerTop - gap);
+    listInsetX = lb_ItemsListBox.HorzBorder * 0.5;
+    listInsetY = lb_ItemsListBox.VertBorder * 0.5;
+    lb_ItemsListBox.SetPosition(x - listInsetX, y + searchHeight + gap - listInsetY,
+        width + 2.0*listInsetX,
+        FMax(0.0, listBottom - y - searchHeight - gap) + 2.0*listInsetY, true);
+    EmptyItemsLabel.SetPosition(x, y + searchHeight + gap, width,
+        FMax(0.0, listBottom - y - searchHeight - gap), true);
+
+    currencyWidth = CurrencyDisplay.ActualWidth();
+    currencyLeft = x + width - currencyWidth;
+    ItemsCountLabel.SetPosition(x, footerTop, FMax(0.0, currencyLeft - gap - x), countHeight, true);
+    CurrencyDisplay.SetPosition(currencyLeft, footerTop, currencyWidth, countHeight, true);
+
+    sb_ItemBackground.ContentBounds(x, y, width, height);
+    iconWidth = i_ItemIcon.ActualWidth();
+    iconHeight = i_ItemIcon.ActualHeight();
+    PawnPreview.SetPosition(x, y, width, FMin(PawnPreview.ActualHeight(), height), true);
+    i_ItemIcon.SetPosition(x + (width - iconWidth)*0.5, i_ItemIcon.ActualTop(), iconWidth, iconHeight, true);
+    PreviewTitle.SetPosition(x, PreviewTitle.ActualTop(), width, PreviewTitle.ActualHeight(), true);
+    eb_ItemDescription.SetPosition(x, eb_ItemDescription.ActualTop(), width, eb_ItemDescription.ActualHeight(), true);
+
+    buyHeight = b_Buy.ActualHeight();
+    redeemHeight = b_RedeemKey.ActualHeight();
+    previewBottom = y + height;
+    b_RedeemKey.SetPosition(x, previewBottom - redeemHeight, width, redeemHeight, true);
+    b_Buy.SetPosition(x, previewBottom - redeemHeight - gap - buyHeight, width, buyHeight, true);
+    return false;
+}
+
+private function bool InternalOnPreviewPreDraw(Canvas C)
+{
+    local GUIVertImageList list;
+    local int itemIndex;
+    local int hoverPosition, hoveredItem;
+    local float now;
+
+    LayoutStoreSections(C);
+    if (CRI == none || !bVisible) {
+        return false;
+    }
+    list = lb_ItemsListBox.List;
+    hoveredItem = -1;
+    if (list.IsInClientBounds() && list.ItemsPerPage > 0) {
+        hoverPosition = list.CalculateIndex(true);
+        if (hoverPosition >= 0 && hoverPosition < list.Elements.Length) {
+            hoveredItem = list.Elements[hoverPosition].Item;
         }
+    }
+    if (hoveredItem != HoveredStoreItemIndex) {
+        HoveredStoreItemIndex = hoveredItem;
+        StoreHoverStartedAt = PlayerOwner().Level.TimeSeconds;
+    }
+    itemIndex = GetPreviewItemIndex();
+    if (itemIndex < 0 || itemIndex >= CRI.Items.Length) {
+        if (PreviewItemIndex != -1) {
+            ShowEmptyItemDetails();
+        }
+        return false;
+    }
+
+    now = PlayerOwner().Level.TimeSeconds;
+    if (PreviewItemIndex != itemIndex) {
+        PreviewItemIndex = itemIndex;
+        PreviewRequestAt = now + 0.15;
+        UpdateItemPreview(itemIndex);
+    } else if (CRI.Items[itemIndex].bSync) {
+        UpdateItemPreview(itemIndex);
+    }
+
+    if (now >= PreviewRequestAt && !CRI.Items[itemIndex].bHasMeta && !CRI.Items[itemIndex].bMetaRequested) {
+        RequestItemMeta(itemIndex);
     }
     return false;
 }
 
+private function UpdateItemPreview(int itemIndex)
+{
+    local BTClient_ClientReplication.sPlayerItemClient previewItem;
+    local bool bHasModel;
+    local string description;
+
+    CRI.Items[itemIndex].bSync = false;
+    PreviewTitle.Caption = CRI.Items[itemIndex].Name;
+    i_ItemIcon.Image = CRI.Items[itemIndex].IconTexture;
+
+    if (CRI.Items[itemIndex].bHasMeta) {
+        previewItem.Id = CRI.Items[itemIndex].Id;
+        previewItem.Name = CRI.Items[itemIndex].Name;
+        previewItem.IconTexture = CRI.Items[itemIndex].IconTexture;
+        previewItem.ItemClass = CRI.Items[itemIndex].ItemClass;
+        previewItem.ItemType = CRI.Items[itemIndex].ItemType;
+        previewItem.PreviewOverlay = CRI.Items[itemIndex].PreviewOverlay;
+        bHasModel = PawnPreview.ApplyPlayerItem(previewItem);
+        description = CRI.Items[itemIndex].Desc;
+    } else {
+        PawnPreview.ClearPlayerItem();
+        description = "Loading item details...";
+    }
+
+    i_ItemIcon.SetVisibility(!bHasModel && i_ItemIcon.Image != none);
+    PawnPreview.SetVisibility(!i_ItemIcon.bVisible);
+    eb_ItemDescription.SetContent(description);
+}
+
+private function RequestItemMeta(int itemIndex)
+{
+    CRI.Items[itemIndex].bMetaRequested = true;
+    PlayerOwner().ConsoleCommand("Mutate BTClient_RequestStoreItemMeta" @ CRI.Items[itemIndex].ID);
+}
+
+function InternalOnDrawItem(Canvas C, int item, float X, float Y, float W, float H, bool bSelected, bool bPending)
+{
+    local BTGUI_ItemCard.ItemCardContent card;
+    local BTClient_ClientReplication.sStoreItemClient storeItem;
+    local GUIVertImageList list;
+    local int itemIndex, rarity;
+    local bool bHovered;
+    local float hoverAge;
+
+    list = lb_ItemsListBox.List;
+    if (CRI == none || item < 0 || item >= list.Elements.Length) {
+        return;
+    }
+    itemIndex = list.Elements[item].Item;
+    if (itemIndex < 0 || itemIndex >= CRI.Items.Length) {
+        return;
+    }
+    bHovered = (itemIndex == HoveredStoreItemIndex);
+    hoverAge = PlayerOwner().Level.TimeSeconds - StoreHoverStartedAt;
+
+    storeItem = CRI.Items[itemIndex];
+    rarity = Clamp(storeItem.Rarity, 0, 6);
+    card.Title = storeItem.Name;
+    card.Icon = storeItem.IconTexture;
+    card.Subtitle = string(class'BTGUI_PlayerInventory'.default.RarityTitle[rarity]);
+    card.SubtitleTint = class'BTGUI_PlayerInventory'.default.RarityColor[rarity];
+    card.bMarked = storeItem.bOwned;
+    if (card.bMarked) {
+        card.Status = "Owned";
+        card.StatusTint = #0x82E9BCFF;
+    } else {
+        switch (storeItem.Access) {
+            case 0:
+                card.Status = class'BTClient_Interaction'.static.Decimal(storeItem.Cost) @ "LC";
+                card.StatusTint = #0xE6CD8CFF;
+                break;
+            case 1:
+                card.Status = "Free";
+                card.StatusTint = #0x82E9BCFF;
+                break;
+            case 2:
+                card.Status = "Admin";
+                break;
+            case 3:
+                card.Status = "Premium";
+                break;
+            case 4:
+                card.Status = "Private";
+                break;
+            case 5:
+                card.Status = "Vaulted";
+                break;
+            case 6:
+                card.Status = "Drop";
+                break;
+            default:
+                card.Status = "Unavailable";
+                break;
+        }
+    }
+
+    class'BTGUI_ItemCard'.static.Draw(C, list, item, X, Y, W, H, bSelected || bPending, card, bHovered, hoverAge);
+}
+
+#include classes/BTColorHashUtil.uci
+
+function string GetChatPing(GUIComponent target, int index)
+{
+    if (target == lb_ItemsListBox.List && CRI != none && index >= 0 && index < CRI.Items.Length) {
+        return "[Liandri Exchange]" @ CRI.Items[index].Name @ "-" @ CRI.Items[index].Cost @ "LC";
+    }
+    return "";
+}
+
 defaultproperties
 {
-    WinWidth=0.600000
+    WinWidth=0.700000
     WinHeight=1.000000
     WinLeft=0.100000
     WinTop=0.100000
+    PreviewItemIndex=-1
+    OnPreDraw=InternalOnPreviewPreDraw
 
-    lastSelectedItemIndex=-1
-
-    Begin Object class=GUIImage name=oStats
-        bScaleToParent=True
-        bBoundToParent=True
-        WinWidth=0.7
-        WinHeight=0.025
+    Begin Object Class=BTGUI_SectionPanel Name=oCategoriesBackground
+        Caption="CATEGORIES"
+        WinHeight=0.983
         WinLeft=0.0
         WinTop=0.01
-        ImageColor=(R=255,G=255,B=255,A=128)
-        ImageRenderStyle=MSTY_Alpha
-        ImageStyle=ISTY_Stretched
-    End object
-    Stats=oStats
+        WinWidth=0.18
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    sb_CategoriesBackground=oCategoriesBackground
 
-    begin object Class=BTStore_ItemsMultiColumnListBox Name=oItemsListBox
-        WinWidth=0.7
-        WinHeight=0.940000
-        WinLeft=0.0
+    Begin Object Class=BTGUI_CategoryTreeListBox Name=oCategoriesListBox
+        WinWidth=0.16
+        WinHeight=0.825
+        WinLeft=0.01
+        WinTop=0.065
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnCategoryClicked
+    End Object
+    CategoriesListBox=oCategoriesListBox
+
+    Begin Object Class=BTGUI_SectionPanel Name=oItemsBackground
+        Caption="EXCHANGE ITEMS"
+        WinWidth=0.505
+        WinHeight=0.983
+        WinLeft=0.19
         WinTop=0.01
-        bVisibleWhenEmpty=true
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    sb_ItemsBackground=oItemsBackground
+
+    Begin Object Class=BTStore_ItemsImageListBox Name=oItemsListBox
+        WinWidth=0.475
+        WinHeight=0.745
+        WinLeft=0.205
+        WinTop=0.125
         bScaleToParent=true
         bBoundToParent=true
-        FontScale=FNS_Small
-    end object
-    lb_ItemsListBox=oitemsListBox
-
-    Begin Object class=GUISectionBackground name=render
-        Caption="Item Details"
-        WinHeight=0.79
-        WinLeft=0.71
-        WinTop=0.06
-        WinWidth=0.29
-        HeaderBase=Material'2K4Menus.NewControls.Display99'
+        StyleName="NoBackground"
+        CellStyle=Cell_FixedCount
+        NoVisibleCols=3
+        NoVisibleRows=3
+        HorzBorder=1
+        VertBorder=2
     End Object
-    sb_ItemBackground=render
+    lb_ItemsListBox=oItemsListBox
 
-    Begin Object class=GUIImage name=oItemImage
-        bScaleToParent=True
-        bBoundToParent=True
+    Begin Object Class=BTGUI_SearchEditBox Name=oItemsSearchBox
+        StyleName="BTEditBox"
+        BorderOffsets(0)=8
+        BorderOffsets(1)=3
+        BorderOffsets(2)=6
+        BorderOffsets(3)=3
+        Hint="Search items in this category"
+        WinWidth=0.475
+        WinHeight=0.045
+        WinLeft=0.205
+        WinTop=0.065
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsSearchBox=oItemsSearchBox
+
+    Begin Object Class=GUILabel Name=oEmptyItemsLabel
+        TextColor=(R=174,G=198,B=218,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Center
+        WinLeft=0.205
+        WinTop=0.450
+        WinWidth=0.475
+        WinHeight=0.05
+        bBoundToParent=true
+        bScaleToParent=true
+        bAcceptsInput=false
+    End Object
+    EmptyItemsLabel=oEmptyItemsLabel
+
+    Begin Object Class=GUILabel Name=oItemsCountLabel
+        Caption="0 / 0 ITEMS"
+        TextColor=(R=218,G=231,B=244,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Left
+        WinWidth=0.275
+        WinHeight=0.045
+        WinLeft=0.205
+        WinTop=0.90
+        bBoundToParent=true
+        bScaleToParent=true
+    End Object
+    ItemsCountLabel=oItemsCountLabel
+
+    Begin Object Class=BTGUI_CurrencyDisplay Name=oCurrencyDisplay
+        WinWidth=0.195
+        WinHeight=0.045
+        WinLeft=0.485
+        WinTop=0.90
+        bBoundToParent=true
+        bScaleToParent=true
+        bAlignRight=true
+    End Object
+    CurrencyDisplay=oCurrencyDisplay
+
+    Begin Object Class=BTGUI_SectionPanel Name=oItemBackground
+        Caption="PREVIEW"
+        WinHeight=0.983
+        WinLeft=0.705
+        WinTop=0.01
+        WinWidth=0.295
+        bBoundToParent=true
+        bScaleToParent=true
+        RenderWeight=0.05
+    End Object
+    sb_ItemBackground=oItemBackground
+
+    Begin Object Class=BTGUI_PawnPreviewComponent Name=oPawnPreview
+        WinWidth=0.295
+        WinHeight=0.535
+        WinLeft=0.705
+        WinTop=0.01
+        bBoundToParent=true
+        bScaleToParent=true
+        bAcceptsInput=false
+    End Object
+    PawnPreview=oPawnPreview
+
+    Begin Object Class=GUIImage Name=oItemImage
+        WinLeft=0.795
+        WinTop=0.155
+        WinWidth=0.115
         WinHeight=0.25
-        WinLeft=0.73
-        WinTop=0.12
-        WinWidth=0.25
-        ImageColor=(R=255,G=255,B=255,A=128)
+        bBoundToParent=true
+        bScaleToParent=true
+        ImageStyle=ISTY_Scaled
         ImageRenderStyle=MSTY_Alpha
-        ImageStyle=ISTY_Stretched
-        OnDraw=InternalOnDraw
+        bAcceptsInput=false
     End Object
     i_ItemIcon=oItemImage
 
-    Begin Object Class=GUIScrollTextBox Name=Desc
-        WinHeight=0.415
-        WinLeft=0.725
-        WinTop=0.38
-        WinWidth=0.26
+    Begin Object Class=GUILabel Name=oPreviewTitle
+        TextColor=(R=237,G=245,B=252,A=255)
+        TextFont="UT2SmallFont"
+        TextAlign=TXTA_Left
+        WinLeft=0.720
+        WinTop=0.550
+        WinWidth=0.265
+        WinHeight=0.040
+        bBoundToParent=true
+        bScaleToParent=true
+        bAcceptsInput=false
+    End Object
+    PreviewTitle=oPreviewTitle
+
+    Begin Object Class=BTGUI_WrappedScrollTextBox Name=oItemDescription
+        StyleName="NoBackground"
+        WinHeight=0.19
+        WinLeft=0.720
+        WinTop=0.594
+        WinWidth=0.265
         bBoundToParent=true
         bScaleToParent=true
         bNoTeletype=true
-        bVisibleWhenEmpty=true
     End Object
-    eb_ItemDescription=Desc
+    eb_ItemDescription=oItemDescription
 
-    Begin Object class=moComboBox Name=oFilter
-        WinLeft=0.710000
-        WinTop=0.01
-        WinWidth=0.29
-        WinHeight=0.08
-
-        Caption="Filter"
-        INIDefault="Other"
-        Hint="Filter items list by category"
-        CaptionWidth=0.25
-        ComponentJustification=TXTA_Left
-        bReadOnly=true
-    End Object
-    cb_Filter=oFilter
-
-    begin object Class=GUIButton Name=oDonate
-        Caption="Donate"
-        WinLeft=0.880000
-        WinTop=0.875
-        WinWidth=0.12
-        WinHeight=0.08
-        OnClick=InternalOnClick
-        Hint="Here you can donate to the admins who are working vigorously to update and add new things to the store to show appreciation for all the new things the server has. You can also make requests for personal items if you have made a donation. ÿIf you want to donate make sure you ALERT an admin who can verify it."
-    end object
-    b_Donate=oDonate
-
-    begin object Class=GUIButton Name=oBuy
+    Begin Object Class=GUIButton Name=oBuy
         Caption="Buy"
-        WinLeft=0.710000
-        WinTop=0.875
-        WinWidth=0.12
-        WinHeight=0.08
+        StyleName="BTSecondaryButton"
+        WinLeft=0.720
+        WinTop=0.828
+        WinWidth=0.265
+        WinHeight=0.047
+        bBoundToParent=true
+        bScaleToParent=true
         OnClick=InternalOnClick
         Hint="Buy the selected item"
-    end object
+    End Object
     b_Buy=oBuy
+
+    Begin Object Class=GUIButton Name=oRedeemKey
+        Caption="Redeem a Key"
+        StyleName="BTButton"
+        WinLeft=0.720
+        WinTop=0.887
+        WinWidth=0.265
+        WinHeight=0.047
+        bBoundToParent=true
+        bScaleToParent=true
+        OnClick=InternalOnClick
+        Hint="Redeem a BestTimes key"
+    End Object
+    b_RedeemKey=oRedeemKey
 }

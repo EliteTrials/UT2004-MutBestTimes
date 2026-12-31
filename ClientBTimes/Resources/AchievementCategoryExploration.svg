@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Exploration</title>
+  <ellipse cx="32.0" cy="32.0" rx="25.0" ry="25.0" fill="#e7bd62" stroke="#172a3b" stroke-width="4"/>
+  <ellipse cx="32.0" cy="32.0" rx="19.0" ry="19.0" fill="#fff0b4" stroke="#172a3b" stroke-width="2"/>
+  <polygon points="32,12 39,31 32,26 25,45" fill="#52d7dc" stroke="#172a3b" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="32,52 25,33 32,38 39,19" fill="#e7bd62" stroke="#172a3b" stroke-width="2" stroke-linejoin="round"/>
+  <ellipse cx="32.0" cy="32.0" rx="4.0" ry="4.0" fill="#172a3b" stroke="#172a3b" stroke-width="1"/>
+  <ellipse cx="32.0" cy="32.0" rx="2.0" ry="2.0" fill="#fff0b4" stroke="#fff0b4" stroke-width="1"/>
+</svg>

@@ -1,64 +1,80 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerRankingsScoreboard extends BTGUI_RankingsBase;
 
 var const array<string> RankingCategories;
 
 var automated BTGUI_ComboBox RankingsCombo;
 var automated BTGUI_PlayerRankingsMultiColumnListBox RankingsListBox;
-var private bool bWaitingForReplication;
+var private automated BTGUI_Footer Footer;
+var private BTGUI_PlayerRankingsReplicationInfo ActiveRanks;
+var private float NextRankRefreshAt;
+var private string ContextDiscordId;
 
-event InitComponent( GUIController myController, GUIComponent myOwner )
+delegate OnQueryPlayerRecords(coerce string playerId);
+
+function Disconnect(BTClient_ClientReplication CRI)
 {
-	local int i;
+    local int i;
 
-	super.InitComponent( myController, myOwner );
-	RankingsListBox.MyScrollBar.PositionChanged = InternalOnScroll;
-    RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
-    RankingsListBox.List.OnDblClick = InternalOnSelected;
-	for( i = 0; i < RankingCategories.Length; ++ i )
-	{
-	    RankingsCombo.AddItem( RankingCategories[i], none, string(i) );
-	}
-}
-
-event Opened( GUIComponent sender )
-{
-    local BTClient_ClientReplication CRI;
-
-    super.Opened( sender );
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    if( CRI == none )
-        return;
-
-    if( CRI.Rankings[GetCurrentRanksId()] == none && !bWaitingForReplication)
-    {
-        bWaitingForReplication = true;
-        RequestReplicationChannels();
+    ActiveRanks = none;
+    for (i = 0; i < ArrayCount(CRI.Rankings); ++i) {
+        if (CRI.Rankings[i] != none) {
+            CRI.Rankings[i].OnPlayerRankReceived = none;
+            CRI.Rankings[i].OnPlayerRanksDone = none;
+            CRI.Rankings[i].OnPlayerRanksCleared = none;
+        }
     }
 }
 
-private function RequestReplicationChannels()
+event InitComponent( GUIController myController, GUIComponent myOwner )
 {
-	local BTClient_ClientReplication CRI;
-	local byte ranksId;
+    local int i;
 
-	ranksId = GetCurrentRanksId();
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    CRI.ServerRequestPlayerRanks( -1, ranksId ); // Initialize replication channels.
-	// PlayerOwner().ClientMessage("Requesting channel" @ ranksId);
+    super.InitComponent(myController, myOwner);
+    RankingsListBox.ContextMenu.OnSelect = InternalOnContext;
+    RankingsListBox.ContextMenu.OnOpen = OpenPlayerContext;
+    BindRankingsListActions();
+    if (RankingsCombo.ItemCount() == 0) {
+        RankingsCombo.OnChange = none;
+        for (i = 0; i < RankingCategories.Length; ++i) {
+            RankingsCombo.AddItem(RankingCategories[i], none, string(i));
+        }
+        RankingsCombo.OnChange = InternalOnChangeRankingsCategory;
+    }
 }
 
-private function QueryNextPlayerRanks()
+function Connect(BTClient_ClientReplication CRI)
 {
-	local BTClient_ClientReplication CRI;
+    local byte ranksId;
 
-	// PlayerOwner().ClientMessage("Querying next ranks" @ bIsQuerying);
-    if( bIsQuerying )
-    	return;
+    ActiveRanks = none;
+    ranksId = GetCurrentRanksId();
+    if (CRI == none || ranksId >= ArrayCount(CRI.Rankings)) {
+        Footer.SetText("Rankings service is not ready.");
+        SetEmptyListText("Rankings service is not ready.");
+        return;
+    }
 
-    bIsQuerying = true;
+    if (CRI.Rankings[ranksId] != none) {
+        RepReady(CRI.Rankings[ranksId]);
+    } else {
+        RankingsCombo.DisableMe();
+        Footer.SetText("Connecting to rankings...");
+        SetEmptyListText("Connecting to rankings...");
+        CRI.ServerRequestPlayerRanks(-1, ranksId);
+    }
+}
+
+private function QueryNextPlayerRanks(int rowCount)
+{
+    if (rowCount <= 0 || !bVisible || Controller.ActivePage != PageOwner || ActiveRanks == none
+        || ActiveRanks.bDeleteMe || ActiveRanks.bPagePending || ActiveRanks.bAllRanksReceived) {
+        return;
+    }
+
     RankingsCombo.DisableMe();
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    CRI.Rankings[GetCurrentRanksId()].QueryNextPlayerRanks();;
+    ActiveRanks.QueryNextPlayerRanks(rowCount);
+    UpdatePlayerRanksStatus(ActiveRanks);
 }
 
 final function byte GetCurrentRanksId()
@@ -67,111 +83,168 @@ final function byte GetCurrentRanksId()
 }
 
 // Wait for the ready event, before we request ranks.
-function RepReady( BTGUI_ScoreboardReplicationInfo source )
+function RepReady(BTGUI_ScoreboardReplicationInfo source)
 {
     local BTGUI_PlayerRankingsReplicationInfo ranksRep;
 
     ranksRep = BTGUI_PlayerRankingsReplicationInfo(source);
-    if( ranksRep == none ) // Not meant for this instance
+    if (ranksRep == none || ranksRep.RanksId != GetCurrentRanksId()) {
         return;
+    }
 
-    Log("Rep ready" @ ranksRep.RanksId);
-    // Start receiving updates.
     ranksRep.OnPlayerRankReceived = InternalOnPlayerRankReceived;
     ranksRep.OnPlayerRanksDone = InternalOnPlayerRanksDone;
-    RankingsListBox.SwitchRankings( ranksRep.RanksId, ranksRep );
-    QueryNextPlayerRanks();
-    bWaitingForReplication = false;
+    ranksRep.OnPlayerRanksCleared = InternalOnPlayerRanksCleared;
+    RankingsListBox.SwitchRankings(ranksRep.RanksId, ranksRep);
+    BindRankingsListActions();
+    ActiveRanks = ranksRep;
+    RankingsListBox.List.NeedsSorting = true;
+    if (ranksRep.bPagePending) {
+        RankingsCombo.DisableMe();
+    } else {
+        RankingsCombo.EnableMe();
+    }
+    UpdatePlayerRanksStatus(ranksRep);
 }
 
-function InternalOnChangeRankingsCategory( GUIComponent sender )
+protected function InternalOnChangeRankingsCategory( GUIComponent sender )
 {
-    local BTGUI_PlayerRankingsMultiColumnList list;
-	local BTClient_ClientReplication CRI;
-	local byte ranksId;
-
-    bIsQuerying = false; // renable querying
-    ranksId = GetCurrentRanksId();
-    CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
-    Log("Changing rankings category to" @ ranksId @ "channel:" @ CRI.Rankings[ranksId]);
-	if( CRI.Rankings[ranksId] == none )
-	{
-		// PlayerOwner().ClientMessage("Requesting new rankings channel" @ ranksId);
-    	CRI.ServerRequestPlayerRanks( -1, ranksId ); // Initialize replication channels.
-    	return;
-	}
-	RankingsListBox.SwitchRankings( ranksId, CRI.Rankings[ranksId] );
-
-    list = RankingsListBox.RankingLists[ranksId];
-    // t_WindowTitle.SetCaption(
-    //     WindowName @ "(" $ list.ItemCount $ "/" $ Inter.MRI.RankedPlayersCount $ ") out of"
-    //     @ Inter.MRI.PlayersCount
-    // );
+    if (ActiveRanks != none && bVisible && Controller.ActivePage == PageOwner) {
+        Connect(GetCRI(PlayerOwner().PlayerReplicationInfo));
+    }
 }
 
-function InternalOnPlayerRankReceived( int index, BTGUI_PlayerRankingsReplicationInfo source )
+private function BindRankingsListActions()
 {
-	local BTGUI_PlayerRankingsMultiColumnList list;
-
-	// PlayerOwner().ClientMessage("Received a rank packet");
-	list = RankingsListBox.RankingLists[source.RanksId];
-	if( list == none )
-	{
-		Warn("Received a rank for a non existing rankings list!");
-		return;
-	}
-	list.AddedItem();
-	if( Inter == none ) // None once this menu is reopened :<?
-    	Inter = GetInter();
-
-	// t_WindowTitle.SetCaption(
-	// 	WindowName @ "(" $ list.ItemCount $ "/" $ Inter.MRI.RankedPlayersCount $ ") out of"
-	// 	@ Inter.MRI.PlayersCount
-	// );
+    RankingsListBox.List.OnChange = InternalOnRowSelectionChanged;
+    RankingsListBox.List.OnClick = PingRankingClick;
+    RankingsListBox.List.OnDblClick = InternalOnRowAction;
+    RankingsListBox.List.OnAdjustTop = InternalOnScroll;
 }
 
-function InternalOnPlayerRanksDone( BTGUI_PlayerRankingsReplicationInfo source, bool bAll )
+private function UpdatePlayerRanksStatus(BTGUI_PlayerRankingsReplicationInfo source)
 {
-	// PlayerOwner().ClientMessage("Query completed");
-	bIsQuerying = bAll; // Don't ever query again if we have received all there is to be received!
+    local int resultCount;
+    local string status, emptyReason;
+
+    resultCount = source.PlayerRanks.Length;
+    if (source.TotalRankedPlayers >= 0) {
+        status = resultCount @ "/" @ source.TotalRankedPlayers @ "ranked players (" $ source.TotalPlayers @ "total)";
+    } else {
+        status = "Loading ranked players...";
+    }
+    if (resultCount == 0) {
+        if (source.bAllRanksReceived) {
+            if (source.RanksId == 0) {
+                emptyReason = "No players qualify for an all-time rating yet. See Rating & Medals below.";
+            } else {
+                emptyReason = "No ranked records were set in this period.";
+            }
+        } else {
+            emptyReason = "Loading ranked players...";
+        }
+    }
+    Footer.SetText(status);
+    SetEmptyListText(emptyReason);
+}
+
+protected function InternalOnPlayerRankReceived(int index, BTGUI_PlayerRankingsReplicationInfo source)
+{
+    if (source == ActiveRanks) {
+        RankingsListBox.List.AddedItem(index);
+        UpdatePlayerRanksStatus(source);
+    }
+}
+
+private function InternalOnPlayerRanksCleared(BTGUI_PlayerRankingsReplicationInfo source)
+{
+    if (source == ActiveRanks) {
+        RankingsListBox.List.Clear();
+        RankingsListBox.List.SetTopItem(0);
+    }
+}
+
+protected function InternalOnPlayerRanksDone(BTGUI_PlayerRankingsReplicationInfo source, bool bAll)
+{
+    if (source != ActiveRanks) {
+        return;
+    }
     RankingsCombo.EnableMe();
+    UpdatePlayerRanksStatus(source);
+    RankingsListBox.List.NeedsSorting = true;
+}
 
-	if( !bIsQuerying && !RankingsListBox.MyScrollBar.bVisible )
-	{
-		QueryNextPlayerRanks();
-	}
-    else
-    {
-        // If our end user is sorting by other means than Rank, then we should make sure the newly added data gets sorted straight away!
-        RankingsListBox.List.NeedsSorting = true;
+protected function InternalOnScroll(GUIComponent sender)
+{
+    local GUIListBase list;
+
+    list = GUIListBase(sender);
+    if (list == RankingsListBox.List && list.ItemsPerPage > 0
+        && list.Top > 0 && list.Top + list.ItemsPerPage >= list.ItemCount) {
+        QueryNextPlayerRanks(list.ItemsPerPage);
     }
 }
 
-function InternalOnScroll( int newPos )
+protected function InternalOnContext( GUIContextMenu sender, int clickIndex )
 {
-    if( newPos > RankingsListBox.MyScrollBar.ItemCount-15 )
-    {
-        QueryNextPlayerRanks();
+    if (clickIndex >= 0 && clickIndex < sender.ContextItems.Length
+        && sender.ContextItems[clickIndex] == "View Discord Profile") {
+        class'BTClient_DiscordLinkReplication'.static.OpenDiscordProfile(PlayerOwner(), ContextDiscordId);
+        return;
     }
-}
-
-function InternalOnContext( GUIContextMenu sender, int clickIndex )
-{
+    if (HandleRankingPing(sender, clickIndex, RankingsListBox.List)) {
+        return;
+    }
     switch( clickIndex )
     {
         // Player
         case 0:
             ViewPlayer( RankingsListBox.List.CurrentListId() );
             break;
+        case 1:
+            ViewPlayerRecords( RankingsListBox.List.CurrentListId() );
+            break;
     }
 }
 
-function bool InternalOnSelected( GUIComponent sender )
+private function bool OpenPlayerContext(GUIContextMenu sender)
+{
+    local int itemIndex;
+
+    ContextDiscordId = "";
+    itemIndex = RankingsListBox.List.CurrentListId();
+    if (ActiveRanks == none || itemIndex < 0 || itemIndex >= ActiveRanks.PlayerRanks.Length) {
+        return false;
+    }
+    sender.ContextItems.Length = 0;
+    sender.AddItem("View Player Details");
+    sender.AddItem("View Player Records");
+    sender.AddItem("Ping in Chat");
+    ContextDiscordId = class'BTClient_ClientReplication'.static.GetOnlineDiscordId(
+        PlayerOwner(), ActiveRanks.PlayerRanks[itemIndex].PlayerId);
+    if (ContextDiscordId != "") {
+        sender.AddItem("View Discord Profile");
+    }
+    return true;
+}
+
+protected function InternalOnRowSelectionChanged(GUIComponent sender)
 {
     local int itemIndex;
 
     itemIndex = RankingsListBox.List.CurrentListId();
-    ViewPlayer( itemIndex );
+    ViewPlayer(itemIndex);
+}
+
+protected function bool InternalOnRowAction( GUIComponent sender )
+{
+    local int itemIndex;
+
+    if (Controller.ShiftPressed) {
+        return true;
+    }
+    itemIndex = RankingsListBox.List.CurrentListId();
+    ViewPlayerRecords(itemIndex);
     return false;
 }
 
@@ -182,7 +255,60 @@ private function ViewPlayer( int itemIndex )
 
     ranksId = GetCurrentRanksId();
     CRI = GetCRI( PlayerOwner().PlayerReplicationInfo );
+    if (CRI == none || ranksId >= ArrayCount(CRI.Rankings)
+        || CRI.Rankings[ranksId] == none
+        || itemIndex < 0 || itemIndex >= CRI.Rankings[ranksId].PlayerRanks.Length
+        || CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId <= 0) {
+        return;
+    }
     OnQueryPlayer( CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId );
+}
+
+private function ViewPlayerRecords(int itemIndex)
+{
+    local BTClient_ClientReplication CRI;
+    local byte ranksId;
+
+    ranksId = GetCurrentRanksId();
+    CRI = GetCRI(PlayerOwner().PlayerReplicationInfo);
+    if (CRI == none || ranksId >= ArrayCount(CRI.Rankings) || CRI.Rankings[ranksId] == none)
+        return;
+
+    if (itemIndex < 0 || itemIndex >= CRI.Rankings[ranksId].PlayerRanks.Length)
+        return;
+
+    if (CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId <= 0)
+        return;
+
+    OnQueryPlayerRecords(string(CRI.Rankings[ranksId].PlayerRanks[itemIndex].PlayerId));
+}
+
+function bool InternalOnPreDrawLayout(Canvas C)
+{
+    local bool bHandled;
+    local int visibleRows;
+
+    bHandled = super.InternalOnPreDrawLayout(C);
+    LayoutStatusFooter(RankingsListBox, Footer);
+    if (bVisible && Controller.ActivePage == PageOwner && ActiveRanks != none
+        && !ActiveRanks.bPagePending && ActiveRanks.CRI != none
+        && ActiveRanks.CRI.Level.TimeSeconds >= NextRankRefreshAt
+        && ActiveRanks.CRI.MRI != none && ActiveRanks.SnapshotRevision < ActiveRanks.CRI.MRI.PlayerRankingsRevision) {
+        NextRankRefreshAt = ActiveRanks.CRI.Level.TimeSeconds + 1.0;
+        ActiveRanks.bPagePending = true;
+        RankingsCombo.DisableMe();
+        ActiveRanks.CRI.ServerRequestPlayerRanks(0, ActiveRanks.RanksId, Max(1, RankingsListBox.List.ItemsPerPage + 1));
+    } else if (ActiveRanks != none && !ActiveRanks.bPagePending && !ActiveRanks.bAllRanksReceived) {
+        visibleRows = RankingsListBox.List.ItemsPerPage;
+        if (visibleRows > 0) {
+            // Keep one extra row so the list can scroll to the end of the loaded results.
+            QueryNextPlayerRanks(visibleRows + 1 - ActiveRanks.PlayerRanks.Length);
+        } else if (ActiveRanks.PlayerRanks.Length == 0) {
+            // The native list may need its first row before it can report its capacity.
+            QueryNextPlayerRanks(1);
+        }
+    }
+    return bHandled;
 }
 
 defaultproperties
@@ -207,7 +333,7 @@ defaultproperties
 
     Begin Object Class=BTGUI_PlayerRankingsMultiColumnListBox Name=ItemsListBox
         WinWidth=1.0
-        WinHeight=0.915
+        WinHeight=0.855
         WinLeft=0.0
         WinTop=0.07
         bVisibleWhenEmpty=true
@@ -216,4 +342,14 @@ defaultproperties
         FontScale=FNS_Small
     End Object
     RankingsListBox=ItemsListBox
+
+    Begin Object Class=BTGUI_Footer Name=oFooter
+        WinWidth=1.0
+        WinHeight=0.05
+        WinLeft=0.0
+        WinTop=0.935
+        bScaleToParent=true
+        bBoundToParent=true
+    End Object
+    Footer=oFooter
 }

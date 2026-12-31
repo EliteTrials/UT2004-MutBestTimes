@@ -64,6 +64,7 @@ final function StringToArray( string s, out array<string> a )
 final static function MutBestTimes GetBT( LevelInfo world )
 {
     local Mutator m;
+    local MutBestTimes bt;
 
     for( m = world.Game.BaseMutator; m != none; m = m.NextMutator )
     {
@@ -72,6 +73,13 @@ final static function MutBestTimes GetBT( LevelInfo world )
             return MutBestTimes(m);
         }
     }
+
+    // The voting handler can initialize during GameInfo.AddMutator before the
+    // new mutator has been linked into BaseMutator.
+    foreach world.DynamicActors(class'MutBestTimes', bt) {
+        return bt;
+    }
+
     return none;
 }
 

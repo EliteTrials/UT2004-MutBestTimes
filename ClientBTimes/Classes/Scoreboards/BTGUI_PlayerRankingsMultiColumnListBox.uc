@@ -1,3 +1,4 @@
+// Copyright 2026 Eliot Van Uytfanghe. All Rights Reserved.
 class BTGUI_PlayerRankingsMultiColumnListBox extends GUIMultiColumnListBox;
 
 var BTGUI_PlayerRankingsMultiColumnList RankingLists[3];
@@ -21,40 +22,60 @@ event InitComponent(GUIController MyController, GUIComponent MyOwner)
 
 final function SwitchRankings( byte newRanksId, BTGUI_PlayerRankingsReplicationInfo source )
 {
-    List.Hide();
-    if( RankingLists[newRanksId] == none )
-    {
-        RankingLists[newRanksId] = BTGUI_PlayerRankingsMultiColumnList(AddComponent(DefaultListClass));
-    }
-    else
-    {
-        AppendComponent( RankingLists[newRanksId] );
-    }
-    RankingLists[newRanksId].RanksId = newRanksId;
-    RankingLists[newRanksId].Rankings = source;
+    local BTGUI_PlayerRankingsMultiColumnList newList;
+    local int i;
+    local bool bNotify;
 
-    RemoveComponent( List );
-    InitBaseList( RankingLists[newRanksId] );
+    if (newRanksId >= ArrayCount(RankingLists) || source == none) {
+        return;
+    }
+
+    if (RankingLists[newRanksId] == none) {
+        RankingLists[newRanksId] = BTGUI_PlayerRankingsMultiColumnList(AddComponent(DefaultListClass));
+    } else if (List != RankingLists[newRanksId]) {
+        AppendComponent(RankingLists[newRanksId]);
+    }
+    newList = RankingLists[newRanksId];
+    if (newList == none) {
+        return;
+    }
+    newList.RanksId = newRanksId;
+    newList.Rankings = source;
+
+    if (newList.ItemCount != source.PlayerRanks.Length) {
+        bNotify = newList.bNotify;
+        newList.bNotify = false;
+        newList.Clear();
+        for (i = 0; i < source.PlayerRanks.Length; ++i) {
+            newList.AddedItem(i);
+        }
+        newList.bNotify = bNotify;
+    }
+
+    if (List != newList) {
+        List.Hide();
+        RemoveComponent(List);
+    }
+    InitBaseList(newList);
 }
 
 defaultproperties
 {
     DefaultListClass="" // Manually initialized in InitComponent.
-    ColumnHeadings(0)="#"
+    ColumnHeadings(0)="Rank"
     ColumnHeadings(1)="Player"
-    ColumnHeadings(2)="ELO"
-    ColumnHeadings(3)="Recs"
-    ColumnHeadings(4)="Stars"
-    ColumnHeadings(5)="AP"
+    ColumnHeadings(2)="Rating"
+    ColumnHeadings(3)="Stars"
+    ColumnHeadings(4)="Medals"
+
     bDisplayHeader=true
 
     Begin Object Class=BTClient_MultiColumnListHeader Name=MyHeader
         HeadingIcons(0)=none
         HeadingIcons(1)=none
         HeadingIcons(2)=none
-        HeadingIcons(3)=none
-        HeadingIcons(4)=ColorModifier'Star'
-        HeadingIcons(5)=none
+        HeadingIcons(3)=Texture'TopRecordIcon'
+        MedalStackColumn=4
     End Object
     Header=MyHeader
 
@@ -63,12 +84,14 @@ defaultproperties
     End Object
     MyScrollBar=TheScrollbar
 
-    Begin Object Class=GUIContextMenu Name=oContextMenu
+    Begin Object Class=BTGUI_ContextMenu Name=oContextMenu
         ContextItems(0)="View Player Details"
+        ContextItems(1)="View Player Records"
+        ContextItems(2)="Ping in Chat"
         // OnOpen=InternalOnOpen
         // OnClose=InternalOnClose
         StyleName="BTContextMenu"
-        SelectionStyleName="BTListSelection"
+        SelectionStyleName="BTContextSelection"
     End Object
     ContextMenu=oContextMenu
 }

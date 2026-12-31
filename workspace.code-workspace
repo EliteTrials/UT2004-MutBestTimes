@@ -1,11 +1,40 @@
 {
     "folders": [
         {
-            "name": "UT2004Root",
-            "path": "../"
+            "name": "Mod",
+            "path": "./"
+        },
+        {
+            "path": "../TrialGroup"
+        },
+        {
+            "path": "../UT04TrialGame"
+        },
+        {
+            "path": "../LibHTTP4"
+        },
+        {
+            "path": "D:/Projecten/UE3/UT2004_3369"
+        },
+        {
+            "path": "../System"
+        },
+        {
+            "path": "../Animations"
+        },
+        {
+            "path": "../Sounds"
+        },
+        {
+            "path": "../StaticMeshes"
+        },
+        {
+            "path": "../Textures"
         }
     ],
     "settings": {
-        "[unrealscript]": {}
+        "[unrealscript]": {},
+        "unrealscript.enableOldUnrealPointerSyntax": true,
+        "git.ignoreLimitWarning": true
     }
 }
